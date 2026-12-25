@@ -124,6 +124,7 @@ export function AppSocialBalanceProvider({ children }: { children: ReactNode }) 
     }
 
     const requestId = ++requestIdRef.current;
+    setBalanceYocto(null);
     setLoading(true);
     setError(null);
 

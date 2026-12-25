@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useAppWallet } from '@/contexts/app-wallet-context';
 import type { ResolvedMood } from '@/lib/moods/types';
 
 interface ViewerWalletMoodContextValue {
@@ -22,8 +23,18 @@ const ViewerWalletMoodContext = createContext<ViewerWalletMoodContextValue>({
   clearMood: () => {},
 });
 
-export function ViewerWalletMoodProvider({ children }: { children: ReactNode }) {
+export function ViewerWalletMoodProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const { accountId } = useAppWallet();
   const [mood, setMoodState] = useState<ResolvedMood | null>(null);
+  const [moodAccountId, setMoodAccountId] = useState(accountId);
+  if (moodAccountId !== accountId) {
+    setMoodAccountId(accountId);
+    setMoodState(null);
+  }
 
   const setMood = useCallback((next: ResolvedMood) => {
     setMoodState(next);

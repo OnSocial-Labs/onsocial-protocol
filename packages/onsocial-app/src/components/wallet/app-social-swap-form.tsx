@@ -175,9 +175,7 @@ export function AppSocialSwapForm({ onSuccess }: AppSocialSwapFormProps) {
     return (
       <section className="app-storage-section app-swap-form">
         <p className="app-storage-hint app-swap-testnet-copy">
-          Get SOCIAL via Rhea is mainnet-only. Run the app with{' '}
-          <code>pnpm --filter @onsocial/app run dev:mainnet</code> to try it
-          locally.
+          Get SOCIAL is on mainnet.
         </p>
         <ul className="app-swap-pool-links">
           {SOCIAL_RHEA_POOLS.map((pool) => (

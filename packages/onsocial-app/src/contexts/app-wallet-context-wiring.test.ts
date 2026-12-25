@@ -7,10 +7,7 @@ const ctxDir = dirname(fileURLToPath(import.meta.url));
 
 describe('app wallet viewer reset wiring', () => {
   it('routes switch and disconnect through resetViewerScopedClientState', () => {
-    const source = readFileSync(
-      join(ctxDir, 'app-wallet-context.tsx'),
-      'utf8'
-    );
+    const source = readFileSync(join(ctxDir, 'app-wallet-context.tsx'), 'utf8');
 
     expect(source).toContain("from '@/lib/viewer-scoped-client-state'");
     expect(source).toContain('resetViewerScopedClientState');
@@ -20,7 +17,32 @@ describe('app wallet viewer reset wiring', () => {
       /switchWallet[\s\S]*resetViewerScopedClientState\(\{[\s\S]*previousAccountId[\s\S]*nextAccountId/
     );
     expect(source).toMatch(
-      /disconnect[\s\S]*resetViewerScopedClientState\(\{[\s\S]*nextAccountId:\s*null/
+      /disconnect[\s\S]*finally[\s\S]*resetViewerScopedClientState\(\{[\s\S]*nextAccountId:\s*null/
+    );
+    expect(source).toContain('previousViewerRef');
+    expect(source).toContain('clearE2eWalletAccountId');
+    expect(source).toContain('ensureWalletConnector');
+    expect(source).toMatch(
+      /previousViewerRef[\s\S]*resetViewerScopedClientState\(\{[\s\S]*previousAccountId:\s*prev[\s\S]*nextAccountId:\s*next/
+    );
+  });
+
+  it('drops the previous signing session before the next account fetches', () => {
+    const source = readFileSync(join(ctxDir, 'app-wallet-context.tsx'), 'utf8');
+
+    expect(source).toContain('socialSessionAccountId');
+    expect(source).toContain('dropSocialSessionOnAccountChange');
+    expect(source).toMatch(
+      /hasSocialSession &&\s*sameWalletAccount\(socialSessionAccountId, resolvedAccountId\)/
+    );
+    expect(source).toMatch(
+      /switchWallet[\s\S]*dropSocialSessionOnAccountChange\(\s*previousAccountId,\s*nextAccountId\s*\)[\s\S]*ensureSocialSession\(nextAccountId\)/
+    );
+    expect(source).toMatch(
+      /previousViewerRef[\s\S]*dropSocialSessionOnAccountChange\(prev, next\)/
+    );
+    expect(source).toContain(
+      'commitSocialSession(Boolean(session), nextAccountId)'
     );
   });
 });

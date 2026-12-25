@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolvePortfolioMoodForId } from '@/lib/moods/resolve';
 import { DM_PEER_NEEDS_DEVICE } from './dm-device-gate';
 import { resetDmReadCursorStore } from './dm-read-cursor';
+import { resetMessagesPanelViewerForTests } from './messages-panel-viewer';
 import { OsWriteDock } from '@/components/os/os-write-dock';
 import {
   ComposeLauncherProvider,
@@ -249,6 +250,7 @@ afterEach(() => {
   dm.register.mockReset();
   dm.register.mockResolvedValue(undefined);
   resetDmReadCursorStore();
+  resetMessagesPanelViewerForTests();
 });
 
 describe('MessagesPanel deep links', () => {
@@ -369,6 +371,21 @@ describe('MessagesPanel deep links', () => {
     );
     expect(link.querySelector('.profile-avatar')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+  });
+
+  it('paints a stored ipfs:// avatar through the media CDN', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.lookup = async (id) =>
+      id === BOB ? { name: 'Ada Lovelace', avatar: 'ipfs://bafyada' } : null;
+    renderPanel(<MessagesPanel initialPeerId={BOB} />);
+    const link = await screen.findByRole('link', { name: /Ada Lovelace/ });
+    await waitFor(() => {
+      const src = link.querySelector('img')?.getAttribute('src') ?? '';
+      expect(src).toMatch(/^https:\/\/.+\/ipfs\/bafyada$/);
+    });
+    expect(document.querySelector('img[src^="ipfs:"]')).toBeNull();
   });
 
   it('filters the inbox, badges people who are not on messages, and marks a thread unread', async () => {

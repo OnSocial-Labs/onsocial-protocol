@@ -22,10 +22,7 @@ import {
   dropFacetSuggestionsForMedium,
   type DropFacetMedium,
 } from '@/features/scarces/drop-facets';
-import {
-  collectiblesLibraryHeadingId,
-  type CollectiblesLibrarySort,
-} from '@/lib/portfolio-holdings';
+import { type CollectiblesLibrarySort } from '@/lib/portfolio-holdings';
 
 const AUDIO_FORMAT_OPTIONS: ReadonlyArray<{
   id: MarketAudioFormatFilter;
@@ -65,9 +62,13 @@ export function marketFilterTriggerLabel(opts: {
   creatorLabel?: string | null;
   seriesLabel?: string | null;
   sort?: CollectiblesLibrarySort | null;
+  /** Vault kind rail already names the medium. */
+  includeMedium?: boolean;
 }): string {
   const parts: string[] = [];
-  if (opts.medium !== 'all') parts.push(mediumLabel(opts.medium));
+  if (opts.includeMedium !== false && opts.medium !== 'all') {
+    parts.push(mediumLabel(opts.medium));
+  }
   if (opts.audioFormat) {
     parts.push(
       AUDIO_FORMAT_OPTIONS.find((entry) => entry.id === opts.audioFormat)
@@ -110,7 +111,8 @@ export function MarketFilterMenu({
   onSeriesChange,
   sort = 'newest',
   onSortChange,
-  jumpCreators = [],
+  mediumFilters,
+  showMedium = true,
 }: {
   medium: MarketMediumFilter;
   onMediumChange: (medium: MarketMediumFilter) => void;
@@ -136,8 +138,10 @@ export function MarketFilterMenu({
   /** Collectibles vault only. */
   sort?: CollectiblesLibrarySort;
   onSortChange?: (sort: CollectiblesLibrarySort) => void;
-  /** Visible creator groups — jump when the shelf has many From headings. */
-  jumpCreators?: VaultFilterChip[];
+  /** Vault Filter Medium — held kinds only. Market keeps the full taxonomy. */
+  mediumFilters?: readonly MarketMediumFilter[];
+  /** Vault kind rail owns Medium. Market Filter still lists it. */
+  showMedium?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -161,16 +165,16 @@ export function MarketFilterMenu({
     creatorLabel: creatorLabel || null,
     seriesLabel: seriesLabel || null,
     sort: onSortChange ? sort : null,
+    includeMedium: showMedium,
   });
   const narrowed =
-    medium !== 'all' ||
+    (showMedium && medium !== 'all') ||
     selectedFacets.length > 0 ||
     Boolean(audioFormat) ||
     Boolean(selectedCreator) ||
     Boolean(selectedSeries) ||
     Boolean(onSortChange && sort === 'name');
   const showSort = Boolean(onSortChange);
-  const showJump = jumpCreators.length > 0;
   const showVaultCreators =
     vaultCreators.length >= 2 && Boolean(onCreatorChange);
   const showVaultSeries = vaultSeries.length > 0 && Boolean(onSeriesChange);
@@ -276,20 +280,24 @@ export function MarketFilterMenu({
         }
       >
         <div className="market-filter-sheet">
-          <section className="market-filter-sheet-block" aria-label="Medium">
-            <p className="os-choice-sheet-section-title">Medium</p>
-            <OsChipRail
-              selection="option"
-              className="market-filter-chip-row"
-              ariaLabel="Medium"
-              value={medium}
-              onValueChange={onMediumChange}
-              items={MARKET_MEDIUM_FILTERS.map((entry) => ({
-                id: entry.id,
-                label: entry.label,
-              }))}
-            />
-          </section>
+          {showMedium ? (
+            <section className="market-filter-sheet-block" aria-label="Medium">
+              <p className="os-choice-sheet-section-title">Medium</p>
+              <OsChipRail
+                selection="option"
+                className="market-filter-chip-row"
+                ariaLabel="Medium"
+                value={medium}
+                onValueChange={onMediumChange}
+                items={(
+                  mediumFilters ?? MARKET_MEDIUM_FILTERS.map((entry) => entry.id)
+                ).map((id) => ({
+                  id,
+                  label: mediumLabel(id),
+                }))}
+              />
+            </section>
+          ) : null}
 
           {showFormat ? (
             <section className="market-filter-sheet-block" aria-label="Format">
@@ -388,32 +396,6 @@ export function MarketFilterMenu({
                   { id: 'newest', label: 'Newest' },
                   { id: 'name', label: 'A–Z' },
                 ]}
-              />
-            </section>
-          ) : null}
-
-          {showJump ? (
-            <section className="market-filter-sheet-block" aria-label="Jump to">
-              <p className="os-choice-sheet-section-title">Jump to</p>
-              <OsChipRail<string | null>
-                selection="option"
-                className="market-filter-chip-row"
-                scrollerClassName="market-filter-chip-wrap"
-                ariaLabel="Jump to creator"
-                value={null}
-                onValueChange={(id) => {
-                  if (!id) return;
-                  requestClose();
-                  window.requestAnimationFrame(() => {
-                    document
-                      .getElementById(collectiblesLibraryHeadingId('from', id))
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  });
-                }}
-                items={jumpCreators.map((entry) => ({
-                  id: entry.id,
-                  label: entry.label,
-                }))}
               />
             </section>
           ) : null}

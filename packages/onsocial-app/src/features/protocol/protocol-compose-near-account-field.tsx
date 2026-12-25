@@ -20,7 +20,7 @@ export function protocolNearAccountFieldIssue(
     return null;
   }
   if (status === 'invalid') {
-    return getNearAccountInputError(value) || 'Use a complete NEAR account.';
+    return getNearAccountInputError(value) || null;
   }
   if (status === 'missing' && opts?.requireOnChain !== false) {
     return 'No NEAR account found with that id.';

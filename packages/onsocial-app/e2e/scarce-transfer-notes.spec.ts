@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   COLLECTIBLES_VAULT_OWNER,
   expectCollectiblesChrome,
+  seedEmptyVaultForBrowserStubs,
 } from './helpers/collectibles-vault';
 import { seedE2eWallet } from './helpers/collection-page';
 import { gotoApp } from './helpers';
@@ -12,6 +13,7 @@ async function stubNotedVault(
   page: import('@playwright/test').Page,
   opts: { visitor?: boolean } = {}
 ) {
+  await seedEmptyVaultForBrowserStubs(page);
   await page.route('**/api/onapi/graph/query', async (route) => {
     const raw = route.request().postData() ?? '';
     const fulfill = (data: unknown) =>
@@ -116,9 +118,6 @@ test('owner collectibles show the note envelope and open the note sheet', async 
   await sheet.getByRole('button', { name: 'History' }).click();
   const history = page.getByRole('dialog', { name: 'History' });
   await expect(history).toBeVisible();
-  await expect(
-    history.getByText('Notes are visible to everyone.')
-  ).toBeVisible();
   await expect(history.getByRole('button', { name: NOTE })).toBeVisible();
 });
 

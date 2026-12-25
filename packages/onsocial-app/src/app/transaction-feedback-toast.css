@@ -32,10 +32,12 @@
  * While a sheet is mounted, pin it to the top of the column (scrim).
  * Parked post threads stay in the DOM and must not move the toast.
  * The wallet picker covers that lane the same way, and it is not a sheet.
+ * near-connect also mounts a display:none popup for every background wallet
+ * call; only a shown one counts.
  */
-body:has(.glass-sheet-root:not(.post-thread-sheet-parked))
-  .app-tx-toast-anchor,
-body:has(.hot-connector-popup) .app-tx-toast-anchor {
+body:has(.glass-sheet-root:not(.post-thread-sheet-parked)) .app-tx-toast-anchor,
+body:has(.hot-connector-popup:not([style*='display: none']))
+  .app-tx-toast-anchor {
   top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
   bottom: auto;
 }

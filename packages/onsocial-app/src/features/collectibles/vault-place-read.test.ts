@@ -20,6 +20,8 @@ describe('vault place read', () => {
     );
 
     expect(row).toContain('openRead');
+    expect(row).toContain('opensHistory');
+    expect(row).toContain("aria-label={`History for ${item.title}`}");
     expect(row).toContain('historyHref:');
     expect(row).not.toContain('WritingReadSheet');
     expect(row).not.toContain('setReadOpen');

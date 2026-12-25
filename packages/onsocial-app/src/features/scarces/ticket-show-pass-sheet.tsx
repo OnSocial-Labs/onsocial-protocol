@@ -236,8 +236,7 @@ export function TicketShowPassSheet({
     [passRefreshKey, tokenId]
   );
   const activeRecoveryKind =
-    passRecoveryKind ??
-    (accessPending ? passRecoveryStickyRef.current : null);
+    passRecoveryKind ?? (accessPending ? passRecoveryStickyRef.current : null);
   const showAppAccessCta = activeRecoveryKind !== null;
   const codeToCopy =
     passCode ||
@@ -391,197 +390,197 @@ export function TicketShowPassSheet({
       }
 
       try {
-      const saved = readSavedTicketPass(tokenId);
-      const savedFresh = Boolean(
-        saved &&
-          isTicketPassLiveFresh(saved.expMs) &&
-          parseTicketPassLivePayload(saved.payload, collectionId)
-      );
-      const savedForOwner =
-        savedFresh &&
-        Boolean(saved && (!owner || accountIdsEqual(saved.ownerId, owner)));
+        const saved = readSavedTicketPass(tokenId);
+        const savedFresh = Boolean(
+          saved &&
+            isTicketPassLiveFresh(saved.expMs) &&
+            parseTicketPassLivePayload(saved.payload, collectionId)
+        );
+        const savedForOwner =
+          savedFresh &&
+          Boolean(saved && (!owner || accountIdsEqual(saved.ownerId, owner)));
 
-      if (saved && owner && !accountIdsEqual(saved.ownerId, owner)) {
-        clearSavedTicketPass(tokenId);
-      }
-
-      if (savedForOwner && saved && owner) {
-        const door = await savedTicketPassDoorEligible(saved, {
-          ownerId: owner,
-          collectionId,
-        });
-        if (cancelled) return;
-        if (door.ok) {
-          finishLive(door.qrValue, null);
-          return;
+        if (saved && owner && !accountIdsEqual(saved.ownerId, owner)) {
+          clearSavedTicketPass(tokenId);
         }
-        if (savedTicketPassNeedsAppAccessRecovery(door.reason)) {
-          const resignSession = viewerIsOwner
-            ? await restoreViewerSocialSession(viewer)
-            : null;
-          const resignKey = resignSession?.key?.publicKey ?? '';
-          const sessionCanSign =
-            Boolean(resignSession?.key?.sign) && Boolean(resignKey);
-          const sameKeySignedPass =
-            sessionCanSign &&
-            ticketPassLiveMatchesSessionKey(saved.payload, resignKey);
-          const canResignFresh = sessionCanSign && !sameKeySignedPass;
-          // Same-key presentation miss: keep going so the saved proof can
-          // re-register, then sign a new door code if that register fails.
-          const canReregisterSameKey =
-            door.reason === 'presentation' && sameKeySignedPass;
-          if (!canResignFresh && !canReregisterSameKey) {
-            if (!cancelled) {
-              const recoveryKind = ticketPassRecoveryKindFromDoorFailure(
-                door.reason
-              );
-              setLivePayload(null);
-              setDoorEligible(false);
-              setLiveReady(true);
-              if (recoveryKind) {
-                commitPassRecoveryKind(recoveryKind);
-                setLiveError(ticketPassRecoveryHint(recoveryKind));
-              } else {
-                commitPassRecoveryKind(null);
-                setLiveError(TICKET_PASS_VERIFY_FAILED);
-              }
-              endPassPrepare();
-            }
+
+        if (savedForOwner && saved && owner) {
+          const door = await savedTicketPassDoorEligible(saved, {
+            ownerId: owner,
+            collectionId,
+          });
+          if (cancelled) return;
+          if (door.ok) {
+            finishLive(door.qrValue, null);
             return;
           }
-        }
-
-        if (viewerIsOwner) {
-          const session = await restoreViewerSocialSession(viewer);
-          if (
-            session?.key?.publicKey &&
-            ticketPassLiveMatchesSessionKey(
-              saved.payload,
-              session.key.publicKey
-            ) &&
-            door.reason === 'presentation'
-          ) {
-            beginPresentation();
-            const registered = await registerTicketPassPresentation({
-              accountId: viewer,
-              signedPayload: saved.payload,
-              sessionPublicKey: session.key.publicKey,
-            });
-            if (cancelled) return;
-            if (registered) {
-              writeSavedTicketPass({
-                tokenId: saved.tokenId,
-                ownerId: saved.ownerId,
-                payload: saved.payload,
-                expMs: saved.expMs,
-                presentationId: registered.passId,
-                qrValue: registered.qrValue,
-              });
-              finishLive(registered.qrValue, null);
+          if (savedTicketPassNeedsAppAccessRecovery(door.reason)) {
+            const resignSession = viewerIsOwner
+              ? await restoreViewerSocialSession(viewer)
+              : null;
+            const resignKey = resignSession?.key?.publicKey ?? '';
+            const sessionCanSign =
+              Boolean(resignSession?.key?.sign) && Boolean(resignKey);
+            const sameKeySignedPass =
+              sessionCanSign &&
+              ticketPassLiveMatchesSessionKey(saved.payload, resignKey);
+            const canResignFresh = sessionCanSign && !sameKeySignedPass;
+            // Same-key presentation miss: keep going so the saved proof can
+            // re-register, then sign a new door code if that register fails.
+            const canReregisterSameKey =
+              door.reason === 'presentation' && sameKeySignedPass;
+            if (!canResignFresh && !canReregisterSameKey) {
+              if (!cancelled) {
+                const recoveryKind = ticketPassRecoveryKindFromDoorFailure(
+                  door.reason
+                );
+                setLivePayload(null);
+                setDoorEligible(false);
+                setLiveReady(true);
+                if (recoveryKind) {
+                  commitPassRecoveryKind(recoveryKind);
+                  setLiveError(ticketPassRecoveryHint(recoveryKind));
+                } else {
+                  commitPassRecoveryKind(null);
+                  setLiveError(TICKET_PASS_VERIFY_FAILED);
+                }
+                endPassPrepare();
+              }
               return;
             }
           }
+
+          if (viewerIsOwner) {
+            const session = await restoreViewerSocialSession(viewer);
+            if (
+              session?.key?.publicKey &&
+              ticketPassLiveMatchesSessionKey(
+                saved.payload,
+                session.key.publicKey
+              ) &&
+              door.reason === 'presentation'
+            ) {
+              beginPresentation();
+              const registered = await registerTicketPassPresentation({
+                accountId: viewer,
+                signedPayload: saved.payload,
+                sessionPublicKey: session.key.publicKey,
+              });
+              if (cancelled) return;
+              if (registered) {
+                writeSavedTicketPass({
+                  tokenId: saved.tokenId,
+                  ownerId: saved.ownerId,
+                  payload: saved.payload,
+                  expMs: saved.expMs,
+                  presentationId: registered.passId,
+                  qrValue: registered.qrValue,
+                });
+                finishLive(registered.qrValue, null);
+                return;
+              }
+            }
+          }
         }
-      }
 
-      if (!status) {
-        if (!cancelled) {
-          setLivePayload(null);
-          setDoorEligible(false);
-          setLiveError(
-            savedFresh && viewerIsOwner
-              ? (statusError ?? 'Pass code unavailable.')
-              : savedFresh
-                ? null
-                : (statusError ?? 'Pass code unavailable.')
-          );
-          setLiveReady(true);
-          endPassPrepare();
+        if (!status) {
+          if (!cancelled) {
+            setLivePayload(null);
+            setDoorEligible(false);
+            setLiveError(
+              savedFresh && viewerIsOwner
+                ? (statusError ?? 'Pass code unavailable.')
+                : savedFresh
+                  ? null
+                  : (statusError ?? 'Pass code unavailable.')
+            );
+            setLiveReady(true);
+            endPassPrepare();
+          }
+          return;
         }
-        return;
-      }
 
-      if (!viewer) {
-        if (!cancelled) {
-          setLivePayload(null);
-          setLiveError(TICKET_PASS_CONNECT_LIVE);
-          setLiveReady(true);
-          setDoorEligible(false);
-          endPassPrepare();
+        if (!viewer) {
+          if (!cancelled) {
+            setLivePayload(null);
+            setLiveError(TICKET_PASS_CONNECT_LIVE);
+            setLiveReady(true);
+            setDoorEligible(false);
+            endPassPrepare();
+          }
+          return;
         }
-        return;
-      }
-      // Guest / other holder: no QR — status + identity only (no scold note).
-      if (!owner || !accountIdsEqual(viewer, owner)) {
-        if (!cancelled) {
-          setLivePayload(null);
-          setLiveError(null);
-          setLiveReady(true);
-          setDoorEligible(false);
-          endPassPrepare();
+        // Guest / other holder: no QR — status + identity only (no scold note).
+        if (!owner || !accountIdsEqual(viewer, owner)) {
+          if (!cancelled) {
+            setLivePayload(null);
+            setLiveError(null);
+            setLiveReady(true);
+            setDoorEligible(false);
+            endPassPrepare();
+          }
+          return;
         }
-        return;
-      }
 
-      const session = await restoreViewerSocialSession(viewer);
-      if (!session?.key?.sign) {
-        if (!cancelled) {
-          setLivePayload(null);
-          commitPassRecoveryKind('enable_session');
-          setLiveError(ticketPassRecoveryHint('enable_session'));
-          setLiveReady(true);
-          setDoorEligible(false);
-          endPassPrepare();
+        const session = await restoreViewerSocialSession(viewer);
+        if (!session?.key?.sign) {
+          if (!cancelled) {
+            setLivePayload(null);
+            commitPassRecoveryKind('enable_session');
+            setLiveError(ticketPassRecoveryHint('enable_session'));
+            setLiveReady(true);
+            setDoorEligible(false);
+            endPassPrepare();
+          }
+          return;
         }
-        return;
-      }
 
-      beginPresentation();
+        beginPresentation();
 
-      const next = await signTicketPassLive({
-        session,
-        collectionId,
-        tokenId,
-        ttlMs: ticketPassSavedTtlMs({
-          nowMs: Date.now(),
-          eventEndsAtMs,
-        }),
-      });
-      if (cancelled) return;
-      const parsed = next
-        ? parseTicketPassLivePayload(next, collectionId)
-        : null;
-      if (!next || !parsed) {
-        finishLive(null, 'Could not save pass code.');
-        return;
-      }
+        const next = await signTicketPassLive({
+          session,
+          collectionId,
+          tokenId,
+          ttlMs: ticketPassSavedTtlMs({
+            nowMs: Date.now(),
+            eventEndsAtMs,
+          }),
+        });
+        if (cancelled) return;
+        const parsed = next
+          ? parseTicketPassLivePayload(next, collectionId)
+          : null;
+        if (!next || !parsed) {
+          finishLive(null, 'Could not save pass code.');
+          return;
+        }
 
-      const registered = await registerTicketPassPresentation({
-        accountId: viewer,
-        signedPayload: next,
-        sessionPublicKey: session.key.publicKey,
-      });
-      if (cancelled) return;
-      if (!registered) {
+        const registered = await registerTicketPassPresentation({
+          accountId: viewer,
+          signedPayload: next,
+          sessionPublicKey: session.key.publicKey,
+        });
+        if (cancelled) return;
+        if (!registered) {
+          writeSavedTicketPass({
+            tokenId: parsed.tokenId,
+            ownerId: owner,
+            payload: next,
+            expMs: parsed.expMs,
+          });
+          finishLive(null, TICKET_PASS_REGISTER_OFFLINE);
+          return;
+        }
+
         writeSavedTicketPass({
           tokenId: parsed.tokenId,
           ownerId: owner,
           payload: next,
           expMs: parsed.expMs,
+          presentationId: registered.passId,
+          qrValue: registered.qrValue,
         });
-        finishLive(null, TICKET_PASS_REGISTER_OFFLINE);
-        return;
-      }
-
-      writeSavedTicketPass({
-        tokenId: parsed.tokenId,
-        ownerId: owner,
-        payload: next,
-        expMs: parsed.expMs,
-        presentationId: registered.passId,
-        qrValue: registered.qrValue,
-      });
-      finishLive(registered.qrValue, null);
+        finishLive(registered.qrValue, null);
       } catch {
         if (!cancelled) {
           setLivePayload(null);
@@ -616,7 +615,7 @@ export function TicketShowPassSheet({
   ]);
 
   // Prop / schedule title first — status metadata must not replace a painted name.
-  const name = (title.trim() || status?.title?.trim() || 'Pass');
+  const name = title.trim() || status?.title?.trim() || 'Pass';
   const coverUrl = resolveScarceMediaUrl(cover?.trim() || null);
   const statusUrl = resolveScarceMediaUrl(status?.mediaUrl?.trim() || null);
   const media = thumbFailed ? null : coverUrl || statusUrl;
@@ -633,10 +632,7 @@ export function TicketShowPassSheet({
         maxRedeems: status.maxRedeems,
         voice,
       })
-    : !passCode &&
-        statusLoading &&
-        !doorChecking &&
-        !presentationPending
+    : !passCode && statusLoading && !doorChecking && !presentationPending
       ? 'Checking…'
       : !passCode
         ? (statusError ?? '')
@@ -812,7 +808,6 @@ export function TicketShowPassSheet({
       title={name}
       closeAriaLabel="Back from pass"
       zIndex={SCARCE_Z.nestedOverCommerce}
-      keepDock
       screenHeader
       className="ticket-pass-slide"
       contentClassName="ticket-pass-slide-body"
@@ -886,9 +881,7 @@ export function TicketShowPassSheet({
                 className={`ticket-show-pass-qr${
                   qrPlatePending ? ' is-pending' : ''
                 }${plateRecoveryOpen ? ' is-recovery' : ''}`}
-                aria-busy={
-                  qrPlatePending || accessPending || undefined
-                }
+                aria-busy={qrPlatePending || accessPending || undefined}
                 {...(plateRecoveryOpen
                   ? { role: 'status' as const, 'aria-live': 'polite' as const }
                   : {})}

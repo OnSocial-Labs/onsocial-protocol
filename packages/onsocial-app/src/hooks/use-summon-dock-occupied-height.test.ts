@@ -45,7 +45,17 @@ describe('feed scroll clearance', () => {
     // Parked drop/read sheets stay mounted under a hop; they must not tuck dock.
     expect(peNoneBlock).toContain('.post-thread-sheet-parked');
     expect(peNoneBlock).toContain('os-launcher-root');
+    expect(peNoneBlock).toContain(
+      "hot-connector-popup:not([style*='display: none'])"
+    );
     expect(peNoneBlock).toContain('.portfolio-summon');
+  });
+
+  it('tucks the dock only for a shown wallet popup, not a background call', () => {
+    expect(globalsCss).not.toMatch(/\.hot-connector-popup\)/);
+    expect(globalsCss).toMatch(
+      /body:has\(\.hot-connector-popup:not\(\[style\*='display: none'\]\)\)\s*\.portfolio-summon-dock \{/
+    );
   });
 
   it('reserves collage and quote frames before the file arrives', () => {

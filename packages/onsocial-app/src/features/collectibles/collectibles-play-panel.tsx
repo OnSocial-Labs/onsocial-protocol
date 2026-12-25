@@ -57,6 +57,10 @@ import { ScarceSellSheet } from '@/features/scarces/scarce-sell-sheet';
 import { ScarceTransferSheet } from '@/features/scarces/scarce-transfer-sheet';
 import { accountIdsEqual } from '@/lib/account-match';
 import {
+  refreshOwnedHoldings,
+  sentTransferTokenIds,
+} from '@/lib/owned-holdings-refresh';
+import {
   APP_COLLECTIBLES_PATH,
   COLLECTIBLES_PLAY_PARAM,
   COLLECTIBLES_PLAY_TOKEN_PARAM,
@@ -623,6 +627,7 @@ export function CollectiblesPlayPanel({
                                 !collectionId
                               )
                                 return;
+                              refreshOwnedHoldings(viewerAccountId);
                               void (async () => {
                                 const next = tokenIdParam
                                   ? await fetchOwnedScarceByTokenId(
@@ -638,6 +643,29 @@ export function CollectiblesPlayPanel({
                                   item: next,
                                 });
                               })();
+                            }}
+                            onBurned={() => {
+                              if (
+                                !ownershipKey ||
+                                !viewerAccountId ||
+                                !collectionId
+                              )
+                                return;
+                              const burnedId =
+                                sellItem?.tokenId || tokenIdParam || '';
+                              refreshOwnedHoldings(viewerAccountId, {
+                                goneTokenIds: burnedId ? [burnedId] : undefined,
+                                collectionIds: [collectionId],
+                              });
+                              void fetchOwnedScarceForCollection(
+                                viewerAccountId,
+                                collectionId
+                              ).then((next) => {
+                                setOwnedByKey({
+                                  key: ownershipKey,
+                                  item: next,
+                                });
+                              });
                             }}
                           />
                         ) : isListed ? (
@@ -767,6 +795,7 @@ export function CollectiblesPlayPanel({
         title={view?.title ?? sellItem?.title ?? ''}
         editions={copiesForPlay ?? []}
         choose="send"
+        resumeReturn
         onClose={() => setEditionPickerOpen(false)}
         onChoose={(item) => {
           setActionItem(item);
@@ -788,15 +817,28 @@ export function CollectiblesPlayPanel({
         zIndex={sheetZIndexOverCopyList(editionPickerOpen)}
         onOpenChange={setTransferOpen}
         copies={playTransferCopies(actionItem ?? sellItem)}
+        onConfirmed={(detail) => {
+          if (!viewerAccountId) return;
+          refreshOwnedHoldings(viewerAccountId, {
+            goneTokenIds: sentTransferTokenIds(detail),
+            collectionIds: collectionId ? [collectionId] : undefined,
+          });
+          if (ownershipKey) {
+            setOwnedByKey({ key: ownershipKey, item: null });
+          }
+        }}
         onTransferred={() => {
           if (!ownershipKey || !viewerAccountId || !collectionId) return;
           void (async () => {
-            const item = tokenIdParam
+            let item = tokenIdParam
               ? await fetchOwnedScarceByTokenId(viewerAccountId, tokenIdParam)
-              : await fetchOwnedScarceForCollection(
-                  viewerAccountId,
-                  collectionId
-                );
+              : null;
+            if (!item) {
+              item = await fetchOwnedScarceForCollection(
+                viewerAccountId,
+                collectionId
+              );
+            }
             setOwnedByKey({ key: ownershipKey, item });
           })();
         }}
@@ -810,6 +852,7 @@ export function CollectiblesPlayPanel({
         onListed={() => {
           setSellOpen(false);
           if (!ownershipKey || !viewerAccountId || !collectionId) return;
+          refreshOwnedHoldings(viewerAccountId);
           void (async () => {
             const item = tokenIdParam
               ? await fetchOwnedScarceByTokenId(viewerAccountId, tokenIdParam)

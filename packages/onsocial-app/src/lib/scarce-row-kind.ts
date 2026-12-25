@@ -36,6 +36,7 @@ export function scarceRowFormatLabel(input: ScarceRowKindInput): string | null {
   if (label === 'Coupons') return 'Coupon';
   if (label === 'Memberships') return 'Membership';
   if (label === 'Thoughts') return 'Thought';
+  if (label === 'Postcards') return 'Postcard';
   return label;
 }
 

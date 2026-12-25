@@ -44,3 +44,9 @@ export function subscribeGlobalViewerEndorsementLedger(
     listeners.delete(listener);
   };
 }
+
+export function clearGlobalViewerEndorsement(): void {
+  globalLedger.clear();
+  globalPendingTargets.clear();
+  bumpGlobalViewerEndorsementLedger();
+}

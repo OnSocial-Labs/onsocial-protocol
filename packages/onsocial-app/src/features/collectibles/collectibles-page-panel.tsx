@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppWallet } from '@/contexts/app-wallet-context';
-import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { feedColumnSession } from '@/components/providers/feed-column-session';
 import { CollectiblesHeaderActions } from '@/features/collectibles/collectibles-header-actions';
 import { usePlaceDepth } from '@/features/home/post-thread-layer';
 import { CollectiblesHoldingRowMenu } from '@/features/collectibles/collectibles-holding-row-menu';
+import { restoreCollectiblesManageFocus } from '@/features/collectibles/collectibles-manage-focus';
 import { CollectiblesVaultLibrary } from '@/features/collectibles/collectibles-vault-library';
 import {
   CollectiblesFilterToolbar,
@@ -16,6 +16,7 @@ import {
 } from '@/features/collectibles/collectibles-page-chrome';
 import {
   VAULT_OWNED_MAX_TOKENS,
+  collectionIdFromTokenId,
   fetchOwnedScarcesAll,
   fetchOwnedScarcesPage,
   type OwnedScarceItem,
@@ -26,17 +27,23 @@ import {
 } from '@/features/scarces/collection-creator-face';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { accountIdsEqual } from '@/lib/account-match';
+import { registerCollectiblesForget } from '@/lib/catalog-trade';
 import {
-  forgetCollectiblesPlace,
-  registerCollectiblesForget,
-} from '@/lib/catalog-trade';
-import {
-  invalidateOwnedVaultCache,
   peekOwnedVaultFaces,
   peekOwnedVaultPage,
   putOwnedVaultPage,
 } from '@/features/market/owned-vault-cache';
 import {
+  filterHiddenOwnedTokens,
+  hiddenOwnedTokenIds,
+} from '@/features/market/owned-token-hide';
+import {
+  refreshOwnedHoldings,
+  sentTransferTokenIds,
+} from '@/lib/owned-holdings-refresh';
+import {
+  collectiblesVaultKnownEmpty,
+  collectiblesVaultShowJump,
   rememberCollectiblesHeldKinds,
   resolveCollectiblesHeldKinds,
 } from '@/lib/collectibles-held-kinds';
@@ -53,7 +60,6 @@ import {
   type MarketMediumFilter,
 } from '@/features/market/market-medium';
 import {
-  APP_DROP_CREATE_PATH,
   APP_HOME_PATH,
   APP_MARKET_PATH,
   COLLECTIBLES_SEARCH_PARAM,
@@ -63,9 +69,12 @@ import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { CatalogStatusLine } from '@/lib/catalog-status-line';
 import { emptyCopy } from '@/lib/empty-copy';
+import { PulsingDots } from '@onsocial/ui';
 import { OsEmptyAction } from '@/lib/os-empty-action';
-import { OsLoadMore } from '@/lib/os-load-more';
-import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import { usePlaceScroll } from '@/hooks/use-place-scroll';
 import {
   SEARCH_DRAFT_DEBOUNCE_MS,
@@ -75,7 +84,10 @@ import {
   CATALOG_PLACE_MEMORY_TTL_MS,
   mergeCatalogHead,
 } from '@/lib/catalog-place-memory';
-import { resolveAppLoadingPresentation } from '@/lib/app-loading-contract';
+import {
+  isCurrentLoadingRequest,
+  resolveAppLoadingPresentation,
+} from '@/lib/app-loading-contract';
 import { warmDropPanel } from '@/lib/thread-first-page';
 import {
   listOfflineAlbums,
@@ -141,6 +153,20 @@ function collectiblesPlaceKey(accountId: string): string {
   return accountId.trim().toLowerCase();
 }
 
+function withoutHiddenHoldings(
+  accountId: string,
+  holdings: HoldingsState
+): HoldingsState {
+  const owned = filterHiddenOwnedTokens(accountId, holdings.owned);
+  if (owned.length === holdings.owned.length) return holdings;
+  const keep = new Set(owned.map((item) => item.tokenId));
+  return {
+    ...holdings,
+    owned,
+    items: holdings.items.filter((item) => keep.has(item.tokenId)),
+  };
+}
+
 function peekCollectiblesPlace(accountId: string): HoldingsState | null {
   const key = collectiblesPlaceKey(accountId);
   if (!key) return null;
@@ -150,7 +176,7 @@ function peekCollectiblesPlace(accountId: string): HoldingsState | null {
     collectiblesPlaces.delete(key);
     return null;
   }
-  return hit.holdings;
+  return withoutHiddenHoldings(accountId, hit.holdings);
 }
 
 function writeCollectiblesPlace(
@@ -160,7 +186,41 @@ function writeCollectiblesPlace(
   const key = collectiblesPlaceKey(accountId);
   if (!key || holdings.failed || holdings.items.length === 0) return;
   if (collectiblesVaultDirty.has(key)) return;
-  collectiblesPlaces.set(key, { at: Date.now(), holdings });
+  collectiblesPlaces.set(key, {
+    at: Date.now(),
+    holdings: withoutHiddenHoldings(accountId, holdings),
+  });
+}
+
+function dropHoldingsTokens(
+  holdings: HoldingsState,
+  tokenIds: readonly string[]
+): HoldingsState {
+  const gone = new Set(tokenIds.map((id) => id.trim()).filter(Boolean));
+  if (gone.size === 0) return holdings;
+  return {
+    ...holdings,
+    items: holdings.items.filter((item) => !gone.has(item.tokenId)),
+    owned: holdings.owned.filter((item) => !gone.has(item.tokenId)),
+  };
+}
+
+function collectionIdsForOwnedTokens(
+  owned: readonly OwnedScarceItem[],
+  tokenIds: readonly string[]
+): string[] {
+  const wanted = new Set(tokenIds);
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const item of owned) {
+    if (!wanted.has(item.tokenId)) continue;
+    const collectionId =
+      item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId) || '';
+    if (!collectionId || seen.has(collectionId)) continue;
+    seen.add(collectionId);
+    ids.push(collectionId);
+  }
+  return ids;
 }
 
 registerCollectiblesForget((accountId) => {
@@ -192,24 +252,29 @@ export function CollectiblesPagePanel({
   seedQuery = EMPTY_COLLECTIBLES_PAGE_QUERY,
   seedPromise = null,
   seedHeldKinds = null,
+  seedCreatorCount = null,
   /**
    * Portfolio PanelPage vault — merged search header + scroll-fold filters.
    * OS `/collectibles` uses `os` until connected, then redirects to portfolio.
    */
   shell = 'os' as 'portfolio' | 'os',
-  embedded = false,
 }: {
   pageAccountId?: string | null;
   seedQuery?: CollectiblesPageQuery;
   seedPromise?: Promise<CollectiblesPageData> | null;
   /** Last held kinds from the cookie — skeleton chrome before inventory. */
   seedHeldKinds?: MarketMediumFilter[] | null;
-  /** @deprecated Use `shell="portfolio"` */
-  embedded?: boolean;
+  /** Last creator count from the cookie — jump bone before inventory. */
+  seedCreatorCount?: number | null;
   shell?: 'portfolio' | 'os';
 } = {}) {
-  const resolvedShell = embedded ? 'portfolio' : shell;
-  const { accountId: viewerAccountId, isConnected, connect } = useAppWallet();
+  const resolvedShell = shell;
+  const {
+    accountId: viewerAccountId,
+    isConnected,
+    isLoading: walletLoading,
+    connect,
+  } = useAppWallet();
   const placeDepth = usePlaceDepth();
   const columnSession = feedColumnSession(placeDepth);
   const router = useRouter();
@@ -256,6 +321,7 @@ export function CollectiblesPagePanel({
     accountIdsEqual(ownerAccountId!, viewerAccountId!);
 
   const [retryKey, setRetryKey] = useState(0);
+  const vaultLoadIdRef = useRef(0);
   const [holdings, setHoldings] = useState<HoldingsState>(() => {
     const account = ownerAccountId;
     if (!account) return EMPTY_HOLDINGS;
@@ -267,7 +333,7 @@ export function CollectiblesPagePanel({
     const cached = peekOwnedVaultPage(account);
     if (cached) {
       return holdingsStateFromItems(
-        cached.items,
+        filterHiddenOwnedTokens(account, cached.items),
         cached.nextFromEnd,
         cached.hasMore,
         loadKey
@@ -295,6 +361,7 @@ export function CollectiblesPagePanel({
     () => (isSelf ? holdings.owned : []),
     [holdings.owned, isSelf]
   );
+  const discoveryWalkRef = useRef(false);
   const collectiblesTransferCopies = useScarceTransferCopies({
     items: collectiblesTransferItems,
     ownerAccountId: viewerAccountId,
@@ -459,7 +526,14 @@ export function CollectiblesPagePanel({
       !current.failed &&
       current.items.length > 0;
     // Client-side filter is enough once this owner's vault is fully in memory.
-    if (sameKeyReady && (!discoveryFetchActive || !current.hasMore)) {
+    // A search/filter walk must not become the unfiltered vault after Clear.
+    const leavingDiscoveryWalk =
+      !discoveryFetchActive && discoveryWalkRef.current;
+    if (
+      sameKeyReady &&
+      !leavingDiscoveryWalk &&
+      (!discoveryFetchActive || !current.hasMore)
+    ) {
       return;
     }
     if (current.items.length === 0 && !current.failed) {
@@ -472,15 +546,17 @@ export function CollectiblesPagePanel({
       }
     }
 
-    let cancelled = false;
+    const loadId = ++vaultLoadIdRef.current;
     setLiveListError(null);
     const applyPage = (
-      items: OwnedScarceItem[],
+      rawItems: OwnedScarceItem[],
       nextFromEnd: number,
       hasMore: boolean,
       faces?: Map<string, CollectionCreatorFace>
     ) => {
-      if (cancelled) return;
+      if (!isCurrentLoadingRequest(vaultLoadIdRef.current, loadId)) return;
+      const items = filterHiddenOwnedTokens(ownerAccountId, rawItems);
+      const hidden = hiddenOwnedTokenIds(ownerAccountId);
       setLiveListError(null);
       if (faces && faces.size > 0) {
         setCreatorFaces((prev) => {
@@ -489,41 +565,52 @@ export function CollectiblesPagePanel({
           return next;
         });
       }
-      rememberCollectiblesHeldKinds(ownerAccountId, items);
-      putOwnedVaultPage(
-        ownerAccountId,
-        {
-          items,
-          nextFromEnd,
-          hasMore,
-        },
-        faces && faces.size > 0 ? Object.fromEntries(faces) : undefined
-      );
+      rememberCollectiblesHeldKinds(ownerAccountId, items, !hasMore);
+      if (!discoveryFetchActive) {
+        putOwnedVaultPage(
+          ownerAccountId,
+          {
+            items,
+            nextFromEnd,
+            hasMore,
+          },
+          faces && faces.size > 0 ? Object.fromEntries(faces) : undefined
+        );
+      }
       setHoldings((prev) => {
+        const visiblePrev = withoutHiddenHoldings(ownerAccountId, prev);
         const keepTail =
           !discoveryFetchActive &&
-          prev.loadKey?.startsWith(`${ownerAccountId}:`) &&
-          prev.items.length > items.length;
+          !discoveryWalkRef.current &&
+          visiblePrev.loadKey?.startsWith(`${ownerAccountId}:`) &&
+          visiblePrev.items.length > items.length;
         const next = keepTail
           ? {
               items: mergeCatalogHead(
-                prev.items,
+                visiblePrev.items,
                 items.map(toPortfolioHoldingPeek),
-                (item) => item.tokenId
+                (item) => item.tokenId,
+                hidden
               ),
               owned: mergeCatalogHead(
-                prev.owned,
+                visiblePrev.owned,
                 items,
-                (item) => item.tokenId
+                (item) => item.tokenId,
+                hidden
               ),
-              nextFromEnd: prev.nextFromEnd,
-              hasMore: prev.hasMore,
+              nextFromEnd: visiblePrev.nextFromEnd,
+              hasMore: visiblePrev.hasMore,
               loadKey,
               failed: false,
             }
           : holdingsStateFromItems(items, nextFromEnd, hasMore, loadKey);
         collectiblesVaultDirty.delete(collectiblesPlaceKey(ownerAccountId));
-        writeCollectiblesPlace(ownerAccountId, next);
+        if (!discoveryFetchActive) {
+          discoveryWalkRef.current = false;
+          writeCollectiblesPlace(ownerAccountId, next);
+        } else {
+          discoveryWalkRef.current = true;
+        }
         return next;
       });
     };
@@ -548,7 +635,7 @@ export function CollectiblesPagePanel({
     void (async () => {
       if (seedPromise && retryKey === 0) {
         const data = await seedPromise;
-        if (cancelled) return;
+        if (!isCurrentLoadingRequest(vaultLoadIdRef.current, loadId)) return;
         if (
           data.holdings &&
           data.holdings.items.length > 0 &&
@@ -560,7 +647,7 @@ export function CollectiblesPagePanel({
             seedFaces.size > 0
               ? seedFaces
               : await facesForItems(data.holdings.items);
-          if (cancelled) return;
+          if (!isCurrentLoadingRequest(vaultLoadIdRef.current, loadId)) return;
           applyPage(
             data.holdings.items,
             data.holdings.nextFromEnd,
@@ -577,13 +664,15 @@ export function CollectiblesPagePanel({
               maxTokens: VAULT_OWNED_MAX_TOKENS,
               bypassCache: true,
             })
-          : await fetchOwnedScarcesPage(ownerAccountId);
-        if (cancelled) return;
+          : await fetchOwnedScarcesPage(ownerAccountId, {
+              maxTokens: VAULT_OWNED_MAX_TOKENS,
+            });
+        if (!isCurrentLoadingRequest(vaultLoadIdRef.current, loadId)) return;
         const faces = await facesForItems(page.items);
-        if (cancelled) return;
+        if (!isCurrentLoadingRequest(vaultLoadIdRef.current, loadId)) return;
         applyPage(page.items, page.nextFromEnd, page.hasMore, faces);
       } catch {
-        if (cancelled) return;
+        if (!isCurrentLoadingRequest(vaultLoadIdRef.current, loadId)) return;
         const prev = holdingsRef.current;
         if (
           prev.items.length > 0 &&
@@ -594,7 +683,9 @@ export function CollectiblesPagePanel({
               ? emptyCopy.youreOffline
               : discoveryFetchActive && settledSearch.trim()
                 ? emptyCopy.couldntSearch
-                : 'Couldn’t refresh collectibles.'
+                : isSelf
+                  ? 'Couldn’t refresh your collectibles.'
+                  : 'Couldn’t refresh collectibles.'
           );
           return;
         }
@@ -608,7 +699,7 @@ export function CollectiblesPagePanel({
     })();
 
     return () => {
-      cancelled = true;
+      vaultLoadIdRef.current += 1;
     };
   }, [
     discoveryFetchActive,
@@ -617,6 +708,7 @@ export function CollectiblesPagePanel({
     seedPromise,
     retryKey,
     settledSearch,
+    isSelf,
   ]);
 
   useEffect(() => {
@@ -650,19 +742,25 @@ export function CollectiblesPagePanel({
 
   const loadMore = useCallback(() => {
     if (!ownerAccountId || !holdings.hasMore || loadingMore) return;
+    const loadId = vaultLoadIdRef.current;
     setLoadingMore(true);
     setLiveListError(null);
     void fetchOwnedScarcesPage(ownerAccountId, {
       fromEnd: holdings.nextFromEnd,
+      maxTokens: VAULT_OWNED_MAX_TOKENS,
     })
       .then((page) => {
+        if (!isCurrentLoadingRequest(vaultLoadIdRef.current, loadId)) return;
         setLiveListError(null);
         setHoldings((prev) => {
           const seen = new Set(prev.items.map((item) => item.tokenId));
           const ownedSeen = new Set(prev.owned.map((item) => item.tokenId));
           const nextItems = [...prev.items];
           const nextOwned = [...prev.owned];
-          for (const row of page.items) {
+          for (const row of filterHiddenOwnedTokens(
+            ownerAccountId,
+            page.items
+          )) {
             const peek = toPortfolioHoldingPeek(row);
             if (!seen.has(peek.tokenId)) {
               seen.add(peek.tokenId);
@@ -681,10 +779,16 @@ export function CollectiblesPagePanel({
             hasMore: page.hasMore,
           };
           writeCollectiblesPlace(ownerAccountId, next);
+          rememberCollectiblesHeldKinds(
+            ownerAccountId,
+            next.owned,
+            !page.hasMore
+          );
           return next;
         });
       })
       .catch(() => {
+        if (!isCurrentLoadingRequest(vaultLoadIdRef.current, loadId)) return;
         setLiveListError('Couldn’t load more.');
       })
       .finally(() => setLoadingMore(false));
@@ -729,6 +833,7 @@ export function CollectiblesPagePanel({
       : null;
   const showVaultSkeleton =
     loadingPresentation === 'skeleton' ||
+    (!pageAccountId && walletLoading) ||
     (!pageAccountId && !selfOfflineReady && !viewerAccountId);
   const showRefreshOverlay = errorPresentation === 'overlay';
   const showStateError = errorPresentation === 'state';
@@ -846,17 +951,25 @@ export function CollectiblesPagePanel({
     [vaultItems, mediumFilter]
   );
   const vaultCreators = useMemo(() => {
-    return vaultInventoryCreators(inventorySource).map((entry) => ({
-      id: entry.id,
+    const chipFor = (id: string) => ({
+      id,
       label:
-        entry.id === COLLECTIBLES_CREATOR_OTHER
+        id === COLLECTIBLES_CREATOR_OTHER
           ? 'Other'
-          : collectionCreatorNameLine(
-              entry.id,
-              creatorFaces.get(entry.id)?.displayName
-            ),
-    }));
-  }, [inventorySource, creatorFaces]);
+          : collectionCreatorNameLine(id, creatorFaces.get(id)?.displayName),
+    });
+    const chips = vaultInventoryCreators(inventorySource).map((entry) =>
+      chipFor(entry.id)
+    );
+    const selected = creatorFilter?.trim();
+    if (selected && !chips.some((entry) => entry.id === selected)) {
+      const held = vaultInventoryCreators(vaultItems).find(
+        (entry) => entry.id === selected
+      );
+      chips.push(chipFor(held?.id ?? selected));
+    }
+    return chips;
+  }, [inventorySource, vaultItems, creatorFilter, creatorFaces]);
   const vaultSeries = useMemo(() => {
     return vaultInventorySeries(inventorySource).map((entry) => ({
       id: entry.id,
@@ -865,21 +978,6 @@ export function CollectiblesPagePanel({
   }, [inventorySource]);
   const showCreatorHeadings =
     displayGroups.length > 1 || Boolean(creatorFilter);
-  const jumpCreators = useMemo(
-    () =>
-      displayGroups.length >= COLLECTIBLES_LIBRARY_JUMP_MIN
-        ? displayGroups.map((group) => ({
-            id: group.creatorKey,
-            label: group.creatorId
-              ? collectionCreatorNameLine(
-                  group.creatorId,
-                  creatorFaces.get(group.creatorId)?.displayName
-                )
-              : 'Other',
-          }))
-        : [],
-    [displayGroups, creatorFaces]
-  );
   const ownedByToken = useMemo(() => {
     const map = new Map<string, OwnedScarceItem>();
     for (const row of holdings.owned) {
@@ -888,11 +986,22 @@ export function CollectiblesPagePanel({
     return map;
   }, [holdings.owned]);
 
-  const refreshOwned = useCallback(() => {
-    if (!viewerAccountId) return;
-    invalidateOwnedVaultCache(viewerAccountId);
-    forgetCollectiblesPlace(viewerAccountId);
-  }, [viewerAccountId]);
+  const refreshOwned = useCallback(
+    (gone?: {
+      tokenIds: readonly string[];
+      collectionIds?: readonly string[];
+    }) => {
+      if (!viewerAccountId) return;
+      if (gone?.tokenIds.length) {
+        setHoldings((prev) => dropHoldingsTokens(prev, gone.tokenIds));
+      }
+      refreshOwnedHoldings(viewerAccountId, {
+        goneTokenIds: gone?.tokenIds,
+        collectionIds: gone?.collectionIds,
+      });
+    },
+    [viewerAccountId]
+  );
 
   const clientDiscoveryFilterActive =
     trimmedSearch.length > 0 ||
@@ -910,6 +1019,7 @@ export function CollectiblesPagePanel({
   /** OS vault entry with no wallet — portfolio routes always have pageAccountId. */
   const showConnectPrompt =
     !pageAccountId &&
+    !walletLoading &&
     selfOfflineReady &&
     (!isConnected || !viewerAccountId) &&
     !usingOfflineLibrary;
@@ -919,10 +1029,25 @@ export function CollectiblesPagePanel({
     status === 'ready' &&
     Boolean(ownerAccountId) &&
     holdings.items.length === 0;
+  const knownEmptyVault = collectiblesVaultKnownEmpty({
+    items: vaultItems,
+    seedHeldKinds,
+    accountId: ownerAccountId,
+    discoveryActive: urlDiscoveryActive,
+  });
+  const rememberedHeldKinds = resolveCollectiblesHeldKinds({
+    items: vaultItems,
+    selected: mediumFilter,
+    accountId: ownerAccountId,
+    seedHeldKinds,
+  });
+  const inventoryKnownHeld =
+    hasVaultItems || rememberedHeldKinds.some((id) => id !== 'all');
   const showDiscoveryChrome =
     !showConnectPrompt &&
     !emptyVault &&
-    (hasVaultItems || Boolean(pageAccountId) || urlDiscoveryActive);
+    !knownEmptyVault &&
+    (inventoryKnownHeld || urlDiscoveryActive);
   const searching = trimmedSearch.length > 0;
   // Settled miss, or soft-hold while draft still misses after a published `q`.
   const emptySearch =
@@ -972,6 +1097,7 @@ export function CollectiblesPagePanel({
     holdings.hasMore &&
     !emptyFilter &&
     !emptySearch &&
+    !liveListError &&
     vaultItems.length > 0 &&
     (status === 'ready' || usingOfflineLibrary);
 
@@ -980,17 +1106,15 @@ export function CollectiblesPagePanel({
     (status === 'ready' || usingOfflineLibrary) &&
     (filtered.length > 0 || !clientDiscoveryFilterActive || filterAwaitingLoad);
 
-  const loadMoreLabel = loadingMore
-    ? 'Loading…'
-    : filterAwaitingLoad && filtered.length === 0
-      ? emptyCopy.lookingForMatches
-      : 'Show more';
+  const loadMoreFailed = liveListError === 'Couldn’t load more.';
+  const showAppendPending = loadingPresentation === 'append-pending';
 
   useInfiniteScrollSentinel({
     scrollRootRef,
     sentinelRef: loadMoreSentinelRef,
-    enabled: showLoadMore && !clientDiscoveryFilterActive,
+    enabled: showLoadMore && !loadingMore && !loadMoreFailed,
     onIntersect: loadMore,
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   const portfolioBackHref =
@@ -1009,6 +1133,7 @@ export function CollectiblesPagePanel({
        * One-pane frost owner — zero-height sticky band; its ::before sheets
        * the header zone + one strip slot below the rail, so a docking account
        * glides into frost that is already there (no seam, no grow-snap).
+       * The sheet stays frosted; scroll elevation must not gate it.
        * The library sets --collectibles-strip-slot on the page root.
        */}
       <div className="collectibles-chrome-glass" aria-hidden />
@@ -1019,7 +1144,20 @@ export function CollectiblesPagePanel({
           aria-label="Collectibles"
         >
           <p className="sr-only">Loading collectibles…</p>
-          <CollectiblesLibrarySkeleton />
+          <CollectiblesLibrarySkeleton
+            reserveMenu={isSelf}
+            showJump={collectiblesVaultShowJump({
+              items:
+                vaultItems.length > 0
+                  ? vaultItems
+                  : ownerAccountId
+                    ? (peekOwnedVaultPage(ownerAccountId)?.items ?? [])
+                    : [],
+              seedCreatorCount,
+              accountId: ownerAccountId,
+              minCreators: COLLECTIBLES_LIBRARY_JUMP_MIN,
+            })}
+          />
         </section>
       ) : showLibrary &&
         filtered.length > 0 &&
@@ -1041,7 +1179,7 @@ export function CollectiblesPagePanel({
           ) : null}
           {showOfflineOnly ? (
             <CatalogStatusLine>
-              Downloaded music — available offline.
+              Downloaded music, ready offline.
             </CatalogStatusLine>
           ) : null}
           <CollectiblesVaultLibrary
@@ -1051,6 +1189,7 @@ export function CollectiblesPagePanel({
             selectedCreator={creatorFilter}
             creatorFaces={creatorFaces}
             refreshing={loadingPresentation === 'preserve'}
+            countsReady={!holdings.hasMore}
             onSelectCreator={(creatorKey) =>
               replaceDiscoveryParams({
                 creator: creatorFilter === creatorKey ? null : creatorKey,
@@ -1058,9 +1197,10 @@ export function CollectiblesPagePanel({
             }
             renderOwnerMenu={
               isSelf
-                ? (owned) => (
+                ? (owned, openEditions) => (
                     <CollectiblesHoldingRowMenu
                       item={owned}
+                      onOpenEditions={openEditions}
                       onList={() => {
                         setSellItem(owned);
                         setSellOpen(true);
@@ -1069,7 +1209,16 @@ export function CollectiblesPagePanel({
                         setTransferItem(owned);
                         setTransferOpen(true);
                       }}
-                      onDelisted={refreshOwned}
+                      onDelisted={() => refreshOwned()}
+                      onBurned={() =>
+                        refreshOwned({
+                          tokenIds: [owned.tokenId],
+                          collectionIds: collectionIdsForOwnedTokens(
+                            holdings.owned,
+                            [owned.tokenId]
+                          ),
+                        })
+                      }
                     />
                   )
                 : undefined
@@ -1094,7 +1243,7 @@ export function CollectiblesPagePanel({
           />
         </>
       ) : (
-        <OsPageBodyAppear>
+        <>
           {showConnectPrompt ? (
             <div className="market-page-empty">
               <p className="market-page-empty-copy">
@@ -1118,35 +1267,39 @@ export function CollectiblesPagePanel({
             />
           ) : null}
 
+          {ownerAccountId &&
+          !usingOfflineLibrary &&
+          liveListError &&
+          hasPaintedRows ? (
+            <OsChromeListAlert
+              message={vaultRefreshErrorMessage}
+              retryLabel="Try again"
+              onRetry={() => {
+                if (loadMoreFailed) {
+                  loadMore();
+                  return;
+                }
+                setRetryKey((n) => n + 1);
+              }}
+            />
+          ) : null}
+
           {showOfflineOnly ? (
             <CatalogStatusLine>
-              Downloaded music — available offline.
+              Downloaded music, ready offline.
             </CatalogStatusLine>
           ) : null}
 
           {emptyVault ? (
             <div className="market-page-empty">
               <p className="market-page-empty-copy">
-                {isSelf
-                  ? 'Nothing in your vault yet. Collect a scarce on Market, or release your own drop.'
-                  : 'Nothing held yet.'}
+                {isSelf ? emptyCopy.nothingHereYet : 'Nothing held yet.'}
               </p>
-              {isSelf ? (
-                <div className="collectibles-empty-actions">
-                  <OsEmptyAction href={APP_MARKET_PATH}>
-                    Browse Market
-                  </OsEmptyAction>
-                  <OsEmptyAction href={APP_DROP_CREATE_PATH}>
-                    Create a drop
-                  </OsEmptyAction>
-                </div>
-              ) : (
-                <div className="collectibles-empty-actions">
-                  <OsEmptyAction href={APP_MARKET_PATH}>
-                    Browse Market
-                  </OsEmptyAction>
-                </div>
-              )}
+              <div className="collectibles-empty-actions">
+                <OsEmptyAction href={APP_MARKET_PATH}>
+                  Browse Market
+                </OsEmptyAction>
+              </div>
             </div>
           ) : null}
 
@@ -1167,7 +1320,7 @@ export function CollectiblesPagePanel({
                 {facetOrFormatActive
                   ? emptyCopy.noMatchesForFilters
                   : isSelf
-                    ? `No ${emptyFilterLabel.toLowerCase()} in your vault.`
+                    ? `No ${emptyFilterLabel.toLowerCase()} here.`
                     : `No ${emptyFilterLabel.toLowerCase()} held.`}
               </p>
               <div className="collectibles-empty-actions">
@@ -1179,20 +1332,20 @@ export function CollectiblesPagePanel({
           {filterAwaitingLoad ? (
             <CatalogStatusLine>{emptyCopy.lookingForMatches}</CatalogStatusLine>
           ) : null}
-        </OsPageBodyAppear>
+        </>
       )}
 
-      {showLoadMore ? (
-        <>
-          <OsLoadMore
-            onClick={loadMore}
-            pending={loadingMore}
-            disabled={loadingMore}
-          >
-            {loadMoreLabel}
-          </OsLoadMore>
-          <div ref={loadMoreSentinelRef} aria-hidden />
-        </>
+      {showAppendPending ? (
+        <div className="list-append-pending">
+          <PulsingDots size="sm" label="Loading more" />
+        </div>
+      ) : null}
+      {showLoadMore && !loadMoreFailed ? (
+        <div
+          ref={loadMoreSentinelRef}
+          className="standing-panel-sentinel"
+          aria-hidden
+        />
       ) : null}
     </div>
   );
@@ -1201,6 +1354,7 @@ export function CollectiblesPagePanel({
     <>
       <OsAppScreen
         title="Collectibles"
+        className="collectibles-screen"
         compactChrome
         scrollTuck="search"
         scrollTuckPinned={scrollTuckPinned}
@@ -1211,7 +1365,14 @@ export function CollectiblesPagePanel({
         glassChrome
         feedSession={columnSession}
         scrollRootRef={scrollRootRef}
-        actions={<CollectiblesHeaderActions pageAccountId={ownerAccountId} />}
+        actions={
+          <CollectiblesHeaderActions
+            pageAccountId={ownerAccountId}
+            showMarketLink={
+              !showConnectPrompt && !emptyVault && !knownEmptyVault
+            }
+          />
+        }
         heading={
           showDiscoveryChrome ? (
             <CollectiblesSearchHeading
@@ -1229,18 +1390,12 @@ export function CollectiblesPagePanel({
               medium={mediumFilter}
               audioFormat={audioFormatFilter}
               selectedFacets={selectedFacets}
-              heldKinds={resolveCollectiblesHeldKinds({
-                items: vaultItems,
-                selected: mediumFilter,
-                accountId: ownerAccountId,
-                seedHeldKinds,
-              })}
+              heldKinds={rememberedHeldKinds}
               vaultCreators={vaultCreators}
               vaultSeries={vaultSeries}
               selectedCreator={creatorFilter}
               selectedSeries={seriesFilter}
               sort={librarySort}
-              jumpCreators={jumpCreators}
               onSortChange={(sort) => replacePageQuery({ ...pageQuery, sort })}
               onMediumChange={setMediumFilter}
               onAudioFormatChange={(format) =>
@@ -1266,12 +1421,16 @@ export function CollectiblesPagePanel({
             zIndex={sheetZIndexOverCopyList(editionListOpen)}
             onOpenChange={(open) => {
               setSellOpen(open);
-              if (!open) setSellItem(null);
+              if (!open) {
+                setSellItem(null);
+                restoreCollectiblesManageFocus();
+              }
             }}
             onListed={() => {
               setSellOpen(false);
               setSellItem(null);
               refreshOwned();
+              restoreCollectiblesManageFocus();
             }}
           />
           <ScarceTransferSheet
@@ -1282,7 +1441,20 @@ export function CollectiblesPagePanel({
             zIndex={sheetZIndexOverCopyList(editionListOpen)}
             onOpenChange={(open) => {
               setTransferOpen(open);
-              if (!open) setTransferItem(null);
+              if (!open) {
+                setTransferItem(null);
+                restoreCollectiblesManageFocus();
+              }
+            }}
+            onConfirmed={(detail) => {
+              const tokenIds = sentTransferTokenIds(detail);
+              refreshOwned({
+                tokenIds,
+                collectionIds: collectionIdsForOwnedTokens(
+                  holdings.owned,
+                  tokenIds
+                ),
+              });
             }}
             onTransferred={() => {
               refreshOwned();

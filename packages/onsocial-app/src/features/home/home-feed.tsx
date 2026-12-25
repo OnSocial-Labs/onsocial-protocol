@@ -124,7 +124,10 @@ import {
 } from '@/features/home/post-thread-layer';
 import { usePersonalComposer } from '@/features/home/use-personal-composer';
 import { subscribePersonalPostConfirmed } from '@/features/scarces/drop-compose-host';
-import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import { useListScrollRestore } from '@/hooks/use-list-scroll-restore';
 import { sortPostsByHot } from '@/lib/amplify-heat';
 import { seedScarceEmbedsFromSsr } from '@/features/scarces/scarce-embed-ledger';
@@ -264,7 +267,11 @@ export function HomePagePanel({
   // Memory only — a storage read here would render the list where SSR
   // rendered the shell, a hydration mismatch. Storage joins post-hydration.
   const restoredSessionRef = useRef(
-    peekHomeFeedSession(undefined, { hydrateStorage: false })
+    peekHomeFeedSession(undefined, {
+      hydrateStorage: false,
+      viewerAccountId: accountId,
+      clearOnMismatch: false,
+    })
   );
   const restoredSession = restoredSessionRef.current;
   const sessionRestoreReloadNonceRef = useRef(0);
@@ -512,6 +519,14 @@ export function HomePagePanel({
   connectedViewerRef.current = accountId;
 
   const persistFeedSession = useCallback((options?: { storage?: boolean }) => {
+    const painted = paintedViewerAccountIdRef.current;
+    const connected = connectedViewerRef.current;
+    if (
+      (painted ?? null) !== (connected ?? null) &&
+      !(painted && connected && accountIdsEqual(painted, connected))
+    ) {
+      return;
+    }
     const node = scrollRootRef.current;
     const memory = scrollMemoryRef.current;
     const live = node?.scrollTop ?? 0;
@@ -535,7 +550,7 @@ export function HomePagePanel({
       scrollAnchorTop: scrollAnchor?.top,
       standEpoch: getViewerStandEpoch(),
       amplifyEpoch: getViewerAmplifyEpoch(),
-      viewerAccountId: connectedViewerRef.current,
+      viewerAccountId: paintedViewerAccountIdRef.current,
       blockHeights: feedWindowCacheRef.current?.toJSON(),
       quoted: sidePaintSavedRef.current ? quotedSeedRef.current : undefined,
       tallies: sidePaintSavedRef.current ? pollSeedRef.current : undefined,
@@ -623,6 +638,14 @@ export function HomePagePanel({
   // After the storage read above. Memory only, so a cold seed cannot
   // overwrite a saved tab list. Leaving remounts from this copy.
   useLayoutEffect(() => {
+    const painted = paintedViewerAccountIdRef.current;
+    const connected = connectedViewerRef.current;
+    if (
+      (painted ?? null) !== (connected ?? null) &&
+      !(painted && connected && accountIdsEqual(painted, connected))
+    ) {
+      return;
+    }
     persistFeedSession({ storage: false });
   });
 
@@ -759,7 +782,6 @@ export function HomePagePanel({
     if (prev != null && accountId != null && accountIdsEqual(prev, accountId)) {
       return;
     }
-    if (prev == null) return;
 
     restoredSessionRef.current = null;
     feedSessionKeyRef.current = null;
@@ -964,8 +986,7 @@ export function HomePagePanel({
         : null;
       setStandingNetworkIds(standingSourcesRef.current);
       feedSessionKeyRef.current = sessionKey;
-      paintedViewerAccountIdRef.current =
-        restored.viewerAccountId ?? accountId;
+      paintedViewerAccountIdRef.current = restored.viewerAccountId ?? accountId;
       setSsrBootstrapDone(true);
       ssrBootstrapDoneRef.current = true;
       releaseColdLoad(postsRef.current);
@@ -1433,9 +1454,7 @@ export function HomePagePanel({
     enabled:
       showLoadMoreSentinel && !isLoading && !isLoadingMore && !isRefreshing,
     onIntersect: loadMore,
-    // ~1–1.5 viewports of lead: page two starts before the footer dots
-    // reach the fold on cold visits.
-    rootMargin: '1400px 0px',
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   useEffect(() => {

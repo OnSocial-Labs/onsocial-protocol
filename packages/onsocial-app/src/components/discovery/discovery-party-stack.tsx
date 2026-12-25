@@ -13,7 +13,7 @@ import { fallbackLabel } from '@/lib/profile-display';
 /**
  * Creator party chrome for Market / Drops catalog rows —
  * avatar beside the name, @handle under it.
- * Quiet lead (“Album by” / “Listed by”) sits above the face, in line with the title.
+ * Quiet lead (“Album by” / “Listed by”) sits above the face, under the title.
  * Use `link={false}` when nested inside a row that is already a link.
  *
  * `avatarUrl === undefined` → cool grey shell until profiles resolve (same as

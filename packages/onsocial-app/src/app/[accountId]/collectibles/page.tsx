@@ -1,9 +1,7 @@
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { CollectiblesPagePanel } from '@/features/collectibles/collectibles-page-panel';
-import {
-  COLLECTIBLES_HELD_KINDS_HEADER,
-  parseCollectiblesHeldKindsCookie,
-} from '@/lib/collectibles-held-kinds';
+import { COLLECTIBLES_HELD_KINDS_HEADER } from '@/lib/collectibles-held-kinds';
 import {
   COLLECTIBLES_SEARCH_PARAM,
   COLLECTIBLES_SERIES_PARAM,
@@ -14,8 +12,8 @@ import {
   MARKET_SORT_PARAM,
 } from '@/lib/app-routes';
 import {
-  loadCollectiblesPageData,
   parseCollectiblesPageQuery,
+  resolveCollectiblesVaultHeldChrome,
 } from '@/lib/load-collectibles-page';
 import { resolveAccountId } from '@/lib/resolve-account';
 
@@ -33,6 +31,13 @@ type PanelRouteProps = {
     [MARKET_SORT_PARAM]?: string | string[];
   }>;
 };
+
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: 'Collectibles • OnSocial',
+    description: 'Collectibles vault — read, play, and open what you hold.',
+  };
+}
 
 function firstParam(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value)?.trim() ?? '';
@@ -53,13 +58,12 @@ export default async function PortfolioCollectiblesPage({
     series: firstParam(resolved[COLLECTIBLES_SERIES_PARAM]),
     sort: firstParam(resolved[MARKET_SORT_PARAM]),
   });
-  // Do not await holdings here — that remounts the shell via loading.tsx
-  // on every kind / search replace. The panel consumes the promise.
-  const seedPromise = loadCollectiblesPageData(accountId);
-  const heldKinds = parseCollectiblesHeldKindsCookie(
-    (await headers()).get(COLLECTIBLES_HELD_KINDS_HEADER),
-    accountId
-  );
+  // Kind / search replace must not remount via loading.tsx. Once this vault
+  // is remembered, skip the holdings await. First visit uses the seed the
+  // page already starts so loading chrome matches holdings.
+  const heldCookie = (await headers()).get(COLLECTIBLES_HELD_KINDS_HEADER);
+  const { heldKinds, creatorCount, seedPromise } =
+    await resolveCollectiblesVaultHeldChrome(accountId, heldCookie);
 
   return (
     <CollectiblesPagePanel
@@ -68,6 +72,7 @@ export default async function PortfolioCollectiblesPage({
       seedQuery={query}
       seedPromise={seedPromise}
       seedHeldKinds={heldKinds}
+      seedCreatorCount={creatorCount}
     />
   );
 }

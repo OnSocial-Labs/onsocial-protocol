@@ -23,9 +23,8 @@ import {
   marketListingRowKey,
   type MarketListingItem,
 } from '@/features/market/market-listings';
-import { invalidateOwnedVaultCache } from '@/features/market/owned-vault-cache';
+import { refreshOwnedHoldings } from '@/lib/owned-holdings-refresh';
 import {
-  forgetCollectiblesPlace,
   forgetMarketListing,
   marketListingMatches,
   registerDropForget,
@@ -434,11 +433,18 @@ export function PageDrawerStoreList({
     [pageAccountId]
   );
 
-  const handlePurchased = useCallback(() => {
-    setBuyListing(null);
-    if (viewerAccountId) invalidateOwnedVaultCache(viewerAccountId);
-    setRetryKey((value) => value + 1);
-  }, [viewerAccountId]);
+  const handlePurchased = useCallback(
+    (detail?: { tokenId?: string }) => {
+      setBuyListing(null);
+      if (viewerAccountId) {
+        refreshOwnedHoldings(viewerAccountId, {
+          arrivedTokenIds: detail?.tokenId ? [detail.tokenId] : undefined,
+        });
+      }
+      setRetryKey((value) => value + 1);
+    },
+    [viewerAccountId]
+  );
 
   const handleBid = useCallback(() => {
     setBidListing(null);
@@ -475,7 +481,7 @@ export function PageDrawerStoreList({
           tokenId: item.tokenId,
           listingId: item.listingId,
         });
-        forgetCollectiblesPlace(accountId);
+        refreshOwnedHoldings(accountId);
         setListingsState((current) => ({
           ...current,
           items: current.items.filter(
@@ -483,7 +489,7 @@ export function PageDrawerStoreList({
           ),
         }));
         invalidateLiveListingsCache(item.creatorId);
-        invalidateOwnedVaultCache(item.creatorId);
+        refreshOwnedHoldings(item.creatorId);
         const coords = sourcePostCoords(item.sourcePostPath);
         if (coords && item.kind === 'lazy') {
           setScarceEmbedOverride(postScarceKey(coords.author, coords.postId), {

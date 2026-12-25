@@ -50,7 +50,7 @@ async function openEditor(page: Page): Promise<void> {
   await dismissNextDevOverlay(page);
   await page.getByRole('button', { name: /^You, @/ }).click();
   await page
-    .getByRole('button', { name: /Account[\s\S]*Profile, alerts, log out/ })
+    .getByRole('button', { name: /Account[\s\S]*Profile, log out/ })
     .click();
   const accountMenu = page.getByRole('dialog', { name: 'Account' });
   await expect(accountMenu).toBeVisible({ timeout: 15_000 });

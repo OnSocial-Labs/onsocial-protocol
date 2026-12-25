@@ -153,6 +153,7 @@ export type {
   ScarcesCollectionCurrentRow,
   ScarcesEventRow,
   ScarcesOwnedTokenRow,
+  ScarcesTokenCurrentRow,
 } from './scarces.js';
 export { SCARCES_OPERATIONS } from './scarces.js';
 export {

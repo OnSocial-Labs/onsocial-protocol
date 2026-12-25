@@ -20,6 +20,10 @@ import { ownedScarceCanTransfer } from '@/features/scarces/scarce-transfer';
 import { useScarceTransferCopies } from '@/features/scarces/use-scarce-transfer-copies';
 import { usePostScarceEmbed } from '@/features/scarces/use-post-scarce-embed';
 import { accountIdsEqual } from '@/lib/account-match';
+import {
+  refreshOwnedHoldings,
+  sentTransferTokenIds,
+} from '@/lib/owned-holdings-refresh';
 
 /**
  * Article reader commerce. Mint, Buy, and Bid open their sheets above the
@@ -102,7 +106,10 @@ export function PortfolioWritingArticleCommerce({ post }: { post: PostRow }) {
   const sellListed = Boolean(
     isConnected && owned != null && owned.listingKind != null
   );
-  const refreshOwned = () => {
+  const refreshOwned = (goneTokenIds?: readonly string[]) => {
+    if (viewerId) {
+      refreshOwnedHoldings(viewerId, { goneTokenIds });
+    }
     retry();
     setOwnedTick((tick) => tick + 1);
   };
@@ -135,7 +142,14 @@ export function PortfolioWritingArticleCommerce({ post }: { post: PostRow }) {
         embed={embed}
         alreadyOwnsEdition={owned != null}
         onOpenChange={setBuyOpen}
-        onPurchased={refreshOwned}
+        onPurchased={(detail) => {
+          if (viewerId && detail.tokenId) {
+            refreshOwnedHoldings(viewerId, {
+              arrivedTokenIds: [detail.tokenId],
+            });
+          }
+          refreshOwned();
+        }}
         zIndex={actionZ}
       />
       <ScarceBidSheet
@@ -143,7 +157,7 @@ export function PortfolioWritingArticleCommerce({ post }: { post: PostRow }) {
         post={bidOpen ? post : null}
         embed={embed}
         onOpenChange={setBidOpen}
-        onBid={refreshOwned}
+        onBid={() => refreshOwned()}
         zIndex={actionZ}
       />
       <ScarceSellSheet
@@ -151,7 +165,7 @@ export function PortfolioWritingArticleCommerce({ post }: { post: PostRow }) {
         item={owned}
         sellerAccountId={viewerId}
         onOpenChange={setSellOpen}
-        onListed={refreshOwned}
+        onListed={() => refreshOwned()}
         zIndex={actionZ}
       />
       <ScarceTransferSheet
@@ -160,7 +174,10 @@ export function PortfolioWritingArticleCommerce({ post }: { post: PostRow }) {
         copies={articleTransferCopies(owned)}
         ownerAccountId={viewerId}
         onOpenChange={setTransferOpen}
-        onTransferred={refreshOwned}
+        onConfirmed={(detail) => {
+          refreshOwned(sentTransferTokenIds(detail));
+        }}
+        onTransferred={() => refreshOwned()}
         zIndex={actionZ}
       />
     </div>

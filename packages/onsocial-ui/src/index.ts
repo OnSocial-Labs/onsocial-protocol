@@ -57,6 +57,7 @@ export {
 export {
   SheetHandoffProvider,
   resolveHandoffPresentation,
+  stashHandoffRestoreTarget,
   useSheetHandoff,
 } from './sheet-handoff.js';
 export {

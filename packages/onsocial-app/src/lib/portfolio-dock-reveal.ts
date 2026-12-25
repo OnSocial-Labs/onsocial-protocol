@@ -3,6 +3,10 @@ export function portfolioDockCssTuckActive(doc: Document): boolean {
   if (doc.querySelector('.os-launcher-root')) {
     return true;
   }
+  // near-connect mounts a display:none popup for every background wallet call.
+  if (doc.querySelector(".hot-connector-popup:not([style*='display: none'])")) {
+    return true;
+  }
   if (doc.querySelector('.glass-sheet-root:not([data-keep-dock="true"])')) {
     return true;
   }

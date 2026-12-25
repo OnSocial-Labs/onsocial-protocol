@@ -366,6 +366,7 @@ export type {
   ScarcesCollectionCurrentRow,
   ScarcesEventRow,
   ScarcesOwnedTokenRow,
+  ScarcesTokenCurrentRow,
 } from './query/index.js';
 export {
   parseLegacyEndorsementSpendTargetId,

@@ -8,7 +8,24 @@ import {
   writeHomeFeedSession,
   HOME_FEED_SSR_SESSION_KEY,
 } from '@/lib/home-feed-session';
+import { emptyComposerBeat } from '@/lib/composer-thread';
+import {
+  clearComposerThreadDraft,
+  composerNewPostDraftKey,
+  readComposerThreadDraft,
+  writeComposerThreadDraft,
+} from '@/lib/composer-thread-draft';
+import {
+  bindWriteDockDraftViewer,
+  writeDockDraftKey,
+} from '@/lib/os-write-dock';
 import { getScarceCollectionSavesViewerId } from '@/lib/scarce-collection-saves-global';
+import {
+  getGlobalApiMutedIds,
+  setGlobalApiMutedIds,
+} from '@/lib/viewer-mute-global';
+import { recordViewerStanding } from '@/lib/viewer-standing-ledger';
+import { getGlobalViewerStandingLedger } from '@/lib/viewer-standing-global';
 import { resetViewerScopedClientState } from '@/lib/viewer-scoped-client-state';
 import type { Notification, PostRow } from '@onsocial/sdk';
 
@@ -80,5 +97,42 @@ describe('resetViewerScopedClientState', () => {
     expect(peekHomeFeedSession()).toBeNull();
     expect(peekActivityInboxSession()).toBeNull();
     expect(getScarceCollectionSavesViewerId()).toBe('b.near');
+  });
+
+  it('clears mute and standing leftovers and rebinds drafts to the next viewer', () => {
+    setGlobalApiMutedIds(['muted.near']);
+    recordViewerStanding(getGlobalViewerStandingLedger(), 'target.near', true);
+
+    resetViewerScopedClientState({
+      previousAccountId: 'a.near',
+      nextAccountId: 'b.near',
+    });
+
+    expect(getGlobalApiMutedIds()).toEqual([]);
+    expect(getGlobalViewerStandingLedger().size).toBe(0);
+    expect(writeDockDraftKey('post', 'new:personal')).toBe(
+      'post:new:personal:b.near'
+    );
+  });
+
+  it('takes an unscoped compose leftover with the next viewer', () => {
+    bindWriteDockDraftViewer(null);
+    writeComposerThreadDraft('post:new:personal', [
+      emptyComposerBeat({ text: 'Hi' }),
+    ]);
+    resetViewerScopedClientState({
+      previousAccountId: 'a.near',
+      nextAccountId: 'b.near',
+    });
+    expect(readComposerThreadDraft('post:new:personal')).toEqual([]);
+    expect(
+      readComposerThreadDraft(composerNewPostDraftKey()).map((row) => row.text)
+    ).toEqual(['Hi']);
+    clearComposerThreadDraft(composerNewPostDraftKey());
+    bindWriteDockDraftViewer(null);
+  });
+
+  afterEach(() => {
+    bindWriteDockDraftViewer(null);
   });
 });

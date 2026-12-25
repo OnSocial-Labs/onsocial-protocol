@@ -135,7 +135,7 @@ describe('held postcard face on collectibles surfaces', () => {
   it('opens the face from a lone held shelf postcard — no inline flip', () => {
     render(<CollectiblesHoldingRow item={postcardPeek()} viewerHolds />);
     expect(
-      screen.queryByRole('button', { name: 'Show postcard back' })
+      screen.queryByRole('button', { name: 'Show back' })
     ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open Postcard Note' }));
     const face = screen.getByTestId('postcard-face');
@@ -175,7 +175,7 @@ describe('held postcard face on collectibles surfaces', () => {
       />
     );
     expect(
-      screen.queryByRole('button', { name: 'Show postcard back' })
+      screen.queryByRole('button', { name: 'Show back' })
     ).toBeNull();
     expect(document.querySelectorAll('img.held-edition-cover')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Open #1' }));
@@ -244,7 +244,7 @@ describe('held postcard face on collectibles surfaces', () => {
       />
     );
     expect(
-      screen.queryByRole('button', { name: 'Show postcard back' })
+      screen.queryByRole('button', { name: 'Show back' })
     ).toBeNull();
     expect(screen.queryByTestId('postcard-face')).toBeNull();
     expect(screen.getAllByRole('button', { name: /Play/ })).toHaveLength(2);

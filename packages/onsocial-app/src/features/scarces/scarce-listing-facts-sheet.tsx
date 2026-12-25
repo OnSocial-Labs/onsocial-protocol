@@ -10,7 +10,7 @@ import {
 } from '@onsocial/ui';
 import { SheetFactCopy, SheetFactRow, SheetFactSection } from '@onsocial/ui';
 import { supplyUnitForMediumKind } from '@/features/scarces/drop-templates';
-import { marketMediumLabel } from '@/features/market/market-medium';
+import { scarceRowFormatLabel } from '@/lib/scarce-row-kind';
 import {
   formatRoyaltyPercent,
   MARKETPLACE_FEE_BPS,
@@ -164,7 +164,7 @@ export function ScarceListingFactsSheet({
   const sourceHref =
     facts.postHref?.trim() ||
     postHrefFromSourcePath(facts.sourcePostPath ?? undefined);
-  const medium = marketMediumLabel(facts.mediumKind);
+  const medium = scarceRowFormatLabel({ mediumKind: facts.mediumKind });
   const ask = facts.askLabel?.trim() || formatNear(facts.askNear);
   const mintAsk = formatNear(facts.mintPriceNear);
   const mintedAbs =

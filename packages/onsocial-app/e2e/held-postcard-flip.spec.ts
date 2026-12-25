@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
+import {
+  COLLECTIBLES_VAULT_OWNER,
+  seedEmptyVaultForBrowserStubs,
+} from './helpers/collectibles-vault';
 import { seedE2eWallet } from './helpers/collection-page';
 import { gotoApp } from './helpers';
 import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
@@ -77,7 +80,10 @@ function ownedRow(opts: {
   };
 }
 
-async function stubHeldPostcardVault(page: Page): Promise<void> {
+async function stubHeldPostcardVault(
+  page: Page,
+  transferMemo: string
+): Promise<void> {
   await page.route('**/api/onapi/graph/query', async (route) => {
     const raw = route.request().postData() ?? '';
     let query = '';
@@ -165,12 +171,12 @@ async function stubHeldPostcardVault(page: Page): Promise<void> {
                 blockHeight: 12,
                 blockTimestamp: 1_720_000_000_000,
                 tokenId,
-                memo: 'Wish you were here',
+                memo: transferMemo,
                 extraData: JSON.stringify({
                   old_owner_id: 'alice.testnet',
                   sender_id: 'alice.testnet',
                   token_id: tokenId,
-                  memo: 'Wish you were here',
+                  memo: transferMemo,
                 }),
               },
             ]
@@ -211,10 +217,15 @@ async function stubHeldPostcardVault(page: Page): Promise<void> {
   });
 }
 
-async function openHeldPostcardVault(page: Page): Promise<void> {
+/** Rows prefetch each postcard back on paint, so the memo is fixed before load. */
+async function openHeldPostcardVault(
+  page: Page,
+  transferMemo = 'Wish you were here'
+): Promise<void> {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
-  await stubHeldPostcardVault(page);
+  await seedEmptyVaultForBrowserStubs(page);
+  await stubHeldPostcardVault(page, transferMemo);
   await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}/collectibles`);
   await expect(page.getByText('Postcard Note').first()).toBeVisible({
     timeout: 30_000,
@@ -258,7 +269,7 @@ async function expectPostcardFaceSize(
 }
 
 async function expectFaceFlip(face: ReturnType<Page['locator']>) {
-  const flip = face.getByRole('button', { name: 'Show postcard back' });
+  const flip = face.getByRole('button', { name: 'Show back' });
   await expect(flip).toBeVisible();
   const plate = await face.evaluate((root) => {
     const stage = root.querySelector('.held-postcard-face-stage');
@@ -275,24 +286,21 @@ async function expectFaceFlip(face: ReturnType<Page['locator']>) {
   ).toBe(true);
   expect(plate.seatBg).not.toBe('rgba(0, 0, 0, 0)');
   expect(plate.seatBg).not.toBe('transparent');
-  await flip.focus();
+  await expect(flip).not.toHaveAttribute('aria-pressed');
+  await face.getByRole('button', { name: 'Back from postcard' }).focus();
+  await face.page().keyboard.press('Tab');
+  await expect(flip).toBeFocused();
   await face.page().keyboard.press('Tab');
   const nextCopy = face.getByRole('button', { name: 'Next copy' });
   if ((await nextCopy.count()) > 0) {
     await expect(nextCopy).toBeFocused();
-    await face.page().keyboard.press('Tab');
   }
-  await expect(
-    face.getByRole('button', { name: 'Back from postcard' })
-  ).toBeFocused();
   await flip.click();
   await expect(face.locator('.postcard-flip')).toHaveAttribute(
     'data-face',
     'back'
   );
-  await expect(
-    face.getByRole('button', { name: 'Show postcard front' })
-  ).toBeFocused();
+  await expect(face.getByRole('button', { name: 'Show front' })).toBeFocused();
   await expect(face.locator('.postcard-flip-note')).toHaveText(
     'Wish you were here'
   );
@@ -346,9 +354,7 @@ async function expectFaceFlip(face: ReturnType<Page['locator']>) {
   expect(paper.background).toBe('rgb(243, 238, 228)');
   expect(paper.color).toBe('rgb(42, 36, 28)');
   expect(paper.border).toBe('dashed');
-  await expect(
-    face.getByRole('button', { name: 'Show postcard front' })
-  ).toBeVisible();
+  await expect(face.getByRole('button', { name: 'Show front' })).toBeVisible();
 }
 
 test.describe('held postcard face', () => {
@@ -360,30 +366,58 @@ test.describe('held postcard face', () => {
     const shelf = page.locator('.collectibles-holding-row').filter({
       hasText: 'Postcard Note',
     });
-    await expect(
-      shelf.getByRole('button', { name: 'Show postcard back' })
-    ).toHaveCount(0);
+    await expect(shelf.getByRole('button', { name: 'Show back' })).toHaveCount(
+      0
+    );
 
     const audio = page.locator('.collectibles-holding-row').filter({
       hasText: 'Night Drive',
     });
-    await expect(
-      audio.getByRole('button', { name: 'Show postcard back' })
-    ).toHaveCount(0);
+    await expect(audio.getByRole('button', { name: 'Show back' })).toHaveCount(
+      0
+    );
 
     await shelf.getByRole('button', { name: 'Open Postcard Note' }).click();
     const face = page.locator('.held-postcard-face');
     await expect(face).toBeVisible();
     await expectPostcardFaceSize(page, face);
+    await expect(face.locator('.postcard-flip-cue')).toHaveCount(0);
+    // Playwright's role engine ignores `inert`; browsers drop it from the tree.
+    await expect
+      .poll(() =>
+        shelf
+          .getByRole('button', { name: 'Open Postcard Note' })
+          .evaluate((opener) => opener.closest('[inert]') != null)
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const dock = document.querySelector('.portfolio-summon-dock');
+          if (!(dock instanceof HTMLElement)) return null;
+          return getComputedStyle(dock).opacity;
+        })
+      )
+      .toBe('0');
     await expectFaceFlip(face);
 
     await face.getByRole('button', { name: 'Back from postcard' }).click();
     await expect(face).toHaveCount(0);
     await expect(shelf).toBeVisible();
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const dock = document.querySelector('.portfolio-summon-dock');
+          return dock instanceof HTMLElement
+            ? getComputedStyle(dock).opacity
+            : null;
+        })
+      )
+      .toBe('1');
 
     await shelf.getByRole('button', { name: 'Open Postcard Note' }).click();
     await expect(face).toBeVisible();
-    await face.getByRole('button', { name: 'Show postcard back' }).click();
+    await face.getByRole('button', { name: 'Show back' }).click();
     await expect(face.locator('.postcard-flip')).toHaveAttribute(
       'data-face',
       'back'
@@ -405,14 +439,53 @@ test.describe('held postcard face', () => {
     await shelf.getByRole('button', { name: 'Open Postcard Note' }).click();
     const face = page.locator('.held-postcard-face');
     await expect(face).toBeVisible();
-    await face.getByRole('button', { name: 'Show postcard back' }).click();
+    await face.getByRole('button', { name: 'Show back' }).click();
     await face.locator('.postcard-flip-meta a.drops-discovery-party').click();
     await expect(page).toHaveURL(/@alice\.testnet/);
+    await page.evaluate(() => {
+      const hop: { path: string; cardUp: boolean; vault: boolean }[] = [];
+      (window as Window & { __postcardReturn?: typeof hop }).__postcardReturn =
+        hop;
+      const tick = () => {
+        const card = document.querySelector('.held-postcard-face');
+        const vault = document.querySelector('.collectibles-screen');
+        hop.push({
+          path: location.pathname,
+          cardUp:
+            card instanceof HTMLElement &&
+            getComputedStyle(card).visibility !== 'hidden',
+          vault:
+            vault instanceof HTMLElement &&
+            getComputedStyle(vault).visibility !== 'hidden',
+        });
+        if (!document.querySelector('.held-postcard-face')) {
+          requestAnimationFrame(tick);
+        }
+      };
+      tick();
+    });
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(
       new RegExp(`/@${COLLECTIBLES_VAULT_OWNER}/collectibles`)
     );
     await expect(page.locator('.held-postcard-face')).toBeVisible();
+    const vaultFlash = await page.evaluate(() => {
+      const hop =
+        (
+          window as Window & {
+            __postcardReturn?: {
+              path: string;
+              cardUp: boolean;
+              vault: boolean;
+            }[];
+          }
+        ).__postcardReturn ?? [];
+      return hop.some(
+        (frame) =>
+          frame.path.includes('/collectibles') && frame.vault && !frame.cardUp
+      );
+    });
+    expect(vaultFlash).toBe(false);
     await expect(
       page.locator('.held-postcard-face .postcard-flip')
     ).toHaveAttribute('data-face', 'back');
@@ -433,7 +506,13 @@ test.describe('held postcard face', () => {
     await drop.getByRole('button', { name: 'Open', exact: true }).click();
     const face = page.locator('.held-postcard-face');
     await expect(face).toBeVisible();
-    await face.getByRole('button', { name: 'Show postcard back' }).click();
+    const dropDockWhileCard = await page.evaluate(() => {
+      const dock = document.querySelector('.portfolio-summon-dock');
+      if (!(dock instanceof HTMLElement)) return 'missing';
+      return getComputedStyle(dock).opacity;
+    });
+    expect(dropDockWhileCard).toBe('0');
+    await face.getByRole('button', { name: 'Show back' }).click();
     await page.evaluate(() => {
       const hop: { path: string; cardUp: boolean }[] = [];
       (window as Window & { __postcardHop?: typeof hop }).__postcardHop = hop;
@@ -465,11 +544,66 @@ test.describe('held postcard face', () => {
       );
     });
     expect(flashed).toBe(false);
+    await page.evaluate(() => {
+      const hop: {
+        path: string;
+        cardUp: boolean;
+        drop: boolean;
+        page: boolean;
+        vault: boolean;
+      }[] = [];
+      (window as Window & { __postcardReturn?: typeof hop }).__postcardReturn =
+        hop;
+      const visible = (node: Element | null) =>
+        node instanceof HTMLElement &&
+        getComputedStyle(node).visibility !== 'hidden';
+      const tick = () => {
+        const card = document.querySelector('.held-postcard-face');
+        const drop = document.querySelector('.drop-sheet-panel');
+        const pageHost = [
+          ...document.querySelectorAll('.collection-drop-screen'),
+        ].find((node) => !node.closest('.drop-sheet-panel'));
+        hop.push({
+          path: location.pathname,
+          cardUp: visible(card),
+          drop: visible(drop),
+          page: visible(pageHost ?? null),
+          vault: visible(document.querySelector('.collectibles-screen')),
+        });
+        if (!card) {
+          requestAnimationFrame(tick);
+        }
+      };
+      tick();
+    });
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page.locator('.held-postcard-face')).toBeVisible();
+    const dropFlash = await page.evaluate(() => {
+      const hop =
+        (
+          window as Window & {
+            __postcardReturn?: {
+              path: string;
+              cardUp: boolean;
+              drop: boolean;
+              page: boolean;
+              vault: boolean;
+            }[];
+          }
+        ).__postcardReturn ?? [];
+      return hop.some(
+        (frame) => !frame.cardUp && (frame.drop || frame.page || frame.vault)
+      );
+    });
+    expect(dropFlash).toBe(false);
+    await expect(page.locator('.collectibles-screen')).toHaveCount(1);
+    await expect(
+      page.locator('.collection-drop-screen:not(.os-app-screen--embedded)')
+    ).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('.held-postcard-face')).toHaveCount(0);
     await expect(drop).toBeVisible();
+    await expect(page.locator('.collectibles-screen')).toBeVisible();
     await expect(
       drop.getByRole('button', { name: 'Open', exact: true })
     ).toBeFocused();
@@ -483,7 +617,7 @@ test.describe('held postcard face', () => {
     const editions = page.getByRole('dialog', { name: 'Editions' });
     await expect(editions).toBeVisible();
     await expect(
-      editions.getByRole('button', { name: 'Show postcard back' })
+      editions.getByRole('button', { name: 'Show back' })
     ).toHaveCount(0);
 
     await editions.getByRole('button', { name: 'Open #1' }).click();
@@ -507,5 +641,24 @@ test.describe('held postcard face', () => {
 
     await face.getByRole('button', { name: 'Back from postcard' }).click();
     await expect(face).toHaveCount(0);
+  });
+
+  test('shop stamp on the back reads as sent without a note', async ({
+    page,
+  }) => {
+    await openHeldPostcardVault(page, 'Purchased on OnSocial Marketplace');
+    const shelf = page.locator('.collectibles-holding-row').filter({
+      hasText: 'Postcard Note',
+    });
+    await shelf.getByRole('button', { name: 'Open Postcard Note' }).click();
+    const face = page.locator('.held-postcard-face');
+    await expect(face).toBeVisible();
+    await face.getByRole('button', { name: 'Show back' }).click();
+    await expect(face.locator('.postcard-flip-note')).toHaveText(
+      'Sent without a note.'
+    );
+    await expect(
+      face.locator('.postcard-flip-meta a.drops-discovery-party')
+    ).toBeVisible();
   });
 });

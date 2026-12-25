@@ -170,6 +170,7 @@ async function main() {
           record.max_redeems ?? null,
           Boolean(record.random_assignment),
           Boolean(record.uncancellable),
+          typeof record.burnable === 'boolean' ? record.burnable : null,
           record.app_commission_bps ?? null,
           browse.title,
           browse.media,
@@ -195,13 +196,13 @@ async function main() {
             total_supply, minted_count, remaining, start_time, end_time,
             created_at, mint_mode, max_per_wallet, paused, cancelled, banned,
             transferable, renewable, max_redeems, random_assignment,
-            uncancellable, app_commission_bps, title, media, description, kind, medium_kind,
+            uncancellable, burnable, app_commission_bps, title, media, description, kind, medium_kind,
             metadata_template, metadata, extra_json, royalty_json,
             created_block_height, created_block_timestamp,
             updated_block_height, updated_block_timestamp
           ) VALUES (
             $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,
-            $17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,
+            $17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,
             0, COALESCE($11::bigint, 0::bigint), 0, COALESCE($11::bigint, 0::bigint)
           )
           ON CONFLICT (collection_id) DO UPDATE SET
@@ -225,6 +226,7 @@ async function main() {
             max_redeems = EXCLUDED.max_redeems,
             random_assignment = EXCLUDED.random_assignment,
             uncancellable = EXCLUDED.uncancellable,
+            burnable = EXCLUDED.burnable,
             app_commission_bps = EXCLUDED.app_commission_bps,
             title = EXCLUDED.title,
             media = EXCLUDED.media,

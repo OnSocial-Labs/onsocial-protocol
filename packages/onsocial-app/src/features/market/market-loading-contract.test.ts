@@ -64,7 +64,8 @@ describe('market loading contract', () => {
 
     expect(source).toContain('!walletLoading');
     expect(source).toContain('!catalogRefreshing');
-    expect(source).toContain('ownedState.loaded');
+    expect(source).toContain('ownedForViewer.loaded');
+    expect(source).toContain('accountId: viewerAccountId');
     expect(source).not.toContain('showOwnedCheckSkeleton');
   });
 
@@ -74,7 +75,9 @@ describe('market loading contract', () => {
       'utf8'
     );
 
-    expect(source).toContain('const owned = ownedState.items');
+    expect(source).toContain('const owned = ownedForViewer.items');
+    expect(source).toContain('ownedVaultMatchesViewer');
+    expect(source).not.toContain('const owned = ownedState.items');
     expect(source).not.toContain('mergeOwnedYoursItems(');
     expect(source).toContain('catalogListedOwned');
     expect(source).toContain('showOwnedLoadingSeat');

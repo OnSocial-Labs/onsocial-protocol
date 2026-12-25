@@ -27,6 +27,8 @@ import {
 } from '@/features/home/feed-window';
 import {
   adoptAppLenisScroll,
+  beginAppScrollCorrection,
+  holdAppScrollCorrection,
   readAppScrollTop,
 } from '@/lib/app-lenis-registry';
 import {
@@ -171,9 +173,45 @@ export function useFeedWindow({
 
   const rootRef = useRef<HTMLElement | null>(null);
   const rangeAnchorRef = useRef<FeedScrollAnchor | null>(null);
+  const rangeCorrectionRef = useRef(false);
+  const measureCorrectionRef = useRef(false);
+  const estimateCorrectionRef = useRef(false);
+  const rangeReleaseRef = useRef<(() => void) | null>(null);
+  const measureReleaseRef = useRef<(() => void) | null>(null);
+  const estimateReleaseRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     rootRef.current = root;
   });
+
+  const holdWindowCorrection = (
+    node: HTMLElement | null,
+    slot: { current: (() => void) | null }
+  ) => {
+    if (!node || slot.current) return;
+    slot.current = holdAppScrollCorrection(node);
+  };
+
+  const releaseWindowCorrection = (
+    node: HTMLElement | null,
+    slot: { current: (() => void) | null }
+  ) => {
+    const release = slot.current;
+    slot.current = null;
+    release?.();
+    // Overflow-anchor can still deliver its scroll event after this layout.
+    if (node) beginAppScrollCorrection(node);
+  };
+
+  useEffect(() => {
+    return () => {
+      rangeReleaseRef.current?.();
+      measureReleaseRef.current?.();
+      estimateReleaseRef.current?.();
+      rangeReleaseRef.current = null;
+      measureReleaseRef.current = null;
+      estimateReleaseRef.current = null;
+    };
+  }, []);
 
   const overscanRef = useRef(resolvedOverscan);
   useLayoutEffect(() => {
@@ -218,11 +256,13 @@ export function useFeedWindow({
         return prev;
       }
       // Spacer swap is about to replace rows. Hold the visible one.
-      if (prev && !rangeAnchorRef.current) {
+      if (prev && !rangeCorrectionRef.current) {
+        rangeCorrectionRef.current = true;
         rangeAnchorRef.current = captureVisibleFeedAnchor(
           node,
           anchorQueryRef.current
         );
+        holdWindowCorrection(node, rangeReleaseRef);
       }
       return { ...next, keys: keysRef.current };
     });
@@ -276,6 +316,8 @@ export function useFeedWindow({
         rootRef.current,
         anchorQueryRef.current
       );
+      estimateCorrectionRef.current = true;
+      holdWindowCorrection(rootRef.current, estimateReleaseRef);
     }
     estimateSnapshotRef.current = estimate;
   }
@@ -302,6 +344,8 @@ export function useFeedWindow({
           rootRef.current,
           anchorQueryRef.current
         );
+        measureCorrectionRef.current = true;
+        holdWindowCorrection(rootRef.current, measureReleaseRef);
         setOffsetsVersion((version) => version + 1);
       }
     });
@@ -321,23 +365,35 @@ export function useFeedWindow({
     pendingMeasureAnchorRef.current = null;
     if (pending)
       restoreFeedAnchor(rootRef.current, pending, anchorQueryRef.current);
+    if (measureCorrectionRef.current) {
+      measureCorrectionRef.current = false;
+      releaseWindowCorrection(rootRef.current, measureReleaseRef);
+    }
     syncRange();
   }, [offsetsVersion, syncRange]);
 
   useLayoutEffect(() => {
     const pending = estimateAnchorRef.current;
+    const correcting = estimateCorrectionRef.current;
     estimateAnchorRef.current = null;
-    if (!pending) return;
-    restoreFeedAnchor(rootRef.current, pending, anchorQueryRef.current);
+    estimateCorrectionRef.current = false;
+    if (!correcting) return;
+    if (pending)
+      restoreFeedAnchor(rootRef.current, pending, anchorQueryRef.current);
+    releaseWindowCorrection(rootRef.current, estimateReleaseRef);
   }, [offsets]);
 
   // Window edge moved. The spacer swap has landed; put the visible row back
   // before paint so loaded and preloaded batches don't hitch.
   useLayoutEffect(() => {
     const pending = rangeAnchorRef.current;
+    const correcting = rangeCorrectionRef.current;
     rangeAnchorRef.current = null;
-    if (!pending) return;
-    restoreFeedAnchor(rootRef.current, pending, anchorQueryRef.current);
+    rangeCorrectionRef.current = false;
+    if (!correcting) return;
+    if (pending)
+      restoreFeedAnchor(rootRef.current, pending, anchorQueryRef.current);
+    releaseWindowCorrection(rootRef.current, rangeReleaseRef);
   }, [rangeState]);
 
   // List mutations (append / prepend / re-rank / filter) shift offsets —

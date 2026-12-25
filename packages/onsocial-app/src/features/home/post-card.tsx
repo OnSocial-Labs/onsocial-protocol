@@ -118,6 +118,10 @@ import { ScarceListSheet } from '@/features/scarces/scarce-list-sheet';
 import { ScarceSellSheet } from '@/features/scarces/scarce-sell-sheet';
 import { ScarceTransferSheet } from '@/features/scarces/scarce-transfer-sheet';
 import { useScarceTransferCopies } from '@/features/scarces/use-scarce-transfer-copies';
+import {
+  refreshOwnedHoldings,
+  sentTransferTokenIds,
+} from '@/lib/owned-holdings-refresh';
 import { ownedScarceCanTransfer } from '@/features/scarces/scarce-transfer';
 import { usePostLayerOwnerZ } from '@/features/home/post-layer-owner-z';
 import { postLayerOverlayZ } from '@/lib/sheet-z';
@@ -683,34 +687,48 @@ function PostCardImpl({
     ownerAccountId: viewerAccountId,
   });
 
-  const refreshOwnedScarce = useCallback(() => {
-    if (!ownershipKey || !viewerAccountId) return;
-    void (async () => {
-      let item: OwnedScarceItem | null = null;
-      if (scarceTokenId) {
-        item = await fetchOwnedScarceByTokenId(viewerAccountId, scarceTokenId);
-      }
-      if (!item && scarceCollectionId) {
-        item = await fetchOwnedScarceForCollection(
-          viewerAccountId,
-          scarceCollectionId
-        );
-      }
-      if (!item) {
-        item = await fetchOwnedScarceForSourcePost(
-          viewerAccountId,
-          sourcePostPath
-        );
-      }
-      setOwnedScarceByKey({ key: ownershipKey, item });
-    })();
-  }, [
-    ownershipKey,
-    viewerAccountId,
-    scarceTokenId,
-    scarceCollectionId,
-    sourcePostPath,
-  ]);
+  const refreshOwnedScarce = useCallback(
+    (gone?: {
+      tokenIds: readonly string[];
+      collectionIds?: readonly string[];
+    }) => {
+      if (!viewerAccountId) return;
+      refreshOwnedHoldings(viewerAccountId, {
+        goneTokenIds: gone?.tokenIds,
+        collectionIds: gone?.collectionIds,
+      });
+      if (!ownershipKey) return;
+      void (async () => {
+        let item: OwnedScarceItem | null = null;
+        if (scarceTokenId) {
+          item = await fetchOwnedScarceByTokenId(
+            viewerAccountId,
+            scarceTokenId
+          );
+        }
+        if (!item && scarceCollectionId) {
+          item = await fetchOwnedScarceForCollection(
+            viewerAccountId,
+            scarceCollectionId
+          );
+        }
+        if (!item) {
+          item = await fetchOwnedScarceForSourcePost(
+            viewerAccountId,
+            sourcePostPath
+          );
+        }
+        setOwnedScarceByKey({ key: ownershipKey, item });
+      })();
+    },
+    [
+      ownershipKey,
+      viewerAccountId,
+      scarceTokenId,
+      scarceCollectionId,
+      sourcePostPath,
+    ]
+  );
 
   const activelyListed =
     scarceEmbed?.status === 'lazy_listing' ||
@@ -1999,8 +2017,13 @@ function PostCardImpl({
             setBuyScarceOpen(next);
             if (!next) buyScarceSheet.onClosed();
           }}
-          onPurchased={() => {
+          onPurchased={(detail) => {
             retryScarceEmbed();
+            if (viewerAccountId && detail?.tokenId) {
+              refreshOwnedHoldings(viewerAccountId, {
+                arrivedTokenIds: [detail.tokenId],
+              });
+            }
             refreshOwnedScarce();
           }}
           zIndex={actionZ}
@@ -2029,6 +2052,15 @@ function PostCardImpl({
           onOpenChange={(next) => {
             setTransferScarceOpen(next);
             if (!next) transferScarceSheet.onClosed();
+          }}
+          onConfirmed={(detail) => {
+            const tokenIds = sentTransferTokenIds(detail);
+            refreshOwnedScarce({
+              tokenIds,
+              collectionIds: scarceCollectionId
+                ? [scarceCollectionId]
+                : undefined,
+            });
           }}
           onTransferred={() => {
             retryScarceEmbed();

@@ -52,7 +52,7 @@ describe('home feed loading contract', () => {
     expect(source).not.toContain('warmFeedOpenChunksIdle');
     expect(source).toContain('quotedForPosts');
     expect(source).toContain('recordForPosts');
-    expect(source).toContain("[data-feed-session=\"covered\"]");
+    expect(source).toContain('[data-feed-session="covered"]');
   });
 
   it('windowed lists restore height via feed anchors only (no dual Lenis shift)', () => {
@@ -60,9 +60,13 @@ describe('home feed loading contract', () => {
     expect(windowSrc).toContain('restoreFeedAnchor');
     expect(windowSrc).toContain('pendingMeasureAnchorRef');
     expect(windowSrc).toContain('Do not also Lenis-shift here');
+    expect(windowSrc).toContain('holdAppScrollCorrection');
     expect(windowSrc).not.toContain('shiftAppLenisScroll');
 
-    const listSrc = readFileSync(join(homeSrc, 'personal-feed-list.tsx'), 'utf8');
+    const listSrc = readFileSync(
+      join(homeSrc, 'personal-feed-list.tsx'),
+      'utf8'
+    );
     expect(listSrc).toContain('useStableFeedBlockKeys');
     expect(listSrc).toContain("'data-feed-window'");
     const mediaSrc = readFileSync(join(homeSrc, 'post-media.tsx'), 'utf8');
@@ -84,7 +88,9 @@ describe('home feed loading contract', () => {
     const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
     expect(source).toContain('hydrateScarceEmbedsForPosts');
     expect(source).toContain('seedScarceEmbedsFromSsr(appendedScarce');
-    expect(source).toContain('seedScarceEmbedsFromSsr(scarce, { notify: true })');
+    expect(source).toContain(
+      'seedScarceEmbedsFromSsr(scarce, { notify: true })'
+    );
     // Quotes side-paint must not double-hydrate scarce on the same items.
     const fillStart = source.indexOf('const fillSidePaint');
     const fillEnd = source.indexOf('const releaseColdLoad');
@@ -132,10 +138,13 @@ describe('home feed loading contract', () => {
     expect(source).toContain('shouldKeepPaintedHomeFeedDuringLoad');
     expect(source).toContain('prevConnectedViewerRef');
     expect(source).toContain('paintedViewerAccountIdRef');
-    expect(source).toContain('viewerAccountId: connectedViewerRef.current');
+    expect(source).toContain('viewerAccountId: paintedViewerAccountIdRef.current');
+    expect(source).not.toContain('if (prev == null) return;');
     expect(source).toContain('setQuotedSeed({})');
     expect(source).toContain('sidePaintSavedRef.current = false');
-    expect(source).toMatch(/peekHomeFeedSession\([^)]*viewerAccountId:\s*accountId/);
+    expect(source).toMatch(
+      /peekHomeFeedSession\([^)]*viewerAccountId:\s*accountId/
+    );
     expect(source).toMatch(/walletLoading\) return;/);
   });
 });

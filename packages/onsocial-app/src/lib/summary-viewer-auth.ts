@@ -10,12 +10,12 @@ import {
 import { restoreAppSocialSession } from '@/lib/app-social-session';
 
 /**
- * Silent viewer JWT for Catch me up and Tighten.
- * Uses a cached token or the social session key. Never opens a wallet.
- * No account, no session, or a failed silent login returns null so the
- * request stays anonymous and public summaries still work.
+ * Silent viewer JWT for passive gateway reads (Catch me up, Tighten, the
+ * Activity badge, push status). Uses a cached token or the social session
+ * key. Never opens a wallet. No account, no session, or a failed silent
+ * login returns null so the caller stays anonymous or skips the read.
  */
-export async function resolveSilentSummaryViewerToken(
+export async function resolveSilentViewerToken(
   accountId?: string | null
 ): Promise<string | null> {
   const id = accountId?.trim();
@@ -47,7 +47,7 @@ export async function resolveSilentSummaryViewerToken(
 export async function summaryAuthorizationHeaders(
   accountId?: string | null
 ): Promise<Record<string, string>> {
-  const token = await resolveSilentSummaryViewerToken(accountId);
+  const token = await resolveSilentViewerToken(accountId);
   if (!token) return {};
   return { Authorization: `Bearer ${token}` };
 }

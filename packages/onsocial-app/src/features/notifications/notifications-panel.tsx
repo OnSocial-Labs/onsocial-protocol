@@ -321,6 +321,21 @@ export function NotificationsPanel() {
   useEffect(() => {
     if (!isConnected || !accountId || !hasSocialSession) {
       fetchKeyRef.current = null;
+      accountGenRef.current += 1;
+      tabCacheRef.current = {};
+      restoredSessionRef.current = null;
+      previousUnreadRef.current = null;
+      // Wallet session lives outside React; this is the sync.
+      /* eslint-disable react-hooks/set-state-in-effect -- session drop clears the inbox */
+      setItems(null);
+      setNextCursor(null);
+      setError(null);
+      setErrorSource(null);
+      setMentionsUnread(0);
+      setStandGroup(null);
+      setLoadingInitial(false);
+      setLoadingMore(false);
+      /* eslint-enable react-hooks/set-state-in-effect */
       return;
     }
     const accountChanged =
@@ -725,9 +740,7 @@ export function NotificationsPanel() {
     body = <NotificationActivitySkeleton />;
   } else if (!isConnected || !accountId) {
     body = (
-      <OsAppChromePageStatus>
-        Stands, mentions, sales, and more — connect to see activity.
-      </OsAppChromePageStatus>
+      <OsAppChromePageStatus>Connect to see activity.</OsAppChromePageStatus>
     );
   } else {
     body = (

@@ -15,9 +15,8 @@ import {
 } from '@/features/market/market-medium';
 import { normalizeDropFacetMedium } from '@/features/scarces/drop-facets';
 import {
-  COLLECTIBLES_LIBRARY_JUMP_MIN,
-  type CollectiblesLibrarySort,
   vaultHeldKindFilters,
+  type CollectiblesLibrarySort,
 } from '@/lib/portfolio-holdings';
 
 /** Search field with Collectibles icon — same heading slot as Market. */
@@ -52,8 +51,9 @@ export function CollectiblesSearchHeading({
 }
 
 /**
- * Kind rail + Filter drawer. Keep the live Filter menu mounted while the
- * library skeletons so an open drawer is not swapped for a dummy trigger.
+ * Kind rail + Filter drawer. Same seat as Market and Drops.
+ * Keep the live Filter menu mounted while the library skeletons so an open
+ * drawer is not swapped for a dummy trigger.
  */
 export function CollectiblesFilterToolbar({
   medium,
@@ -74,7 +74,6 @@ export function CollectiblesFilterToolbar({
   onSeriesChange,
   sort = 'newest',
   onSortChange,
-  jumpCreators = [],
   heldKinds,
 }: {
   medium: MarketMediumFilter;
@@ -95,7 +94,6 @@ export function CollectiblesFilterToolbar({
   onSeriesChange?: (series: string | null) => void;
   sort?: CollectiblesLibrarySort;
   onSortChange?: (sort: CollectiblesLibrarySort) => void;
-  jumpCreators?: VaultFilterChip[];
   /** All + kinds in this vault. Omit → All + the active URL kind. */
   heldKinds?: MarketMediumFilter[];
 }) {
@@ -112,6 +110,7 @@ export function CollectiblesFilterToolbar({
     id: tab.id,
     label: tab.label,
   }));
+  const mediumFilters = kindRailItems.map((tab) => tab.id);
   const facetMedium = normalizeDropFacetMedium(medium);
   const [menuOpen, setMenuOpen] = useState(false);
   const shellInert = inert && !menuOpen;
@@ -162,11 +161,8 @@ export function CollectiblesFilterToolbar({
         onSeriesChange={onSeriesChange}
         sort={sort}
         onSortChange={onSortChange}
-        jumpCreators={
-          jumpCreators.length >= COLLECTIBLES_LIBRARY_JUMP_MIN
-            ? jumpCreators
-            : []
-        }
+        mediumFilters={mediumFilters}
+        showMedium={false}
       />
     </OsAppChromeToolbarRail>
   );

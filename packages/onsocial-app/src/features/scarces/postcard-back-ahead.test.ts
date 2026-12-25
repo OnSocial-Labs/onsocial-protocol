@@ -16,6 +16,10 @@ const follow = readFileSync(
   join(here, '../collectibles/held-edition-follow.tsx'),
   'utf8'
 );
+const editions = readFileSync(
+  join(here, '../collectibles/held-editions-sheet.tsx'),
+  'utf8'
+);
 
 const tokenHistory = vi.fn(async (tokenId: string) => [
   {
@@ -75,13 +79,46 @@ describe('Postcard back ahead', () => {
     expect(css).toContain(
       '.postcard-flip-meta .drops-discovery-party:focus-visible'
     );
-    expect(flip).toContain('Show postcard back');
-    expect(flip).toContain('Show postcard front');
-    expect(flip).toContain('frontTurnRef');
-    expect(flip).toContain('backTurnRef');
-    expect(flip).toContain('lastFlippedRef');
-    expect(flip).toContain('node?.focus({ preventScroll: true })');
+    expect(flip).not.toContain('postcard-flip-cue');
+    expect(flip).not.toContain('RepeatIcon');
+    expect(css).not.toContain('.postcard-flip-cue');
+    expect(face).not.toContain('keepDock');
+    expect(css).toContain('--os-keep-dock-face-z');
+    expect(face).toContain('Show back');
+    expect(face).toContain('Show front');
+    expect(face).toContain('OsRowAction');
+    expect(face).toContain('os-header-commit');
+    expect(face).toContain('lastFlippedRef');
+    expect(face).toContain(
+      '.held-postcard-face .os-app-screen-actions .os-sheet-action'
+    );
+    expect(face).not.toContain('held-postcard-turn');
+    expect(flip).not.toContain('aria-pressed');
+    expect(flip).not.toContain('postcard-flip-turn');
     expect(flip).not.toContain('postcard-flip-toggle');
+    expect(css).not.toContain('.held-postcard-turn');
+    expect(css).toContain("data-postcard-return-cover='drop'");
+    expect(css).toContain(
+      "html[data-postcard-return-cover='drop'] .collection-drop-screen"
+    );
+    expect(css).toContain(
+      "html[data-postcard-return-cover='drop'] .collectibles-screen"
+    );
+    expect(css).toContain(
+      'html[data-postcard-return-cover] .held-postcard-face'
+    );
+    expect(face).toContain('leaveToProfile(href)');
+    const layer = readFileSync(
+      join(here, '../home/post-thread-layer.tsx'),
+      'utf8'
+    );
+    expect(layer).toContain('occupyingHopBackSteps');
+    expect(layer).toContain('mediaFaceHistoryClaimCount');
+    const providers = readFileSync(
+      join(here, '../../components/providers/app-providers.tsx'),
+      'utf8'
+    );
+    expect(providers).toContain('<HeldPostcardReturnCover />');
     const stageAt = css.indexOf('.held-postcard-face-stage {');
     const stageEnd = css.indexOf(
       '.held-postcard-face-stack:has(.held-postcard-face-nav)'
@@ -98,9 +135,9 @@ describe('Postcard back ahead', () => {
     expect(face).toContain('rememberHeldPostcardReturn');
     expect(face).toContain('armHeldPostcardReturn');
     expect(face).toContain('useRememberOsFaceLeaveOrigin');
-    const rememberAt = face.indexOf(
-      'rememberHeldPostcardReturn('
-    );
+    expect(face).toContain('rememberFaceLeaveOrigin(pathname)');
+    expect(face).not.toContain('rememberFaceLeaveOrigin(path)');
+    const rememberAt = face.indexOf('rememberHeldPostcardReturn(');
     const leaveAt = face.indexOf('leaveToProfile(href)');
     expect(rememberAt).toBeGreaterThan(-1);
     expect(leaveAt).toBeGreaterThan(-1);
@@ -114,11 +151,11 @@ describe('Postcard back ahead', () => {
     expect(face).toContain(
       'queueMicrotask(() => focusPostcardOpener(tokenId))'
     );
-    expect(face).toContain('restorePostcardOpener');
+    expect(face).not.toContain('restorePostcardOpener');
     expect(face).toContain('heldPostcardReturnPending');
     expect(face).toContain('face.contains(document.activeElement)');
     expect(face).toContain('requestAnimationFrame(focusSender)');
-    expect(face).toContain('restorePostcardOpener(tokenId)');
+    expect(face).toContain('focusPostcardOpener(tokenId)');
     expect(face).toContain('restoreWhenDropSettles');
     expect(face).toContain('key={`${tokenId}:${startFace}`}');
     expect(flip).not.toContain('setFlipped(startFace');
@@ -128,6 +165,11 @@ describe('Postcard back ahead', () => {
     expect(face).toContain('host.scrollTop = 0');
     expect(holding).toContain('prefetchPostcardBack');
     expect(follow).toContain('prefetchPostcardBack');
+    expect(follow).toContain(
+      'Warm postcard notes while the edition list is open'
+    );
+    expect(editions).toContain("useState<\n    'front' | 'back'\n  >('front')");
+    expect(editions).toContain("setPostcardResumeFace('front')");
     expect(panel).toContain('prefetchPostcardBack');
   });
 

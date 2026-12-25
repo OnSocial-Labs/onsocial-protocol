@@ -20,16 +20,18 @@ describe('drawer open focus', () => {
       'inputRef',
     ],
     ['Transfer hub', 'features/scarces/hub-manage-sheets.tsx', 'inputRef'],
-    [
-      'Change price',
-      'features/collectibles/collectibles-holding-row-menu.tsx',
-      'inputRef',
-    ],
     ['Recovery words', 'features/messages/dm-backup-views.tsx', 'ref'],
     ['Bid', 'features/scarces/scarce-bid-form.tsx', 'inputRef'],
     ['New message', 'features/messages/dm-compose-sheet.tsx', 'ref'],
   ])('%s opens with the caret in its field', (_name, rel, prop) => {
     expect(read(rel)).toContain(`${prop}={markSheetInitialField}`);
+  });
+
+  it('Change price opens with the caret in its field', () => {
+    const menu = read('features/collectibles/collectibles-holding-row-menu.tsx');
+    expect(menu).toMatch(
+      /inputRef=\{\(node\) => \{[\s\S]*?markSheetInitialField\(node\);/
+    );
   });
 
   it('Door and Redeem staff open in the add field; Allowlist and Royalty split do not', () => {

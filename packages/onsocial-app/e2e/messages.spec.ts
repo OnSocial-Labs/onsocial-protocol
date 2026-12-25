@@ -657,7 +657,7 @@ test.describe('DM v1 messages and devices', () => {
     ).toBeVisible();
     await page.getByRole('button', { name: /^You, @/ }).click();
     await page
-      .getByRole('button', { name: /Account[\s\S]*Profile, alerts, log out/ })
+      .getByRole('button', { name: /Account[\s\S]*Profile, log out/ })
       .click();
     await page.getByRole('button', { name: /^Devices/ }).click();
     const devices = page.getByRole('dialog', { name: 'Devices' });
@@ -716,7 +716,7 @@ test.describe('DM v1 messages and devices', () => {
     await expect(page.getByText(/storage allowance/i)).toHaveCount(0);
     await page.getByRole('button', { name: /^You, @/ }).click();
     await page
-      .getByRole('button', { name: /Account[\s\S]*Profile, alerts, log out/ })
+      .getByRole('button', { name: /Account[\s\S]*Profile, log out/ })
       .click();
     await page.getByRole('button', { name: /^Devices/ }).click();
     const devices = page.getByRole('dialog', { name: 'Devices' });
@@ -774,7 +774,7 @@ test.describe('DM v1 messages and devices', () => {
     await expect(page.getByText('Set up this device')).toBeVisible();
     await page.getByRole('button', { name: /^You, @/ }).click();
     await page
-      .getByRole('button', { name: /Account[\s\S]*Profile, alerts, log out/ })
+      .getByRole('button', { name: /Account[\s\S]*Profile, log out/ })
       .click();
     await page.getByRole('button', { name: /^Devices/ }).click();
     const devices = page.getByRole('dialog', { name: 'Devices' });

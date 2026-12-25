@@ -181,9 +181,10 @@ export function homeFeedRestoredViewerMismatch(
   viewerAccountId: string | null
 ): boolean {
   const viewer = viewerAccountId?.trim();
-  if (!viewer) return false;
-  if (!storedViewer?.trim()) return true;
-  return !accountIdsEqual(storedViewer, viewer);
+  const stored = storedViewer?.trim();
+  if (!viewer) return Boolean(stored);
+  if (!stored) return true;
+  return !accountIdsEqual(stored, viewer);
 }
 
 /**
@@ -396,8 +397,7 @@ export function clampHomeFeedSessionPagination(input: {
   truncated?: boolean;
 }): HomeFeedPaginationCursor {
   const key = input.nextBeforeEventKey?.trim();
-  const hadMore =
-    input.nextBeforeBlockHeight !== undefined && Boolean(key);
+  const hadMore = input.nextBeforeBlockHeight !== undefined && Boolean(key);
 
   if (!hadMore) {
     return {
@@ -588,6 +588,8 @@ export function peekHomeFeedSession(
   options: {
     hydrateStorage?: boolean;
     viewerAccountId?: string | null;
+    /** Render peek must not clear storage. Layout restore owns that. */
+    clearOnMismatch?: boolean;
   } = {}
 ): HomeFeedSessionSnapshot | null {
   // Render passes `hydrateStorage: false` — the server and the first client
@@ -598,12 +600,13 @@ export function peekHomeFeedSession(
   }
   if (!snapshot) return null;
   if (
+    'viewerAccountId' in options &&
     homeFeedRestoredViewerMismatch(
       snapshot.viewerAccountId,
       options.viewerAccountId ?? null
     )
   ) {
-    clearHomeFeedSession();
+    if (options.clearOnMismatch !== false) clearHomeFeedSession();
     return null;
   }
   if (now - snapshot.savedAt > HOME_FEED_SESSION_TTL_MS) {

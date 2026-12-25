@@ -6,6 +6,7 @@ import {
   WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
   replyWriteFieldUp,
   writeDockCanSend,
+  bindWriteDockDraftViewer,
   writeDockDraftKey,
   writeDockInputHeightPx,
   writeDockInputLineHeightPx,
@@ -243,6 +244,13 @@ describe('os write dock helpers', () => {
   it('namespaces draft keys by surface', () => {
     expect(writeDockDraftKey('post', 'a/1')).toBe('post:a/1');
     expect(writeDockDraftKey('dm', 'alice.near')).toBe('dm:alice.near');
+  });
+
+  it('namespaces draft keys by the bound viewer', () => {
+    bindWriteDockDraftViewer('alice.near');
+    expect(writeDockDraftKey('post', 'a/1')).toBe('post:a/1:alice.near');
+    expect(writeDockDraftKey('dm', 'bob.near')).toBe('dm:bob.near:alice.near');
+    bindWriteDockDraftViewer(null);
   });
 
   it('treats thought enlarge as the viewer medium, not listen or read', () => {

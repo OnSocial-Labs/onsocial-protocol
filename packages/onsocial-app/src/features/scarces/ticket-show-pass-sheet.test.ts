@@ -67,9 +67,13 @@ describe('TicketShowPassSheet layout', () => {
     expect(css).toContain('.ticket-show-pass-qr-zoom');
   });
 
+  it('leaves the summon dock with the place under the pass', () => {
+    expect(sheet).not.toContain('keepDock');
+  });
+
   it('keeps the prop title over late status metadata', () => {
     expect(sheet).toContain(
-      "(title.trim() || status?.title?.trim() || 'Pass')"
+      "title.trim() || status?.title?.trim() || 'Pass'"
     );
     expect(sheet).not.toContain('(status?.title ?? title)');
   });
@@ -93,7 +97,7 @@ describe('TicketShowPassSheet layout', () => {
     expect(sheet).toContain('ticket-show-pass-code-tick');
     expect(sheet).toContain('sharePicture');
     expect(sheet).not.toContain("codeCopied ? 'Copied'");
-    expect(sheet).not.toContain("Saving…");
+    expect(sheet).not.toContain('Saving…');
     expect(sheet).not.toContain('Downloading…');
     expect(sheet).not.toContain('PortfolioLocationMark');
     expect(sheet).not.toContain('Place · {placeLabel}');

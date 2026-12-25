@@ -24,24 +24,39 @@ describe('portfolioDockCssTuckActive', () => {
       '<div class="glass-sheet-root" data-keep-dock="true"></div>';
     expect(portfolioDockCssTuckActive(document)).toBe(false);
   });
+
+  it('is true while the wallet picker is open', () => {
+    document.body.innerHTML =
+      '<div class="hot-connector-popup" style="display: block;"></div>';
+    expect(portfolioDockCssTuckActive(document)).toBe(true);
+  });
+
+  it('is false for the hidden popup a background wallet call mounts', () => {
+    document.body.innerHTML =
+      '<div class="hot-connector-popup" style="display: none;"></div>';
+    expect(portfolioDockCssTuckActive(document)).toBe(false);
+  });
 });
 
 describe('schedulePortfolioDockRevealIfClear', () => {
   it('reveals only when tuck overlays are gone', async () => {
     let revealed = 0;
-    document.body.innerHTML =
-      '<div class="glass-sheet-root"></div>';
+    document.body.innerHTML = '<div class="glass-sheet-root"></div>';
     schedulePortfolioDockRevealIfClear(() => {
       revealed += 1;
     });
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await new Promise((r) =>
+      requestAnimationFrame(() => requestAnimationFrame(r))
+    );
     expect(revealed).toBe(0);
 
     document.body.innerHTML = '';
     schedulePortfolioDockRevealIfClear(() => {
       revealed += 1;
     });
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await new Promise((r) =>
+      requestAnimationFrame(() => requestAnimationFrame(r))
+    );
     expect(revealed).toBe(1);
   });
 });

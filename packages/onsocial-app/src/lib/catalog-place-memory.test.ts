@@ -191,4 +191,24 @@ describe('catalog place memory', () => {
       )
     ).toEqual([{ id: 'b' }, { id: 'c' }]);
   });
+
+  it('does not restore a known-gone id from the paged tail or a lagging head', () => {
+    const merged = mergeCatalogHead(
+      [
+        { id: 'a', name: 'old' },
+        { id: 'gone', name: 'sent' },
+        { id: 'c', name: 'tail' },
+      ],
+      [
+        { id: 'gone', name: 'lag' },
+        { id: 'a', name: 'new' },
+      ],
+      (item) => item.id,
+      new Set(['gone'])
+    );
+    expect(merged).toEqual([
+      { id: 'a', name: 'new' },
+      { id: 'c', name: 'tail' },
+    ]);
+  });
 });

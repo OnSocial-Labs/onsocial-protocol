@@ -262,6 +262,7 @@ impl Contract {
             max_redeems: stored.max_redeems,
             random_assignment: stored.random_assignment,
             uncancellable: stored.uncancellable,
+            burnable: stored.burnable,
             minted_count: 0,
             remaining: stored.total_supply,
             app_id: stored.app_id.as_deref(),

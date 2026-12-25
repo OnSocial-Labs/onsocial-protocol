@@ -73,7 +73,7 @@ function pushSupported(): boolean {
 
 export function WebPushProvider({ children }: { children: ReactNode }) {
   const { accountId, isConnected, hasSocialSession } = useAppWallet();
-  const { getClient } = useAppOnSocialClient();
+  const { getClient, getViewerClient } = useAppOnSocialClient();
   const [supported, setSupported] = useState(false);
   const [permission, setPermission] = useState<PushPermission>('default');
   const [enabled, setEnabled] = useState(false);
@@ -106,30 +106,18 @@ export function WebPushProvider({ children }: { children: ReactNode }) {
     if (!pushSupported()) return;
 
     try {
-      const { client, session, wallet, accountId: id } = await getClient();
-      if (!session) return;
-      let token = getCachedAppGatewayAuth(id);
-      if (!token) {
-        token = await ensureAppGatewayAuth({
-          accountId: id,
-          wallet,
-          session,
-          allowWalletFallback: true,
-        });
-      }
-      client.auth.setToken(token);
-      const status = await client.notifications.getPushStatus();
+      const viewer = await getViewerClient();
+      if (!viewer) return;
+      const status = await viewer.client.notifications.getPushStatus();
       if (accountRef.current !== accountId) return;
       setConfigured(status.configured);
       setEnabled(status.enabled);
-      setPermission(
-        pushSupported() ? Notification.permission : 'unsupported'
-      );
+      setPermission(pushSupported() ? Notification.permission : 'unsupported');
     } catch {
       if (accountRef.current !== accountId) return;
       setEnabled(false);
     }
-  }, [accountId, getClient, hasSocialSession, isConnected]);
+  }, [accountId, getViewerClient, hasSocialSession, isConnected]);
 
   useEffect(() => {
     void refresh();

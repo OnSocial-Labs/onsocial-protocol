@@ -3,7 +3,7 @@ import { setE2eGraphVault } from './helpers/e2e-graph';
 import {
   COLLECTIBLES_VAULT_OWNER,
   expectCollectiblesChrome,
-  pickCollectiblesKindFromFilter,
+  openCollectiblesFilter,
   stubCollectiblesVaultGraph,
   stubCollectiblesVaultManyCreators,
 } from './helpers/collectibles-vault';
@@ -15,7 +15,7 @@ import {
   gotoApp,
   searchField,
 } from './helpers';
-import { marketFilterTrigger, openMarketFilter } from './helpers/market';
+import { marketFilterTrigger } from './helpers/market';
 
 const KIND_RAIL = 'Collectible kind';
 
@@ -38,12 +38,19 @@ test.describe('collectibles shell', () => {
       page.getByText('Connect to open Collectibles.', { exact: true })
     ).toBeVisible();
     await expect(page.getByText('Connect wallet')).toHaveCount(0);
-    await expect(page.locator('.portfolio-summon-hint--connect')).toHaveCount(0);
+    await expect(page.locator('.portfolio-summon-hint--connect')).toHaveCount(
+      0
+    );
     await expect(
-      page.getByRole('main').getByRole('button', { name: 'Connect', exact: true })
+      page
+        .getByRole('main')
+        .getByRole('button', { name: 'Connect', exact: true })
     ).toBeVisible();
     await expectOsEmptyAction(
       page.getByRole('main').getByRole('link', { name: 'Browse Market' })
+    );
+    await expect(page.getByRole('link', { name: 'Browse Market' })).toHaveCount(
+      1
     );
     await expectEmptySitsUnderChrome(page);
     await expectSearchHidden(page, 'Search collectibles');
@@ -53,13 +60,22 @@ test.describe('collectibles shell', () => {
   });
 
   test('hides discovery chrome on an empty visitor vault', async ({ page }) => {
+    await setE2eGraphVault(page, 'empty');
     await gotoApp(page, '/@greenghost.testnet/collectibles');
 
+    await expect(
+      page.getByRole('heading', { name: 'Collectibles' })
+    ).toBeVisible();
+    await expectSearchHidden(page, 'Search collectibles');
+    await expect(page.getByRole('tablist', { name: KIND_RAIL })).toHaveCount(0);
     await expect(page.getByText('Nothing held yet.')).toBeVisible({
       timeout: 30_000,
     });
     await expectOsEmptyAction(
       page.getByRole('main').getByRole('link', { name: 'Browse Market' })
+    );
+    await expect(page.getByRole('link', { name: 'Browse Market' })).toHaveCount(
+      1
     );
     await expectEmptySitsUnderChrome(page);
     await expectSearchHidden(page, 'Search collectibles');
@@ -80,6 +96,9 @@ test.describe('collectibles shell', () => {
       timeout: 30_000,
     });
     await expectCollectiblesChrome(page);
+    await expect(
+      page.getByRole('button', { name: 'Show more', exact: true })
+    ).toHaveCount(0);
 
     const kindRail = page.getByRole('tablist', { name: KIND_RAIL });
     await expect(kindRail.getByRole('tab', { name: 'Audio' })).toBeVisible();
@@ -97,6 +116,16 @@ test.describe('collectibles shell', () => {
     expect(allBox).toBeTruthy();
     expect(ticketsBox).toBeTruthy();
     expect(Math.abs(ticketsBox!.y - allBox!.y)).toBeLessThan(8);
+    await expect(
+      page
+        .locator('.collectibles-filter-toolbar')
+        .getByRole('button', { name: /Open filter menu/ })
+    ).toBeVisible();
+    await expect(
+      page
+        .locator('.os-app-screen-actions')
+        .getByRole('button', { name: /Open filter menu/ })
+    ).toHaveCount(0);
 
     const nightRow = page.locator('.collectibles-holding-row').filter({
       hasText: 'Night Drive',
@@ -315,7 +344,11 @@ test.describe('collectibles shell', () => {
     await expect(nightRow).toBeVisible();
     await expectCollectiblesChrome(page);
 
-    await pickCollectiblesKindFromFilter(page, 'Memberships', 'membership');
+    await gotoApp(
+      page,
+      `/@${COLLECTIBLES_VAULT_OWNER}/collectibles?kind=membership`
+    );
+    await expect(page.getByText('Night Drive')).toHaveCount(0);
     await expect(page.locator('[data-collectibles-ready]')).toHaveCount(1);
     await expect(page.locator('[data-collectibles-loading]')).toHaveCount(0);
     await expect(page.getByText('No memberships held.')).toBeVisible();
@@ -352,13 +385,13 @@ test.describe('collectibles shell', () => {
     ).toBeVisible();
     await expect(nightRow).toHaveCount(0);
     await expect(bobHeading).toHaveAttribute('aria-pressed', 'true');
-    await openMarketFilter(page);
-    await expect(page.getByRole('option', { name: 'Newest' })).toBeVisible();
+    await openCollectiblesFilter(page);
+    await expect(page.getByRole('listbox', { name: 'Medium' })).toHaveCount(0);
     await page.getByRole('option', { name: 'A–Z' }).click();
     await page.getByRole('button', { name: 'Done' }).click();
     await page.waitForURL(/[?&]sort=name/);
     await expect(page.getByRole('button', { name: /A–Z/ })).toBeVisible();
-    await openMarketFilter(page);
+    await openCollectiblesFilter(page);
     await page.getByRole('button', { name: 'Clear' }).click();
     await page.getByRole('button', { name: 'Done' }).click();
     await page.waitForURL(
@@ -400,6 +433,9 @@ test.describe('collectibles shell', () => {
       })
     ).toHaveCount(0);
     await expect(page.locator('.market-listing-shimmer-time')).toHaveCount(6);
+    await expect(
+      page.locator('.collectibles-holding-shimmer-menu')
+    ).toHaveCount(0);
     await expect(page.getByRole('button', { name: /A–Z/ })).toBeVisible();
     await expect(page.locator('[data-collectibles-back]')).toHaveAttribute(
       'data-collectibles-back',
@@ -502,6 +538,35 @@ test.describe('collectibles shell', () => {
     await expect(
       jump.first().getByRole('option', { name: 'Finn' })
     ).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('.os-app-screen-body').evaluate((body) => {
+      body.scrollTop = 24;
+    });
+    await expect
+      .poll(async () =>
+        page.locator('.collectibles-library-jump').evaluate((rail) => {
+          const box = rail.getBoundingClientRect();
+          const toolbar = document
+            .querySelector('.collectibles-filter-toolbar')
+            ?.getBoundingClientRect();
+          return {
+            clear: rail
+              .closest('.collectibles-page')
+              ?.hasAttribute('data-jump-clear'),
+            belowRail: toolbar ? box.top >= toolbar.bottom - 1 : false,
+            z: getComputedStyle(rail).zIndex,
+          };
+        })
+      )
+      .toEqual({ clear: true, belowRail: true, z: '6' });
+    await expect(
+      jump.first().getByRole('option', { name: 'Finn' })
+    ).toBeVisible();
+
+    await page.locator('.os-app-screen-body').evaluate((body) => {
+      body.scrollTop = 0;
+    });
     await jump.first().getByRole('option', { name: 'Finn' }).click();
     await expect(page.locator('#collectibles-from-finn-near')).toBeInViewport();
   });
@@ -523,6 +588,15 @@ test.describe('collectibles shell', () => {
     await expect(pass).toBeVisible();
     await expect(page).toHaveURL(/\/collectibles\/?(\?|$)/);
     await expect(page).not.toHaveURL(/\/collection\//);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const dock = document.querySelector('.portfolio-summon-dock');
+          if (!(dock instanceof HTMLElement)) return null;
+          return getComputedStyle(dock).opacity;
+        })
+      )
+      .toBe('0');
 
     await page.getByRole('button', { name: 'Back from pass' }).click();
     await expect(pass).toHaveCount(0);
@@ -533,5 +607,72 @@ test.describe('collectibles shell', () => {
       .getByRole('link', { name: 'Open drop for Gate Pass' })
       .click({ position: { x: 16, y: 16 } });
     await expect(page).toHaveURL(/\/collection\/gate-pass/);
+  });
+
+  test('keeps header and rail frost on while the vault scrolls', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    // The default vault fits one screen; the shelf has to scroll.
+    await setE2eGraphVault(page, 'many-creators');
+    await stubCollectiblesVaultManyCreators(page);
+    await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}/collectibles`);
+    await expect(page.getByText('Drop 1').first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const frost = async () =>
+      page.locator('.collectibles-chrome-glass').evaluate((glass) => {
+        const sheet = getComputedStyle(glass, '::before');
+        const header = glass
+          .closest('.os-app-screen')
+          ?.querySelector(
+            ':scope > .os-app-screen-column > .os-app-screen-header'
+          );
+        return {
+          opacity: sheet.opacity,
+          blur:
+            sheet.backdropFilter ||
+            sheet.getPropertyValue('-webkit-backdrop-filter'),
+          headerOpacity: header
+            ? getComputedStyle(header, '::before').opacity
+            : null,
+          elevated: header?.classList.contains('is-elevated') ?? null,
+        };
+      });
+
+    const rest = await frost();
+    expect(rest.elevated).toBe(false);
+    expect(rest.opacity).toBe('1');
+    expect(rest.blur).toContain('blur(20px)');
+    expect(rest.headerOpacity).toBe('0');
+
+    await page.locator('.os-app-screen-body').evaluate((body) => {
+      body.scrollTop = 48;
+    });
+    const rail = page.locator('.collectibles-filter-toolbar');
+    await expect
+      .poll(async () => {
+        const box = await rail.boundingBox();
+        if (!box) return 'missing';
+        return page.evaluate(
+          ({ x, y }) =>
+            document
+              .elementFromPoint(x, y)
+              ?.closest('.collectibles-library-jump')
+              ? 'jump'
+              : 'clear',
+          { x: box.x + 24, y: box.y + box.height / 2 }
+        );
+      })
+      .toBe('clear');
+
+    await page.locator('.os-app-screen-body').evaluate((body) => {
+      body.scrollTop = 240;
+    });
+    await expect.poll(async () => (await frost()).elevated).toBe(true);
+    const scrolled = await frost();
+    expect(scrolled.opacity).toBe('1');
+    expect(scrolled.blur).toContain('blur(20px)');
   });
 });

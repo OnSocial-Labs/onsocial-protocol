@@ -196,7 +196,7 @@ export function MuteBlockListsSheet({
         open={sheetOpen}
         onClose={handleClose}
         onClosed={handleClosed}
-        label="Muted & blocked"
+        label="Muted and blocked"
         closeAriaLabel="Close muted and blocked"
         backdropLabel="Close muted and blocked"
         zIndex={SHEET_Z.list}

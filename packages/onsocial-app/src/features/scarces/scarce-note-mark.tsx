@@ -1,6 +1,7 @@
 'use client';
 
 import { EmailFillIcon } from '@onsocial/ui';
+import { rememberCollectiblesManageFocus } from '@/features/collectibles/collectibles-manage-focus';
 
 /** Envelope on a held copy whose latest transfer carried a personal note. */
 export function ScarceNoteMark({
@@ -16,8 +17,8 @@ export function ScarceNoteMark({
       className="scarce-note-mark"
       aria-label={label}
       onClick={(event) => {
-        event.preventDefault();
         event.stopPropagation();
+        rememberCollectiblesManageFocus(event.currentTarget);
         onClick();
       }}
     >

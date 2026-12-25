@@ -12,6 +12,9 @@ import { HeldEditionFollow } from '@/features/collectibles/held-edition-follow';
 import type { OwnedScarceItem } from '@/features/market/market-listings';
 
 const HOLDER = 'holder.near';
+const prefetchPostcardBack = vi.hoisted(() =>
+  vi.fn(async () => ({ kind: 'note' as const }))
+);
 
 vi.mock('@/contexts/app-wallet-context', () => ({
   useAppWallet: () => ({ accountId: HOLDER }),
@@ -35,7 +38,7 @@ vi.mock('@/features/scarces/show-pass-ahead', () => ({
 
 vi.mock('@/features/scarces/postcard-back-ahead', () => ({
   peekPostcardBack: () => null,
-  prefetchPostcardBack: async () => ({ kind: 'note' }),
+  prefetchPostcardBack,
   clearPostcardBackAhead: () => {},
 }));
 
@@ -85,6 +88,7 @@ vi.mock('@/features/scarces/held-postcard-face', () => ({
 afterEach(() => {
   cleanup();
   faceCalls.length = 0;
+  prefetchPostcardBack.mockClear();
 });
 
 function postcardEdition(
@@ -104,6 +108,23 @@ function postcardEdition(
 }
 
 describe('held postcard face from the editions follow', () => {
+  it('warms held postcard notes while the edition list is open', () => {
+    render(
+      <HeldEditionFollow
+        open
+        title="Harbor Card"
+        editions={[
+          postcardEdition('harbor-card:1'),
+          postcardEdition('harbor-card:2'),
+        ]}
+        choose="open"
+        onClose={() => {}}
+      />
+    );
+    expect(prefetchPostcardBack).toHaveBeenCalledWith('harbor-card:1');
+    expect(prefetchPostcardBack).toHaveBeenCalledWith('harbor-card:2');
+  });
+
   it('opens the chosen copy with its seat and walks held copies', () => {
     render(
       <HeldEditionFollow

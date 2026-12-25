@@ -36,8 +36,8 @@ export const TICKET_PASS_RECOVERY_OWNER_KEY =
 export const TICKET_PASS_RECOVERY_PRESENTATION =
   'Door code expired. Sign a new door code.';
 
-/** Wallet connected but this device has no signing session yet. */
-export const TICKET_PASS_ENABLE_SESSION = APP_ACCESS_COPY.showPassEnableSession;
+/** Wallet connected but this device has no signing session yet. The Allow access button names the action. */
+export const TICKET_PASS_ENABLE_SESSION = '';
 
 /** Primary control on Show pass — matches wallet App access sheet. */
 export const TICKET_PASS_ALLOW_ACCESS = APP_ACCESS_COPY.allowAccessLabel;

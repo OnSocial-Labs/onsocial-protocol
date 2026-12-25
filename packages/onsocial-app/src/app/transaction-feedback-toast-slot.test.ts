@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), 'transaction-feedback-toast.css'),
+  join(
+    dirname(fileURLToPath(import.meta.url)),
+    'transaction-feedback-toast.css'
+  ),
   'utf8'
 );
 
@@ -14,8 +17,13 @@ describe('transaction toast slot', () => {
       css.indexOf('body:has(.glass-sheet-root'),
       css.indexOf('.app-tx-toast {')
     );
-    expect(rule).toContain('.hot-connector-popup');
-    expect(rule).toContain('top: calc(env(safe-area-inset-top, 0px) + 0.75rem)');
+    expect(rule).toContain(
+      ".hot-connector-popup:not([style*='display: none'])"
+    );
+    expect(rule).not.toMatch(/\.hot-connector-popup\)/);
+    expect(rule).toContain(
+      'top: calc(env(safe-area-inset-top, 0px) + 0.75rem)'
+    );
     expect(rule).toContain('bottom: auto');
   });
 
@@ -34,7 +42,9 @@ describe('transaction toast slot', () => {
     expect(host).toContain('--os-dock-fill: rgb(var(--bg-rgb) / 0.72)');
     expect(host).toContain('background: var(--os-dock-fill)');
     expect(host).toContain('backdrop-filter: blur(20px) saturate(1.3)');
-    expect(host).toContain('box-shadow: var(--os-dock-shadow), var(--os-dock-lip)');
+    expect(host).toContain(
+      'box-shadow: var(--os-dock-shadow), var(--os-dock-lip)'
+    );
     expect(host).not.toContain('animation:');
     expect(css).toContain('justify-content: center');
     expect(css).not.toContain('mood-accent');

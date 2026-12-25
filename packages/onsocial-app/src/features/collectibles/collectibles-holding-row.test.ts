@@ -1,5 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { collectiblesHoldingFact } from '@/features/collectibles/collectibles-holding-row';
+import { collectiblesHoldingFactParts } from '@/features/collectibles/collectibles-holding-row';
+
+function holdingFact(
+  ...args: Parameters<typeof collectiblesHoldingFactParts>
+): string {
+  const { lead, trail } = collectiblesHoldingFactParts(...args);
+  return [lead, trail].filter(Boolean).join(' · ');
+}
+
+const here = dirname(fileURLToPath(import.meta.url));
+const globalsCss = readFileSync(join(here, '../../app/globals.css'), 'utf8');
+const menuSource = readFileSync(
+  join(here, 'collectibles-holding-row-menu.tsx'),
+  'utf8'
+);
 
 const ticket = {
   kindLabel: 'Ticket',
@@ -8,18 +25,18 @@ const ticket = {
   listingKind: null,
 };
 
-describe('collectiblesHoldingFact', () => {
+describe('collectiblesHoldingFactParts', () => {
   it('puts the seat on the fact line for one copy', () => {
-    expect(collectiblesHoldingFact(ticket, 1)).toBe('Ticket · #4');
+    expect(holdingFact(ticket, 1)).toBe('Ticket · #4');
   });
 
   it('collapses several editions into a count', () => {
-    expect(collectiblesHoldingFact(ticket, 3)).toBe('Ticket · ×3');
+    expect(holdingFact(ticket, 3)).toBe('Ticket · ×3');
   });
 
   it('keeps the seat beside a list price', () => {
     expect(
-      collectiblesHoldingFact(
+      holdingFact(
         { ...ticket, listedPriceNear: '0.1', listingKind: 'fixed' },
         1
       )
@@ -28,7 +45,7 @@ describe('collectiblesHoldingFact', () => {
 
   it('keeps the folded count beside a list price', () => {
     expect(
-      collectiblesHoldingFact(
+      holdingFact(
         { ...ticket, listedPriceNear: '2', listingKind: 'fixed' },
         2
       )
@@ -37,7 +54,7 @@ describe('collectiblesHoldingFact', () => {
 
   it('marks an auction as the reserve', () => {
     expect(
-      collectiblesHoldingFact(
+      holdingFact(
         { ...ticket, listedPriceNear: '1', listingKind: 'auction' },
         1
       )
@@ -46,7 +63,7 @@ describe('collectiblesHoldingFact', () => {
 
   it('shows the dollar sticker instead of a zero NEAR ask', () => {
     expect(
-      collectiblesHoldingFact(
+      holdingFact(
         {
           ...ticket,
           listedPriceNear: '0',
@@ -60,7 +77,7 @@ describe('collectiblesHoldingFact', () => {
 
   it('stays quiet when the ask is zero and no sticker arrived', () => {
     expect(
-      collectiblesHoldingFact(
+      holdingFact(
         { ...ticket, listedPriceNear: '0', listingKind: 'fixed' },
         1
       )
@@ -69,7 +86,7 @@ describe('collectiblesHoldingFact', () => {
 
   it('omits the seat when the token has no edition seat', () => {
     expect(
-      collectiblesHoldingFact(
+      holdingFact(
         { ...ticket, tokenId: 's:post-1', kindLabel: 'Thought' },
         1
       )
@@ -83,7 +100,7 @@ describe('collectiblesHoldingFact', () => {
       listedUsdE6: '1000000',
     };
     expect(
-      collectiblesHoldingFact(ticket, 2, [
+      holdingFact(ticket, 2, [
         { ...listedDollar },
         { ...listedDollar },
       ])
@@ -92,7 +109,7 @@ describe('collectiblesHoldingFact', () => {
 
   it('counts the listed copies when only some are on sale', () => {
     expect(
-      collectiblesHoldingFact(ticket, 2, [
+      holdingFact(ticket, 2, [
         {
           listingKind: 'fixed' as const,
           listedPriceNear: '0',
@@ -105,7 +122,7 @@ describe('collectiblesHoldingFact', () => {
 
   it('counts the listed copies when the asks differ', () => {
     expect(
-      collectiblesHoldingFact(ticket, 2, [
+      holdingFact(ticket, 2, [
         { listingKind: 'fixed' as const, listedPriceNear: '1' },
         { listingKind: 'fixed' as const, listedPriceNear: '2' },
       ])
@@ -114,7 +131,7 @@ describe('collectiblesHoldingFact', () => {
 
   it('keeps a quiet folded row when nothing is listed', () => {
     expect(
-      collectiblesHoldingFact(ticket, 2, [
+      holdingFact(ticket, 2, [
         { listingKind: null },
         { listingKind: null },
       ])
@@ -123,7 +140,7 @@ describe('collectiblesHoldingFact', () => {
 
   it('drops kind from the fact when the party lead already carries it', () => {
     expect(
-      collectiblesHoldingFact(
+      holdingFact(
         { ...ticket, listedPriceNear: '0.1', listingKind: 'fixed' },
         1,
         undefined,
@@ -131,7 +148,67 @@ describe('collectiblesHoldingFact', () => {
       )
     ).toBe('#4 · 0.1 NEAR');
     expect(
-      collectiblesHoldingFact(ticket, 2, undefined, { omitKind: true })
+      holdingFact(ticket, 2, undefined, { omitKind: true })
     ).toBe('×2');
+  });
+
+  it('keeps collectibles frost on before the header elevates', () => {
+    expect(globalsCss).toMatch(
+      /\.collectibles-chrome-glass::before \{[\s\S]*?opacity: 1;/
+    );
+    expect(globalsCss).not.toMatch(
+      /\.os-app-screen-header\.is-elevated\s*\)\s*\.collectibles-chrome-glass::before/
+    );
+    expect(globalsCss).toMatch(
+      /\.collectibles-page\[data-jump-clear\]\s+\.collectibles-library-jump \{\s*position: relative;\s*z-index: var\(--os-chrome-rail-z\);/
+    );
+    expect(globalsCss).not.toContain('data-vault-scrolled');
+    expect(globalsCss).toMatch(
+      /\.collectibles-chrome-glass::before \{[\s\S]*?height: calc\(\s*var\(--os-screen-chrome-height, var\(--os-app-screen-chrome-height\)\) \+\s*var\(--collectibles-strip-slot, 0px\)/
+    );
+    expect(globalsCss).not.toContain('data-strip-frost');
+  });
+
+  it('keeps the note mark and Listed beside the fact words', () => {
+    expect(globalsCss).toMatch(
+      /\.collectibles-holding-fact-lead \{\s*flex: 0 1 auto;/
+    );
+    expect(globalsCss).toMatch(
+      /\.held-edition-choose-cluster \.held-edition-choose \{\s*flex: 0 1 auto;/
+    );
+    expect(menuSource).toContain(
+      "copy={lazyListing || listed ? 'Your listing' : 'Your holding'}"
+    );
+    expect(menuSource).toContain("typeof view?.burnable === 'boolean'");
+    expect(menuSource).toContain('fetchCollection(burnableCollectionId)');
+  });
+
+  it('centers the trail menu on the date line without moving the date', () => {
+    expect(globalsCss).toMatch(
+      /\.drops-discovery-top \.drops-discovery-head-trail,\s*\.held-edition-aside \.drops-discovery-head-trail \{\s*align-items: flex-start;/
+    );
+    expect(globalsCss).toContain(
+      'var(--os-identity-name-size, 0.9375rem) * 1.25 -'
+    );
+    expect(globalsCss).toContain('held-edition-menu');
+  });
+
+  it('keeps the row pill a gutter below the date and menu', () => {
+    expect(globalsCss).toMatch(
+      /\.drops-discovery-body \{[\s\S]*?gap: var\(--os-gutter, 0\.75rem\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.held-edition-aside \{[\s\S]*?gap: var\(--os-gutter, 0\.75rem\);/
+    );
+  });
+
+  it('sets a party byline under the title like the drop face', () => {
+    expect(globalsCss).toMatch(
+      /\.drops-discovery-body:has\(\.drops-discovery-lead\),[\s\S]*?gap: 0\.25rem;/
+    );
+    expect(globalsCss).toContain(
+      'padding-top: calc(var(--os-gutter, 0.75rem) - 0.25rem);'
+    );
+    expect(globalsCss).toMatch(/\.collection-head \{[\s\S]*?gap: 0\.25rem;/);
   });
 });

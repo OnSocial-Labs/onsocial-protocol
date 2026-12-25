@@ -21,10 +21,6 @@ import {
 } from 'react';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { useAppWallet } from '@/contexts/app-wallet-context';
-import {
-  ensureAppGatewayAuth,
-  getCachedAppGatewayAuth,
-} from '@/lib/app-gateway-auth';
 import { ACTIVITY_EXCLUDE_TYPE } from '@/lib/notification-display';
 import { shouldRefreshWhileVisible } from '@/lib/visible-poll';
 
@@ -79,7 +75,7 @@ export function requestNotificationsUnreadRefresh(): void {
 
 export function NotificationsHost({ children }: { children?: ReactNode }) {
   const { accountId, isConnected, hasSocialSession } = useAppWallet();
-  const { getClient } = useAppOnSocialClient();
+  const { getViewerClient } = useAppOnSocialClient();
   const unread = useSyncExternalStore(
     subscribeUnread,
     getUnreadSnapshot,
@@ -111,18 +107,9 @@ export function NotificationsHost({ children }: { children?: ReactNode }) {
         return;
       }
       try {
-        const { client, session, wallet, accountId: id } = await getClient();
-        if (!session) return;
-        let token = getCachedAppGatewayAuth(id);
-        if (!token) {
-          token = await ensureAppGatewayAuth({
-            accountId: id,
-            wallet,
-            session,
-            allowWalletFallback: true,
-          });
-        }
-        client.auth.setToken(token);
+        const viewer = await getViewerClient();
+        if (!viewer) return;
+        const { client, accountId: id } = viewer;
         const next = await client.notifications.unreadCount(id, {
           excludeType: EXCLUDE_TYPE,
           tzOffsetMinutes: new Date().getTimezoneOffset(),
@@ -144,7 +131,7 @@ export function NotificationsHost({ children }: { children?: ReactNode }) {
         void refresh();
       }
     }
-  }, [accountId, getClient, hasSocialSession, isConnected]);
+  }, [accountId, getViewerClient, hasSocialSession, isConnected]);
 
   useEffect(() => {
     refreshBridge = refresh;

@@ -181,11 +181,17 @@ export function applyCatalogPlacePersist(
 export function mergeCatalogHead<T>(
   current: readonly T[],
   page: readonly T[],
-  keyOf: (item: T) => string
+  keyOf: (item: T) => string,
+  omitKeys?: ReadonlySet<string>
 ): T[] {
+  const omit = omitKeys && omitKeys.size > 0 ? omitKeys : null;
+  const keep = (item: T) => !omit || !omit.has(keyOf(item));
+  const nextPage = omit ? page.filter(keep) : [...page];
+  const nextCurrent = omit ? current.filter(keep) : [...current];
   if (page.length === 0) return [];
-  if (current.length <= page.length) return [...page];
-  const seen = new Set(page.map(keyOf));
-  const tail = current.filter((item) => !seen.has(keyOf(item)));
-  return [...page, ...tail];
+  if (nextPage.length === 0) return nextCurrent;
+  if (nextCurrent.length <= nextPage.length) return nextPage;
+  const seen = new Set(nextPage.map(keyOf));
+  const tail = nextCurrent.filter((item) => !seen.has(keyOf(item)));
+  return [...nextPage, ...tail];
 }

@@ -31,4 +31,20 @@ describe('owned vault cache faces', () => {
     invalidateOwnedVaultCache('alice.near');
     expect(peekOwnedVaultFaces('alice.near').size).toBe(0);
   });
+
+  it('refuses a discovery walk as the first page', () => {
+    invalidateOwnedVaultCache();
+    const walk: OwnedScarcesPage = {
+      items: Array.from({ length: 25 }, (_, index) => ({
+        tokenId: `walk:${index}`,
+        title: `Walk ${index}`,
+        ownerId: 'alice.near',
+        listingKind: null,
+      })),
+      nextFromEnd: 25,
+      hasMore: true,
+    };
+    putOwnedVaultPage('alice.near', walk);
+    expect(peekOwnedVaultPage('alice.near')).toBeNull();
+  });
 });

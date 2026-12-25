@@ -968,6 +968,27 @@ pub(crate) fn apply_quick_mint_token(tables: &mut Tables, e: &ScarcesEvent) {
             row.set("medium_kind", medium);
         }
     }
+    if let Some(metadata) = json_object_field(data.get("metadata")) {
+        if let Some(title) = metadata
+            .get("title")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+        {
+            row.set("title", title);
+        }
+        if let Some(media) = metadata
+            .get("media")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|media| !media.is_empty())
+        {
+            row.set("media", media);
+        }
+    }
+    if let Some(metadata) = json_str(&data, "metadata") {
+        row.set("metadata", metadata);
+    }
 }
 
 fn set_collection_browse(tables: &mut Tables, collection_id: &str, data: &Value) {
@@ -1099,6 +1120,9 @@ pub(crate) fn apply_collections_current(tables: &mut Tables, e: &ScarcesEvent) {
                     row.set("uncancellable", v);
                 } else {
                     row.set("uncancellable", false);
+                }
+                if let Some(v) = json_bool(&data, "burnable") {
+                    row.set("burnable", v);
                 }
                 row.set("paused", false);
                 row.set("cancelled", false);

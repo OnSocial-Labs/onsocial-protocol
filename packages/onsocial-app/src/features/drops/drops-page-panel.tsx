@@ -24,7 +24,10 @@ import { ListLoadError } from '@/components/panels/list-load-error';
 import { CatalogThumbImage } from '@/components/ui/catalog-thumb-image';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useScarceCollectionSaves } from '@/hooks/use-scarce-collection-saves';
-import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import {
   SEARCH_DRAFT_DEBOUNCE_MS,
   useSearchDraft,
@@ -915,15 +918,20 @@ export function DropsPagePanel({
         // rows (Market keep-until-replace). Sort/medium hop clears so the
         // previous lens never flashes under the new one.
         const leave = dropsLeaveRef.current;
-        const leaveLens = leave.key
-          ? leave.key.split('|').slice(0, 3).join('|')
-          : '';
+        const leaveParts = leave.key ? leave.key.split('|') : [];
+        const leaveLens = leaveParts.slice(0, 3).join('|');
         const nextLens = [nextSort, nextMedium, nextFormat ?? ''].join('|');
-        const keepPainted = leave.items.length > 0 && leaveLens === nextLens;
+        // Saved is viewer-private — keep-until-replace only for the same
+        // viewer. Public sorts store an empty viewer part.
+        const leaveViewer = leaveParts[4] ?? '';
+        const nextViewer = nextSort === 'saved' ? viewer : '';
+        const sameViewer = leaveViewer === nextViewer;
+        const keepPainted =
+          leave.items.length > 0 && leaveLens === nextLens && sameViewer;
         // Empty miss while refining `q` — soft pending, not cold skeleton
         // (backspace over "No matches." must not dance).
         const softSearchMiss =
-          Boolean(nextSearch.trim()) && leaveLens === nextLens;
+          Boolean(nextSearch.trim()) && leaveLens === nextLens && sameViewer;
         if (keepPainted || softSearchMiss) {
           setLoading(false);
           setRefreshing(true);
@@ -1271,6 +1279,7 @@ export function DropsPagePanel({
       !failed &&
       !loadMoreFailed,
     onIntersect: loadMore,
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
   const errorPresentation = failed
     ? resolveAppLoadingPresentation('error', { hasPaintedRows })

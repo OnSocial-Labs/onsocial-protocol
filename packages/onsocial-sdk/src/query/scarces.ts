@@ -205,6 +205,8 @@ export interface ScarcesCollectionCurrentRow {
   randomAssignment: boolean;
   /** Creator cannot cancel. Missing catalog rows read as cancellable. */
   uncancellable?: boolean | null;
+  /** Holder can destroy the copy. Null until the catalog row carries the flag. */
+  burnable?: boolean | null;
   appCommissionBps: number | null;
   title: string | null;
   media: string | null;
@@ -266,23 +268,32 @@ const SCARCES_COLLECTION_CURRENT_FIELDS_BASE = `
   creatorProfile { name avatar }
 `;
 
-const SCARCES_COLLECTION_CURRENT_FIELDS = `
-  ${SCARCES_COLLECTION_CURRENT_FIELDS_BASE}
-  uncancellable
-`;
+const CATALOG_SCHEMA_FALLBACK_TTL_MS = 5 * 60 * 1000;
 
 /**
- * Downgrade window after a schema miss before retrying the full catalog query.
+ * Downgrade window after a schema miss before retrying the catalog query.
  * Keeps one Hasura metadata gap from doubling every catalog read, and retries
  * the tracked column after the indexer / Hasura deploy.
  */
-const UNCANCELLABLE_SCHEMA_FALLBACK_TTL_MS = 5 * 60 * 1000;
+function catalogFields(opts: {
+  uncancellable: boolean;
+  burnable: boolean;
+}): string {
+  return `
+  ${SCARCES_COLLECTION_CURRENT_FIELDS_BASE}
+  ${opts.uncancellable ? 'uncancellable' : ''}
+  ${opts.burnable ? 'burnable' : ''}
+`;
+}
 
-function isUncancellableColumnUnavailableError(error: unknown): boolean {
+function missingCatalogColumn(
+  error: unknown,
+  column: 'uncancellable' | 'burnable'
+): boolean {
   if (!(error instanceof GraphQLValidationError)) return false;
   const hay =
     `${error.message} ${error.errors.map((e) => e.message ?? '').join(' ')}`.toLowerCase();
-  if (!hay.includes('uncancellable')) return false;
+  if (!hay.includes(column)) return false;
   return (
     hay.includes('not found') ||
     hay.includes('cannot query field') ||
@@ -290,10 +301,24 @@ function isUncancellableColumnUnavailableError(error: unknown): boolean {
   );
 }
 
-function withCancellableDefault(
+function withCatalogDefaults(
   row: ScarcesCollectionCurrentRow
 ): ScarcesCollectionCurrentRow {
-  return { ...row, uncancellable: row.uncancellable === true };
+  return {
+    ...row,
+    uncancellable: row.uncancellable === true,
+    ...(typeof row.burnable === 'boolean' ? { burnable: row.burnable } : {}),
+  };
+}
+
+/** Quick-mint face from `scarces_tokens_current`. */
+export interface ScarcesTokenCurrentRow {
+  tokenId: string;
+  title?: string | null;
+  media?: string | null;
+  metadata?: string | null;
+  sourcePostPath?: string | null;
+  mediumKind?: string | null;
 }
 
 /** Current ownership row from live view `scarces_token_owners`. */
@@ -490,13 +515,14 @@ export { SCARCES_EVENT_TYPES, type ScarcesEventType };
 
 export class ScarcesQuery {
   private _uncancellableColumnMissingUntil = 0;
+  private _burnableColumnMissingUntil = 0;
 
   constructor(private _q: QueryModule) {}
 
   /**
    * Read `scarces_collections_current`. If Hasura has not tracked
-   * `uncancellable` yet, retry without that column and treat rows as
-   * cancellable so catalog screens keep working before the deploy.
+   * `uncancellable` or `burnable` yet, retry without the missing column so
+   * catalog screens keep working before the deploy.
    */
   private async queryCollectionsCurrentRows(
     buildQuery: (fields: string) => string,
@@ -510,21 +536,34 @@ export class ScarcesQuery {
         variables,
       });
       return (res.data?.scarcesCollectionsCurrent ?? []).map(
-        withCancellableDefault
+        withCatalogDefaults
       );
     };
 
-    if (Date.now() < this._uncancellableColumnMissingUntil) {
-      return run(SCARCES_COLLECTION_CURRENT_FIELDS_BASE);
+    const fieldsNow = () =>
+      catalogFields({
+        uncancellable: Date.now() >= this._uncancellableColumnMissingUntil,
+        burnable: Date.now() >= this._burnableColumnMissingUntil,
+      });
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await run(fieldsNow());
+      } catch (error) {
+        if (missingCatalogColumn(error, 'uncancellable')) {
+          this._uncancellableColumnMissingUntil =
+            Date.now() + CATALOG_SCHEMA_FALLBACK_TTL_MS;
+          continue;
+        }
+        if (missingCatalogColumn(error, 'burnable')) {
+          this._burnableColumnMissingUntil =
+            Date.now() + CATALOG_SCHEMA_FALLBACK_TTL_MS;
+          continue;
+        }
+        throw error;
+      }
     }
-    try {
-      return await run(SCARCES_COLLECTION_CURRENT_FIELDS);
-    } catch (error) {
-      if (!isUncancellableColumnUnavailableError(error)) throw error;
-      this._uncancellableColumnMissingUntil =
-        Date.now() + UNCANCELLABLE_SCHEMA_FALLBACK_TTL_MS;
-      return run(SCARCES_COLLECTION_CURRENT_FIELDS_BASE);
-    }
+    return run(fieldsNow());
   }
 
   /**
@@ -1946,6 +1985,40 @@ export class ScarcesQuery {
    * Current owner rows for token ids (`scarces_token_owners`).
    * Used to name a drop when a sale event has `tokenId` but no `collectionId`.
    */
+  /**
+   * Quick-mint face rows. Empty when Hasura has not tracked the token table
+   * yet, so vault browse can still fall back to the chain read.
+   */
+  async tokensCurrentByIds(
+    tokenIds: string[]
+  ): Promise<ScarcesTokenCurrentRow[]> {
+    const ids = [
+      ...new Set(tokenIds.map((id) => id.trim()).filter((id) => id.length > 0)),
+    ];
+    if (ids.length === 0) return [];
+    try {
+      const res = await this._q.graphql<{
+        scarcesTokensCurrent: ScarcesTokenCurrentRow[];
+      }>({
+        query: `query ScarcesTokensCurrentByIds($ids: [String!]!) {
+          scarcesTokensCurrent(where: { tokenId: { _in: $ids } }) {
+            tokenId
+            title
+            media
+            metadata
+            sourcePostPath
+            mediumKind
+          }
+        }`,
+        variables: { ids },
+      });
+      return res.data?.scarcesTokensCurrent ?? [];
+    } catch (error) {
+      if (!(error instanceof GraphQLValidationError)) throw error;
+      return [];
+    }
+  }
+
   async tokensByIds(tokenIds: string[]): Promise<ScarcesOwnedTokenRow[]> {
     const ids = [
       ...new Set(tokenIds.map((id) => id.trim()).filter((id) => id.length > 0)),

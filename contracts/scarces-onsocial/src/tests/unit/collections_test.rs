@@ -100,6 +100,7 @@ fn create_collection_emits_catalog_shell_fields() {
     assert!(create_log.contains("\"mint_mode\":\"open\""));
     assert!(create_log.contains("\"metadata_template\""));
     assert!(create_log.contains("\"uncancellable\":false"));
+    assert!(create_log.contains("\"burnable\":true"));
 }
 
 #[test]

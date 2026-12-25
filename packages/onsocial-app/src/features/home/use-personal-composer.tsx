@@ -340,6 +340,23 @@ export function usePersonalComposer({
     resetGuildState();
   }, [resetGuildState]);
 
+  const composerAccountRef = useRef(accountId);
+  useEffect(() => {
+    const prev = composerAccountRef.current;
+    composerAccountRef.current = accountId;
+    if ((prev ?? null) === (accountId ?? null)) return;
+    if (
+      prev &&
+      accountId &&
+      prev.trim().toLowerCase() === accountId.trim().toLowerCase()
+    ) {
+      return;
+    }
+    // Drop the open sheet. Do not write this draft through onClose — that
+    // would land the previous viewer's text on the next viewer's key.
+    resetComposerState();
+  }, [accountId, resetComposerState]);
+
   const openPost = useCallback(
     (opts?: { article?: boolean }) => {
       setError(null);

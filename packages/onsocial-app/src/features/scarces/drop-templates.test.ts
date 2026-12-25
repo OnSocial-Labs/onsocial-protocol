@@ -48,7 +48,10 @@ describe('DROP_TEMPLATES', () => {
       const market = MARKET_MEDIUM_FILTERS.find(
         (entry) => entry.id === template.kind
       );
-      expect(template.label).toBe(market?.label);
+      const marketLabel = market?.label;
+      expect(template.label).toBe(
+        marketLabel === 'Postcards' ? 'Postcard' : marketLabel
+      );
     }
   });
 

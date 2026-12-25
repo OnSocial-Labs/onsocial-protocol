@@ -4,6 +4,7 @@ const activeListings = vi.fn();
 const ownedBy = vi.fn();
 const collectionCurrent = vi.fn();
 const collectionsCurrentByIds = vi.fn();
+const tokensCurrentByIds = vi.fn();
 const viewNearContract = vi.fn();
 
 vi.mock('@/lib/create-readonly-onsocial-client', () => ({
@@ -14,6 +15,7 @@ vi.mock('@/lib/create-readonly-onsocial-client', () => ({
         ownedBy,
         collectionCurrent,
         collectionsCurrentByIds,
+        tokensCurrentByIds,
       },
     },
   }),
@@ -35,6 +37,7 @@ vi.mock('@/lib/post-routes', () => ({
 }));
 
 import {
+  clearOwnerTokenMetaCache,
   fetchLiveListingsForCreator,
   fetchMarketListings,
   fetchOwnedScarcesAll,
@@ -50,10 +53,13 @@ describe('indexer-first market listings', () => {
   beforeEach(() => {
     invalidateLiveListingsCache();
     invalidateOwnedVaultCache();
+    clearOwnerTokenMetaCache();
     activeListings.mockReset();
     ownedBy.mockReset();
     collectionCurrent.mockReset();
     collectionsCurrentByIds.mockReset();
+    tokensCurrentByIds.mockReset();
+    tokensCurrentByIds.mockResolvedValue([]);
     viewNearContract.mockReset();
   });
 
@@ -246,6 +252,7 @@ describe('indexer-first market listings', () => {
         maxRedeems: null,
         randomAssignment: false,
         uncancellable: false,
+        burnable: true,
         appCommissionBps: null,
         // Thin columns — real face lives in metadataTemplate (production shape).
         title: null,
@@ -321,6 +328,7 @@ describe('indexer-first market listings', () => {
       mediumKind: 'audio',
       listingKind: null,
       transferable: true,
+      burnable: true,
     });
     expect(page.items[0]?.mediaUrl).toBeTruthy();
     expect(page.hasMore).toBe(false);
@@ -410,6 +418,16 @@ describe('indexer-first market listings', () => {
     expect(page.items[0]?.tokenId).toBe('s:99');
   });
 
+  it('fetchOwnedScarcesPage rejects when indexer and RPC both fail', async () => {
+    ownedBy.mockRejectedValue(new Error('hasura down'));
+    viewNearContract.mockRejectedValue(new Error('rpc down'));
+    activeListings.mockRejectedValue(new Error('hasura down'));
+
+    await expect(
+      fetchOwnedScarcesPage('bob.near', { bypassCache: true })
+    ).rejects.toThrow(/rpc down/);
+  });
+
   it('stops hasMore at the Market cap unless maxTokens is raised', async () => {
     ownedBy.mockResolvedValue({
       items: Array.from({ length: 24 }, (_, index) => ({
@@ -483,5 +501,183 @@ describe('indexer-first market listings', () => {
     expect(all.items.map((item) => item.tokenId)).toEqual(['a:1', 'b:1']);
     expect(all.hasMore).toBe(false);
     expect(ownedBy).toHaveBeenCalledTimes(2);
+  });
+
+  it('fills thin solo titles from the token indexer and skips nft_tokens_for_owner', async () => {
+    ownedBy.mockResolvedValue({
+      items: [
+        {
+          tokenId: 's:1',
+          ownerId: 'bob.near',
+          burned: false,
+          collectionId: null,
+          appId: null,
+          mintedBlockTimestamp: 1,
+          updatedBlockTimestamp: 1,
+        },
+      ],
+      nextOffset: undefined,
+    });
+    collectionsCurrentByIds.mockResolvedValue([]);
+    tokensCurrentByIds.mockResolvedValue([
+      {
+        tokenId: 's:1',
+        title: 'First note',
+        media: 'bafymediaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        metadata: null,
+        sourcePostPath: null,
+        mediumKind: null,
+      },
+    ]);
+    activeListings.mockResolvedValue([]);
+
+    const page = await fetchOwnedScarcesPage('bob.near', { bypassCache: true });
+
+    expect(tokensCurrentByIds).toHaveBeenCalledWith(['s:1']);
+    expect(viewNearContract).not.toHaveBeenCalled();
+    expect(page.items[0]?.title).toBe('First note');
+    expect(page.items[0]?.mediaUrl).toBeTruthy();
+  });
+
+  it('hydrates thin vault rows from one owner token page', async () => {
+    ownedBy.mockResolvedValue({
+      items: [
+        {
+          tokenId: 's:1',
+          ownerId: 'bob.near',
+          burned: false,
+          collectionId: null,
+          appId: null,
+          mintedBlockTimestamp: 1,
+          updatedBlockTimestamp: 1,
+        },
+        {
+          tokenId: 's:2',
+          ownerId: 'bob.near',
+          burned: false,
+          collectionId: null,
+          appId: null,
+          mintedBlockTimestamp: 1,
+          updatedBlockTimestamp: 1,
+        },
+      ],
+      nextOffset: undefined,
+    });
+    collectionsCurrentByIds.mockResolvedValue([]);
+    activeListings.mockResolvedValue([]);
+    viewNearContract.mockImplementation(
+      async (_contract: string, method: string) => {
+        if (method === 'nft_tokens_for_owner') {
+          return [
+            {
+              token_id: 's:1',
+              owner_id: 'bob.near',
+              metadata: { title: 'First note', media: null, extra: null },
+            },
+            {
+              token_id: 's:2',
+              owner_id: 'bob.near',
+              metadata: { title: 'Second note', media: null, extra: null },
+            },
+          ];
+        }
+        throw new Error(`unexpected ${method}`);
+      }
+    );
+
+    const page = await fetchOwnedScarcesPage('bob.near', { bypassCache: true });
+
+    expect(page.items.map((item) => item.title)).toEqual([
+      'First note',
+      'Second note',
+    ]);
+    expect(
+      viewNearContract.mock.calls.filter(
+        (call) => call[1] === 'nft_tokens_for_owner'
+      )
+    ).toHaveLength(1);
+    expect(
+      viewNearContract.mock.calls.some((call) => call[1] === 'nft_token')
+    ).toBe(false);
+  });
+
+  it('pages owner listings past the first 50', async () => {
+    ownedBy.mockResolvedValue({
+      items: [
+        {
+          tokenId: 'drop-1:1',
+          ownerId: 'bob.near',
+          burned: false,
+          collectionId: 'drop-1',
+          appId: null,
+          mintedBlockTimestamp: 1,
+          updatedBlockTimestamp: 1,
+        },
+      ],
+      nextOffset: undefined,
+    });
+    collectionsCurrentByIds.mockResolvedValue([
+      {
+        collectionId: 'drop-1',
+        creatorId: 'alice.near',
+        appId: null,
+        price: ONE_NEAR_YOCTO,
+        allowlistPrice: null,
+        totalSupply: 1,
+        mintedCount: 1,
+        remaining: 0,
+        startTime: null,
+        endTime: null,
+        createdAt: null,
+        mintMode: null,
+        maxPerWallet: null,
+        paused: false,
+        cancelled: false,
+        banned: false,
+        transferable: true,
+        renewable: false,
+        maxRedeems: null,
+        randomAssignment: false,
+        uncancellable: false,
+        appCommissionBps: null,
+        title: 'Drop One',
+        media: 'bafymediaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        description: null,
+        kind: 'art',
+        metadataTemplate: null,
+        metadata: null,
+        extraJson: null,
+        royaltyJson: null,
+      },
+    ]);
+    activeListings.mockImplementation(
+      async (opts: { offset?: number; limit?: number }) => {
+        if ((opts.offset ?? 0) === 0) {
+          return Array.from({ length: 50 }, (_, index) => ({
+            listingKey: `native:drop-other:${index}`,
+            kind: 'native',
+            tokenId: `drop-other:${index}`,
+            sellerId: 'bob.near',
+            price: ONE_NEAR_YOCTO,
+          }));
+        }
+        return [
+          {
+            listingKey: 'native:drop-1:1',
+            kind: 'native',
+            tokenId: 'drop-1:1',
+            sellerId: 'bob.near',
+            price: ONE_NEAR_YOCTO,
+          },
+        ];
+      }
+    );
+
+    const page = await fetchOwnedScarcesPage('bob.near', { bypassCache: true });
+
+    expect(activeListings).toHaveBeenCalledWith(
+      expect.objectContaining({ offset: 50, limit: 50 })
+    );
+    expect(page.items[0]?.listingKind).toBe('fixed');
   });
 });

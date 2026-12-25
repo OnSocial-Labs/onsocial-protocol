@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   clearOwnedCollectionHold,
+  clearOwnedCollectionHoldsForTokens,
   peekOwnedCollectionHold,
   rememberOwnedCollectionHold,
   warmOwnedCollectionHold,
@@ -31,6 +32,20 @@ describe('owned collection hold cache', () => {
     expect(fetches).toBe(1);
     expect(peekOwnedCollectionHold('bob.near', 'chapter-one')).toBe(
       'chapter-one:1'
+    );
+    clearOwnedCollectionHold();
+  });
+
+  it('clears a hold whose remembered copy left, and keeps a sibling copy', () => {
+    clearOwnedCollectionHold();
+    rememberOwnedCollectionHold('alice.near', 'thought-drop', 's:66');
+    rememberOwnedCollectionHold('alice.near', 'night-drive', 'night-drive:2');
+    clearOwnedCollectionHoldsForTokens('alice.near', ['s:66']);
+    expect(
+      peekOwnedCollectionHold('alice.near', 'thought-drop')
+    ).toBeUndefined();
+    expect(peekOwnedCollectionHold('alice.near', 'night-drive')).toBe(
+      'night-drive:2'
     );
     clearOwnedCollectionHold();
   });

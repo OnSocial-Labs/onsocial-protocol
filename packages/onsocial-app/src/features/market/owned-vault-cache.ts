@@ -1,7 +1,11 @@
 import type { OwnedScarcesPage } from '@/features/market/market-listings';
-import { collectionIdFromTokenId } from '@/features/market/market-listings';
+import {
+  collectionIdFromTokenId,
+  OWNED_PAGE_SIZE,
+} from '@/features/market/market-listings';
 import type { CollectionCreatorFace } from '@/features/scarces/collection-creator-face';
 import { rememberOwnedCollectionHold } from '@/features/scarces/owned-collection-hold-cache';
+import { filterHiddenOwnedTokens } from '@/features/market/owned-token-hide';
 
 const TTL_MS = 30_000;
 
@@ -18,9 +22,7 @@ function ownerKey(accountId: string): string {
 }
 
 /** Sync peek of the first owned page — paints Collectibles / Yours without refetch. */
-export function peekOwnedVaultPage(
-  accountId: string
-): OwnedScarcesPage | null {
+export function peekOwnedVaultPage(accountId: string): OwnedScarcesPage | null {
   const key = ownerKey(accountId);
   if (!key) return null;
   const hit = pageZeroByOwner.get(key);
@@ -29,7 +31,10 @@ export function peekOwnedVaultPage(
     pageZeroByOwner.delete(key);
     return null;
   }
-  return hit.page;
+  return {
+    ...hit.page,
+    items: filterHiddenOwnedTokens(accountId, hit.page.items),
+  };
 }
 
 /** Faces stored with the last first-page write — revisit must not letter-morph. */
@@ -43,7 +48,7 @@ export function peekOwnedVaultFaces(
   return new Map(Object.entries(hit.faces));
 }
 
-/** Store first-page owned vault (caller only writes when `fromEnd === 0`). */
+/** Store first-page owned vault. A discovery walk is not a first page. */
 export function putOwnedVaultPage(
   accountId: string,
   page: OwnedScarcesPage,
@@ -51,16 +56,24 @@ export function putOwnedVaultPage(
 ): void {
   const key = ownerKey(accountId);
   if (!key) return;
+  if (
+    page.items.length > OWNED_PAGE_SIZE ||
+    page.nextFromEnd > OWNED_PAGE_SIZE
+  ) {
+    return;
+  }
   const prev = pageZeroByOwner.get(key);
   const nextFaces =
     faces && Object.keys(faces).length > 0 ? faces : (prev?.faces ?? {});
-  pageZeroByOwner.set(key, { at: Date.now(), page, faces: nextFaces });
+  const visible = {
+    ...page,
+    items: filterHiddenOwnedTokens(accountId, page.items),
+  };
+  pageZeroByOwner.set(key, { at: Date.now(), page: visible, faces: nextFaces });
   // Drop face hold outlives the 30s vault page TTL.
-  for (const item of page.items) {
+  for (const item of visible.items) {
     const collectionId =
-      item.collectionId?.trim() ||
-      collectionIdFromTokenId(item.tokenId) ||
-      '';
+      item.collectionId?.trim() || collectionIdFromTokenId(item.tokenId) || '';
     const tokenId = item.tokenId?.trim();
     if (collectionId && tokenId) {
       rememberOwnedCollectionHold(accountId, collectionId, tokenId);

@@ -26,6 +26,7 @@ describe('drops loading contract', () => {
       "resolveAppLoadingPresentation(hasPaintedRows ? 'appending' : 'cold'"
     );
     expect(source).toContain('list-append-pending');
+    expect(source).toContain('INFINITE_SCROLL_LEAD_MARGIN');
     expect(source).toContain("failed && errorPresentation === 'overlay'");
   });
 
@@ -65,6 +66,8 @@ describe('drops loading contract', () => {
     expect(panelSource).toContain('keepPainted');
     expect(panelSource).toContain('softSearchMiss');
     expect(panelSource).toContain('leaveLens === nextLens');
+    expect(panelSource).toContain('sameViewer');
+    expect(panelSource).toContain("nextSort === 'saved' ? viewer : ''");
     expect(panelSource).toContain('showCatalogEmpty');
     expect(panelSource).toContain('searchSettled &&');
     expect(panelSource).toContain('(loading || refreshing)');

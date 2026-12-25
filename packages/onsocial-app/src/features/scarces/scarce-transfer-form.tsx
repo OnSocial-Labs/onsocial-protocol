@@ -51,7 +51,6 @@ import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-cli
 import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import {
   getNearAccountInputError,
-  nearAccountPlaceholder,
   normalizeNearAccountId,
 } from '@/lib/app-near-account';
 import { displayName, fallbackLabel } from '@/lib/profile-display';
@@ -498,11 +497,9 @@ export function ScarceTransferForm({
               maxLength={SCARCE_SEND_NOTE_MAX}
               rows={3}
               disabled={pending}
-              placeholder="Optional"
               onChange={(event) => setSharedNote(event.target.value)}
             />
           </label>
-          <p className="profile-support-hint">Anyone can see this note.</p>
         </div>
       ) : null}
 
@@ -571,7 +568,8 @@ function ScarceSendRecipientRow({
             ? `No NEAR account found for ${fallbackLabel(normalized)}.`
             : '';
   const markMissing = attempted && empty;
-  const statusClass = isSelf ? 'is-taken' : nearAccountStatusClass(status);
+  const statusClass =
+    attempted && isSelf ? 'is-taken' : nearAccountStatusClass(status);
 
   return (
     <div className="scarce-send-recipient">
@@ -591,15 +589,14 @@ function ScarceSendRecipientRow({
           value={row.accountId}
           onValueChange={onAccountChange}
           disabled={pending}
-          placeholder={nearAccountPlaceholder()}
-          status={isSelf ? 'found' : status}
+          placeholder=""
+          status={attempted && isSelf ? 'found' : status}
           statusClass={statusClass}
           aria-invalid={
             markMissing ||
-            isSelf ||
-            status === 'invalid' ||
-            status === 'missing' ||
-            Boolean(fieldError)
+            Boolean(fieldError) ||
+            (attempted &&
+              (isSelf || status === 'invalid' || status === 'missing'))
           }
         />
       </label>
@@ -622,13 +619,11 @@ function ScarceSendRecipientRow({
               maxLength={SCARCE_SEND_NOTE_MAX}
               rows={3}
               disabled={pending}
-              placeholder="Optional"
               aria-label={`Note for recipient ${index + 1}`}
               onChange={(event) => onNoteChange(event.target.value)}
               onFocus={onFocus}
             />
           </label>
-          <p className="profile-support-hint">Anyone can see this note.</p>
         </div>
       ) : null}
       {many ? (

@@ -20,7 +20,7 @@ describe('ticketPassRecoveryHint', () => {
     );
     expect(TICKET_PASS_RECOVERY_OWNER_KEY).not.toContain('Allow access');
     expect(TICKET_PASS_RECOVERY_PRESENTATION).not.toMatch(/removed/i);
-    expect(TICKET_PASS_ENABLE_SESSION).toMatch(/Allow access in Account/i);
+    expect(TICKET_PASS_ENABLE_SESSION).toBe('');
   });
 
   it('maps door failures to recovery kinds', () => {

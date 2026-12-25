@@ -26,4 +26,12 @@ describe('DAO article / post compose on portfolio', () => {
     expect(hook).toContain('setSelectedDaoId(faceDaoId)');
     expect(hook).toContain('Propose article as DAO?');
   });
+
+  it('closes the open composer when the signed-in account changes', () => {
+    expect(hook).toContain('composerAccountRef');
+    expect(hook).toContain('resetComposerState()');
+    expect(hook).toMatch(
+      /composerAccountRef[\s\S]*resetComposerState\(\);[\s\S]*\[accountId, resetComposerState\]/
+    );
+  });
 });

@@ -273,17 +273,19 @@ describe('mapTokenHistoryRows', () => {
 });
 
 describe('edition history entry points', () => {
-  it('puts History in its own section above Manage on an owned scarce', () => {
+  it('puts History above Manage on an owned scarce', () => {
     const source = readFileSync(
       join(appSrc, 'features/collectibles/collectibles-holding-row-menu.tsx'),
       'utf8'
     );
-    const historyAt = source.indexOf("section: 'History'");
+    const historyAt = source.indexOf("id: 'history'");
     const manageAt = source.indexOf("section: 'Manage'");
     expect(historyAt).toBeGreaterThan(-1);
     expect(manageAt).toBeGreaterThan(historyAt);
+    expect(source).not.toContain("section: 'History'");
     expect(source).toContain('ScarceTokenHistorySheet');
     expect(source).toContain("label: 'History'");
+    expect(source).toContain('restoreCollectiblesManageFocus');
   });
 
   it('loads the newest page first and offers Older', () => {

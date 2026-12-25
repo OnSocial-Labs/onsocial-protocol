@@ -94,7 +94,7 @@ test.describe('editor img variants (g10)', () => {
     // Dock account zone → account sheet → Account row → Edit profile.
     await page.getByRole('button', { name: /^You, @/ }).click();
     const accountRow = page.getByRole('button', {
-      name: /Account[\s\S]*Profile, alerts, log out/,
+      name: /Account[\s\S]*Profile, log out/,
     });
     await expect(accountRow).toBeVisible({ timeout: 15_000 });
     await accountRow.click();

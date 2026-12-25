@@ -1055,6 +1055,7 @@ export function collectionCurrentRowToView(row: {
   maxRedeems: number | null;
   randomAssignment: boolean;
   uncancellable?: boolean | null;
+  burnable?: boolean | null;
   appCommissionBps: number | null;
   title: string | null;
   media: string | null;
@@ -1116,6 +1117,7 @@ export function collectionCurrentRowToView(row: {
     app_id: row.appId,
     app_commission_bps: row.appCommissionBps,
     transferable: row.transferable ?? true,
+    ...(typeof row.burnable === 'boolean' ? { burnable: row.burnable } : {}),
     renewable: row.renewable ?? false,
     max_redeems: row.maxRedeems,
     metadata: row.metadata,

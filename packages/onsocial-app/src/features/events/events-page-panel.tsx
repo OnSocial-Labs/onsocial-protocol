@@ -38,7 +38,10 @@ import { DiscoveryPartyStack } from '@/components/discovery/discovery-party-stac
 import { scarceRowPartyLead } from '@/lib/scarce-row-kind';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { useAppWallet } from '@/contexts/app-wallet-context';
-import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import { useScarceCollectionSaves } from '@/hooks/use-scarce-collection-saves';
 import { DropsDiscoveryRowMenu } from '@/features/drops/drops-discovery-row-menu';
 import { socialTimeProps } from '@/lib/post-display';
@@ -691,8 +694,7 @@ export function EventsPagePanel({
     .filter(Boolean)
     .join(' · ');
   const searching = query.trim().length > 0;
-  const searchDraftSettled =
-    !searching || query.trim() === debouncedQuery;
+  const searchDraftSettled = !searching || query.trim() === debouncedQuery;
   const needsConnect = scope === 'mine' && !isConnected;
   const catalogPending =
     hasMore && items.length === 0 && !failed && !needsConnect && !refreshing;
@@ -745,6 +747,7 @@ export function EventsPagePanel({
       !loadMoreFailed &&
       !needsConnect,
     onIntersect: loadNext,
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
   return (

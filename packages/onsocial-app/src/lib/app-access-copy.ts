@@ -29,9 +29,6 @@ export const APP_ACCESS_COPY = {
   allowAccessLabel: 'Allow access',
   sessionKeyNotOnChainYet:
     'Session key is not on-chain yet. Open Account → App access and approve it, then try again.',
-  /** Show pass when wallet is connected but signing session is missing. */
-  showPassEnableSession:
-    'App access not ready. Allow access in Account, then sign your door code.',
 } as const;
 
 export function appAccessAttentionNeeded(

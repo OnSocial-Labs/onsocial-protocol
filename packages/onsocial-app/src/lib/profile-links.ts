@@ -3,7 +3,6 @@ import {
   isNearNamedAccountComplete,
   normalizeNearAccountId,
   nearAccountPlaceholder,
-  nearAccountSuffixHint,
   sanitizeNearAccountInput,
 } from '@/lib/app-near-account';
 import { appPageHref, portalHref, PUBLIC_APP_ORIGIN } from '@/lib/app-links';
@@ -158,7 +157,9 @@ export const PROFILE_LINK_SECONDARY_FIELDS = PROFILE_LINK_EDITOR_FIELDS.filter(
     !(PROFILE_LINK_PRIMARY_FIELD_KEYS as readonly string[]).includes(field.key)
 );
 
-export function profileLinksHasSecondaryInput(links: ProfileLinksInput): boolean {
+export function profileLinksHasSecondaryInput(
+  links: ProfileLinksInput
+): boolean {
   return PROFILE_LINK_SECONDARY_FIELDS.some(
     (field) => links[field.key].trim().length > 0
   );
@@ -331,10 +332,7 @@ function extractOnSocialAccountFromUrl(url: URL): string | null {
   if (parts[0].startsWith('@')) {
     return parts[0].slice(1);
   }
-  if (
-    (parts[0] === 'u' || parts[0] === '@') &&
-    parts[1]
-  ) {
+  if ((parts[0] === 'u' || parts[0] === '@') && parts[1]) {
     return parts[1].replace(/^@/, '');
   }
   return parts[0].replace(/^@/, '');
@@ -374,9 +372,7 @@ export function normalizeOnSocialAccountInput(value: string): string {
     throw new Error(formatError);
   }
   if (!isNearNamedAccountComplete(candidate)) {
-    throw new Error(
-      `Use a complete NEAR account (${nearAccountSuffixHint()}).`
-    );
+    throw new Error(getNearAccountInputError(candidate));
   }
   return candidate;
 }

@@ -1846,22 +1846,6 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
 }
 
 /* Unlayered — pass rows and actions sit outside the components layer so layout holds. */
-.collectibles-holding-row-main {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  align-items: flex-start;
-  gap: var(--os-media-copy-gap, 0.55rem);
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
 button.market-listing-title-link {
   display: block;
   max-width: 100%;
@@ -2727,6 +2711,10 @@ button.market-listing-title-link {
   .glass-sheet-icon-action.drop-art-overlay-close:focus-visible,
 .drop-art-page-sheet-panel
   .glass-sheet-icon-action.drop-art-overlay-close:active {
+  width: var(--os-app-screen-nav-row-height, 2.35rem);
+  height: var(--os-app-screen-nav-row-height, 2.35rem);
+  min-width: var(--os-app-screen-nav-row-height, 2.35rem);
+  min-height: var(--os-app-screen-nav-row-height, 2.35rem);
   border: 0;
   outline: none;
   box-shadow: none;
@@ -9482,8 +9470,6 @@ a.os-surface-row,
   .account-editor-org-meta button.portfolio-org-meta-offers:focus-visible,
   .signal-metric:focus-visible,
   .account-editor-tags-input:focus,
-  .collectibles-holding-row-main:focus-visible,
-  a.collectibles-holding-row:focus-visible,
   .collectibles-holding-row:focus-within,
   .collection-writing-chapter-chip:hover,
   .collection-writing-chapter-chip:focus-visible,
@@ -11640,6 +11626,9 @@ a.os-surface-row,
     > .portfolio-summon-dock
     .portfolio-summon,
   body:has(.os-launcher-root) .portfolio-summon-dock .portfolio-summon,
+  body:has(.hot-connector-popup:not([style*='display: none']))
+    .portfolio-summon-dock
+    .portfolio-summon,
   .page-drawer-media-cover video {
     pointer-events: none;
   }
@@ -15385,6 +15374,13 @@ a.os-surface-row,
     );
   }
 
+  /* Vault last row clears the dock pill and the phone grip. */
+  .os-app-screen:has(.collectibles-page)
+    > .os-app-screen-column
+    > .os-app-screen-body {
+    padding-bottom: calc(var(--portfolio-dock-clearance, 5.25rem) + 0.4rem);
+  }
+
   /*
    * Lenis on nested overflow roots (not html). Keep native overflow when
    * stopped — useScrollLock owns the sheet lock, not overflow:hidden.
@@ -16377,7 +16373,9 @@ a.os-surface-row,
     )
     .os-app-screen
     > .portfolio-summon-dock,
-  body:has(.os-launcher-root) .portfolio-summon-dock {
+  body:has(.os-launcher-root) .portfolio-summon-dock,
+  body:has(.hot-connector-popup:not([style*='display: none']))
+    .portfolio-summon-dock {
     transform: translateX(-50%)
       translateY(calc(100% + env(safe-area-inset-bottom)));
     opacity: 0;
@@ -16409,15 +16407,44 @@ a.os-surface-row,
    * [data-feed-session=covered].
    */
 
-  /* Video transport / reply write — above media-face slide (z ~80). */
+  /* Video transport / reply write — above media-face slide (z ~80).
+     A keep-dock face painted above that band publishes its z; the pill
+     stays one step over the face. */
   body:has([data-os-slide-over='true'][data-keep-dock='true'])
     .portfolio-summon-dock {
-    z-index: 90;
+    z-index: max(90, calc(var(--os-keep-dock-face-z, 89) + 1));
   }
 
   body:has([data-os-slide-over='true'][data-keep-dock='true'])
     .portfolio-summon-dock
     .portfolio-summon {
+    pointer-events: auto;
+  }
+
+  /* A keep-dock face is the screen even when a sheet under it would tuck
+     the pill. Match the tuck selectors so the pill comes back. */
+  body:has(
+      [data-os-slide-over='true'][data-keep-dock='true']:not(.is-closing):not(
+          .is-covered
+        ):not(.is-yielded)
+    )
+    .portfolio-summon-dock,
+  body:has(
+      [data-os-slide-over='true'][data-keep-dock='true']:not(.is-closing):not(
+          .is-covered
+        ):not(.is-yielded)
+    )
+    .os-app-screen
+    > .portfolio-summon-dock,
+  body:has(
+      [data-os-slide-over='true'][data-keep-dock='true']:not(.is-closing):not(
+          .is-covered
+        ):not(.is-yielded)
+    )
+    .portfolio-os-layer
+    > .portfolio-summon-dock {
+    opacity: 1;
+    transform: translateX(-50%);
     pointer-events: auto;
   }
 
@@ -19646,9 +19673,17 @@ a.os-surface-row,
     flex: 1;
   }
 
-  /* Avatar + name are one profile control, same as a shared account in the feed. */
+  /* Avatar + name are one profile control, same as a shared account in the feed.
+     A real box so the sheet trap and Tab can land here — contents cannot take focus. */
   .account-drawer-face {
-    display: contents;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-row: 1 / span 2;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    column-gap: 0.45rem;
+    row-gap: 2px;
+    align-items: center;
+    min-width: 0;
     color: inherit;
     text-decoration: none;
   }
@@ -19690,6 +19725,7 @@ a.os-surface-row,
      The line is the thumb target: 2.75rem tall, same as sheet icon actions. */
   .account-drawer-handle {
     position: relative;
+    z-index: 1;
     grid-column: 2;
     grid-row: 2;
     align-self: start;
@@ -24606,8 +24642,8 @@ a.os-surface-row,
     display: flex;
     flex: 0 0 auto;
     align-items: center;
-    width: var(--os-menu-hit-size, 1.35rem);
-    height: var(--os-menu-hit-size, 1.35rem);
+    width: var(--os-menu-hit-size, 1.5rem);
+    height: var(--os-menu-hit-size, 1.5rem);
     line-height: 0;
     z-index: 2;
   }
@@ -24624,8 +24660,8 @@ a.os-surface-row,
     flex: 0 0 auto;
     align-items: center;
     justify-content: center;
-    width: var(--os-menu-hit-size, 1.35rem);
-    height: var(--os-menu-hit-size, 1.35rem);
+    width: var(--os-menu-hit-size, 1.5rem);
+    height: var(--os-menu-hit-size, 1.5rem);
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -26556,22 +26592,15 @@ a.os-surface-row,
     top: calc(
       env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y, 0.3rem)
     );
-    right: max(
+    left: max(
       var(--os-screen-body-pad-x, 0.75rem),
-      env(safe-area-inset-right, 0px)
+      env(safe-area-inset-left, 0px)
     );
     z-index: 3;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     height: var(--os-app-screen-nav-row-height, 2.35rem);
-  }
-
-  .drop-art-page-sheet-panel .glass-sheet-icon-action.drop-art-overlay-close {
-    width: var(--os-app-screen-nav-row-height, 2.35rem);
-    height: var(--os-app-screen-nav-row-height, 2.35rem);
-    min-width: var(--os-app-screen-nav-row-height, 2.35rem);
-    min-height: var(--os-app-screen-nav-row-height, 2.35rem);
   }
 
   .drop-art-page-sheet-body {
@@ -26625,7 +26654,7 @@ a.os-surface-row,
   .drop-art-overlay-chrome {
     position: absolute;
     top: max(0.55rem, env(safe-area-inset-top, 0px));
-    right: max(0.55rem, env(safe-area-inset-right, 0px));
+    left: max(0.55rem, env(safe-area-inset-left, 0px));
     z-index: 3;
   }
 
@@ -28785,9 +28814,9 @@ a.os-surface-row,
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--os-menu-hit-size, 1.35rem);
-    height: var(--os-menu-hit-size, 1.35rem);
-    margin: calc((1em - var(--os-menu-hit-size, 1.35rem)) / 2) 0;
+    width: var(--os-menu-hit-size, 1.5rem);
+    height: var(--os-menu-hit-size, 1.5rem);
+    margin: calc((1em - var(--os-menu-hit-size, 1.5rem)) / 2) 0;
     padding: 0;
     line-height: 0;
     transform: none;
@@ -29150,7 +29179,6 @@ a.os-surface-row,
     backdrop-filter: none;
   }
 
-  a.collectibles-holding-row,
   .collectibles-holding-row {
     color: inherit;
     text-decoration: none;
@@ -29181,7 +29209,8 @@ a.os-surface-row,
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 0.35rem;
+    /* Date and menu, then Read / Play / Show pass. Same gutter as the vault row. */
+    gap: var(--os-gutter, 0.75rem);
     min-width: 0;
     width: max-content;
     max-width: 100%;
@@ -29203,7 +29232,7 @@ a.os-surface-row,
     align-items: center;
     gap: 0.75rem;
     min-width: 0;
-    flex: 1;
+    flex: 0 1 auto;
     margin: 0;
     padding: 0;
     border: 0;
@@ -29261,23 +29290,6 @@ a.os-surface-row,
     padding: 0.55rem 0 0;
   }
 
-  .collectibles-holding-row-main {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    align-items: flex-start;
-    gap: var(--os-media-copy-gap, 0.55rem);
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    text-decoration: none;
-    cursor: pointer;
-  }
-
   .collectibles-holding-action-col {
     flex-shrink: 0;
     align-items: flex-end;
@@ -29288,7 +29300,7 @@ a.os-surface-row,
     background: var(--os-surface-row-hover);
   }
 
-  a.collectibles-holding-row .market-listing-title {
+  .collectibles-holding-row .market-listing-title {
     white-space: normal;
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -29319,7 +29331,7 @@ a.os-surface-row,
   }
 
   .collectibles-holding-fact-lead {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
   }
 
   .collectibles-holding-fact-trail {
@@ -29331,8 +29343,8 @@ a.os-surface-row,
     flex: 0 0 auto;
     align-items: center;
     justify-content: center;
-    width: 1.15rem;
-    height: 1.15rem;
+    width: 1.5rem;
+    height: 1.5rem;
     margin: 0;
     padding: 0;
     border: 0;
@@ -29352,6 +29364,20 @@ a.os-surface-row,
     outline-offset: 2px;
   }
 
+  .held-edition-menu {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--os-menu-hit-size, 1.5rem);
+    height: var(--os-menu-hit-size, 1.5rem);
+    line-height: 0;
+  }
+
+  .held-edition-menu .post-card-menu-trigger {
+    width: var(--os-menu-hit-size, 1.5rem);
+    height: var(--os-menu-hit-size, 1.5rem);
+  }
+
   .held-edition-choose-cluster {
     display: flex;
     align-items: center;
@@ -29361,7 +29387,7 @@ a.os-surface-row,
   }
 
   .held-edition-choose-cluster .held-edition-choose {
-    flex: 1;
+    flex: 0 1 auto;
   }
 
   .scarce-transfer-note {
@@ -29411,10 +29437,6 @@ a.os-surface-row,
     align-self: flex-start;
   }
 
-  .scarce-history-note-hint {
-    margin: 0 0 0.55rem;
-  }
-
   .collection-activity-note {
     display: block;
     width: 100%;
@@ -29454,9 +29476,16 @@ a.os-surface-row,
     gap: 1.25rem;
   }
 
-  .collectibles-library--refreshing .collectibles-library-stack {
+  .collectibles-library.is-refreshing {
     opacity: 0.72;
-    transition: opacity 120ms ease;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .collectibles-library.is-refreshing {
+      transition: none;
+    }
   }
 
   /*
@@ -29494,6 +29523,25 @@ a.os-surface-row,
 
   .collectibles-library-jump {
     margin: 0 0 0.15rem;
+  }
+
+  /*
+   * The frost sheet reaches the strip slot, which covers the jump chips
+   * while they still sit below the kind rail. Keep that row sharp and
+   * tappable until it actually slides under the rail; then drop it under
+   * the sheet so the chips cannot paint through the rail.
+   */
+  .os-app-screen[data-glass-chrome='true']
+    .collectibles-page[data-jump-clear]
+    .collectibles-library-jump {
+    position: relative;
+    z-index: var(--os-chrome-rail-z);
+  }
+
+  .collectibles-library-jump[data-collectibles-jump-skeleton] {
+    display: flex;
+    gap: 0.35rem;
+    align-items: center;
   }
 
   .collectibles-library-heading,
@@ -29580,9 +29628,10 @@ a.os-surface-row,
    * would meet. The ::before reaches up over the chrome band (the body
    * padding-top reserves it) and extends one strip slot below the rail
    * (--collectibles-strip-slot, measured once from a rendered strip).
-   * Opacity snaps with scroll like the header — no fade that would outrun
-   * the blur. Standard property only (Lightning CSS drops it if a
-   * -webkit- pair follows).
+   * Frost stays on, same as other glass chrome — waiting for is-elevated
+   * lets a fast flick paint rows sharp under the header and the kind rail.
+   * Standard property only (Lightning CSS drops it if a -webkit- pair
+   * follows).
    */
   .collectibles-chrome-glass {
     position: sticky;
@@ -29614,20 +29663,13 @@ a.os-surface-row,
     );
     background: rgb(var(--bg-rgb) / 0.72);
     backdrop-filter: blur(20px) saturate(1.3);
-    opacity: 0;
+    opacity: 1;
     transition: height var(--os-motion-chrome, 220ms) ease;
   }
 
   .os-app-screen:has(.os-app-screen-header.is-search-tucked)
     .collectibles-chrome-glass::before {
     height: var(--os-screen-chrome-height, var(--os-app-screen-chrome-height));
-  }
-
-  .os-app-screen[data-glass-chrome='true']:has(
-      .os-app-screen-header.is-elevated
-    )
-    .collectibles-chrome-glass::before {
-    opacity: 1;
   }
 
   /*
@@ -30642,13 +30684,13 @@ a.os-surface-row,
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    min-height: 1.65rem;
+    min-height: var(--os-menu-hit-size, 1.5rem);
   }
 
   /* Play title — hold hit while ownership resolves. */
   .collectibles-play-title-row .collection-product-manage.is-ownership-pending {
-    min-width: 1.65rem;
-    min-height: 1.65rem;
+    min-width: var(--os-menu-hit-size, 1.5rem);
+    min-height: var(--os-menu-hit-size, 1.5rem);
   }
 
   .drop-cancel-field {
@@ -38518,8 +38560,18 @@ a.os-surface-row,
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 0.12rem;
+    /* Title band, then the fact line and the row pill. One gutter
+     * clears the date and the 24px menu from the pill tap slop. */
+    gap: var(--os-gutter, 0.75rem);
     min-width: 0;
+  }
+
+  /* Party byline sits under the title like the drop face. */
+  .drops-discovery-body:has(.drops-discovery-lead),
+  .market-listing-list--skeleton
+    .market-listing-row--skeleton:not(.collectibles-holding-row--skeleton)
+    .drops-discovery-body {
+    gap: 0.25rem;
   }
 
   .drops-discovery-top {
@@ -38550,17 +38602,61 @@ a.os-surface-row,
     padding-top: 0;
   }
 
-  /* Stamp sits in the title’s first-line box; ⋮ tops with the title.
-   * Centering the stamp on the taller menu dropped dates ~4px. */
-  .drops-discovery-top .drops-discovery-head-trail {
+  /* Stamp sits in the title’s first-line box. The taller ⋮ hit centers on
+   * that line; the date stays put. Centering the stamp on the menu dropped
+   * dates ~4px. */
+  .drops-discovery-top .drops-discovery-head-trail,
+  .held-edition-aside .drops-discovery-head-trail {
     align-items: flex-start;
   }
 
-  .drops-discovery-top .drops-discovery-head-trail .market-listing-meta-right {
+  .drops-discovery-top .drops-discovery-head-trail .market-listing-meta-right,
+  .held-edition-aside .drops-discovery-head-trail .market-listing-meta-right {
     display: inline-flex;
     align-items: center;
     height: calc(var(--os-identity-name-size, 0.9375rem) * 1.25);
     line-height: 1;
+  }
+
+  .drops-discovery-top .drops-discovery-head-trail .post-card-menu,
+  .held-edition-aside .drops-discovery-head-trail .held-edition-menu,
+  .held-edition-aside
+    .drops-discovery-head-trail
+    .collectibles-holding-row-menu {
+    margin-block: calc(
+      (
+          var(--os-identity-name-size, 0.9375rem) * 1.25 -
+            var(--os-menu-hit-size, 1.5rem)
+        ) /
+        2
+    );
+  }
+
+  /* Title trail: #N and ⋮ share the title’s first line. */
+  .collection-title-row .drops-discovery-head-trail {
+    align-items: flex-start;
+  }
+
+  .collection-title-row .collection-edition-trail {
+    display: inline-flex;
+    align-items: center;
+    height: calc(1.25rem * 1.2);
+  }
+
+  .collectibles-play-title-row .collection-edition-trail {
+    height: calc(1.15rem * 1.25);
+  }
+
+  .collection-title-row
+    .drops-discovery-head-trail
+    > :is(.collection-product-manage, .post-card-menu) {
+    margin-block: calc((1.25rem * 1.2 - var(--os-menu-hit-size, 1.5rem)) / 2);
+  }
+
+  .collectibles-play-title-row
+    .drops-discovery-head-trail
+    > :is(.collection-product-manage, .post-card-menu) {
+    margin-block: calc((1.15rem * 1.25 - var(--os-menu-hit-size, 1.5rem)) / 2);
   }
 
   .drops-discovery-ledger {
@@ -38581,6 +38677,17 @@ a.os-surface-row,
 
   .drops-discovery-ledger > .market-listing-action-col {
     padding-top: 0;
+  }
+
+  /* The byline takes the drop-face gap. The pill still clears the menu. */
+  .drops-discovery-body:has(.drops-discovery-lead)
+    .drops-discovery-ledger
+    > .market-listing-action-col,
+  .market-listing-list--skeleton
+    .market-listing-row--skeleton:not(.collectibles-holding-row--skeleton)
+    .drops-discovery-ledger
+    > .market-listing-action-col {
+    padding-top: calc(var(--os-gutter, 0.75rem) - 0.25rem);
   }
 
   /* Inherit Market cover scale; reset border/shadow for Drops chrome. */
@@ -39272,6 +39379,33 @@ a.os-surface-row,
     width: 4.5rem;
     flex-shrink: 0;
     height: calc(var(--os-stamp-size, 0.75rem) * 0.82);
+  }
+
+  .collectibles-holding-shimmer-menu {
+    flex-shrink: 0;
+    width: var(--os-menu-hit-size, 1.5rem);
+    height: var(--os-menu-hit-size, 1.5rem);
+    border-radius: 0.25rem;
+  }
+
+  .collectibles-holding-row--skeleton .drops-discovery-head-trail {
+    align-items: flex-start;
+  }
+
+  .collectibles-holding-row--skeleton .market-listing-shimmer-time {
+    display: inline-flex;
+    align-items: center;
+    height: calc(var(--os-identity-name-size, 0.9375rem) * 1.25);
+  }
+
+  .collectibles-holding-row--skeleton .collectibles-holding-shimmer-menu {
+    margin-block: calc(
+      (
+          var(--os-identity-name-size, 0.9375rem) * 1.25 -
+            var(--os-menu-hit-size, 1.5rem)
+        ) /
+        2
+    );
   }
 
   .market-listing-shimmer-identity {
@@ -44379,7 +44513,10 @@ body:has(
   )
   .portfolio-os-layer
   > .portfolio-summon-dock {
-  z-index: var(--os-thread-dock-z, 171);
+  z-index: max(
+    var(--os-thread-dock-z, 171),
+    calc(var(--os-keep-dock-face-z, 0) + 1)
+  );
   opacity: 1;
   transform: translateX(-50%);
   pointer-events: none;
@@ -45247,7 +45384,26 @@ button.collection-cover-play:focus-visible {
   max-height: calc(100cqb - 3.2rem);
 }
 
-button.held-postcard-face-art {
+/* Sender Back: hide every host that can remount until the postcard is up. */
+html[data-postcard-return-cover='drop']
+  .glass-sheet-root:has(.drop-sheet-panel),
+html[data-postcard-return-cover='drop'] .collection-drop-screen,
+html[data-postcard-return-cover='drop'] .collectibles-screen,
+html[data-postcard-return-cover='page'] .collection-drop-screen,
+html[data-postcard-return-cover='shelf'] .collectibles-screen,
+html[data-postcard-return-cover='editions']
+  .glass-sheet-root:has(.held-editions-sheet-panel),
+html[data-postcard-return-cover='editions'] .collectibles-screen {
+  visibility: hidden;
+}
+
+/* The card lives inside the covered host. Keep it painted so Back can
+   lift the cover once the postcard is the screen. */
+html[data-postcard-return-cover] .held-postcard-face {
+  visibility: visible;
+}
+
+.held-postcard-face-art {
   display: block;
   width: 100%;
   height: 100%;
@@ -45266,11 +45422,6 @@ span.held-postcard-face-art {
 
 span.held-postcard-face-art {
   display: block;
-}
-
-button.held-postcard-face-art:focus-visible {
-  outline: 2px solid var(--app-on-media-ink);
-  outline-offset: 2px;
 }
 
 .held-postcard-face-nav {
@@ -45352,21 +45503,7 @@ button.held-postcard-face-art:focus-visible {
   padding: var(--os-gutter, 0.75rem);
   background: var(--postcard-paper);
   color: var(--postcard-ink);
-}
-
-button.postcard-flip-turn {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  padding: 0;
-  border: 0;
-  background: transparent;
   cursor: pointer;
-}
-
-button.postcard-flip-turn:focus-visible {
-  outline: 2px solid var(--postcard-ink);
-  outline-offset: -2px;
 }
 
 .postcard-flip-note {

@@ -49,6 +49,25 @@ describe('useSheetFocusTrap', () => {
     expect(document.activeElement).toBe(button('Close'));
   });
 
+  it('skips a display:contents link that cannot take focus', () => {
+    function ContentsSheet({ armed }: { armed: boolean }) {
+      const panelRef = useRef<HTMLDivElement | null>(null);
+      useSheetFocusTrap(armed, panelRef);
+      return (
+        <div ref={panelRef}>
+          <a href="#profile" style={{ display: 'contents' }}>
+            Profile
+          </a>
+          <button type="button">Close</button>
+        </div>
+      );
+    }
+
+    act(() => view.render(<ContentsSheet armed={false} />));
+    act(() => view.render(<ContentsSheet armed />));
+    expect(document.activeElement).toBe(button('Close'));
+  });
+
   it('leaves a control tapped before the trap armed focused', () => {
     act(() => view.render(<Sheet armed={false} />));
     button('Opens').focus();

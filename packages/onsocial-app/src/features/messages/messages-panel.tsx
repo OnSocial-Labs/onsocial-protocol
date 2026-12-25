@@ -76,6 +76,7 @@ import {
   type DmThreadRow,
 } from '@/features/messages/messages-views';
 import { accountIdsEqual } from '@/lib/account-match';
+import { takeMessagesPanelViewerDrop } from '@/features/messages/messages-panel-viewer';
 import { APP_HOME_PATH, APP_MESSAGES_PATH } from '@/lib/app-routes';
 import {
   pageContentDrawerPanelStyle,
@@ -90,7 +91,11 @@ import {
 } from '@/features/messages/messages-inbox-search';
 import { MessagesPrivateInfoTrigger } from '@/features/messages/messages-private-info-drawer';
 import { emptyCopy } from '@/lib/empty-copy';
-import { displayName, fallbackLabel } from '@/lib/profile-display';
+import {
+  displayName,
+  fallbackLabel,
+  resolveProfileMediaUrl,
+} from '@/lib/profile-display';
 import {
   isProfileSearchQuery,
   normalizeProfileSearchQuery,
@@ -119,6 +124,17 @@ interface OutgoingDm {
 }
 
 type OpenedMessage = DmPlaintext | 'sealed';
+
+type DmPeerFace = { name: string | null; avatarUrl: string | null };
+
+function dmPeerFace(
+  row: { name?: string | null; avatar?: string | null } | null
+): DmPeerFace {
+  return {
+    name: row?.name ?? null,
+    avatarUrl: resolveProfileMediaUrl(row?.avatar),
+  };
+}
 
 /** Peer wash + signal hues. Typography stays the OS face. */
 function peerThreadMoodProps(mood: ResolvedMood | null): {
@@ -159,8 +175,21 @@ export function MessagesPanel({
   const { accountId, isLoading, connect } = useAppWallet();
   const getDmClient = useDmGatewayClient();
   const { registerThisDevice } = useDmDevice();
-  const [threadId, setThreadId] = useState<string | null>(initialThreadId);
-  const [peerQuery, setPeerQuery] = useState<string | null>(initialPeerId);
+  // Remount after SeasonParticipationGate reseeds from stale RSC searchParams.
+  // Ignore that seed after a real viewer change, including logout.
+  const dropThreadSeedRef = useRef<boolean | null>(null);
+  /* eslint-disable react-hooks/refs -- remount seed is recorded once */
+  if (dropThreadSeedRef.current === null) {
+    dropThreadSeedRef.current = takeMessagesPanelViewerDrop(accountId ?? null);
+  }
+  const dropThreadSeed = dropThreadSeedRef.current === true;
+  /* eslint-enable react-hooks/refs */
+  const [threadId, setThreadId] = useState<string | null>(
+    dropThreadSeed ? null : initialThreadId
+  );
+  const [peerQuery, setPeerQuery] = useState<string | null>(
+    dropThreadSeed ? null : initialPeerId
+  );
   const [phase, setPhase] = useState<'loading' | 'ready' | 'auth' | 'error'>(
     'loading'
   );
@@ -169,9 +198,7 @@ export function MessagesPanel({
   const [opened, setOpened] = useState<Record<string, OpenedMessage>>({});
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [mediaFailed, setMediaFailed] = useState<Record<string, boolean>>({});
-  const [profiles, setProfiles] = useState<
-    Record<string, { name: string | null; avatar: string | null }>
-  >({});
+  const [profiles, setProfiles] = useState<Record<string, DmPeerFace>>({});
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [registering, setRegistering] = useState(false);
@@ -226,7 +253,9 @@ export function MessagesPanel({
     setQuoteFlashId(null);
     setUnreachablePeers({});
     // First sign-in keeps ?thread= / ?peer=. A real account switch drops them.
-    if (previous) {
+    const droppedThread = takeMessagesPanelViewerDrop(accountId ?? null);
+    if (previous || droppedThread) {
+      dropThreadSeedRef.current = true;
       setThreadId(null);
       setPeerQuery(null);
       openedThread.current = false;
@@ -236,6 +265,17 @@ export function MessagesPanel({
     urlsRef.current = [];
   }
   // eslint-enable react-hooks/refs
+
+  useLayoutEffect(() => {
+    if (!dropThreadSeedRef.current) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('thread') && !url.searchParams.has('peer')) {
+      return;
+    }
+    url.searchParams.delete('thread');
+    url.searchParams.delete('peer');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+  }, [accountId, dropThreadSeed]);
 
   useEffect(() => {
     const urls = urlsRef;
@@ -771,17 +811,14 @@ export function MessagesPanel({
         if (cancelled) return;
         setProfiles((current) => ({
           ...current,
-          [peerId]: {
-            name: row?.name ?? null,
-            avatar: row?.avatar ?? null,
-          },
+          [peerId]: dmPeerFace(row),
         }));
       } catch {
         if (!cancelled) {
           setProfiles((current) =>
             current[peerId]
               ? current
-              : { ...current, [peerId]: { name: null, avatar: null } }
+              : { ...current, [peerId]: { name: null, avatarUrl: null } }
           );
         }
       }
@@ -1104,7 +1141,7 @@ export function MessagesPanel({
               title: name || row.accountId,
               preview: name ? row.accountId : '',
               at: '',
-              avatarUrl: row.avatar ?? null,
+              avatarUrl: resolveProfileMediaUrl(row.avatar),
               notOnMessages,
               nonStartable: notOnMessages,
               hideTime: true,
@@ -1152,7 +1189,7 @@ export function MessagesPanel({
             <OsChromeSubject
               accountId={peerId}
               profileName={knownProfile?.name ?? null}
-              avatarUrl={knownProfile?.avatar ?? null}
+              avatarUrl={knownProfile?.avatarUrl ?? null}
               avatarSize="sm"
               unstyled
             />
@@ -1343,7 +1380,7 @@ function mergeInbox(primary: DmInboxRow[], extra: DmInboxRow[]): DmInboxRow[] {
 function restoredRows(
   items: readonly RestoredHistoryItem[],
   accountId: string,
-  profiles: Record<string, { name: string | null; avatar: string | null }>
+  profiles: Record<string, DmPeerFace>
 ): DmInboxRow[] {
   const latest = new Map<string, RestoredHistoryItem>();
   for (const item of items) {
@@ -1363,7 +1400,7 @@ function restoredRows(
         title: profile?.name?.trim() || peer,
         preview: dmPreviewLabel(decodeDmPlaintext(item.text)),
         at: item.createdAt,
-        avatarUrl: profile?.avatar ?? null,
+        avatarUrl: profile?.avatarUrl ?? null,
       },
     ];
   });
@@ -1373,7 +1410,7 @@ function inboxRows(
   messages: readonly DmMailboxMessage[],
   opened: Record<string, OpenedMessage>,
   accountId: string,
-  profiles: Record<string, { name: string | null; avatar: string | null }>
+  profiles: Record<string, DmPeerFace>
 ): DmInboxRow[] {
   return groupDmInbox(messages).flatMap((message) => {
     const peer = dmPeerAccountId(message.conversationId, accountId);
@@ -1390,7 +1427,7 @@ function inboxRows(
             ? 'Encrypted message'
             : dmPreviewLabel(body),
         at: message.createdAt,
-        avatarUrl: profile?.avatar ?? null,
+        avatarUrl: profile?.avatarUrl ?? null,
       },
     ];
   });
@@ -1430,9 +1467,7 @@ async function fillProfiles(
   page: readonly DmMailboxMessage[],
   accountId: string,
   setProfiles: (
-    update: (
-      current: Record<string, { name: string | null; avatar: string | null }>
-    ) => Record<string, { name: string | null; avatar: string | null }>
+    update: (current: Record<string, DmPeerFace>) => Record<string, DmPeerFace>
   ) => void
 ) {
   const peers = new Set<string>();
@@ -1446,10 +1481,7 @@ async function fillProfiles(
         const row = await client.query.profiles.lookup(peer);
         setProfiles((current) => ({
           ...current,
-          [peer]: {
-            name: row?.name ?? null,
-            avatar: row?.avatar ?? null,
-          },
+          [peer]: dmPeerFace(row),
         }));
       } catch {
         setProfiles((current) => current);

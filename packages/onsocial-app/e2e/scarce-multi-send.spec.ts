@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import {
   COLLECTIBLES_VAULT_OWNER,
   expectCollectiblesChrome,
+  openVaultCopyTransfer,
+  seedEmptyVaultForBrowserStubs,
   stubCollectiblesVaultGraph,
 } from './helpers/collectibles-vault';
 import { seedE2eWallet } from './helpers/collection-page';
@@ -20,10 +22,7 @@ test('multi-copy send accepts a second recipient and a note on every kind', asyn
   await expectCollectiblesChrome(page);
   await expect(page.getByText('Night Drive').first()).toBeVisible();
 
-  await page.getByRole('button', { name: 'Manage Night Drive' }).click();
-  await page.getByRole('menuitem', { name: 'Transfer' }).click();
-  const send = page.getByRole('dialog', { name: 'Send' });
-  await send.getByRole('button', { name: /^Send #1/ }).click();
+  await openVaultCopyTransfer(page, 'Night Drive');
 
   const transfer = page.getByRole('dialog', { name: 'Transfer' });
   const sendNow = transfer.getByRole('button', {
@@ -34,7 +33,6 @@ test('multi-copy send accepts a second recipient and a note on every kind', asyn
   await sendNow.click();
   await expect(transfer.getByText('Required', { exact: true })).toBeVisible();
   await expect(transfer.locator('textarea')).toHaveCount(1);
-  await expect(transfer.getByText('Anyone can see this note.')).toBeVisible();
   await expect(transfer.getByText('1 of 2 copies')).toBeVisible();
   await transfer.getByRole('button', { name: 'Add recipient' }).click();
   await expect(transfer.getByText('2 of 2 copies')).toBeVisible();
@@ -42,7 +40,6 @@ test('multi-copy send accepts a second recipient and a note on every kind', asyn
     transfer.getByRole('button', { name: 'Add recipient' })
   ).toHaveCount(0);
   await expect(transfer.getByLabel('Note for recipient 2')).toHaveCount(1);
-  await expect(transfer.getByText('Anyone can see this note.')).toHaveCount(2);
 
   const fields = transfer.locator('input[id*="-to-"]');
   await fields.nth(0).fill('bob.near');
@@ -53,6 +50,7 @@ test('multi-copy send accepts a second recipient and a note on every kind', asyn
 test('postcard transfer keeps the note field', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+  await seedEmptyVaultForBrowserStubs(page);
   await page.route('**/api/onapi/graph/query', async (route) => {
     const raw = route.request().postData() ?? '';
     const fulfill = (data: unknown) =>
@@ -123,19 +121,12 @@ test('postcard transfer keeps the note field', async ({ page }) => {
   });
   await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}/collectibles`);
   await expect(page.getByText('Postcard Note').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Manage Postcard Note' }).click();
-  await page.getByRole('menuitem', { name: 'Transfer' }).click();
-  const send = page.getByRole('dialog', { name: 'Send' });
+  await openVaultCopyTransfer(page, 'Postcard Note');
   const transfer = page.getByRole('dialog', { name: 'Transfer' });
-  await expect(send.or(transfer)).toBeVisible();
-  if (await send.isVisible()) {
-    await send.getByRole('button', { name: /^Send #1/ }).click();
-  }
 
   const note = transfer.locator('textarea');
   await expect(note).toHaveCount(1);
   await expect(note).toBeVisible();
-  await expect(transfer.getByText('Anyone can see this note.')).toBeVisible();
   await note.fill('Wish you were here');
   await expect(note).toHaveValue('Wish you were here');
 
@@ -145,9 +136,8 @@ test('postcard transfer keeps the note field', async ({ page }) => {
   await expect(transfer.getByLabel('Note for recipient 1')).toHaveValue(
     'Wish you were here'
   );
-  await expect(transfer.getByLabel('Note for recipient 2')).toHaveAttribute(
-    'placeholder',
-    'Optional'
+  await expect(transfer.getByLabel('Note for recipient 2')).not.toHaveAttribute(
+    'placeholder'
   );
   await expect(
     transfer.getByText('Used unless a recipient has their own note.')

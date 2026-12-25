@@ -123,11 +123,7 @@ import {
 import { DropArtOverlay } from '@/features/scarces/drop-artwork-preview';
 import { HeldPostcardFace } from '@/features/scarces/held-postcard-face';
 import { prefetchPostcardBack } from '@/features/scarces/postcard-back-ahead';
-import {
-  heldPostcardReturnFaceFor,
-  takeHeldPostcardReturn,
-} from '@/features/scarces/held-postcard-return';
-import { useHeldPostcardReturnRecord } from '@/features/scarces/use-held-postcard-return';
+import { useHeldPostcardReturnResume } from '@/features/scarces/use-held-postcard-return';
 import { CollectionFactsSheet } from '@/features/scarces/collection-facts-sheet';
 import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import { VariationSetPeek } from '@/features/scarces/variation-set-peek';
@@ -1258,35 +1254,22 @@ export function CollectionPagePanel({
     viewerAccountId: paintViewerAccountId,
   });
   // Stay above the catalog early returns so this hook runs on every render.
-  // Wait until the drop face can mount the card before consuming the return.
-  const postcardReturnRecord = useHeldPostcardReturnRecord();
-  const postcardReturnReady =
-    view != null && !(catalogShell === 'skeleton' && !seededHotOpen);
-  const postcardReturnKind = (view?.kind ?? initial?.kind ?? '')
-    .trim()
-    .toLowerCase();
-  const postcardReturnToken =
-    postcardReturnReady &&
-    postcardReturnKind === 'postcard' &&
-    holdsEdition === true
-      ? faceEditionToken.trim()
-      : '';
-  const postcardReturnFace = heldPostcardReturnFaceFor(
-    postcardReturnRecord,
-    postcardReturnToken,
-    embedded ? 'drop' : 'page'
-  );
+  // The return record is the copy that just left. Do not wait on the hold scan.
+  const postcardReturnHost = embedded ? 'drop' : 'page';
+  const postcardReturn = useHeldPostcardReturnResume(postcardReturnHost);
+  const postcardReturnHere =
+    postcardReturn &&
+    (postcardReturn.tokenId === collectionId ||
+      postcardReturn.tokenId.startsWith(`${collectionId}:`))
+      ? postcardReturn
+      : null;
   if (
-    postcardReturnFace &&
-    (!postcardFaceOpen || postcardResumeFace !== postcardReturnFace)
+    postcardReturnHere &&
+    (!postcardFaceOpen || postcardResumeFace !== postcardReturnHere.face)
   ) {
-    setPostcardResumeFace(postcardReturnFace);
+    setPostcardResumeFace(postcardReturnHere.face);
     setPostcardFaceOpen(true);
   }
-  useLayoutEffect(() => {
-    if (!postcardReturnFace || !postcardReturnToken) return;
-    takeHeldPostcardReturn(postcardReturnToken);
-  }, [postcardReturnFace, postcardReturnToken]);
   const dockFallbackHref = view
     ? collectionDropBackHref({
         useFirst: collectionUseFirst(
@@ -1345,6 +1328,7 @@ export function CollectionPagePanel({
     return (
       <OsAppScreen
         title="Drop"
+        className="collection-drop-screen"
         embedded={embedded}
         dockBack={false}
         launcher={false}
@@ -1366,6 +1350,7 @@ export function CollectionPagePanel({
     return (
       <OsAppScreen
         title="Drop"
+        className="collection-drop-screen"
         embedded={embedded}
         dockBack={false}
         launcher={false}
@@ -1498,9 +1483,10 @@ export function CollectionPagePanel({
     hasPlayables,
   });
   const heldPostcardToken =
-    mediumKind === 'postcard' && holdsEdition === true
+    postcardReturnHere?.tokenId ||
+    (mediumKind === 'postcard' && holdsEdition === true
       ? faceEditionToken.trim()
-      : '';
+      : '');
   const catalogFacePending = collectionViewNeedsCatalogSoftFill(view);
   const mediumBodyPending = collectionMediumBodyPending({
     softFillPeek: softFillPeek && catalogFacePending,
@@ -2335,6 +2321,7 @@ export function CollectionPagePanel({
   return (
     <OsAppScreen
       title={faceTitle || 'Drop'}
+      className="collection-drop-screen"
       embedded={embedded}
       dockBack={false}
       launcher={false}

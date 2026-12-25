@@ -77,8 +77,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     family: 'glass-list',
     cold: 'MarketLoadingScreen with MarketListSkeleton',
     refreshing: 'Keep visible listings',
-    appending:
-      'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
+    appending: 'Footer PulsingDots (silent edge); cold skeletons only',
     empty: 'Market empty state',
     error: 'OsChromeListAlert with painted listings',
     routeFallback: 'shell-skeleton',
@@ -95,8 +94,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     family: 'glass-list',
     cold: 'In-panel MarketListSkeleton (no parent route loading over /drops/create)',
     refreshing: 'Keep visible listings',
-    appending:
-      'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
+    appending: 'Footer PulsingDots (silent edge); cold skeletons only',
     empty: 'Drops empty state',
     error: 'OsChromeListAlert with painted listings',
     routeFallback: 'preserve-shell',
@@ -126,8 +124,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     family: 'glass-list',
     cold: 'EventsLoadingScreen with MarketListSkeleton',
     refreshing: 'Keep visible events',
-    appending:
-      'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
+    appending: 'Footer PulsingDots (silent edge); cold skeletons only',
     empty: 'Events empty state',
     error: 'ListLoadError or OsChromeListAlert with painted events',
     routeFallback: 'shell-skeleton',
@@ -180,8 +177,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     family: 'glass-list',
     cold: 'CollectiblesLibrarySkeleton in panel / CollectiblesLoadingScreen on account vault',
     refreshing: 'Keep visible holdings',
-    appending:
-      'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
+    appending: 'Footer PulsingDots (silent edge); cold skeletons only',
     empty: 'Collectibles empty state',
     error: 'OsChromeListAlert with painted holdings',
     routeFallback: 'preserve-shell',
@@ -190,6 +186,23 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
       'features/collectibles/collectibles-library-skeleton.tsx',
       'features/collectibles/collectibles-page-panel.tsx',
       'app/[accountId]/collectibles/loading.tsx',
+    ],
+  },
+  {
+    id: 'collectibles-play',
+    route: '/collectibles/play',
+    family: 'immersive-detail',
+    cold: 'CollectiblesPlaySkeleton in panel / CollectiblesPlayLoadingScreen on route',
+    refreshing: 'Keep painted player',
+    appending: 'n/a',
+    empty: 'This drop has no playable tracks yet.',
+    error: 'Couldn’t open this collectible. Back to Collectibles',
+    routeFallback: 'shell-skeleton',
+    implementationFiles: [
+      'features/collectibles/collectibles-play-loading-screen.tsx',
+      'features/collectibles/collectibles-play-skeleton.tsx',
+      'features/collectibles/collectibles-play-panel.tsx',
+      'app/(app)/collectibles/play/loading.tsx',
     ],
   },
   {
@@ -547,6 +560,22 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     ],
   },
   {
+    id: 'account-drawer',
+    route: 'account-drawer-sheet',
+    family: 'private',
+    cold: 'Wallet paints … until SOCIAL balance loads; storage Checking storage…; no 0 stand-in',
+    refreshing: 'Keep painted wallet, activity, and storage while the drawer refetches',
+    appending: 'n/a',
+    empty: 'Collect at 1 SOCIAL. when wallet and claimable are both zero',
+    error: 'Wallet — on balance failure; storage error stays on the Storage row',
+    routeFallback: 'preserve-shell',
+    implementationFiles: [
+      'components/wallet/app-account-sheet.tsx',
+      'components/wallet/account-card-parts.tsx',
+      'components/wallet/account-storage-strip.tsx',
+    ],
+  },
+  {
     id: 'profile-edit',
     route: 'account-profile-edit-sheet',
     family: 'private',
@@ -614,8 +643,10 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     implementationFiles: [
       'features/scarces/held-postcard-face.tsx',
       'features/scarces/postcard-flip.tsx',
+      'features/scarces/postcard-inscription.ts',
       'features/scarces/postcard-back-ahead.ts',
       'features/scarces/held-postcard-return.ts',
+      'features/scarces/use-held-postcard-return.ts',
     ],
   },
   {
