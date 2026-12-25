@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { COLLECTIBLES_VAULT_OWNER } from './helpers/collectibles-vault';
+import {
+  COLLECTIBLES_VAULT_OWNER,
+  seedEmptyVaultForBrowserStubs,
+} from './helpers/collectibles-vault';
 import { seedE2eWallet } from './helpers/collection-page';
 import { gotoApp } from './helpers';
 import { e2eDropCollectionRow } from '../src/lib/e2e-graph-stubs';
@@ -77,7 +80,10 @@ function ownedRow(opts: {
   };
 }
 
-async function stubHeldPostcardVault(page: Page): Promise<void> {
+async function stubHeldPostcardVault(
+  page: Page,
+  transferMemo: string
+): Promise<void> {
   await page.route('**/api/onapi/graph/query', async (route) => {
     const raw = route.request().postData() ?? '';
     let query = '';
@@ -165,12 +171,12 @@ async function stubHeldPostcardVault(page: Page): Promise<void> {
                 blockHeight: 12,
                 blockTimestamp: 1_720_000_000_000,
                 tokenId,
-                memo: 'Wish you were here',
+                memo: transferMemo,
                 extraData: JSON.stringify({
                   old_owner_id: 'alice.testnet',
                   sender_id: 'alice.testnet',
                   token_id: tokenId,
-                  memo: 'Wish you were here',
+                  memo: transferMemo,
                 }),
               },
             ]
@@ -211,10 +217,15 @@ async function stubHeldPostcardVault(page: Page): Promise<void> {
   });
 }
 
-async function openHeldPostcardVault(page: Page): Promise<void> {
+/** Rows prefetch each postcard back on paint, so the memo is fixed before load. */
+async function openHeldPostcardVault(
+  page: Page,
+  transferMemo = 'Wish you were here'
+): Promise<void> {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
-  await stubHeldPostcardVault(page);
+  await seedEmptyVaultForBrowserStubs(page);
+  await stubHeldPostcardVault(page, transferMemo);
   await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}/collectibles`);
   await expect(page.getByText('Postcard Note').first()).toBeVisible({
     timeout: 30_000,
@@ -289,9 +300,7 @@ async function expectFaceFlip(face: ReturnType<Page['locator']>) {
     'data-face',
     'back'
   );
-  await expect(
-    face.getByRole('button', { name: 'Show front' })
-  ).toBeFocused();
+  await expect(face.getByRole('button', { name: 'Show front' })).toBeFocused();
   await expect(face.locator('.postcard-flip-note')).toHaveText(
     'Wish you were here'
   );
@@ -345,9 +354,7 @@ async function expectFaceFlip(face: ReturnType<Page['locator']>) {
   expect(paper.background).toBe('rgb(243, 238, 228)');
   expect(paper.color).toBe('rgb(42, 36, 28)');
   expect(paper.border).toBe('dashed');
-  await expect(
-    face.getByRole('button', { name: 'Show front' })
-  ).toBeVisible();
+  await expect(face.getByRole('button', { name: 'Show front' })).toBeVisible();
 }
 
 test.describe('held postcard face', () => {
@@ -359,31 +366,39 @@ test.describe('held postcard face', () => {
     const shelf = page.locator('.collectibles-holding-row').filter({
       hasText: 'Postcard Note',
     });
-    await expect(
-      shelf.getByRole('button', { name: 'Show back' })
-    ).toHaveCount(0);
+    await expect(shelf.getByRole('button', { name: 'Show back' })).toHaveCount(
+      0
+    );
 
     const audio = page.locator('.collectibles-holding-row').filter({
       hasText: 'Night Drive',
     });
-    await expect(
-      audio.getByRole('button', { name: 'Show back' })
-    ).toHaveCount(0);
+    await expect(audio.getByRole('button', { name: 'Show back' })).toHaveCount(
+      0
+    );
 
     await shelf.getByRole('button', { name: 'Open Postcard Note' }).click();
     const face = page.locator('.held-postcard-face');
     await expect(face).toBeVisible();
     await expectPostcardFaceSize(page, face);
     await expect(face.locator('.postcard-flip-cue')).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: 'Open Postcard Note' })
-    ).toHaveCount(0);
-    const dockWhileOpen = await page.evaluate(() => {
-      const dock = document.querySelector('.portfolio-summon-dock');
-      if (!(dock instanceof HTMLElement)) return null;
-      return getComputedStyle(dock).opacity;
-    });
-    expect(dockWhileOpen).toBe('0');
+    // Playwright's role engine ignores `inert`; browsers drop it from the tree.
+    await expect
+      .poll(() =>
+        shelf
+          .getByRole('button', { name: 'Open Postcard Note' })
+          .evaluate((opener) => opener.closest('[inert]') != null)
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const dock = document.querySelector('.portfolio-summon-dock');
+          if (!(dock instanceof HTMLElement)) return null;
+          return getComputedStyle(dock).opacity;
+        })
+      )
+      .toBe('0');
     await expectFaceFlip(face);
 
     await face.getByRole('button', { name: 'Back from postcard' }).click();
@@ -631,40 +646,7 @@ test.describe('held postcard face', () => {
   test('shop stamp on the back reads as sent without a note', async ({
     page,
   }) => {
-    await openHeldPostcardVault(page);
-    await page.route('**/api/onapi/graph/query', async (route) => {
-      const raw = route.request().postData() ?? '';
-      if (!raw.includes('TokenHistory')) {
-        await route.fallback();
-        return;
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: {
-            scarcesEvents: [
-              {
-                id: 'receipt-1-SCARCE_UPDATE-transfer',
-                eventType: 'SCARCE_UPDATE',
-                operation: 'transfer',
-                author: 'alice.testnet',
-                blockHeight: 12,
-                blockTimestamp: 1_720_000_000_000,
-                tokenId: 'postcard-note:1',
-                memo: 'Purchased on OnSocial Marketplace',
-                extraData: JSON.stringify({
-                  old_owner_id: 'alice.testnet',
-                  sender_id: 'alice.testnet',
-                  token_id: 'postcard-note:1',
-                  memo: 'Purchased on OnSocial Marketplace',
-                }),
-              },
-            ],
-          },
-        }),
-      });
-    });
+    await openHeldPostcardVault(page, 'Purchased on OnSocial Marketplace');
     const shelf = page.locator('.collectibles-holding-row').filter({
       hasText: 'Postcard Note',
     });

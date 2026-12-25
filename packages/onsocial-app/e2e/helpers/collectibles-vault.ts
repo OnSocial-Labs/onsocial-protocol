@@ -6,6 +6,7 @@ import {
   e2eVaultOwnedRows,
   type E2eGraphVault,
 } from '../../src/lib/e2e-graph-stubs';
+import { setE2eGraphVault } from './e2e-graph';
 import { E2E_CHROME_TIMEOUT_MS } from './navigation';
 import {
   expectSearchVisible,
@@ -82,6 +83,14 @@ export async function stubCollectiblesVaultManyCreators(
   await stubVaultGraph(page, 'many-creators');
 }
 
+/**
+ * Without a vault cookie the server seed reads the live chain. An empty
+ * seed hands the vault to the spec's own browser GraphQL stubs.
+ */
+export async function seedEmptyVaultForBrowserStubs(page: Page): Promise<void> {
+  await setE2eGraphVault(page, 'empty');
+}
+
 export const COLLECTIBLES_VAULT_OWNER = VAULT_OWNER;
 
 export function collectiblesReadyRail(page: Page) {
@@ -105,6 +114,33 @@ export async function expectCollectiblesChrome(page: Page): Promise<void> {
   await expect(marketFilterTrigger(page)).toBeVisible({
     timeout: E2E_CHROME_TIMEOUT_MS,
   });
+}
+
+/** Vault Filter is sort-only — the held-kinds rail owns medium. */
+export async function openCollectiblesFilter(page: Page): Promise<void> {
+  await marketFilterTrigger(page).click();
+  await expect(page.getByRole('option', { name: 'Newest' })).toBeVisible({
+    timeout: E2E_CHROME_TIMEOUT_MS,
+  });
+}
+
+/** Grouped drop: Manage opens Editions, and each copy owns its Transfer. */
+export async function openVaultCopyTransfer(
+  page: Page,
+  title: string,
+  copy = '#1'
+): Promise<void> {
+  await page
+    .getByRole('button', { name: `Manage ${title}` })
+    .first()
+    .click();
+  const editions = page.getByRole('dialog', { name: 'Editions' });
+  await expect(editions).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+  await editions.getByRole('button', { name: `More for ${copy}` }).click();
+  await page
+    .getByRole('dialog', { name: `Edition ${copy}` })
+    .getByRole('menuitem', { name: 'Transfer' })
+    .click();
 }
 
 /** Click a kind chip on the ready rail — retries until the URL matches. */

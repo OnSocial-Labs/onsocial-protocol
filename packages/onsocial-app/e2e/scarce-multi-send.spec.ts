@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import {
   COLLECTIBLES_VAULT_OWNER,
   expectCollectiblesChrome,
+  openVaultCopyTransfer,
+  seedEmptyVaultForBrowserStubs,
   stubCollectiblesVaultGraph,
 } from './helpers/collectibles-vault';
 import { seedE2eWallet } from './helpers/collection-page';
@@ -20,10 +22,7 @@ test('multi-copy send accepts a second recipient and a note on every kind', asyn
   await expectCollectiblesChrome(page);
   await expect(page.getByText('Night Drive').first()).toBeVisible();
 
-  await page.getByRole('button', { name: 'Manage Night Drive' }).click();
-  await page.getByRole('menuitem', { name: 'Transfer' }).click();
-  const send = page.getByRole('dialog', { name: 'Send' });
-  await send.getByRole('button', { name: /^Send #1/ }).click();
+  await openVaultCopyTransfer(page, 'Night Drive');
 
   const transfer = page.getByRole('dialog', { name: 'Transfer' });
   const sendNow = transfer.getByRole('button', {
@@ -51,6 +50,7 @@ test('multi-copy send accepts a second recipient and a note on every kind', asyn
 test('postcard transfer keeps the note field', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
+  await seedEmptyVaultForBrowserStubs(page);
   await page.route('**/api/onapi/graph/query', async (route) => {
     const raw = route.request().postData() ?? '';
     const fulfill = (data: unknown) =>
@@ -121,14 +121,8 @@ test('postcard transfer keeps the note field', async ({ page }) => {
   });
   await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}/collectibles`);
   await expect(page.getByText('Postcard Note').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Manage Postcard Note' }).click();
-  await page.getByRole('menuitem', { name: 'Transfer' }).click();
-  const send = page.getByRole('dialog', { name: 'Send' });
+  await openVaultCopyTransfer(page, 'Postcard Note');
   const transfer = page.getByRole('dialog', { name: 'Transfer' });
-  await expect(send.or(transfer)).toBeVisible();
-  if (await send.isVisible()) {
-    await send.getByRole('button', { name: /^Send #1/ }).click();
-  }
 
   const note = transfer.locator('textarea');
   await expect(note).toHaveCount(1);

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { gotoApp } from './helpers';
+import { setE2eGraphVault } from './helpers/e2e-graph';
 
 /**
  * Mixed-case `/@` links must 308 to the lowercase canonical path.
@@ -13,6 +14,8 @@ test.describe('account route case', () => {
   test('mixed-case @collectibles lands on lowercase URL with the profile', async ({
     page,
   }) => {
+    // An unreachable chain read now shows an error, not a false empty vault.
+    await setE2eGraphVault(page, 'empty');
     await gotoApp(page, '/@GreenGhost.testnet/collectibles');
 
     await expect(page).toHaveURL(/\/@greenghost\.testnet\/collectibles\/?$/);

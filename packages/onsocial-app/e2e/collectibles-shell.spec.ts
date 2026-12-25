@@ -3,6 +3,7 @@ import { setE2eGraphVault } from './helpers/e2e-graph';
 import {
   COLLECTIBLES_VAULT_OWNER,
   expectCollectiblesChrome,
+  openCollectiblesFilter,
   stubCollectiblesVaultGraph,
   stubCollectiblesVaultManyCreators,
 } from './helpers/collectibles-vault';
@@ -14,7 +15,7 @@ import {
   gotoApp,
   searchField,
 } from './helpers';
-import { marketFilterTrigger, openMarketFilter } from './helpers/market';
+import { marketFilterTrigger } from './helpers/market';
 
 const KIND_RAIL = 'Collectible kind';
 
@@ -59,6 +60,7 @@ test.describe('collectibles shell', () => {
   });
 
   test('hides discovery chrome on an empty visitor vault', async ({ page }) => {
+    await setE2eGraphVault(page, 'empty');
     await gotoApp(page, '/@greenghost.testnet/collectibles');
 
     await expect(
@@ -383,14 +385,13 @@ test.describe('collectibles shell', () => {
     ).toBeVisible();
     await expect(nightRow).toHaveCount(0);
     await expect(bobHeading).toHaveAttribute('aria-pressed', 'true');
-    await openMarketFilter(page);
-    await expect(page.getByRole('option', { name: 'Newest' })).toBeVisible();
+    await openCollectiblesFilter(page);
     await expect(page.getByRole('listbox', { name: 'Medium' })).toHaveCount(0);
     await page.getByRole('option', { name: 'A–Z' }).click();
     await page.getByRole('button', { name: 'Done' }).click();
     await page.waitForURL(/[?&]sort=name/);
     await expect(page.getByRole('button', { name: /A–Z/ })).toBeVisible();
-    await openMarketFilter(page);
+    await openCollectiblesFilter(page);
     await page.getByRole('button', { name: 'Clear' }).click();
     await page.getByRole('button', { name: 'Done' }).click();
     await page.waitForURL(
@@ -587,12 +588,15 @@ test.describe('collectibles shell', () => {
     await expect(pass).toBeVisible();
     await expect(page).toHaveURL(/\/collectibles\/?(\?|$)/);
     await expect(page).not.toHaveURL(/\/collection\//);
-    const passDock = await page.evaluate(() => {
-      const dock = document.querySelector('.portfolio-summon-dock');
-      if (!(dock instanceof HTMLElement)) return null;
-      return getComputedStyle(dock).opacity;
-    });
-    expect(passDock).toBe('0');
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const dock = document.querySelector('.portfolio-summon-dock');
+          if (!(dock instanceof HTMLElement)) return null;
+          return getComputedStyle(dock).opacity;
+        })
+      )
+      .toBe('0');
 
     await page.getByRole('button', { name: 'Back from pass' }).click();
     await expect(pass).toHaveCount(0);
@@ -609,10 +613,11 @@ test.describe('collectibles shell', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await setE2eGraphVault(page, 'default');
-    await stubCollectiblesVaultGraph(page);
+    // The default vault fits one screen; the shelf has to scroll.
+    await setE2eGraphVault(page, 'many-creators');
+    await stubCollectiblesVaultManyCreators(page);
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}/collectibles`);
-    await expect(page.getByText('Night Drive').first()).toBeVisible({
+    await expect(page.getByText('Drop 1').first()).toBeVisible({
       timeout: 30_000,
     });
 

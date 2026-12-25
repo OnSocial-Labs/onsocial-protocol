@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { E2E_WALLET_ACCOUNT_KEY } from '../src/lib/e2e-wallet-account';
 import {
   ACCOUNT_MENU_BUTTON,
@@ -12,6 +12,18 @@ import {
 } from './helpers';
 
 const ACCOUNT = 'alice.near';
+
+/** Log out confirms inline in the Account shortcuts, not in a second sheet. */
+async function confirmLogOut(page: Page): Promise<void> {
+  await openWalletFromDock(page);
+  await openAccountMenu(page);
+  const shortcuts = page.getByRole('navigation', { name: 'Account shortcuts' });
+  await shortcuts.getByRole('button', { name: /Log out/ }).click();
+  await expect(shortcuts.getByText('Log out?')).toBeVisible({
+    timeout: E2E_CHROME_TIMEOUT_MS,
+  });
+  await shortcuts.getByRole('button', { name: /^Log out$/ }).click();
+}
 
 test.describe('account switch and log out', () => {
   test('logs out of the e2e paint wallet and shows Connect', async ({
@@ -31,16 +43,7 @@ test.describe('account switch and log out', () => {
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
 
-    await openWalletFromDock(page);
-    await openAccountMenu(page);
-    await page.getByRole('button', { name: /Log out/ }).click();
-    await expect(page.getByRole('dialog', { name: 'Log out?' })).toBeVisible({
-      timeout: E2E_CHROME_TIMEOUT_MS,
-    });
-    await page
-      .getByRole('button', { name: /^Log out$/ })
-      .last()
-      .click();
+    await confirmLogOut(page);
 
     await expect(
       page.locator('.portfolio-summon-account[aria-label="Connect"]').first()
@@ -69,9 +72,13 @@ test.describe('account switch and log out', () => {
     await openWalletFromDock(page);
     await page.getByRole('button', { name: ACCOUNT_MENU_BUTTON }).click();
     await page.getByRole('button', { name: /Switch wallet/ }).click();
-    await expect(page.locator('.hot-connector-popup')).toBeVisible({
+    // The popup root is a zero-size host; its fixed modal is what paints.
+    const picker = page.locator('.hot-connector-popup');
+    await expect(picker).toBeAttached({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(picker).toContainText('Select wallet', {
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
+    await expect(picker.getByText('Select wallet')).toBeVisible();
   });
 
   test('moves focus into the wallet sheet when You opens it from the keyboard', async ({
@@ -117,16 +124,7 @@ test.describe('account switch and log out', () => {
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
 
-    await openWalletFromDock(page);
-    await openAccountMenu(page);
-    await page.getByRole('button', { name: /Log out/ }).click();
-    await expect(page.getByRole('dialog', { name: 'Log out?' })).toBeVisible({
-      timeout: E2E_CHROME_TIMEOUT_MS,
-    });
-    await page
-      .getByRole('button', { name: /^Log out$/ })
-      .last()
-      .click();
+    await confirmLogOut(page);
 
     await expect(
       page.locator('.portfolio-summon-account[aria-label="Connect"]').first()

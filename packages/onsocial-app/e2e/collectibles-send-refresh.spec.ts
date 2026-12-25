@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   COLLECTIBLES_VAULT_OWNER,
   expectCollectiblesChrome,
+  openVaultCopyTransfer,
   stubCollectiblesVaultGraph,
 } from './helpers/collectibles-vault';
 import { seedE2eWallet } from './helpers/collection-page';
@@ -27,8 +28,7 @@ test('collectibles vault still shows a copy until a send confirms', async ({
   await expect(page.getByText('Night Drive').first()).toBeVisible();
   await expect(row.or(page.getByText('Night Drive').first())).toBeVisible();
 
-  await page.getByRole('button', { name: 'Manage Night Drive' }).click();
-  await page.getByRole('menuitem', { name: 'Transfer' }).click();
+  await openVaultCopyTransfer(page, 'Night Drive');
   const transfer = page.getByRole('dialog', { name: 'Transfer' });
   await expect(transfer).toBeVisible();
   await transfer.getByRole('button', { name: 'Close transfer' }).click();
