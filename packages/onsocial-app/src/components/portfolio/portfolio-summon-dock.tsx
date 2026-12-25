@@ -27,7 +27,11 @@ import {
   type DockBackRegistration,
 } from '@/contexts/dock-chrome-context';
 import { OsWriteDock } from '@/components/os/os-write-dock';
-import { useOsFaceLeave } from '@/components/providers/os-face-leave-provider';
+import {
+  useOsFaceLeave,
+  useOsInAppBeginPop,
+  useOsPreviousInAppHref,
+} from '@/components/providers/os-face-leave-provider';
 import { usePageContentDrawer } from '@/contexts/page-content-drawer-context';
 import { usePortfolioFacePreview } from '@/contexts/portfolio-face-preview-context';
 import { usePortfolioMoodPreview } from '@/contexts/portfolio-mood-preview-context';
@@ -89,11 +93,21 @@ export function PortfolioSummonDock({
   const write = compose?.type === 'write' ? compose.entry : null;
   const registeredDockBack = useDockBack();
   const { leaveHref: faceLeaveHref, consumeLeave } = useOsFaceLeave();
+  const previousInAppHref = useOsPreviousInAppHref();
+  const beginInAppPop = useOsInAppBeginPop();
   const router = useRouter();
   const swipeOpens = portfolioSwipeOpensPage(usePathname());
   const leaveToOrigin = useCallback(() => {
-    router.push(consumeLeave());
-  }, [consumeLeave, router]);
+    const href = consumeLeave();
+    // The screen right under this one has to come back the way browser Back
+    // brings it: a push remounts it, so a postcard or drop it was restoring
+    // is lost, and this face stays in history as a forward entry.
+    if (href === previousInAppHref() && beginInAppPop()) {
+      router.back();
+      return;
+    }
+    router.push(href);
+  }, [beginInAppPop, consumeLeave, previousInAppHref, router]);
   const faceDockBack = useMemo<DockBackRegistration>(
     () => ({
       fallbackHref: faceLeaveHref,
@@ -178,12 +192,7 @@ export function PortfolioSummonDock({
       } as CSSProperties;
     }
     return viewerDockMood.style;
-  }, [
-    effectiveMood.cssVars,
-    isOwner,
-    isPreviewingMood,
-    viewerDockMood.style,
-  ]);
+  }, [effectiveMood.cssVars, isOwner, isPreviewingMood, viewerDockMood.style]);
 
   const openLauncher = useCallback(() => {
     setOsOpen(true);

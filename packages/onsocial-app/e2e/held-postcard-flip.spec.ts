@@ -464,10 +464,13 @@ test.describe('held postcard face', () => {
       };
       tick();
     });
+    const entriesOnProfile = await page.evaluate(() => history.length);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(
       new RegExp(`/@${COLLECTIBLES_VAULT_OWNER}/collectibles`)
     );
+    // Back pops to the vault like browser Back. A push remounts it.
+    expect(await page.evaluate(() => history.length)).toBe(entriesOnProfile);
     await expect(page.locator('.held-postcard-face')).toBeVisible();
     const vaultFlash = await page.evaluate(() => {
       const hop =
@@ -607,6 +610,16 @@ test.describe('held postcard face', () => {
     await expect(
       drop.getByRole('button', { name: 'Open', exact: true })
     ).toBeFocused();
+
+    // Back popped the profile like browser Back. A push leaves it behind the
+    // vault, where the next Back lands on the sender again.
+    await page.goBack();
+    await expect(drop).toBeHidden();
+    await expect(page).toHaveURL(
+      new RegExp(`/@${COLLECTIBLES_VAULT_OWNER}/collectibles`)
+    );
+    await page.goBack();
+    await expect(page).not.toHaveURL(/\/@alice\.testnet$/);
   });
 
   test('editions sheet opens each copy’s face and walks held copies', async ({
