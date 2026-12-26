@@ -110,9 +110,19 @@ jobs:
                 http://127.0.0.1:3030 \
                 | python3 -c 'import json,sys
             d=json.load(sys.stdin)
-            s=(d.get("result") or {}).get("sync_info") or {}
-            print("height", s.get("latest_block_height"), "syncing", s.get("syncing"))' \
+            r=d.get("result") or {}
+            s=r.get("sync_info") or {}
+            print("height", s.get("latest_block_height"), "syncing", s.get("syncing"))
+            print("version", r.get("version"))' \
                 || echo "rpc=down"
+              if [[ -r /var/lib/onsocial/nearcore.json ]]; then
+                echo "nearcore.json"
+                cat /var/lib/onsocial/nearcore.json
+              fi
+              if [[ -r /var/lib/onsocial/staged/current.json ]]; then
+                echo "staged/current.json"
+                cat /var/lib/onsocial/staged/current.json
+              fi
               if [[ -r /var/lib/onsocial/indexer-freshness.json ]]; then
                 python3 -c 'import json; h=json.load(open("/var/lib/onsocial/indexer-freshness.json")); print("freshness", h.get("action"), h.get("reason"), "lag", h.get("lag_blocks"), "needs_human", h.get("needs_human"))'
               fi

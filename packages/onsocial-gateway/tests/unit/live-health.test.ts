@@ -7,6 +7,7 @@ import {
   parseHasuraCursorBlock,
   parseStatusHead,
   parseStatusProtocol,
+  parseStatusVersion,
 } from '../../src/services/live-health.js';
 
 describe('live health', () => {
@@ -27,6 +28,24 @@ describe('live health', () => {
     expect(parseStatusHead(result)).toBe(274214050);
     expect(parseStatusProtocol(result)).toBe(88);
     expect(parseStatusProtocol({ protocol_version: 0 })).toBeNull();
+  });
+
+  it('reads a populated nearcore version and rejects blank or malformed status', () => {
+    expect(
+      parseStatusVersion({
+        version: {
+          version: '  2.15.0-rc.1  ',
+          build: 'onsocial-indexer-0.1.0',
+          commit: 'e51199ed00b4a916e02cac7f54d062cffb2a62b7',
+        },
+      })
+    ).toBe('2.15.0-rc.1');
+    expect(parseStatusVersion({ version: { version: '   ' } })).toBeNull();
+    expect(parseStatusVersion({ version: { version: '' } })).toBeNull();
+    expect(parseStatusVersion({ version: '2.15.0-rc.1' })).toBeNull();
+    expect(parseStatusVersion({ version: { version: 215 } })).toBeNull();
+    expect(parseStatusVersion(null)).toBeNull();
+    expect(parseStatusVersion({})).toBeNull();
   });
 
   it('treats a small lag as at tip and a real gap as catching up', () => {
