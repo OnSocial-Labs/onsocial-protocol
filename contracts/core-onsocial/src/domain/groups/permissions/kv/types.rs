@@ -83,6 +83,24 @@ pub fn normalize_group_path_owned(path: &str) -> Option<String> {
     Some(normalized)
 }
 
+/// Parse a group path into [`GroupPathInfo`] using exact group-id segment equality.
+///
+/// Trailing slashes are stripped so `groups/{id}/post` and `groups/{id}/post/`
+/// share one permission key. Group ownership must be checked with
+/// `parsed.group_id == expected_group_id`, never raw `starts_with("groups/{id}")`.
+pub(crate) fn parse_group_path(path: &str) -> Option<GroupPathInfo> {
+    let mut normalized = normalize_group_path_owned(path)?;
+    while normalized.ends_with('/') {
+        normalized.pop();
+    }
+    let group_id = crate::storage::utils::extract_group_id_from_path(&normalized)?.to_string();
+    Some(GroupPathInfo {
+        group_id,
+        normalized,
+        kind: GroupPathKind::Other,
+    })
+}
+
 pub(crate) fn get_parent_path(path: &str) -> Option<String> {
     if let Some(last_slash) = path.rfind('/') {
         if last_slash > 0 {

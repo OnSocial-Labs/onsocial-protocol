@@ -58,6 +58,7 @@ mod grants_tests {
             &grant,
             &mut event_batch,
             None,
+            Some("nonce_missing_test"),
         );
 
         assert!(result.is_err(), "Should fail when member nonce is missing");
@@ -123,6 +124,7 @@ mod grants_tests {
             &grant,
             &mut event_batch,
             None,
+            Some("nonce_zero_test"),
         );
 
         assert!(result.is_err(), "Should fail when member nonce is zero");
@@ -167,6 +169,7 @@ mod grants_tests {
             &grant,
             &mut event_batch,
             None,
+            Some("non_member_test"),
         );
 
         assert!(result.is_err(), "Should fail for non-member");
@@ -205,6 +208,7 @@ mod grants_tests {
             &grant,
             &mut event_batch,
             None,
+            None,
         );
 
         assert!(result.is_err(), "Should fail for invalid permission level");
@@ -242,6 +246,7 @@ mod grants_tests {
             &bob,
             "groups/revoke_test/never_granted_path",
             &mut event_batch,
+            Some("revoke_test"),
         );
 
         assert!(
@@ -284,6 +289,7 @@ mod grants_tests {
             &grant,
             &mut grant_batch,
             None,
+            Some("revoke_exists_test"),
         )
         .unwrap();
 
@@ -304,6 +310,7 @@ mod grants_tests {
             &bob,
             "groups/revoke_exists_test/moderation",
             &mut revoke_batch,
+            Some("revoke_exists_test"),
         );
 
         assert!(result.is_ok(), "Revoke should succeed");
@@ -350,6 +357,7 @@ mod grants_tests {
             &grant,
             &mut event_batch,
             None,
+            Some("expiry_test"),
         )
         .unwrap();
 
@@ -392,6 +400,7 @@ mod grants_tests {
             &bob,
             &grant,
             &mut event_batch,
+            None,
             None,
         );
 

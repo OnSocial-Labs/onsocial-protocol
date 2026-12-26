@@ -47,6 +47,8 @@ pub mod member_invite_execution_tests;
 #[cfg(test)]
 pub mod ownership_tests;
 #[cfg(test)]
+pub mod path_permission_prefix_hijack_tests;
+#[cfg(test)]
 pub mod path_validation_tests;
 #[cfg(test)]
 pub mod permissions_tests;
