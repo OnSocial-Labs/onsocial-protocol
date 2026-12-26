@@ -14,6 +14,18 @@ export interface PostAuthorProfile {
   kind?: ProfileKind | null;
   bio?: string | null;
   industry?: string | null;
+  /** Set by the owner's save: until then, fetched rows cannot overwrite it. */
+  pinnedUntil?: number;
+}
+
+/** Longer than the indexer takes to show a saved profile. */
+export const PROFILE_SAVE_PIN_MS = 2 * 60_000;
+
+export function isProfileEntityPinned(
+  profile: PostAuthorProfile,
+  now = Date.now()
+): boolean {
+  return (profile.pinnedUntil ?? 0) > now;
 }
 
 /**
@@ -136,6 +148,11 @@ function mergeAuthorSeed(
   )
     return null;
   const existing = profileCache.peek(profile.accountId);
+  if (!replace && existing && isProfileEntityPinned(existing)) {
+    // A fetch older than the owner's save would bring the old name back.
+    profileCache.get(profile.accountId);
+    return null;
+  }
   // Never downgrade a partial seed — Hot re-sort / reconcile can reseed
   // name-only rows and would wipe avatars that already loaded. A replace is
   // the owner's own save: a cleared field stays cleared.
@@ -147,6 +164,7 @@ function mergeAuthorSeed(
         kind: profile.kind ?? null,
         bio: bioText || null,
         industry: industryText || null,
+        pinnedUntil: Date.now() + PROFILE_SAVE_PIN_MS,
       }
     : {
         accountId: profile.accountId,
@@ -162,7 +180,8 @@ function mergeAuthorSeed(
     existing.avatarUrl === merged.avatarUrl &&
     existing.kind === merged.kind &&
     existing.bio === merged.bio &&
-    existing.industry === merged.industry
+    existing.industry === merged.industry &&
+    existing.pinnedUntil === merged.pinnedUntil
   ) {
     // Touch LRU without a write — hot authors stay ahead of one-offs.
     profileCache.get(profile.accountId);

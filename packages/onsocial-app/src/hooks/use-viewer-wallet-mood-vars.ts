@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type CSSProperties } from 'react';
+import { resolvePageMoodId, type PageMoodId } from '@onsocial/sdk';
 import { useViewerWalletMoodContext } from '@/contexts/viewer-wallet-mood-context';
 import { createAppCache } from '@/lib/app-cache';
 import { fetchPageConfigFromBrowserProxy } from '@/lib/read-page-config';
@@ -40,6 +41,17 @@ function loadViewerCommittedMood(accountId: string): Promise<ResolvedMood> {
       .then((config) => resolvePortfolioMood(config))
       .catch(() => resolvePortfolioMood({}))
   );
+}
+
+/**
+ * The wallet's committed mood, read from chain or just saved. Undefined until
+ * read; list rows keep the indexer's mood then.
+ */
+export function peekViewerCommittedMoodId(
+  accountId: string
+): PageMoodId | undefined {
+  const mood = committedMoodCache.peek(accountId);
+  return mood ? (resolvePageMoodId(mood.id) ?? undefined) : undefined;
 }
 
 /** Re-seed after a successful mood save so compose / wallet chrome update live. */

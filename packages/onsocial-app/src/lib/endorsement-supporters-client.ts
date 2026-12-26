@@ -1,5 +1,10 @@
 import { createAppCache } from '@/lib/app-cache';
 import type { AppEndorsementSupporter } from '@/lib/app-endorsement-supporters';
+import {
+  seedProfileEntityFaces,
+  withProfileEntityFace,
+  withProfileEntityRows,
+} from '@/lib/profile-row-entity';
 
 /** Bound memory across browsed vouches — oldest keys drop first. */
 const SUPPORTERS_CACHE_MAX = 24;
@@ -32,17 +37,21 @@ async function requestEndorsementSupporters(
       body?.detail ?? body?.error ?? 'Could not load supporters.'
     );
   }
-  return body?.supporters ?? [];
+  const supporters = body?.supporters ?? [];
+  seedProfileEntityFaces(supporters);
+  return supporters;
 }
 
-export function fetchEndorsementSupporters(
+/** Faces carry the shared profile entity, so an edit saved since still shows. */
+export async function fetchEndorsementSupporters(
   endorsementId: string
 ): Promise<AppEndorsementSupporter[]> {
-  const cached = supportersCache.get(endorsementId);
-  if (cached) return Promise.resolve(cached);
-  return supportersCache.load(endorsementId, () =>
-    requestEndorsementSupporters(endorsementId)
-  );
+  const supporters =
+    supportersCache.get(endorsementId) ??
+    (await supportersCache.load(endorsementId, () =>
+      requestEndorsementSupporters(endorsementId)
+    ));
+  return withProfileEntityRows(supporters, withProfileEntityFace);
 }
 
 export function invalidateEndorsementSupporters(endorsementId: string): void {

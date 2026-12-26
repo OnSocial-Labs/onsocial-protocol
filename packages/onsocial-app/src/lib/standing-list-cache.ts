@@ -1,8 +1,15 @@
 import { createAppCache } from '@/lib/app-cache';
-import type {
-  StanceDetailKind,
-  StandingAccountSummary,
+import {
+  fetchProfileSocialStandings,
+  type ProfileSocialStandingsResponse,
+  type StanceDetailKind,
+  type StandingAccountSummary,
 } from '@/lib/profile-social-standings';
+import {
+  seedProfileEntityRows,
+  withProfileEntityRow,
+  withProfileEntityRows,
+} from '@/lib/profile-row-entity';
 
 /**
  * Profile × kind (3) × settled search. Load-more rewrites the same key.
@@ -35,10 +42,14 @@ export function standingListCacheKey(
   return `${accountId}:${kind}:${searchQuery || '__all__'}:${viewerKey}`;
 }
 
+/** Rows carry the shared profile entity, so an edit saved since still shows. */
 export function readStandingListCache(
   key: string
 ): StandingListCacheEntry | undefined {
-  return standingListCache.get(key);
+  const entry = standingListCache.get(key);
+  if (!entry) return undefined;
+  const accounts = withProfileEntityRows(entry.accounts, withProfileEntityRow);
+  return accounts === entry.accounts ? entry : { ...entry, accounts };
 }
 
 export function writeStandingListCache(
@@ -46,6 +57,28 @@ export function writeStandingListCache(
   entry: StandingListCacheEntry
 ): void {
   standingListCache.set(key, entry);
+}
+
+/** A standing page, written into the shared profile entity and read back over it. */
+export async function fetchStandingListPage(
+  accountId: string,
+  viewerAccountId: string | null,
+  direction: StanceDetailKind,
+  offset: number,
+  q = ''
+): Promise<ProfileSocialStandingsResponse> {
+  const response = await fetchProfileSocialStandings(
+    accountId,
+    viewerAccountId,
+    direction,
+    offset,
+    q
+  );
+  seedProfileEntityRows(response.accounts);
+  return {
+    ...response,
+    accounts: withProfileEntityRows(response.accounts, withProfileEntityRow),
+  };
 }
 
 export function clearStandingListCacheForTests(): void {

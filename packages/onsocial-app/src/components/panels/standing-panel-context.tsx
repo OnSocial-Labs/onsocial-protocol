@@ -29,6 +29,7 @@ import {
 } from '@/lib/sync-browser-url-query';
 import { isStandingListCacheDisplayReady } from '@/lib/profile-list-display';
 import {
+  fetchStandingListPage,
   readStandingListCache,
   standingListCacheKey,
   writeStandingListCache,
@@ -46,7 +47,6 @@ import {
   type StandingPanelEmptyState,
 } from '@/lib/standing-empty-state';
 import {
-  fetchProfileSocialStandings,
   formatProfileCount,
   mergeStandingAccounts,
   parseStandingKindFromPathname,
@@ -635,7 +635,7 @@ export function StandingPanelProvider({
             .catch(() => {
               if (loadIdRef.current !== loadId) return;
               // People stay up. A full page can still fill the lines afterward.
-              void fetchProfileSocialStandings(
+              void fetchStandingListPage(
                 accountId,
                 viewerAccountId ?? null,
                 activeKind,
@@ -678,7 +678,7 @@ export function StandingPanelProvider({
         setIsLoadingMore(false);
         setHasMore(false);
 
-        void fetchProfileSocialStandings(
+        void fetchStandingListPage(
           accountId,
           viewerAccountId ?? null,
           activeKind,
@@ -758,7 +758,7 @@ export function StandingPanelProvider({
     const timers = [2_000, 5_000].map((delay) =>
       window.setTimeout(() => {
         const loadId = ++loadIdRef.current;
-        void fetchProfileSocialStandings(
+        void fetchStandingListPage(
           accountId,
           viewerAccountId ?? null,
           activeKind,
@@ -821,7 +821,7 @@ export function StandingPanelProvider({
     setLoadError(null);
 
     try {
-      const response = await fetchProfileSocialStandings(
+      const response = await fetchStandingListPage(
         accountId,
         viewerAccountId ?? null,
         activeKind,
