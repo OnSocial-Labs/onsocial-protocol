@@ -101,6 +101,7 @@ mod voting_proposal_types_tests {
             &grant,
             &mut event_batch,
             None,
+            Some("md_delegation"),
         )
         .unwrap();
         // Don't emit in test setup - we're just setting up state

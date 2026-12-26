@@ -114,6 +114,7 @@ impl crate::domain::groups::core::GroupStorage {
             &grant,
             &mut event_batch,
             None,
+            Some(group_id),
         )?;
 
         Self::increment_member_count(platform, group_id, granter_id, &mut event_batch)?;

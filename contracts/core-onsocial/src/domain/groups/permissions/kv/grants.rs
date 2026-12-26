@@ -4,10 +4,49 @@ use crate::errors::SocialError;
 use crate::events::{EventBatch, EventBuilder};
 use crate::state::models::SocialPlatform;
 
-use super::eval::extract_group_id_from_path;
 use super::keys::{build_group_permission_key, build_permission_key};
 use super::membership::{get_active_group_member_nonce, get_group_member_nonce, is_group_member};
-use super::types::{NONE, PermissionGrant, is_valid_permission_level, normalize_group_path_owned};
+use super::types::{NONE, PermissionGrant, is_valid_permission_level, parse_group_path};
+
+fn require_expected_group_id(
+    path: &str,
+    expected_group_id: Option<&str>,
+) -> Result<Option<super::types::GroupPathInfo>, SocialError> {
+    match (parse_group_path(path), expected_group_id) {
+        (Some(info), Some(expected)) => {
+            if info.group_id != expected {
+                return Err(crate::invalid_input!("Path must be within this group"));
+            }
+            Ok(Some(info))
+        }
+        (Some(_), None) => Err(crate::invalid_input!(
+            "Group path requires an expected group id"
+        )),
+        (None, Some(_)) => Err(crate::invalid_input!("Path must be within this group")),
+        (None, None) => Ok(None),
+    }
+}
+
+fn authorize_group_path_actor(
+    platform: &SocialPlatform,
+    group_id: &str,
+    actor: &AccountId,
+) -> Result<(), SocialError> {
+    let config_path = format!("groups/{}/config", group_id);
+    if platform.storage_get(&config_path).is_none() {
+        return Err(crate::invalid_input!("Group not found"));
+    }
+    if super::types::is_group_owner(platform, group_id, actor.as_str()) {
+        return Ok(());
+    }
+    if is_group_member(platform, group_id, actor.as_str()) {
+        return Ok(());
+    }
+    Err(crate::permission_denied!(
+        "permissions",
+        &format!("groups/{group_id}")
+    ))
+}
 
 pub fn grant_permissions(
     platform: &mut SocialPlatform,
@@ -16,6 +55,7 @@ pub fn grant_permissions(
     grant: &PermissionGrant,
     event_batch: &mut EventBatch,
     attached_balance: Option<&mut u128>,
+    expected_group_id: Option<&str>,
 ) -> Result<(), SocialError> {
     if !is_valid_permission_level(grant.level, false) {
         return Err(crate::invalid_input!("Invalid permission level"));
@@ -23,23 +63,23 @@ pub fn grant_permissions(
 
     let mut permission_nonce_for_event: Option<u64> = None;
 
-    let key = if let Some(group_id) = extract_group_id_from_path(grant.path) {
+    let key = if let Some(info) = require_expected_group_id(grant.path, expected_group_id)? {
+        authorize_group_path_actor(platform, &info.group_id, granter)?;
+
         // Group-scoped permissions are only meaningful for members.
-        if !is_group_member(platform, group_id, grantee.as_str()) {
+        if !is_group_member(platform, &info.group_id, grantee.as_str()) {
             return Err(crate::invalid_input!(
                 "Cannot grant group permissions to non-member"
             ));
         }
 
-        let nonce = get_group_member_nonce(platform, group_id, grantee.as_str())
+        let nonce = get_group_member_nonce(platform, &info.group_id, grantee.as_str())
             .ok_or_else(|| crate::invalid_input!("Member nonce missing"))?;
         if nonce == 0 {
             return Err(crate::invalid_input!("Member nonce invalid"));
         }
         permission_nonce_for_event = Some(nonce);
-        let normalized =
-            normalize_group_path_owned(grant.path).unwrap_or_else(|| grant.path.to_string());
-        build_group_permission_key(group_id, grantee.as_str(), &normalized, nonce)
+        build_group_permission_key(&info.group_id, grantee.as_str(), &info.normalized, nonce)
     } else {
         let path_identifier = super::eval::extract_path_owner(platform, grant.path)
             .unwrap_or_else(|| granter.as_str().to_string());
@@ -68,37 +108,61 @@ pub fn grant_permissions(
     Ok(())
 }
 
+fn soft_delete_permission_key(
+    platform: &mut SocialPlatform,
+    key: &str,
+) -> Result<bool, SocialError> {
+    if let Some(entry) = platform.get_entry(key) {
+        crate::storage::soft_delete_entry(platform, key, entry)
+    } else {
+        Ok(false)
+    }
+}
+
 pub fn revoke_permissions(
     platform: &mut SocialPlatform,
     revoker: &AccountId,
     grantee: &AccountId,
     path: &str,
     event_batch: &mut EventBatch,
+    expected_group_id: Option<&str>,
 ) -> Result<(), SocialError> {
     let mut permission_nonce_for_event: Option<u64> = None;
     let expires_at_string = "0".to_string();
     let mut deleted = false;
 
-    let key_opt = if let Some(group_id) = extract_group_id_from_path(path) {
-        get_active_group_member_nonce(platform, group_id, grantee.as_str()).map(|nonce| {
+    if let Some(info) = require_expected_group_id(path, expected_group_id)? {
+        authorize_group_path_actor(platform, &info.group_id, revoker)?;
+
+        if let Some(nonce) =
+            get_active_group_member_nonce(platform, &info.group_id, grantee.as_str())
+        {
             permission_nonce_for_event = Some(nonce);
-            let normalized = normalize_group_path_owned(path).unwrap_or_else(|| path.to_string());
-            build_group_permission_key(group_id, grantee.as_str(), &normalized, nonce)
-        })
+            let key = build_group_permission_key(
+                &info.group_id,
+                grantee.as_str(),
+                &info.normalized,
+                nonce,
+            );
+            deleted = soft_delete_permission_key(platform, &key)?;
+
+            // Clear a legacy trailing-slash key so `post` and `post/` revoke together.
+            if !super::eval::is_group_root_path(&info.normalized, &info.group_id) {
+                let slash_path = format!("{}/", info.normalized);
+                let slash_key = build_group_permission_key(
+                    &info.group_id,
+                    grantee.as_str(),
+                    &slash_path,
+                    nonce,
+                );
+                deleted |= soft_delete_permission_key(platform, &slash_key)?;
+            }
+        }
     } else {
         let path_identifier = super::eval::extract_path_owner(platform, path)
             .unwrap_or_else(|| revoker.as_str().to_string());
-        Some(build_permission_key(
-            &path_identifier,
-            grantee.as_str(),
-            path,
-        ))
-    };
-
-    if let Some(key) = key_opt.as_deref()
-        && let Some(entry) = platform.get_entry(key)
-    {
-        deleted = crate::storage::soft_delete_entry(platform, key, entry)?;
+        let key = build_permission_key(&path_identifier, grantee.as_str(), path);
+        deleted = soft_delete_permission_key(platform, &key)?;
     }
 
     let mut builder = EventBuilder::new(

@@ -51,6 +51,7 @@ pub mod workflow {
 pub mod security {
     pub mod admin_split;
     pub mod group_transfer_ownership_security_test;
+    pub mod path_permission_prefix_hijack_test;
     pub mod session_gate;
     pub mod signer_validation;
 }

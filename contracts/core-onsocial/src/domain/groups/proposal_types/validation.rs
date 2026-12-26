@@ -138,9 +138,9 @@ impl ProposalType {
                 if !crate::validation::is_safe_path(path) {
                     return Err(invalid_input!("Invalid group path format"));
                 }
-                let normalized = kv_permissions::types::normalize_group_path_owned(path)
+                let parsed = kv_permissions::types::parse_group_path(path)
                     .ok_or_else(|| invalid_input!("Invalid group path format"))?;
-                if !normalized.starts_with(&format!("groups/{}", group_id)) {
+                if parsed.group_id != group_id {
                     return Err(invalid_input!("Path must be within this group"));
                 }
                 if !kv_permissions::types::is_valid_permission_level(*level, false) {
@@ -157,9 +157,9 @@ impl ProposalType {
                 if !crate::validation::is_safe_path(path) {
                     return Err(invalid_input!("Invalid group path format"));
                 }
-                let normalized = kv_permissions::types::normalize_group_path_owned(path)
+                let parsed = kv_permissions::types::parse_group_path(path)
                     .ok_or_else(|| invalid_input!("Invalid group path format"))?;
-                if !normalized.starts_with(&format!("groups/{}", group_id)) {
+                if parsed.group_id != group_id {
                     return Err(invalid_input!("Path must be within this group"));
                 }
             }

@@ -199,6 +199,7 @@ impl SocialPlatform {
                 &perm.grantee,
                 &full_path,
                 event_batch,
+                group_id_from_path,
             )?;
         } else {
             let grant = crate::domain::groups::permissions::kv::PermissionGrant {
@@ -215,6 +216,7 @@ impl SocialPlatform {
                 &grant,
                 event_batch,
                 attached_balance,
+                group_id_from_path,
             )?;
         }
 

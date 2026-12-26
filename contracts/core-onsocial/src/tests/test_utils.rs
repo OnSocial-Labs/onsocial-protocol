@@ -527,6 +527,7 @@ pub fn test_add_member_bypass_proposals_with_timestamp(
         &grant,
         &mut event_batch,
         None,
+        Some(group_id),
     )
     .unwrap_or_else(|e| {
         panic!(

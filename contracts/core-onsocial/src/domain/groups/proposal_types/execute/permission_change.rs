@@ -53,6 +53,7 @@ impl ProposalType {
                 target_user,
                 &group_root_path,
                 &mut event_batch,
+                Some(group_id),
             )?;
         } else {
             let grant = kv_permissions::PermissionGrant {
@@ -67,6 +68,7 @@ impl ProposalType {
                 &grant,
                 &mut event_batch,
                 None,
+                Some(group_id),
             )?;
         }
 
@@ -96,6 +98,12 @@ impl ProposalType {
             .ok_or_else(|| invalid_input!("Group not found"))?;
         let group_owner: AccountId = GroupConfig::try_from_value(&config)?.owner;
 
+        let parsed = kv_permissions::types::parse_group_path(data.path)
+            .ok_or_else(|| invalid_input!("Invalid group path format"))?;
+        if parsed.group_id != ctx.group_id {
+            return Err(invalid_input!("Path must be within this group"));
+        }
+
         let mut event_batch = EventBatch::new();
 
         let grant = kv_permissions::PermissionGrant {
@@ -110,6 +118,7 @@ impl ProposalType {
             &grant,
             &mut event_batch,
             None,
+            Some(ctx.group_id),
         )?;
 
         let mut granted = EventBuilder::new(
@@ -144,6 +153,12 @@ impl ProposalType {
             .ok_or_else(|| invalid_input!("Group not found"))?;
         let group_owner: AccountId = GroupConfig::try_from_value(&config)?.owner;
 
+        let parsed = kv_permissions::types::parse_group_path(path)
+            .ok_or_else(|| invalid_input!("Invalid group path format"))?;
+        if parsed.group_id != group_id {
+            return Err(invalid_input!("Path must be within this group"));
+        }
+
         let mut event_batch = EventBatch::new();
 
         kv_permissions::revoke_permissions(
@@ -152,6 +167,7 @@ impl ProposalType {
             target_user,
             path,
             &mut event_batch,
+            Some(group_id),
         )?;
 
         EventBuilder::new(

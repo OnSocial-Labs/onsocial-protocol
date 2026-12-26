@@ -4,7 +4,8 @@
 mod types_tests {
     use crate::domain::groups::permissions::kv::types::{
         FULL_ACCESS, MANAGE, MODERATE, NONE, PermissionLevel, WRITE, get_parent_path,
-        is_valid_permission_level, normalize_group_path_owned, parse_permission_value,
+        is_valid_permission_level, normalize_group_path_owned, parse_group_path,
+        parse_permission_value,
     };
 
     #[test]
@@ -55,6 +56,31 @@ mod types_tests {
         let result = normalize_group_path_owned("a/b/c/groups/mygroup/data");
         assert_eq!(result, Some("groups/mygroup/data".to_string()));
         println!("✅ normalize_group_path_owned handles deep prefix");
+    }
+
+    #[test]
+    fn test_parse_group_path_uses_exact_group_id_segment() {
+        let victim = parse_group_path("groups/devs/content").unwrap();
+        assert_eq!(victim.group_id, "devs");
+        assert_ne!(parse_group_path("groups/devs").unwrap().group_id, "dev");
+        assert_ne!(
+            parse_group_path("groups/devs/content").unwrap().group_id,
+            "dev"
+        );
+        assert_eq!(
+            parse_group_path("groups/dev/content").unwrap().group_id,
+            "dev"
+        );
+        println!("✅ parse_group_path rejects prefix group-id collisions");
+    }
+
+    #[test]
+    fn test_parse_group_path_strips_trailing_slash() {
+        let with_slash = parse_group_path("groups/mygroup/post/").unwrap();
+        let without_slash = parse_group_path("groups/mygroup/post").unwrap();
+        assert_eq!(with_slash.normalized, "groups/mygroup/post");
+        assert_eq!(without_slash.normalized, with_slash.normalized);
+        println!("✅ parse_group_path canonicalizes trailing slashes");
     }
 
     #[test]
