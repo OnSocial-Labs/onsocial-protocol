@@ -68,30 +68,29 @@ jobs:
           echo "SSHEOF" >> "$GITHUB_OUTPUT"
           rm -f /tmp/node_key
 
-      - name: Upload schema
-        if: inputs.action == 'schema' || inputs.action == 'rebuild'
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ env.INDEXER_NODE_HOST }}
-          username: root
-          key: ${{ steps.ssh.outputs.key }}
-          fingerprint: ${{ env.INDEXER_NODE_FINGERPRINT }}
-          source: "indexers/chain-index/combined_schema.sql"
-          target: /tmp/onsocial-indexer-repair/
-          strip_components: 2
-          overwrite: true
+      - name: Encode schema
+        id: schema
+        if: inputs.action == 'schema'
+        run: |
+          payload="$(gzip -c indexers/chain-index/combined_schema.sql | base64 -w0)"
+          if [[ -z "$payload" ]]; then
+            echo "encoded schema payload is empty" >&2
+            exit 1
+          fi
+          echo "payload=$payload" >> "$GITHUB_OUTPUT"
 
       - name: Run node action
         uses: appleboy/ssh-action@v1
         env:
           ACTION: ${{ inputs.action }}
           GIT_SHA: ${{ github.sha }}
+          SCHEMA_B64: ${{ steps.schema.outputs.payload }}
         with:
           host: ${{ env.INDEXER_NODE_HOST }}
           username: root
           key: ${{ steps.ssh.outputs.key }}
           fingerprint: ${{ env.INDEXER_NODE_FINGERPRINT }}
-          envs: ACTION,GIT_SHA
+          envs: ACTION,GIT_SHA,SCHEMA_B64
           command_timeout: 110m
           script: |
             set -euo pipefail
@@ -129,8 +128,13 @@ jobs:
             }
 
             apply_schema() {
+              schema_file=$1
+              if [[ ! -r "$schema_file" ]]; then
+                echo "schema file unreadable: ${schema_file:-<missing>}" >&2
+                exit 1
+              fi
               db_url=$(cat "$DB_URL_FILE")
-              psql "$db_url" -v ON_ERROR_STOP=1 -f /tmp/onsocial-indexer-repair/combined_schema.sql >/dev/null
+              psql "$db_url" -v ON_ERROR_STOP=1 -f "$schema_file" >/dev/null
               echo "schema applied"
             }
 
@@ -139,7 +143,16 @@ jobs:
                 status
                 ;;
               schema)
-                apply_schema
+                if [[ -z "${SCHEMA_B64:-}" ]]; then
+                  echo "schema payload is empty" >&2
+                  exit 1
+                fi
+                schema_tmp=$(mktemp)
+                trap 'rm -f "$schema_tmp"' EXIT
+                printf '%s' "$SCHEMA_B64" | base64 -d | gzip -dc > "$schema_tmp"
+                apply_schema "$schema_tmp"
+                rm -f "$schema_tmp"
+                trap - EXIT
                 status
                 ;;
               restart)
@@ -184,7 +197,7 @@ jobs:
                 install -m 755 target/release/onsocial-indexer /usr/local/bin/onsocial-indexer
                 install -m 755 "$SRC/deployment/indexer/indexer-freshness.py" /usr/local/sbin/indexer-freshness
                 install -m 755 "$SRC/deployment/indexer/nearcore-upgrade.py" /usr/local/sbin/nearcore-upgrade
-                apply_schema
+                apply_schema "$SRC/indexers/chain-index/combined_schema.sql"
                 systemctl reset-failed onsocial-indexer.service
                 systemctl restart onsocial-indexer.service
                 sleep 3
