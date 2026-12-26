@@ -17,6 +17,23 @@ pub const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
 pub const ONE_SOCIAL: u128 = 1_000_000_000_000_000_000;
 pub const TOTAL_SUPPLY: u128 = 1_000_000 * ONE_SOCIAL;
 pub const VESTING_TOTAL: u128 = 100 * ONE_SOCIAL;
+pub const FOUNDER_VESTING_TOTAL: u128 = 125_000_000 * ONE_SOCIAL;
+pub const THIRTY_SIX_MONTHS_NS: u64 = 94_694_400_000_000_000;
+pub const ONE_HOUR_NS: u64 = 3_600_000_000_000;
+
+/// Overflow-free floor(total * elapsed / duration) for sandbox assertions.
+/// Safe when duration^2 fits in u128, which the 36-month nanosecond schedule does.
+pub fn expected_linear_vested(total: u128, now_ns: u64, cliff_at_ns: u64, end_at_ns: u64) -> u128 {
+    if now_ns < cliff_at_ns {
+        return 0;
+    }
+    if now_ns >= end_at_ns {
+        return total;
+    }
+    let elapsed = (now_ns - cliff_at_ns) as u128;
+    let duration = (end_at_ns - cliff_at_ns) as u128;
+    (total / duration) * elapsed + ((total % duration) * elapsed) / duration
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VestingConfigView {
@@ -52,6 +69,14 @@ pub async fn deploy_mock_ft(
     worker: &near_workspaces::Worker<near_workspaces::network::Sandbox>,
     owner: &Account,
 ) -> Result<Contract> {
+    deploy_mock_ft_with_supply(worker, owner, TOTAL_SUPPLY).await
+}
+
+pub async fn deploy_mock_ft_with_supply(
+    worker: &near_workspaces::Worker<near_workspaces::network::Sandbox>,
+    owner: &Account,
+    total_supply: u128,
+) -> Result<Contract> {
     let wasm_path = get_wasm_path("mock-ft");
     let wasm = std::fs::read(&wasm_path)?;
     let contract = worker.dev_deploy(&wasm).await?;
@@ -60,7 +85,7 @@ pub async fn deploy_mock_ft(
         .call("new")
         .args_json(json!({
             "owner_id": owner.id().to_string(),
-            "total_supply": TOTAL_SUPPLY.to_string(),
+            "total_supply": total_supply.to_string(),
             "decimals": 18,
         }))
         .transact()
@@ -79,6 +104,30 @@ pub async fn deploy_vesting(
     cliff_at_ns: u64,
     end_at_ns: u64,
 ) -> Result<Contract> {
+    deploy_vesting_with_amount(
+        worker,
+        owner,
+        token,
+        beneficiary,
+        VESTING_TOTAL,
+        start_at_ns,
+        cliff_at_ns,
+        end_at_ns,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn deploy_vesting_with_amount(
+    worker: &near_workspaces::Worker<near_workspaces::network::Sandbox>,
+    owner: &Account,
+    token: &Contract,
+    beneficiary: &Account,
+    total_amount: u128,
+    start_at_ns: u64,
+    cliff_at_ns: u64,
+    end_at_ns: u64,
+) -> Result<Contract> {
     let wasm_path = get_wasm_path("vesting-onsocial");
     let wasm = std::fs::read(&wasm_path)?;
     let contract = worker.dev_deploy(&wasm).await?;
@@ -90,7 +139,7 @@ pub async fn deploy_vesting(
                 "owner_id": owner.id().to_string(),
                 "token_id": token.id().to_string(),
                 "beneficiary_id": beneficiary.id().to_string(),
-                "total_amount": VESTING_TOTAL.to_string(),
+                "total_amount": total_amount.to_string(),
                 "start_at_ns": start_at_ns,
                 "cliff_at_ns": cliff_at_ns,
                 "end_at_ns": end_at_ns,

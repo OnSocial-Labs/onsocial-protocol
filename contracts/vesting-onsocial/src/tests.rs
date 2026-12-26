@@ -416,3 +416,139 @@ fn claim_callback_success_clears_pending() {
     assert!(!contract.pending_claims.contains_key(&beneficiary()));
     assert_eq!(contract.get_claimable_amount().0, 0);
 }
+
+const SOCIAL_UNIT: u128 = 1_000_000_000_000_000_000;
+const FOUNDER_ALLOCATION: u128 = 125_000_000 * SOCIAL_UNIT;
+const THIRTY_SIX_MONTHS_NS: u64 = 94_694_400_000_000_000;
+const ONE_HOUR_NS: u64 = 3_600_000_000_000;
+const FOUNDER_CLIFF_NS: u64 = 20;
+const FOUNDER_END_NS: u64 = FOUNDER_CLIFF_NS + THIRTY_SIX_MONTHS_NS;
+
+fn founder_contract(total_amount: u128) -> VestingContract {
+    let owner = owner();
+    testing_env!(context(&owner, 1).build());
+    VestingContract::new(init_config(
+        total_amount,
+        10,
+        FOUNDER_CLIFF_NS,
+        FOUNDER_END_NS,
+    ))
+}
+
+fn vested_at(contract: &VestingContract, timestamp: u64) -> u128 {
+    testing_env!(context(&owner(), timestamp).build());
+    contract.get_vested_amount().0
+}
+
+#[test]
+fn computes_founder_allocation_one_hour_after_cliff() {
+    let contract = founder_contract(FOUNDER_ALLOCATION);
+    // floor(125_000_000e18 * 1h / 36 months). The old u128 product overflows here
+    // and saturates near 3,593.48 SOCIAL.
+    assert_eq!(
+        vested_at(&contract, FOUNDER_CLIFF_NS + ONE_HOUR_NS),
+        4_752_128_953_771_289_537_712
+    );
+}
+
+#[test]
+fn computes_founder_allocation_at_midpoint() {
+    let contract = founder_contract(FOUNDER_ALLOCATION);
+    assert_eq!(
+        vested_at(&contract, FOUNDER_CLIFF_NS + THIRTY_SIX_MONTHS_NS / 2),
+        62_500_000_000_000_000_000_000_000
+    );
+}
+
+#[test]
+fn computes_founder_allocation_near_end() {
+    let contract = founder_contract(FOUNDER_ALLOCATION);
+    assert_eq!(
+        vested_at(&contract, FOUNDER_END_NS - 1),
+        124_999_999_999_999_998_679_964_179
+    );
+}
+
+#[test]
+fn computes_1e26_allocation_at_midpoint() {
+    let contract = founder_contract(100_000_000_000_000_000_000_000_000);
+    assert_eq!(
+        vested_at(&contract, FOUNDER_CLIFF_NS + THIRTY_SIX_MONTHS_NS / 2),
+        50_000_000_000_000_000_000_000_000
+    );
+}
+
+#[test]
+fn computes_u128_max_one_ns_after_cliff() {
+    let contract = founder_contract(u128::MAX);
+    assert_eq!(
+        vested_at(&contract, FOUNDER_CLIFF_NS + 1),
+        3_593_479_307_339_594_141_399
+    );
+}
+
+#[test]
+fn computes_u128_max_near_end_when_elapsed_less_than_duration() {
+    let contract = founder_contract(u128::MAX);
+    assert_eq!(
+        vested_at(&contract, FOUNDER_END_NS - 1),
+        340_282_366_920_938_459_869_895_300_092_174_070_055
+    );
+}
+
+#[test]
+fn computes_u128_max_half_duration_exact() {
+    let owner = owner();
+    testing_env!(context(&owner, 1).build());
+    let contract = VestingContract::new(init_config(u128::MAX, 0, 0, 2));
+    // elapsed = 1, duration = 2: floor(u128::MAX / 2)
+    assert_eq!(
+        vested_at(&contract, 1),
+        170_141_183_460_469_231_731_687_303_715_884_105_727
+    );
+}
+
+#[test]
+fn computes_exact_linear_amount_when_product_fits_u128() {
+    let total = 1_000_000 * SOCIAL_UNIT;
+    let duration = 1_000_000u64;
+    let elapsed = 250_000u64;
+    let owner = owner();
+    testing_env!(context(&owner, 1).build());
+    let contract = VestingContract::new(init_config(total, 0, 10, 10 + duration));
+    assert_eq!(
+        vested_at(&contract, 10 + elapsed),
+        total * elapsed as u128 / duration as u128
+    );
+}
+
+#[test]
+fn mul_div_matches_native_division_when_product_fits() {
+    assert_eq!(mul_div(100, 50, 90), 55);
+    assert_eq!(mul_div(1, 1, 1), 1);
+    assert_eq!(mul_div(u128::MAX, 1, 2), u128::MAX / 2);
+}
+
+#[test]
+fn mul_div_is_exact_when_product_exceeds_u128() {
+    let total = FOUNDER_ALLOCATION;
+    let duration = THIRTY_SIX_MONTHS_NS as u128;
+    let elapsed = ONE_HOUR_NS as u128;
+    assert!(total.checked_mul(elapsed).is_none());
+    assert_eq!(
+        mul_div(total, elapsed, duration),
+        4_752_128_953_771_289_537_712
+    );
+    assert_eq!(
+        mul_div(u128::MAX, duration - 1, duration),
+        340_282_366_920_938_459_869_895_300_092_174_070_055
+    );
+}
+
+#[test]
+fn widening_mul_matches_known_256_bit_products() {
+    assert_eq!(widening_mul(0, u128::MAX), (0, 0));
+    assert_eq!(widening_mul(1, u128::MAX), (0, u128::MAX));
+    assert_eq!(widening_mul(2, 1u128 << 127), (1, 0));
+    assert_eq!(widening_mul(u128::MAX, u128::MAX), (u128::MAX - 1, 1));
+}
