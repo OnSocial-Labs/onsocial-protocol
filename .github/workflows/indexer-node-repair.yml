@@ -6,6 +6,11 @@ name: Indexer Node Repair (Testnet)
 #
 # Required once: GSM secret hetzner-node-ssh-key, readable by
 # github-ci-deploy, whose public key is installed for root on the node.
+# Host and secret are fixed here so a dispatch cannot redirect SSH or
+# read another GSM secret. The fingerprint is the node's ECDSA host
+# key, read from the server rather than ssh-keyscan on the runner.
+# appleboy/ssh-action compares that one fingerprint to the key it
+# negotiates, and this action negotiates ECDSA on the node.
 
 on:
   workflow_dispatch:
@@ -21,16 +26,10 @@ on:
           - restart
           - rebuild
           - upgrade
-      deploy_host:
-        description: "Optional override for the indexer node host/IP"
-        required: false
-      ssh_secret_name:
-        description: "GSM secret name for the indexer node SSH key"
-        required: true
-        default: "hetzner-node-ssh-key"
 
 env:
-  INDEXER_NODE_HOST: ${{ inputs.deploy_host != '' && inputs.deploy_host || '65.108.107.52' }}
+  INDEXER_NODE_HOST: 65.108.107.52
+  INDEXER_NODE_FINGERPRINT: SHA256:nNEsclxiwuR0iu6j1XWkObiRLSYThB2n+AkYpJPX124
 
 concurrency:
   group: indexer-node-repair
@@ -59,7 +58,7 @@ jobs:
         id: ssh
         run: |
           gcloud secrets versions access latest \
-            --secret="${{ inputs.ssh_secret_name }}" > /tmp/node_key
+            --secret="hetzner-node-ssh-key" > /tmp/node_key
           chmod 600 /tmp/node_key
           while IFS= read -r line; do
             [ -n "$line" ] && echo "::add-mask::$line"
@@ -76,6 +75,7 @@ jobs:
           host: ${{ env.INDEXER_NODE_HOST }}
           username: root
           key: ${{ steps.ssh.outputs.key }}
+          fingerprint: ${{ env.INDEXER_NODE_FINGERPRINT }}
           source: "indexers/chain-index/combined_schema.sql"
           target: /tmp/onsocial-indexer-repair/
           strip_components: 2
@@ -90,6 +90,7 @@ jobs:
           host: ${{ env.INDEXER_NODE_HOST }}
           username: root
           key: ${{ steps.ssh.outputs.key }}
+          fingerprint: ${{ env.INDEXER_NODE_FINGERPRINT }}
           envs: ACTION,GIT_SHA
           command_timeout: 110m
           script: |

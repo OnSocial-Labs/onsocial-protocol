@@ -53,8 +53,18 @@ describe('createNearRpc circuit reopen', () => {
     );
     expect(String(fetchMock.mock.calls[0]?.[0])).not.toBe(endpoints[0].url);
 
+    // A later fallback failure must not extend the open window. Measuring
+    // from lastFailure would keep the primary skipped after this sequence.
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+    fetchMock.mockClear();
+    await rpc.call('status', []).then(
+      () => null,
+      () => null
+    );
+    expect(String(fetchMock.mock.calls[0]?.[0])).not.toBe(endpoints[0].url);
+
     primaryUp = true;
-    await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1);
     fetchMock.mockClear();
     const result = await rpc.call('status', []);
     expect(result.result).toEqual({ amount: '1' });
