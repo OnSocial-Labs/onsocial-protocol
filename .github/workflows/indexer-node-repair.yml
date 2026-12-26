@@ -7,8 +7,10 @@ name: Indexer Node Repair (Testnet)
 # Required once: GSM secret hetzner-node-ssh-key, readable by
 # github-ci-deploy, whose public key is installed for root on the node.
 # Host and secret are fixed here so a dispatch cannot redirect SSH or
-# read another GSM secret. The fingerprint is the node's ed25519 host
+# read another GSM secret. The fingerprint is the node's ECDSA host
 # key, read from the server rather than ssh-keyscan on the runner.
+# appleboy/ssh-action compares that one fingerprint to the key it
+# negotiates, and this action negotiates ECDSA on the node.
 
 on:
   workflow_dispatch:
@@ -27,7 +29,7 @@ on:
 
 env:
   INDEXER_NODE_HOST: 65.108.107.52
-  INDEXER_NODE_FINGERPRINT: SHA256:bbnb1iDjdS8UNrVOsSYLuzPELCeskOfYbZeUQ6iXE/8
+  INDEXER_NODE_FINGERPRINT: SHA256:nNEsclxiwuR0iu6j1XWkObiRLSYThB2n+AkYpJPX124
 
 concurrency:
   group: indexer-node-repair
