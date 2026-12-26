@@ -312,3 +312,83 @@ async fn test_second_claim_after_success_fails_without_extra_transfer() -> Resul
 
     Ok(())
 }
+
+#[tokio::test]
+async fn test_claim_mid_schedule_founder_allocation_transfers_linear_delta() -> Result<()> {
+    let worker = create_sandbox().await?;
+    let owner = worker.dev_create_account().await?;
+    let beneficiary = worker.dev_create_account().await?;
+    let ft = deploy_mock_ft_with_supply(&worker, &owner, FOUNDER_VESTING_TOTAL).await?;
+
+    let now_ns = now_nanos(&worker).await?;
+    let cliff_at_ns = now_ns.saturating_sub(THIRTY_SIX_MONTHS_NS / 2);
+    let start_at_ns = cliff_at_ns;
+    let end_at_ns = cliff_at_ns + THIRTY_SIX_MONTHS_NS;
+
+    let vesting = deploy_vesting_with_amount(
+        &worker,
+        &owner,
+        &ft,
+        &beneficiary,
+        FOUNDER_VESTING_TOTAL,
+        start_at_ns,
+        cliff_at_ns,
+        end_at_ns,
+    )
+    .await?;
+
+    ft_register(&ft, &owner, vesting.id()).await?;
+    fund_vesting(&ft, &owner, &vesting, FOUNDER_VESTING_TOTAL)
+        .await?
+        .into_result()?;
+
+    let status_before = get_status(&vesting).await?;
+    let expected_before = expected_linear_vested(
+        FOUNDER_VESTING_TOTAL,
+        status_before.now_ns,
+        cliff_at_ns,
+        end_at_ns,
+    );
+    assert!(status_before.now_ns > cliff_at_ns);
+    assert!(status_before.now_ns < end_at_ns);
+    assert_eq!(status_before.vested_amount, expected_before.to_string());
+    assert_eq!(status_before.claimable_amount, expected_before.to_string());
+    assert_ne!(
+        expected_before.to_string(),
+        "3593479307339594141399",
+        "mid-schedule linear amount must differ from the saturated overflow value"
+    );
+
+    let result = claim_vesting(&vesting, &beneficiary).await?;
+    assert!(
+        result.is_success(),
+        "mid-schedule founder claim should succeed: {:?}",
+        result
+    );
+
+    let status_after = get_status(&vesting).await?;
+    let expected_after = expected_linear_vested(
+        FOUNDER_VESTING_TOTAL,
+        status_after.now_ns,
+        cliff_at_ns,
+        end_at_ns,
+    );
+    let claimed: u128 = status_after.claimed_amount.parse()?;
+    let beneficiary_balance = ft_balance_of(&ft, beneficiary.id().as_str()).await?;
+
+    assert_eq!(beneficiary_balance, claimed);
+    assert!(
+        claimed >= expected_before && claimed <= expected_after,
+        "claim should transfer the linear vested delta, got {claimed} outside [{expected_before}, {expected_after}]"
+    );
+    assert!(
+        claimed > 1_000_000 * ONE_SOCIAL,
+        "mid-schedule founder claim must release far more than the overflow-saturated amount"
+    );
+
+    let remaining_claimable: u128 = status_after.claimable_amount.parse()?;
+    let vested_after: u128 = status_after.vested_amount.parse()?;
+    assert_eq!(remaining_claimable, vested_after.saturating_sub(claimed));
+
+    Ok(())
+}
