@@ -334,7 +334,7 @@ impl VestingContract {
 
         let elapsed = (now_ns - self.cliff_at_ns) as u128;
         let duration = (self.end_at_ns - self.cliff_at_ns) as u128;
-        self.total_amount.saturating_mul(elapsed) / duration
+        mul_div(self.total_amount, elapsed, duration)
     }
 
     fn emit_event(&self, event: &str, account_id: &AccountId, mut data: Value) {
@@ -390,6 +390,50 @@ impl VestingContract {
                 GAS_CALLBACK,
             ))
     }
+}
+
+/// Returns `(high, low)` 128-bit limbs of `a * b`.
+fn widening_mul(a: u128, b: u128) -> (u128, u128) {
+    const MASK: u128 = u64::MAX as u128;
+    let a0 = a & MASK;
+    let a1 = a >> 64;
+    let b0 = b & MASK;
+    let b1 = b >> 64;
+
+    let p00 = a0 * b0;
+    let p01 = a0 * b1;
+    let p10 = a1 * b0;
+    let p11 = a1 * b1;
+
+    let mid = (p00 >> 64) + (p01 & MASK) + (p10 & MASK);
+    let lo = (p00 & MASK) | ((mid & MASK) << 64);
+    let hi = p11 + (p01 >> 64) + (p10 >> 64) + (mid >> 64);
+    (hi, lo)
+}
+
+/// `floor(a * b / d)` computed in 256-bit intermediates so the product cannot
+/// saturate `u128`. `d` must be non-zero. The quotient must fit in `u128`.
+fn mul_div(a: u128, b: u128, d: u128) -> u128 {
+    let (hi, lo) = widening_mul(a, b);
+    if hi == 0 {
+        return lo / d;
+    }
+
+    let q_hi = hi / d;
+    let mut rem = hi % d;
+    require!(q_hi == 0, "vested amount overflow");
+
+    let mut quot = 0u128;
+    for i in (0..128).rev() {
+        let bit = (lo >> i) & 1;
+        let overflow = rem >> 127;
+        rem = (rem << 1) | bit;
+        if overflow == 1 || rem >= d {
+            rem = rem.wrapping_sub(d);
+            quot |= 1 << i;
+        }
+    }
+    quot
 }
 
 #[cfg(test)]
