@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { PostRow } from '@onsocial/sdk';
 import { PageDrawerCollectionList } from '@/components/portfolio/page-drawer-collection';
 import {
   PageDrawerHubsPanel,
@@ -12,10 +13,18 @@ import {
   type PortfolioRailTab,
 } from '@/components/portfolio/profile-feed-tabs';
 import {
+  applyConfirmedPersonalPostToProfileFeed,
+  replayBufferedPersonalPostsOnProfileFeed,
+} from '@/features/home/profile-feed-confirmed';
+import {
   ProfileFeedClient,
   type ProfileFeedTab,
 } from '@/features/home/profile-feed-client';
 import type { AppView } from '@/features/scarces/apps-data';
+import {
+  listBufferedPersonalPostsConfirmed,
+  subscribePersonalPostConfirmed,
+} from '@/features/scarces/drop-compose-host';
 import type { ProfileCreatedPeek } from '@/lib/fetch-profile-peeks';
 import type { PortfolioHoldingPeek } from '@/lib/portfolio-holdings';
 import type { ProfileStoreShelf as ProfileStoreShelfData } from '@/lib/profile-store-types';
@@ -55,11 +64,37 @@ export function PageDrawerRailPanels({
   const [keptFeedTab, setKeptFeedTab] = useState<ProfileFeedTab>(() =>
     defaultFeedTab(tab)
   );
+  const [confirmedAccountId, setConfirmedAccountId] = useState(pageAccountId);
+  const [confirmedPosts, setConfirmedPosts] = useState<PostRow[]>(() =>
+    replayBufferedPersonalPostsOnProfileFeed(
+      [],
+      listBufferedPersonalPostsConfirmed(),
+      pageAccountId
+    )
+  );
   // Adjust during render when the rail returns to a feed tab (React docs).
   if (feedActive) {
     if (!feedVisited) setFeedVisited(true);
     if (tab !== keptFeedTab) setKeptFeedTab(tab);
   }
+  if (confirmedAccountId !== pageAccountId) {
+    setConfirmedAccountId(pageAccountId);
+    setConfirmedPosts(
+      replayBufferedPersonalPostsOnProfileFeed(
+        [],
+        listBufferedPersonalPostsConfirmed(),
+        pageAccountId
+      )
+    );
+  }
+
+  useEffect(() => {
+    return subscribePersonalPostConfirmed((post) => {
+      setConfirmedPosts((current) =>
+        applyConfirmedPersonalPostToProfileFeed(current, post, pageAccountId)
+      );
+    });
+  }, [pageAccountId]);
 
   return (
     <div className="page-drawer-sections">
@@ -68,6 +103,7 @@ export function PageDrawerRailPanels({
           <ProfileFeedClient
             key={pageAccountId}
             accountId={pageAccountId}
+            posts={confirmedPosts}
             postCount={postCount}
             tab={feedActive ? tab : keptFeedTab}
           />

@@ -34,6 +34,8 @@ import {
   submitGuildRootPost,
 } from '@/features/scarces/submit-guild-drop-post';
 import { useOnSocialWriter } from '@/hooks/use-onsocial-writer';
+import { createAppCache } from '@/lib/app-cache';
+import { postKey } from '@/lib/post-display';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { SHEET_Z } from '@/lib/sheet-z';
 
@@ -237,8 +239,7 @@ export function DropComposeHost() {
         },
       }}
       pending={
-        pending ||
-        (targetId !== COMPOSER_PERSONAL_TARGET && guildLoading)
+        pending || (targetId !== COMPOSER_PERSONAL_TARGET && guildLoading)
       }
       error={error}
       onClose={handleClose}
@@ -248,8 +249,29 @@ export function DropComposeHost() {
 }
 
 const PERSONAL_POST_CONFIRMED = 'onsocial:personal-post-confirmed';
+const PERSONAL_POST_CONFIRMED_BUFFER_MAX = 24;
 
-function dispatchPersonalPostConfirmed(post: PostRow) {
+const personalPostConfirmedBuffer = createAppCache<PostRow>({
+  name: 'personal-post-confirmed',
+  max: PERSONAL_POST_CONFIRMED_BUFFER_MAX,
+  viewer: true,
+});
+
+/** Newest confirmed personal root/quote first. Survives a late Posts-tab mount. */
+export function listBufferedPersonalPostsConfirmed(): PostRow[] {
+  return personalPostConfirmedBuffer
+    .keys()
+    .map((key) => personalPostConfirmedBuffer.peek(key))
+    .filter((post): post is PostRow => Boolean(post))
+    .reverse();
+}
+
+export function clearPersonalPostConfirmedBuffer(): void {
+  personalPostConfirmedBuffer.clear();
+}
+
+export function dispatchPersonalPostConfirmed(post: PostRow) {
+  personalPostConfirmedBuffer.set(postKey(post), post);
   if (typeof window === 'undefined') return;
   window.dispatchEvent(
     new CustomEvent(PERSONAL_POST_CONFIRMED, { detail: post })
@@ -277,9 +299,7 @@ export type PersonalReplyConfirmedDetail = {
 
 function dispatchPersonalReplyConfirmed(detail: PersonalReplyConfirmedDetail) {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(
-    new CustomEvent(PERSONAL_REPLY_CONFIRMED, { detail })
-  );
+  window.dispatchEvent(new CustomEvent(PERSONAL_REPLY_CONFIRMED, { detail }));
 }
 
 export function subscribePersonalReplyConfirmed(
