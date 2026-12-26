@@ -174,18 +174,18 @@ jobs:
                 # The node may already run a newer nearcore than the repo pin.
                 # Keep that rev so a repair rebuild does not downgrade the node.
                 python3 - <<'PY'
-                import json, re
-                from pathlib import Path
-                state = Path("/var/lib/onsocial/nearcore.json")
-                rev = None
-                if state.exists():
-                    rev = json.loads(state.read_text()).get("rev")
-                path = Path("indexers/onsocial-indexer/Cargo.toml")
-                if rev:
-                    text = path.read_text()
-                    text = re.sub(r'rev = "2\.[^"]+"', f'rev = "{rev}"', text)
-                    path.write_text(text)
-                    print(f"nearcore pin kept at {rev}")
+            import json, re
+            from pathlib import Path
+            state = Path("/var/lib/onsocial/nearcore.json")
+            rev = None
+            if state.exists():
+                rev = json.loads(state.read_text()).get("rev")
+            path = Path("indexers/onsocial-indexer/Cargo.toml")
+            if rev:
+                text = path.read_text()
+                text = re.sub(r'rev = "2\.[^"]+"', f'rev = "{rev}"', text)
+                path.write_text(text)
+                print(f"nearcore pin kept at {rev}")
             PY
                 cd "$SRC/indexers/onsocial-indexer"
                 export PATH="/root/.cargo/bin:$PATH"
