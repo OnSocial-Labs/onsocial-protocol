@@ -156,10 +156,7 @@ async function probeLiveHealth(): Promise<LiveHealthSnapshot> {
   let nodeProtocol = nodeIsDistinct ? rpc.protocol : null;
   let ourNodeVersion: string | null = null;
   const rpcWasPrimary = rpc.primary && rpc.status === 'up';
-  if (
-    nodeIsDistinct &&
-    (nodeProtocol == null || !rpcWasPrimary || rpc.nearcoreVersion == null)
-  ) {
+  if (nodeIsDistinct && (nodeProtocol == null || !rpcWasPrimary)) {
     const node = await readStatus(config.nearRpcUrl);
     if (nodeProtocol == null) nodeProtocol = node?.protocol ?? null;
     ourNodeVersion = node?.nearcoreVersion ?? null;

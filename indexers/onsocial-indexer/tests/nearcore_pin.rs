@@ -60,11 +60,11 @@ fn reads_the_repo_pin() {
     let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let toml = std::fs::read_to_string(manifest.join("Cargo.toml")).expect("Cargo.toml");
     let lock = std::fs::read_to_string(manifest.join("Cargo.lock")).expect("Cargo.lock");
-    assert_eq!(
-        parse_near_indexer_rev(&toml).as_deref(),
-        Some("2.15.0-rc.1")
-    );
-    let commit = parse_near_indexer_commit(&lock).expect("commit");
+    let version = env!("ONSOCIAL_NEARCORE_VERSION");
+    let commit = env!("ONSOCIAL_NEARCORE_COMMIT");
+    assert!(!version.is_empty());
     assert_eq!(commit.len(), 40);
     assert!(commit.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_eq!(parse_near_indexer_rev(&toml).as_deref(), Some(version));
+    assert_eq!(parse_near_indexer_commit(&lock).as_deref(), Some(commit));
 }
