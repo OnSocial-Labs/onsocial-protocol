@@ -439,3 +439,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "writer_postgres_tests.rs"]
+mod postgres_tests;

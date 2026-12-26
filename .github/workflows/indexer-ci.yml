@@ -51,7 +51,7 @@ jobs:
       - name: Validate SQL schemas and views
         run: bash scripts/validate_sql.sh
 
-      # Schema validation never executes writer SQL. A primary-key-only
-      # upsert used to emit DO UPDATE SET with an empty assignment list.
-      - name: Writer primary-key upsert
-        run: bash scripts/test_writer_pk_upsert.sh
+      # Schema validation never executes writer SQL. Run the writer against
+      # the real combined schema, including primary-key-only replay.
+      - name: Writer schema suite
+        run: bash scripts/test_writer_schema.sh
