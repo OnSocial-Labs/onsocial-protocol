@@ -43,13 +43,17 @@ impl ProposalType {
 
         platform.storage_set(&member_key, &member_data)?;
 
+        let config = GroupStorage::get_group_config(platform, group_id)
+            .ok_or_else(|| invalid_input!("Group not found"))?;
+        let group_owner: AccountId = GroupConfig::try_from_value(&config)?.owner;
+
         let mut event_batch = EventBatch::new();
 
         let group_root_path = format!("groups/{}", group_id);
         if level == 0 {
             kv_permissions::revoke_permissions(
                 platform,
-                proposer,
+                &group_owner,
                 target_user,
                 &group_root_path,
                 &mut event_batch,
@@ -63,7 +67,7 @@ impl ProposalType {
             };
             kv_permissions::grant_permissions(
                 platform,
-                proposer,
+                &group_owner,
                 target_user,
                 &grant,
                 &mut event_batch,
