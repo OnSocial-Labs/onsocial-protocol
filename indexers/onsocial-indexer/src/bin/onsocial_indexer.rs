@@ -21,18 +21,19 @@
 //! owns backfill, this binary must never silently skip heights. Cutover
 //! runbook: reader catches up to near-tip first, then this starts.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Parser;
 use tokio_postgres::NoTls;
 use tracing::{info, warn};
 
+use near_async::ActorSystem;
 use near_indexer::near_primitives::types::Finality;
 use near_indexer::{AwaitForNodeSyncedEnum, Indexer, IndexerConfig, SyncModeEnum};
 
-use onsocial_indexer::streamer_message_to_block;
 use onsocial_chain_index::neardata::block_hash;
 use onsocial_chain_index::pipeline::changes_for_block;
 use onsocial_chain_index::writer::{self, Schema};
+use onsocial_indexer::streamer_message_to_block;
 
 /// Cursor row this source owns in the shared `cursors` table.
 const NODE_CURSOR_ID: &str = "indexer";
@@ -42,7 +43,10 @@ const CURSOR_TOKEN: &str = "node";
 const READER_CURSOR_ID: &str = "neardata_reader";
 
 #[derive(Parser, Debug)]
-#[command(name = "onsocial-indexer", about = "OnSocial indexer on a self-hosted NEAR node")]
+#[command(
+    name = "onsocial-indexer",
+    about = "OnSocial indexer on a self-hosted NEAR node"
+)]
 struct Args {
     /// NEAR node home directory (holds config.json, data/).
     #[arg(long, default_value = "/var/lib/near")]
@@ -96,7 +100,7 @@ async fn main() -> Result<()> {
     };
     info!(start, home = %args.home, "onsocial-indexer: embedding node, then streaming");
 
-    let indexer = Indexer::new(IndexerConfig {
+    let cfg = IndexerConfig {
         home_dir: std::path::PathBuf::from(&args.home),
         sync_mode: SyncModeEnum::BlockHeight(start),
         // Index only once the node holds complete state — chunk-less partial
@@ -107,9 +111,21 @@ async fn main() -> Result<()> {
         // Never silently drop a height: a broken block means the cursor is
         // outside the GC window — crash loudly, let the reader own backfill.
         skip_broken_blocks: false,
-    })
-    .await
-    .context("start embedded node (is another neard holding this home?)")?;
+    };
+    // Indexer::new leaves client_config.version at Default (empty strings), so
+    // RPC `status` cannot report which nearcore build is running. Mutate the
+    // fields in place so rustc_version stays whatever load_near_config left.
+    let mut near_config = cfg
+        .load_near_config()
+        .context("load near config from home")?;
+    near_config.client_config.version.version = env!("ONSOCIAL_NEARCORE_VERSION").to_string();
+    near_config.client_config.version.build =
+        format!("onsocial-indexer-{}", env!("CARGO_PKG_VERSION"));
+    near_config.client_config.version.commit = env!("ONSOCIAL_NEARCORE_COMMIT").to_string();
+    let near_node = Indexer::start_near_node(&cfg, near_config.clone(), ActorSystem::new())
+        .await
+        .context("start embedded node (is another neard holding this home?)")?;
+    let indexer = Indexer::from_near_node(cfg, near_config, &near_node);
 
     let mut stream = indexer.streamer();
     info!("onsocial-indexer: streaming");

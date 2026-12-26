@@ -14,6 +14,8 @@ import {
   parseHasuraCursorBlock,
   parseStatusHead,
   parseStatusProtocol,
+  parseStatusVersion,
+  resolveIndexerNearcoreVersion,
   type LiveHealthSnapshot,
 } from './live-health.js';
 
@@ -43,9 +45,11 @@ function getHealthRpc(): NearRpc {
   return healthRpc;
 }
 
-async function readStatus(
-  url: string
-): Promise<{ head: number | null; protocol: number | null } | null> {
+async function readStatus(url: string): Promise<{
+  head: number | null;
+  protocol: number | null;
+  nearcoreVersion: string | null;
+} | null> {
   try {
     const response = await fetch(url, {
       method: 'POST',
@@ -63,6 +67,7 @@ async function readStatus(
     return {
       head: parseStatusHead(body.result),
       protocol: parseStatusProtocol(body.result),
+      nearcoreVersion: parseStatusVersion(body.result),
     };
   } catch {
     return null;
@@ -74,6 +79,8 @@ async function probeRpc(): Promise<{
   ms: number | null;
   head: number | null;
   protocol: number | null;
+  nearcoreVersion: string | null;
+  primary: boolean;
 }> {
   const started = Date.now();
   try {
@@ -81,6 +88,7 @@ async function probeRpc(): Promise<{
     const response = await rpc.call('status', []);
     const head = parseStatusHead(response.result);
     const protocol = parseStatusProtocol(response.result);
+    const nearcoreVersion = parseStatusVersion(response.result);
     const answered = !response.error && head != null;
     const primary =
       rpcEndpointLabel(rpc.getActiveUrl()) ===
@@ -91,10 +99,19 @@ async function probeRpc(): Promise<{
       ms: status === 'up' ? Math.max(0, Date.now() - started) : null,
       head,
       protocol: status === 'up' ? protocol : null,
+      nearcoreVersion: status === 'up' ? nearcoreVersion : null,
+      primary,
     };
   } catch {
     logger.warn({ component: 'live-health' }, 'RPC live check failed');
-    return { status: 'down', ms: null, head: null, protocol: null };
+    return {
+      status: 'down',
+      ms: null,
+      head: null,
+      protocol: null,
+      nearcoreVersion: null,
+      primary: false,
+    };
   }
 }
 
@@ -137,10 +154,19 @@ async function probeLiveHealth(): Promise<LiveHealthSnapshot> {
     readStatus(chainUrl),
   ]);
   let nodeProtocol = nodeIsDistinct ? rpc.protocol : null;
-  if (nodeIsDistinct && nodeProtocol == null) {
+  let ourNodeVersion: string | null = null;
+  const rpcWasPrimary = rpc.primary && rpc.status === 'up';
+  if (nodeIsDistinct && (nodeProtocol == null || !rpcWasPrimary)) {
     const node = await readStatus(config.nearRpcUrl);
-    nodeProtocol = node?.protocol ?? null;
+    if (nodeProtocol == null) nodeProtocol = node?.protocol ?? null;
+    ourNodeVersion = node?.nearcoreVersion ?? null;
   }
+  const nearcoreVersion = resolveIndexerNearcoreVersion({
+    nodeIsDistinct,
+    rpcWasPrimary,
+    rpcVersion: rpc.nearcoreVersion,
+    ourNodeVersion,
+  });
   const chainProtocol = chain?.protocol ?? null;
   const head = chain?.head ?? rpc.head;
   const indexer = deriveIndexerLiveStatus({
@@ -150,7 +176,7 @@ async function probeLiveHealth(): Promise<LiveHealthSnapshot> {
   });
   return {
     rpc: { status: rpc.status, ms: rpc.ms },
-    indexer,
+    indexer: { ...indexer, nearcoreVersion },
   };
 }
 

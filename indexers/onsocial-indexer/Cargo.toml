@@ -24,6 +24,9 @@ near-indexer-primitives = { git = "https://github.com/near/nearcore", rev = "2.1
 # alongside a separate neard on the same home) and yields StreamerMessages.
 # Same pinned rev as the primitives.
 near-indexer = { git = "https://github.com/near/nearcore", rev = "2.15.0-rc.1", optional = true }
+# ActorSystem for Indexer::start_near_node. Same pinned rev as near-indexer so
+# nearcore-upgrade.py and indexer-node-repair.yml rewrite every pin together.
+near-async = { git = "https://github.com/near/nearcore", rev = "2.15.0-rc.1", optional = true }
 # Mirror nearcore 2.15's locked rustls (0.23.46). Keep the exact lockmate
 # while this rev is current; nearcore-upgrade loosens it to ``"*"`` on the
 # next rev bump so unlock resolve can follow nearcore across rustls majors.
@@ -41,6 +44,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = tr
 nearcore = [
     "dep:near-indexer-primitives",
     "dep:near-indexer",
+    "dep:near-async",
     "dep:rustls",
     "dep:tokio",
     "dep:tokio-postgres",

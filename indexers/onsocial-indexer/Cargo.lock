@@ -3840,6 +3840,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "near-async",
  "near-indexer",
  "near-indexer-primitives",
  "onsocial-chain-index",

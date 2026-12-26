@@ -11,6 +11,8 @@ export interface LiveHealthSnapshot {
     height: number | null;
     /** Our node speaks an older protocol than the chain. */
     updateNeeded: boolean;
+    /** Nearcore version from our distinct primary node, or null. */
+    nearcoreVersion: string | null;
   };
 }
 
@@ -47,6 +49,32 @@ export function parseStatusProtocol(result: unknown): number | null {
   return parseBlockNum(
     (result as { protocol_version?: unknown }).protocol_version
   );
+}
+
+/** Nearcore `version.version` from RPC `status`. Blank or malformed → null. */
+export function parseStatusVersion(result: unknown): string | null {
+  if (!result || typeof result !== 'object') return null;
+  const version = (result as { version?: unknown }).version;
+  if (!version || typeof version !== 'object') return null;
+  const value = (version as { version?: unknown }).version;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+/**
+ * Nearcore version from our distinct node only. A public fallback answer
+ * is ignored; a follow-up read of the primary node may still fill the value.
+ */
+export function resolveIndexerNearcoreVersion(input: {
+  nodeIsDistinct: boolean;
+  rpcWasPrimary: boolean;
+  rpcVersion: string | null;
+  ourNodeVersion: string | null;
+}): string | null {
+  if (!input.nodeIsDistinct) return null;
+  if (input.rpcWasPrimary && input.rpcVersion) return input.rpcVersion;
+  return input.ourNodeVersion;
 }
 
 /** True only when our node and the public chain both answered, and ours is older. */
