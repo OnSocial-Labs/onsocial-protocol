@@ -36,12 +36,21 @@ import {
   insertOptimisticFeedPost,
   shouldPrependOptimisticFeedPost,
 } from '@/features/home/personal-feed-list';
+import {
+  applyConfirmedPersonalPostToProfileFeed,
+  mergeProfileFeedReadySeed,
+  replayBufferedPersonalPostsOnProfileFeed,
+} from '@/features/home/profile-feed-confirmed';
 import { PostRowSkeleton } from '@/features/home/post-card';
 import {
   usePlaceDepth,
   usePostThreadLayer,
 } from '@/features/home/post-thread-layer';
 import { usePersonalComposer } from '@/features/home/use-personal-composer';
+import {
+  listBufferedPersonalPostsConfirmed,
+  subscribePersonalPostConfirmed,
+} from '@/features/scarces/drop-compose-host';
 import { accountIdsEqual } from '@/lib/account-match';
 import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import { PROFILE_FEED_PAGE_SIZE } from '@/lib/profile-feed-page';
@@ -64,6 +73,12 @@ import {
   revokeOptimisticMediaPreviewUrls,
 } from '@/lib/post-media';
 import { isRepostRefType } from '@/lib/post-relation';
+
+export {
+  applyConfirmedPersonalPostToProfileFeed,
+  mergeProfileFeedReadySeed,
+  replayBufferedPersonalPostsOnProfileFeed,
+} from '@/features/home/profile-feed-confirmed';
 
 /** Profile feed sections — Posts / Replies / Reposts / Media. */
 export type ProfileFeedTab = 'posts' | 'replies' | 'reposts' | 'media';
@@ -260,7 +275,13 @@ export function ProfileFeedClient({
   const placeDepth = usePlaceDepth();
   const { openPostThread } = usePostThreadLayer();
   const { scrollNode } = usePageContentDrawer();
-  const [posts, setPosts] = useState(initialPosts);
+  const [posts, setPosts] = useState(() =>
+    replayBufferedPersonalPostsOnProfileFeed(
+      initialPosts,
+      listBufferedPersonalPostsConfirmed(),
+      accountId
+    )
+  );
   const postsRef = useRef(posts);
   const [mediaPage, setMediaPage] = useState({
     nextOffset: 0,
@@ -322,7 +343,7 @@ export function ProfileFeedClient({
   const [appliedSeedId, setAppliedSeedId] = useState<string | null>(null);
   if (readySeed && readySeedId && appliedSeedId !== readySeedId) {
     setAppliedSeedId(readySeedId);
-    setPosts(readySeed.posts);
+    setPosts(mergeProfileFeedReadySeed(posts, readySeed.posts, accountId));
     setSectionPages((current) => ({
       ...current,
       posts: {
@@ -520,6 +541,14 @@ export function ProfileFeedClient({
       }
     };
   }, []);
+
+  useEffect(() => {
+    return subscribePersonalPostConfirmed((post) => {
+      setPosts((current) =>
+        applyConfirmedPersonalPostToProfileFeed(current, post, accountId)
+      );
+    });
+  }, [accountId]);
 
   const isOwner =
     isConnected && Boolean(viewerId) && accountIdsEqual(viewerId!, accountId);

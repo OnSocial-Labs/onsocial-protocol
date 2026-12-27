@@ -60,6 +60,7 @@ import {
   submitGuildRootPost,
 } from '@/features/scarces/submit-guild-drop-post';
 import {
+  dispatchPersonalPostConfirmed,
   dispatchPersonalQuoteConfirmed,
   dispatchPersonalReplyConfirmed,
 } from '@/features/scarces/drop-compose-host';
@@ -73,6 +74,7 @@ import { daoPath } from '@/lib/app-routes';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { scarceNestZIndex } from '@/features/scarces/scarce-overlay-z';
 import { txToastInfo } from '@/lib/transaction-toast-copy';
+import { isRepostRefType } from '@/lib/post-relation';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
 const COMPOSER_CONFIRM_Z = scarceNestZIndex(SHEET_Z.list);
@@ -684,6 +686,14 @@ export function usePersonalComposer({
         }
         if (result.optimisticPost && mode === 'quote' && target) {
           dispatchPersonalQuoteConfirmed(target);
+        }
+        if (result.confirmed) {
+          for (const post of landed) {
+            if (post.parentPath) continue;
+            if (isRepostRefType(post.refType)) continue;
+            if (post.groupId || post.isGroupContent) continue;
+            dispatchPersonalPostConfirmed(post);
+          }
         }
         for (const post of landed) {
           onConfirmed?.(post, mode === 'reply' ? target : undefined);
