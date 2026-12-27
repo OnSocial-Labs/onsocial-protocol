@@ -42,6 +42,7 @@ import {
   UserCircleIcon,
   HeartIcon,
   BookmarkIcon,
+  PinIcon,
   Box3dIcon,
   BoxCheckIcon,
   BuildingTreeIcon,
@@ -156,6 +157,7 @@ describe('stroke icons', () => {
     expect(typeof FingerprintIcon).toBe('function');
     expect(typeof HeartIcon).toBe('function');
     expect(typeof BookmarkIcon).toBe('function');
+    expect(typeof PinIcon).toBe('function');
     expect(typeof Box3dIcon).toBe('function');
     expect(typeof BoxCheckIcon).toBe('function');
     expect(typeof BuildingTreeIcon).toBe('function');

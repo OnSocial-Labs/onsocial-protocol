@@ -9,8 +9,11 @@ import {
   useState,
 } from 'react';
 import { postContentPath, type PostRow } from '@onsocial/sdk';
-import { PulsingDots } from '@onsocial/ui';
+import { PinIcon, PulsingDots } from '@onsocial/ui';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
+import { ProfilePinMenuProvider } from '@/contexts/profile-pin-menu-context';
+import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { usePageContentDrawer } from '@/contexts/page-content-drawer-context';
 import { useOptionalPortfolioPostsSeed } from '@/contexts/portfolio-posts-seed-context';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
@@ -55,6 +58,16 @@ import { accountIdsEqual } from '@/lib/account-match';
 import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import { PROFILE_FEED_PAGE_SIZE } from '@/lib/profile-feed-page';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { fetchPersonalPost } from '@/lib/fetch-personal-post';
+import {
+  isPinnableProfilePost,
+  profilePinnedPostFromExtra,
+  promotePinnedProfilePost,
+  retainPinnedProfilePost,
+  writeProfilePinnedPost,
+} from '@/lib/profile-pinned-post';
+import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
+import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { readAppScrollTop } from '@/lib/app-lenis-registry';
 import { feedPageHasMore } from '@/lib/feed-page-cursor';
 import type { FeedBlockKeyState } from '@/lib/feed-threads';
@@ -272,6 +285,8 @@ export function ProfileFeedClient({
   tab,
 }: ProfileFeedClientProps) {
   const { accountId: viewerId, isConnected } = useAppWallet();
+  const { setTxResult } = useAppTransactionFeedback();
+  const { getClient } = useAppOnSocialClient();
   const placeDepth = usePlaceDepth();
   const { openPostThread } = usePostThreadLayer();
   const { scrollNode } = usePageContentDrawer();
@@ -338,11 +353,26 @@ export function ProfileFeedClient({
       ? postsSeed
       : null;
   const readySeedId = readySeed
-    ? `${accountId}:${readySeed.posts.length}:${readySeed.posts[0]?.blockHeight ?? ''}:${readySeed.hasMore ? 1 : 0}`
+    ? `${accountId}:${readySeed.posts.length}:${readySeed.posts[0]?.blockHeight ?? ''}:${readySeed.hasMore ? 1 : 0}:${readySeed.pinnedPost ?? ''}`
     : null;
   const [appliedSeedId, setAppliedSeedId] = useState<string | null>(null);
+  const [pinnedPostId, setPinnedPostId] = useState<string | null>(
+    () => readySeed?.pinnedPost ?? null
+  );
+  const [hydratedPinnedPost, setHydratedPinnedPost] = useState<PostRow | null>(
+    null
+  );
+  const [pinPendingPostId, setPinPendingPostId] = useState<string | null>(null);
+  const [pinPendingKind, setPinPendingKind] = useState<'pin' | 'unpin' | null>(
+    null
+  );
+  const [pinnedTouched, setPinnedTouched] = useState(false);
+  const pinnedFetchRef = useRef(0);
   if (readySeed && readySeedId && appliedSeedId !== readySeedId) {
     setAppliedSeedId(readySeedId);
+    if (!pinnedTouched) {
+      setPinnedPostId(readySeed.pinnedPost ?? null);
+    }
     setPosts(mergeProfileFeedReadySeed(posts, readySeed.posts, accountId));
     setSectionPages((current) => ({
       ...current,
@@ -553,6 +583,182 @@ export function ProfileFeedClient({
   const isOwner =
     isConnected && Boolean(viewerId) && accountIdsEqual(viewerId!, accountId);
 
+  const pinAccountRef = useRef(accountId);
+  useEffect(() => {
+    if (pinAccountRef.current === accountId) return;
+    pinAccountRef.current = accountId;
+    setPinnedTouched(false);
+    setPinnedPostId(null);
+    setHydratedPinnedPost(null);
+    setPinPendingPostId(null);
+    setPinPendingKind(null);
+  }, [accountId]);
+
+  useEffect(() => {
+    if (postsSeedPhase !== 'absent' && postsSeedPhase !== 'error') return;
+    let cancelled = false;
+    const client = createReadOnlyOnSocialClient();
+    void client.profiles
+      .get(accountId)
+      .then((profile) => {
+        if (cancelled || pinnedTouched) return;
+        setPinnedPostId(profilePinnedPostFromExtra(profile?.extra));
+      })
+      .catch(() => {
+        if (cancelled || pinnedTouched) return;
+        setPinnedPostId(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, pinnedTouched, postsSeedPhase]);
+
+  const listedPinnedPost = useMemo(
+    () =>
+      posts.find(
+        (post) =>
+          pinnedPostId &&
+          post.postId === pinnedPostId &&
+          isPinnableProfilePost(post, accountId)
+      ) ?? null,
+    [accountId, pinnedPostId, posts]
+  );
+
+  useEffect(() => {
+    if (!pinnedPostId || listedPinnedPost) return;
+    const requestId = pinnedFetchRef.current + 1;
+    pinnedFetchRef.current = requestId;
+    let cancelled = false;
+    void fetchPersonalPost({ author: accountId, postId: pinnedPostId })
+      .then((row) => {
+        if (cancelled || requestId !== pinnedFetchRef.current) return;
+        if (!row || !isPinnableProfilePost(row, accountId)) {
+          setHydratedPinnedPost(null);
+          return;
+        }
+        setHydratedPinnedPost(row);
+        setPosts((current) => {
+          if (
+            current.some(
+              (post) =>
+                post.postId === row.postId &&
+                accountIdsEqual(post.accountId, row.accountId)
+            )
+          ) {
+            return current;
+          }
+          return [...current, row];
+        });
+      })
+      .catch(() => {
+        if (cancelled || requestId !== pinnedFetchRef.current) return;
+        setHydratedPinnedPost(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, listedPinnedPost, pinnedPostId]);
+
+  const pinPost = useCallback(
+    (postId: string) => {
+      if (!isOwner || pinPendingPostId) return;
+      const target = posts.find(
+        (post) =>
+          post.postId === postId && isPinnableProfilePost(post, accountId)
+      );
+      if (!target) return;
+      setPinPendingPostId(postId);
+      setPinPendingKind('pin');
+      void (async () => {
+        try {
+          const { client, accountId: signingAccountId } = await getClient();
+          if (!accountIdsEqual(signingAccountId, accountId)) {
+            throw new Error('Connect as this profile to pin a post.');
+          }
+          await writeProfilePinnedPost(client, postId);
+          setPinnedTouched(true);
+          setPinnedPostId(postId);
+          setTxResult({
+            type: 'success',
+            msg: txToastSuccess.postPinnedToProfile,
+          });
+        } catch (error) {
+          if (isWalletUserCancellation(error)) return;
+          setTxResult({
+            type: 'error',
+            msg: txToastError.pinPostFailed,
+          });
+        } finally {
+          setPinPendingPostId(null);
+          setPinPendingKind(null);
+        }
+      })();
+    },
+    [accountId, getClient, isOwner, pinPendingPostId, posts, setTxResult]
+  );
+
+  const unpinPost = useCallback(() => {
+    if (!isOwner || pinPendingPostId || !pinnedPostId) return;
+    setPinPendingPostId(pinnedPostId);
+    setPinPendingKind('unpin');
+    void (async () => {
+      try {
+        const { client, accountId: signingAccountId } = await getClient();
+        if (!accountIdsEqual(signingAccountId, accountId)) {
+          throw new Error('Connect as this profile to unpin a post.');
+        }
+        await writeProfilePinnedPost(client, null);
+        setPinnedTouched(true);
+        setPinnedPostId(null);
+        setHydratedPinnedPost(null);
+        setTxResult({
+          type: 'success',
+          msg: txToastSuccess.postUnpinnedFromProfile,
+        });
+      } catch (error) {
+        if (isWalletUserCancellation(error)) return;
+        setTxResult({
+          type: 'error',
+          msg: txToastError.unpinPostFailed,
+        });
+      } finally {
+        setPinPendingPostId(null);
+        setPinPendingKind(null);
+      }
+    })();
+  }, [
+    accountId,
+    getClient,
+    isOwner,
+    pinPendingPostId,
+    pinnedPostId,
+    setTxResult,
+  ]);
+
+  const profilePinMenu = useMemo(
+    () =>
+      tab === 'posts' && isOwner
+        ? {
+            pageAccountId: accountId,
+            pinnedPostId,
+            pendingPostId: pinPendingPostId,
+            pendingKind: pinPendingKind,
+            pinPost,
+            unpinPost,
+          }
+        : null,
+    [
+      accountId,
+      isOwner,
+      pinPendingKind,
+      pinPendingPostId,
+      pinPost,
+      pinnedPostId,
+      tab,
+      unpinPost,
+    ]
+  );
+
   const destinationLabel = useMemo(() => `@${accountId} · Public`, [accountId]);
 
   const onConfirmed = useCallback(
@@ -616,8 +822,13 @@ export function ProfileFeedClient({
   const visiblePosts = useMemo(() => {
     if (!tab) return posts;
     if (tab === 'posts') {
-      return posts.filter(
-        (post) => !post.parentPath && !isRepostRefType(post.refType)
+      return promotePinnedProfilePost(
+        posts.filter(
+          (post) => !post.parentPath && !isRepostRefType(post.refType)
+        ),
+        pinnedPostId,
+        accountId,
+        listedPinnedPost ?? hydratedPinnedPost
       );
     }
     if (tab === 'replies') {
@@ -629,7 +840,14 @@ export function ProfileFeedClient({
     return posts.filter(
       (post) => postVisualMedia(parsePostMedia(post.value)).length > 0
     );
-  }, [posts, tab]);
+  }, [
+    accountId,
+    hydratedPinnedPost,
+    listedPinnedPost,
+    pinnedPostId,
+    posts,
+    tab,
+  ]);
 
   const activeSection = isProfileTextTab(tab) ? tab : null;
   const activeSectionPage = activeSection ? sectionPages[activeSection] : null;
@@ -723,11 +941,16 @@ export function ProfileFeedClient({
     // Cap inactive text sections to one page (newest-first) so tab hops
     // do not grow the shared list without bound.
     const base = postsRef.current;
-    const surviving = profilePostsAfterMemoryTrim(
+    const surviving = retainPinnedProfilePost(
+      profilePostsAfterMemoryTrim(
+        base,
+        visiblePosts,
+        trimmed.posts,
+        activeSection
+      ),
       base,
-      visiblePosts,
-      trimmed.posts,
-      activeSection
+      pinnedPostId,
+      accountId
     );
     blockKeyStatesRef.current = retainProfileTextSectionHeights(
       windowSizeCache,
@@ -736,14 +959,19 @@ export function ProfileFeedClient({
       blockKeyStatesRef.current
     );
     setPosts((current) =>
-      current === base
-        ? surviving
-        : profilePostsAfterMemoryTrim(
-            current,
-            visiblePosts,
-            trimmed.posts,
-            activeSection
-          )
+      retainPinnedProfilePost(
+        current === base
+          ? surviving
+          : profilePostsAfterMemoryTrim(
+              current,
+              visiblePosts,
+              trimmed.posts,
+              activeSection
+            ),
+        current,
+        pinnedPostId,
+        accountId
+      )
     );
     if (activeSection) {
       const clamped = clampHomeFeedCursorAfterTrim({
@@ -766,8 +994,10 @@ export function ProfileFeedClient({
       }));
     }
   }, [
+    accountId,
     activeSection,
     mediaPaging,
+    pinnedPostId,
     scrollNode,
     sectionPages,
     sectionPaging,
@@ -937,6 +1167,22 @@ export function ProfileFeedClient({
     );
   }
 
+  const profileFeedList = (
+    <PersonalFeedList
+      posts={visiblePosts}
+      includeForeignReplies={tab === 'replies'}
+      onReply={replyHandler}
+      onExpandReply={openFullReply}
+      onQuote={quoteHandler}
+      onRepost={repostHandler}
+      onUndoRepost={undoRepostHandler}
+      className="home-feed-list"
+      windowSizeCache={windowSizeCache}
+      pinnedFeedKey={trimAnchor?.key ?? null}
+      onBlockKeyState={onBlockKeyState}
+    />
+  );
+
   return (
     <>
       {tab === 'media' ? (
@@ -959,19 +1205,23 @@ export function ProfileFeedClient({
         </>
       ) : (
         <>
-          <PersonalFeedList
-            posts={visiblePosts}
-            includeForeignReplies={tab === 'replies'}
-            onReply={replyHandler}
-            onExpandReply={openFullReply}
-            onQuote={quoteHandler}
-            onRepost={repostHandler}
-            onUndoRepost={undoRepostHandler}
-            className="home-feed-list"
-            windowSizeCache={windowSizeCache}
-            pinnedFeedKey={trimAnchor?.key ?? null}
-            onBlockKeyState={onBlockKeyState}
-          />
+          {tab === 'posts' &&
+          pinnedPostId &&
+          visiblePosts[0] &&
+          visiblePosts[0].postId === pinnedPostId &&
+          isPinnableProfilePost(visiblePosts[0], accountId) ? (
+            <p className="profile-feed-pinned-label">
+              <PinIcon className="profile-feed-pinned-label-icon" aria-hidden />
+              Pinned
+            </p>
+          ) : null}
+          {profilePinMenu ? (
+            <ProfilePinMenuProvider value={profilePinMenu}>
+              {profileFeedList}
+            </ProfilePinMenuProvider>
+          ) : (
+            profileFeedList
+          )}
           {activeSection ? (
             sectionFailed ? (
               <OsLoadMore onClick={loadOlderSection} pending={sectionPaging}>

@@ -48,7 +48,8 @@ export type E2eGraphProfile =
   | 'links'
   | 'book'
   | 'dao-standing'
-  | 'signature';
+  | 'signature'
+  | 'pin';
 export type E2eDropCollectionId =
   | 'night-drive'
   | 'chapter-one'
@@ -171,7 +172,8 @@ export function parseE2eGraphCookie(
     profile === 'links' ||
     profile === 'book' ||
     profile === 'dao-standing' ||
-    profile === 'signature'
+    profile === 'signature' ||
+    profile === 'pin'
   ) {
     parsed.profile = profile;
   }
@@ -788,6 +790,48 @@ export function e2eProfileBookRows(accountId: string) {
     row('name', 'Book Face'),
     row('banner', `ipfs://${E2E_PROFILE_BANNER_CID}`),
   ];
+}
+
+export const E2E_PIN_ACCOUNT = 'alice.near';
+export const E2E_PINNED_POST_ID = 'older';
+
+export function e2eProfilePinRows(accountId: string) {
+  const row = (field: string, value: string) => ({
+    accountId,
+    field,
+    value,
+    blockHeight: 1,
+    blockTimestamp: 1,
+    operation: 'add' as const,
+  });
+  return [row('name', 'Alice'), row('pinnedPost', E2E_PINNED_POST_ID)];
+}
+
+export function e2eProfilePinPostRows(accountId: string) {
+  const row = (postId: string, blockHeight: number) => ({
+    accountId,
+    postId,
+    value: JSON.stringify({ v: 1, text: `Post ${postId}` }),
+    blockHeight,
+    blockTimestamp: 1_700_000_000_000 - blockHeight,
+    receiptId: `receipt-${postId}`,
+    parentPath: '',
+    parentAuthor: '',
+    parentType: '',
+    refPath: '',
+    refAuthor: '',
+    refType: '',
+    channel: '',
+    kind: 'post',
+    audiences: '',
+    groupId: '',
+    isGroupContent: false,
+    authorName: 'Alice',
+    authorAvatar: null,
+    groupName: null,
+    amplifyHeat: 1,
+  });
+  return [row('newer', 20), row('older', 10)];
 }
 
 export function e2eProfileBannerRows() {
@@ -1685,6 +1729,36 @@ export function resolveE2eGraphStub(opts: {
 
   if (parsed.profile === 'banner' && isProfileGetQuery(opts.query)) {
     return { data: { profilesCurrent: e2eProfileBannerRows() } };
+  }
+  if (parsed.profile === 'pin' && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PIN_ACCOUNT;
+    return { data: { profilesCurrent: e2eProfilePinRows(id) } };
+  }
+  if (parsed.profile === 'pin' && isPostsFeedQuery(opts.query)) {
+    const author =
+      typeof variables.author === 'string' && variables.author.trim()
+        ? variables.author
+        : E2E_PIN_ACCOUNT;
+    return { data: { postsFeed: e2eProfilePinPostRows(author) } };
+  }
+  if (parsed.profile === 'pin' && isPostsCurrentQuery(opts.query)) {
+    const author =
+      typeof variables.accountId === 'string' && variables.accountId.trim()
+        ? variables.accountId
+        : E2E_PIN_ACCOUNT;
+    const postId =
+      typeof variables.postId === 'string' ? variables.postId.trim() : '';
+    const rows = e2eProfilePinPostRows(author);
+    return {
+      data: {
+        postsCurrent: postId
+          ? rows.filter((entry) => entry.postId === postId)
+          : rows,
+      },
+    };
   }
   if (parsed.profile === 'book' && isProfileGetQuery(opts.query)) {
     const id =

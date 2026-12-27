@@ -107,6 +107,7 @@ describe('dao branding', () => {
         hashtags: [],
         tickers: [],
         mentions: [],
+        pinnedPost: null,
       },
       config: {
         name: 'Config Name',
@@ -176,6 +177,7 @@ describe('dao branding', () => {
         hashtags: [],
         tickers: [],
         mentions: [],
+        pinnedPost: null,
       },
       config: { name: 'New DAO', purpose: '', metadata },
     });
@@ -250,6 +252,7 @@ describe('dao branding', () => {
         hashtags: [],
         tickers: [],
         mentions: [],
+        pinnedPost: null,
       },
       config: {
         name: 'Config Name',
@@ -287,6 +290,7 @@ describe('dao branding', () => {
         hashtags: [],
         tickers: [],
         mentions: [],
+        pinnedPost: null,
       },
       config: {
         name: 'Sputnik Name',
@@ -388,6 +392,7 @@ describe('dao branding', () => {
         hashtags: [],
         tickers: [],
         mentions: [],
+        pinnedPost: null,
       },
       config: {
         name: 'OnSocial Governance',

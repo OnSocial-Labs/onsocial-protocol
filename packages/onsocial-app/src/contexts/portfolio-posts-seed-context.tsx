@@ -19,6 +19,7 @@ export type PortfolioPostsSeed =
       hasMore: boolean;
       nextBeforeBlockHeight?: number;
       nextBeforeEventKey?: string;
+      pinnedPost?: string | null;
     }
   | { status: 'error'; accountId: string };
 
@@ -41,10 +42,7 @@ export function PortfolioPostsSeedProvider({
   const setPostsSeed = useCallback((next: PortfolioPostsSeed) => {
     setSeed(next);
   }, []);
-  const value = useMemo(
-    () => ({ seed, setPostsSeed }),
-    [seed, setPostsSeed]
-  );
+  const value = useMemo(() => ({ seed, setPostsSeed }), [seed, setPostsSeed]);
 
   return (
     <PortfolioPostsSeedContext.Provider value={value}>
