@@ -244,6 +244,16 @@ export type {
   ProfileBioMarkRun,
 } from '../builders/index.js';
 
+/** Write options shared by high-level social helpers. */
+export type SocialWriteOptions = {
+  wait?: boolean;
+  /**
+   * Namespace owner for a delegated write (`request.target_account`).
+   * Distinct from the core contract receiver.
+   */
+  targetAccount?: string;
+};
+
 // ── Module-private helpers ─────────────────────────────────────────────────
 
 function encodeComposeValue(value: unknown): string | null {
@@ -320,7 +330,7 @@ export class SocialModule {
   private _composeSet(
     body: { path: string; value: unknown; targetAccount: string },
     methodLabel: string,
-    extraOpts?: { wait?: boolean }
+    extraOpts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     return composeAndSign(
       this._http,
@@ -328,7 +338,13 @@ export class SocialModule {
       'set',
       body,
       methodLabel,
-      { ...this._broadcastOpts(), ...extraOpts }
+      {
+        ...this._broadcastOpts(),
+        ...extraOpts,
+        ...(extraOpts?.targetAccount !== undefined && {
+          targetAccount: extraOpts.targetAccount,
+        }),
+      }
     );
   }
 
@@ -338,7 +354,7 @@ export class SocialModule {
   /** @internal Use `os.profiles.update()`. */
   async setProfile(
     profile: ProfileData,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     let resolved: ProfileData = profile;
 
@@ -368,7 +384,7 @@ export class SocialModule {
   async post(
     post: PostData,
     postId?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const resolved = await resolvePostMedia(post, this._storage);
     const id = postId ?? Date.now().toString();
@@ -390,7 +406,7 @@ export class SocialModule {
     parentId: string,
     post: PostData,
     replyId?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const id = replyId ?? Date.now().toString();
     const resolved = await resolvePostMedia(post, this._storage);
@@ -413,7 +429,7 @@ export class SocialModule {
     post: PostRef,
     reply: PostData,
     replyId?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     return this.reply(post.author, post.postId, reply, replyId, opts);
   }
@@ -424,7 +440,7 @@ export class SocialModule {
     refPath: string,
     post: PostData,
     quoteId?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const id = quoteId ?? Date.now().toString();
     const resolved = await resolvePostMedia(post, this._storage);
@@ -447,7 +463,7 @@ export class SocialModule {
     post: PostRef,
     quote: PostData,
     quoteId?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     return this.quote(post.author, `post/${post.postId}`, quote, quoteId, opts);
   }
@@ -458,7 +474,7 @@ export class SocialModule {
     refPath: string,
     post: PostData = { text: '' },
     repostId?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const id = repostId ?? Date.now().toString();
     const resolved = await resolvePostMedia(post, this._storage);
@@ -481,7 +497,7 @@ export class SocialModule {
     post: PostRef,
     repost: PostData = { text: '' },
     repostId?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     return this.repost(
       post.author,
@@ -498,7 +514,7 @@ export class SocialModule {
   /** @internal Use `os.standings.add()`. */
   async standWith(
     targetAccount: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(buildStandingSetData(targetAccount));
     return this._composeSet(
@@ -515,7 +531,7 @@ export class SocialModule {
   /** @internal Use `os.standings.remove()`. */
   async unstand(
     targetAccount: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(
       buildStandingRemoveData(targetAccount)
@@ -537,7 +553,7 @@ export class SocialModule {
   /** @internal Use `os.blocks.add()`. */
   async blockAccount(
     targetAccount: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(buildBlockSetData(targetAccount));
     return this._composeSet(
@@ -554,7 +570,7 @@ export class SocialModule {
   /** @internal Use `os.blocks.remove()`. */
   async unblockAccount(
     targetAccount: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(buildBlockRemoveData(targetAccount));
     return this._composeSet(
@@ -576,7 +592,7 @@ export class SocialModule {
     ownerAccount: string,
     contentPath: string,
     reaction: ReactionData,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(
       buildReactionSetData(ownerAccount, contentPath, reaction)
@@ -596,7 +612,7 @@ export class SocialModule {
   async reactToPost(
     post: PostRef,
     reaction: ReactionData,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     return this.react(post.author, `post/${post.postId}`, reaction, opts);
   }
@@ -606,7 +622,7 @@ export class SocialModule {
     ownerAccount: string,
     kind: string,
     contentPath: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(
       buildReactionRemoveData(ownerAccount, kind, contentPath)
@@ -626,7 +642,7 @@ export class SocialModule {
   async unreactFromPost(
     post: PostRef,
     kind: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     return this.unreact(post.author, kind, `post/${post.postId}`, opts);
   }
@@ -638,7 +654,7 @@ export class SocialModule {
   async save(
     contentPath: string,
     input?: SaveBuildInput,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(buildSaveSetData(contentPath, input));
     return this._composeSet(
@@ -666,7 +682,7 @@ export class SocialModule {
   /** @internal Use `os.saves.remove()`. */
   async unsave(
     contentPath: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(buildSaveRemoveData(contentPath));
     return this._composeSet(
@@ -687,10 +703,11 @@ export class SocialModule {
   async endorse(
     targetAccount: string,
     input?: EndorsementBuildInput,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const existing = await this.getEndorsement(targetAccount, {
       topic: input?.topic,
+      ...(opts?.targetAccount ? { accountId: opts.targetAccount } : {}),
     });
     const resolved = await resolveEndorsementBuildInput(
       input ?? {},
@@ -736,7 +753,7 @@ export class SocialModule {
   async unendorse(
     targetAccount: string,
     topic?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(
       buildEndorsementRemoveData(targetAccount, topic)
@@ -759,7 +776,7 @@ export class SocialModule {
   async attest(
     claimId: string,
     input: AttestationBuildInput,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(
       buildAttestationSetData(claimId, input)
@@ -799,7 +816,7 @@ export class SocialModule {
     subject: string,
     type: string,
     claimId: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     const [path, value] = getSingleEntry(
       buildAttestationRemoveData(subject, type, claimId)
@@ -835,16 +852,16 @@ export class SocialModule {
   async set(
     path: string,
     value: unknown,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse>;
   async set(
     entries: Record<string, unknown>,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse>;
   async set(
     pathOrEntries: string | Record<string, unknown>,
     valueOrOpts?: unknown,
-    maybeOpts?: { wait?: boolean }
+    maybeOpts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     if (typeof pathOrEntries === 'string') {
       return this._composeSet(
@@ -857,7 +874,7 @@ export class SocialModule {
         maybeOpts
       );
     }
-    const opts = valueOrOpts as { wait?: boolean } | undefined;
+    const opts = valueOrOpts as SocialWriteOptions | undefined;
     const entries = Object.entries(pathOrEntries);
     if (entries.length === 0) {
       throw new Error('social.set() requires at least one entry');
@@ -883,7 +900,13 @@ export class SocialModule {
         targetAccount: this._coreContract,
       },
       'social.set',
-      { ...this._broadcastOpts(), ...opts }
+      {
+        ...this._broadcastOpts(),
+        ...opts,
+        ...(opts?.targetAccount !== undefined && {
+          targetAccount: opts.targetAccount,
+        }),
+      }
     );
   }
 

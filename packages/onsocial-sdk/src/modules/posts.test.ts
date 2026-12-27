@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SocialModule, resolvePostMedia } from './social.js';
+import { PostsModule } from './posts.js';
+import type { GroupsModule } from './groups.js';
 import type { StorageProvider } from '../storage/provider.js';
 import { probeBlobDimensions } from '../internal/media-dimensions.js';
 import { captureBlobVideoPoster } from '../internal/media-poster.js';
@@ -320,5 +322,88 @@ describe('SocialModule.post with files[]', () => {
     expect(stored.media).toEqual([
       { cid: 'bafy-1', mime: 'image/png', size: 1, width: 1920, height: 1080 },
     ]);
+  });
+});
+
+function makePostsHarness() {
+  const target = 'core.onsocial.testnet';
+  const signed: Array<{
+    targetContract: string;
+    namespaceOwner?: string;
+  }> = [];
+  const post = vi.fn(async (path: string, body?: unknown) => {
+    if (path.startsWith('/compose/prepare/')) {
+      return {
+        action: { type: 'set', __body: body },
+        target_account: target,
+      };
+    }
+    if (path === '/relay/delegate') return { txHash: 'tx' };
+    throw new Error(`unexpected POST ${path}`);
+  });
+  const session = {
+    signComposeDelegate: vi.fn(
+      async (args: { targetContract: string; targetAccount?: string }) => {
+        signed.push({
+          targetContract: args.targetContract,
+          namespaceOwner: args.targetAccount,
+        });
+        return { base64: 'BASE64_DELEGATE_BLOB', nonce: 1 };
+      }
+    ),
+  };
+  const social = new SocialModule(
+    {
+      get: vi.fn(async (path: string) => {
+        if (path === '/relay/latest-block') return { block_height: 100 };
+        throw new Error(`unexpected GET ${path}`);
+      }),
+      post,
+      network: 'testnet',
+    } as never,
+    () => session as never
+  );
+  const posts = new PostsModule(social, {} as GroupsModule);
+  return { posts, post, signed, target };
+}
+
+describe('PostsModule delegated namespace owner (targetAccount)', () => {
+  const owner = 'dao.testnet';
+  const parent = { author: 'alice.testnet', postId: '42' };
+
+  it('threads targetAccount through create, reply, and quote', async () => {
+    const { posts, post, signed, target } = makePostsHarness();
+
+    await posts.create({ text: 'gm' }, 'p-ns', { targetAccount: owner });
+    await posts.reply(parent, { text: 're' }, 'r-ns', { targetAccount: owner });
+    await posts.quote(parent, { text: 'qt' }, 'q-ns', { targetAccount: owner });
+
+    const prepCalls = (
+      post.mock.calls as unknown as Array<[string, { targetAccount: string }]>
+    ).filter(([p]) => p === '/compose/prepare/set');
+    expect(prepCalls).toHaveLength(3);
+    for (const [, body] of prepCalls) {
+      expect(body.targetAccount).toBe(target);
+      expect(body.targetAccount).not.toBe(owner);
+    }
+    expect(signed).toHaveLength(3);
+    for (const call of signed) {
+      expect(call.targetContract).toBe(target);
+      expect(call.namespaceOwner).toBe(owner);
+    }
+  });
+
+  it('keeps default create/reply/quote writes on the session namespace', async () => {
+    const { posts, signed, target } = makePostsHarness();
+
+    await posts.create({ text: 'gm' }, 'p-default');
+    await posts.reply(parent, { text: 're' }, 'r-default');
+    await posts.quote(parent, { text: 'qt' }, 'q-default');
+
+    expect(signed).toHaveLength(3);
+    for (const call of signed) {
+      expect(call.targetContract).toBe(target);
+      expect(call.namespaceOwner).toBeUndefined();
+    }
   });
 });

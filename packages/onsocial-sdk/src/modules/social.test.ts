@@ -175,6 +175,7 @@ function makeHarness(opts: HarnessOpts = {}) {
   const signed: Array<{
     action: Record<string, unknown>;
     targetAccount: string;
+    namespaceOwner?: string;
   }> = [];
 
   const post = vi.fn(async (path: string, body?: unknown) => {
@@ -193,10 +194,12 @@ function makeHarness(opts: HarnessOpts = {}) {
       async (args: {
         action: Record<string, unknown>;
         targetContract: string;
+        targetAccount?: string;
       }) => {
         signed.push({
           action: args.action,
           targetAccount: args.targetContract,
+          namespaceOwner: args.targetAccount,
         });
         return { base64: 'BASE64_DELEGATE_BLOB', nonce: 1 };
       }
@@ -442,6 +445,127 @@ describe('SocialModule transport (session-bridge)', () => {
       refType: 'quote',
       timestamp: expect.any(Number),
     });
+  });
+});
+
+describe('SocialModule delegated namespace owner (targetAccount)', () => {
+  const owner = 'dao.testnet';
+
+  it('threads targetAccount into request namespace while keeping core as receiver', async () => {
+    const { social, post, signed, target } = makeHarness({
+      network: 'testnet',
+    });
+
+    await social.post({ text: 'gm' }, 'p-ns', { targetAccount: owner });
+    await social.set('profile/name', 'Dao', { targetAccount: owner });
+    await social.setProfile({ name: 'Dao' }, { targetAccount: owner });
+    await social.standWith('bob.testnet', { targetAccount: owner });
+
+    const prepCalls = (
+      post.mock.calls as unknown as Array<[string, { targetAccount: string }]>
+    ).filter(([p]) => p === '/compose/prepare/set');
+    expect(prepCalls).toHaveLength(4);
+    for (const [, body] of prepCalls) {
+      // Compose body targetAccount is the contract receiver, never the owner.
+      expect(body.targetAccount).toBe(target);
+      expect(body.targetAccount).not.toBe(owner);
+    }
+
+    expect(signed).toHaveLength(4);
+    for (const call of signed) {
+      expect(call.targetAccount).toBe(target);
+      expect(call.namespaceOwner).toBe(owner);
+    }
+    expect(prepCalls[3]?.[1]).toMatchObject({
+      path: 'standing/bob.testnet',
+      targetAccount: target,
+    });
+  });
+
+  it('omits request namespace owner when targetAccount is not passed', async () => {
+    const { social, signed, target } = makeHarness({ network: 'testnet' });
+
+    await social.post({ text: 'plain' }, 'p-default');
+    await social.reply('alice.testnet', '1', { text: 're' }, 'r-default');
+    await social.quote('alice.testnet', 'post/1', { text: 'qt' }, 'q-default');
+
+    expect(signed).toHaveLength(3);
+    for (const call of signed) {
+      expect(call.targetAccount).toBe(target);
+      expect(call.namespaceOwner).toBeUndefined();
+    }
+  });
+
+  it('reads endorse existing state from opts.targetAccount and writes that namespace', async () => {
+    const ownerMedia = { cid: 'bafy-owner', mime: 'image/png', size: 12 };
+    const get = vi.fn(async (path: string) => {
+      if (path === '/relay/latest-block') return { block_height: 100 };
+      if (path.startsWith('/data/get-one?')) {
+        const params = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+        const accountId = params.get('accountId');
+        if (accountId === owner) {
+          return {
+            requested_key: 'endorsement/bob.testnet',
+            full_key: `${owner}/endorsement/bob.testnet`,
+            value: JSON.stringify({
+              v: 1,
+              since: 1,
+              id: 'owner-endorsement',
+              media: ownerMedia,
+            }),
+            deleted: false,
+            corrupted: false,
+          };
+        }
+        return {
+          requested_key: 'endorsement/bob.testnet',
+          full_key: 'delegate.testnet/endorsement/bob.testnet',
+          value: JSON.stringify({
+            v: 1,
+            since: 1,
+            id: 'delegate-endorsement',
+            media: { cid: 'bafy-delegate', mime: 'image/png', size: 8 },
+          }),
+          deleted: false,
+          corrupted: false,
+        };
+      }
+      throw new Error(`unexpected GET ${path}`);
+    });
+    const { social, post, signed, target } = makeHarness({
+      network: 'testnet',
+      get,
+    });
+
+    await social.endorse(
+      'bob.testnet',
+      { note: 'updated' },
+      { targetAccount: owner }
+    );
+
+    expect(get).toHaveBeenCalledWith(
+      '/data/get-one?key=endorsement%2Fbob.testnet&accountId=dao.testnet'
+    );
+    expect(
+      get.mock.calls.some(
+        ([path]) =>
+          typeof path === 'string' &&
+          path.startsWith('/data/get-one?') &&
+          !path.includes('accountId=')
+      )
+    ).toBe(false);
+
+    const body = findPrepBody(post);
+    expect(body.path).toBe('endorsement/bob.testnet');
+    expect(body.targetAccount).toBe(target);
+    const stored = JSON.parse(body.value as string);
+    expect(stored.id).toBe('owner-endorsement');
+    expect(stored.media).toEqual(ownerMedia);
+    expect(stored.note).toBe('updated');
+
+    expect(signed).toHaveLength(1);
+    expect(signed[0]?.targetAccount).toBe(target);
+    expect(signed[0]?.namespaceOwner).toBe(owner);
   });
 });
 
