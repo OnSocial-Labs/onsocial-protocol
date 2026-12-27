@@ -84,12 +84,15 @@ function actionCalls(
     deposit?: string;
   }>
 ): E2eMockSignerCall[] {
-  return actions.map((action) => ({
-    receiverId: '',
-    methodName: String(action.params?.methodName ?? action.methodName ?? ''),
-    args: action.params?.args ?? action.args ?? null,
-    deposit: String(action.params?.deposit ?? action.deposit ?? '0'),
-  }));
+  return actions.map((action) => {
+    const deposit = action.params?.deposit ?? action.deposit;
+    return {
+      receiverId: '',
+      methodName: String(action.params?.methodName ?? action.methodName ?? ''),
+      args: action.params?.args ?? action.args ?? null,
+      ...(deposit !== undefined ? { deposit: String(deposit) } : {}),
+    };
+  });
 }
 
 /**
