@@ -1,10 +1,28 @@
-import { describe, expect, it } from 'vitest';
+/** @vitest-environment jsdom */
+
+import { afterEach, describe, expect, it } from 'vitest';
+import type { OnSocial } from '@onsocial/sdk';
+import {
+  clearPostAuthorProfileCache,
+  seedPostAuthorProfile,
+} from '@/hooks/use-post-author-profiles';
 import {
   catalogProfileFace,
   collectionCreatorNameLine,
   commercePartyLines,
+  fetchCollectionCreatorFaces,
   resolveCollectionCreatorFace,
 } from '@/features/scarces/collection-creator-face';
+import {
+  clearCollectionCreatorFaceCache,
+  readCollectionCreatorFace,
+  rememberCollectionCreatorFace,
+} from '@/features/scarces/collection-creator-face-cache';
+
+afterEach(() => {
+  clearPostAuthorProfileCache();
+  clearCollectionCreatorFaceCache();
+});
 
 describe('collectionCreatorNameLine', () => {
   it('keeps a chosen name', () => {
@@ -74,5 +92,40 @@ describe('resolveCollectionCreatorFace', () => {
         profileName: 'Night',
       }).displayName
     ).toBe('Night');
+  });
+});
+
+describe('collection creator faces and the shared profile entity', () => {
+  it('keeps a saved name over a creator face the indexer has not caught up with', async () => {
+    seedPostAuthorProfile(
+      { accountId: 'me.near', displayName: 'New', avatarUrl: null },
+      { notify: true, replace: true }
+    );
+    const client = {
+      profiles: {
+        getMany: async () => ({
+          'me.near': { name: 'Old' },
+        }),
+        avatarMedia: () => null,
+        avatarUrl: () => null,
+      },
+      query: {
+        profiles: {
+          statsForAccounts: async () => [],
+        },
+      },
+    } as unknown as OnSocial;
+    const faces = await fetchCollectionCreatorFaces(client, ['me.near']);
+    expect(faces.get('me.near')?.displayName).toBe('New');
+
+    rememberCollectionCreatorFace(
+      'drop-one',
+      {
+        displayName: 'Old',
+        avatarUrl: null,
+      },
+      'me.near'
+    );
+    expect(readCollectionCreatorFace('drop-one')?.displayName).toBe('New');
   });
 });

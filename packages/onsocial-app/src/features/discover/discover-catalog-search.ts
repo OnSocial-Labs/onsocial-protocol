@@ -2,6 +2,11 @@ import { resolveScarceMediaUrl } from '@/features/market/market-listings';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { fetchDiscoverProfiles } from '@/lib/discover-profiles';
 import {
+  seedProfileEntityRows,
+  withProfileEntityRow,
+  withProfileEntityRows,
+} from '@/lib/profile-row-entity';
+import {
   isArticlePost,
   parseArticleSnapshot,
 } from '@/lib/article-post-payload';
@@ -110,7 +115,9 @@ async function searchPeople(query: string): Promise<{
   hasMore: boolean;
 }> {
   const page = await fetchDiscoverProfiles(query, null);
-  const people = page.profiles.map((profile) => ({
+  seedProfileEntityRows(page.profiles);
+  const profiles = withProfileEntityRows(page.profiles, withProfileEntityRow);
+  const people = profiles.map((profile) => ({
     accountId: profile.accountId,
     name: profile.name?.trim() || profile.accountId,
     avatarUrl: profile.avatarUrl,

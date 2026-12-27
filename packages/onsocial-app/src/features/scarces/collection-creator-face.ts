@@ -1,12 +1,51 @@
 import type { OnSocial } from '@onsocial/sdk';
 import { formatNearAccountDisplayName } from '@onsocial/ui';
 import { fallbackLabel, resolveProfileMediaUrl } from '@/lib/profile-display';
+import {
+  seedProfileEntityFaces,
+  withProfileEntityFace,
+} from '@/lib/profile-row-entity';
 
 /** Creator chrome for drop / player — indexer profile + stats. */
 export type CollectionCreatorFace = {
   avatarUrl: string | null;
   displayName: string | null;
 };
+
+/** The shared profile store is a client module — skip it during SSR. */
+function canUseProfileEntityStore(): boolean {
+  return typeof window !== 'undefined';
+}
+
+/** Faces carry name and avatar only — `kind` on a face is not a profile kind. */
+export function withCollectionCreatorEntityFace(
+  creatorId: string,
+  face: CollectionCreatorFace
+): CollectionCreatorFace {
+  if (!canUseProfileEntityStore()) return face;
+  const row = withProfileEntityFace({
+    accountId: creatorId,
+    name: face.displayName,
+    avatarUrl: face.avatarUrl,
+  });
+  if (row.name === face.displayName && row.avatarUrl === face.avatarUrl) {
+    return face;
+  }
+  return { displayName: row.name, avatarUrl: row.avatarUrl };
+}
+
+function seedCollectionCreatorEntityFaces(
+  faces: ReadonlyArray<{ creatorId: string; face: CollectionCreatorFace }>
+): void {
+  if (!canUseProfileEntityStore()) return;
+  seedProfileEntityFaces(
+    faces.map(({ creatorId, face }) => ({
+      accountId: creatorId,
+      name: face.displayName,
+      avatarUrl: face.avatarUrl,
+    }))
+  );
+}
 
 /**
  * List/feed → place creator seed when name or avatar is already painted.
@@ -67,9 +106,11 @@ export function catalogProfileFace(
     profileAvatarUrl: resolveProfileMediaUrl(profile.avatar),
   });
   if (!face.displayName && !face.avatarUrl) return null;
+  const overlaid = withCollectionCreatorEntityFace(accountId, face);
+  if (!overlaid.displayName && !overlaid.avatarUrl) return null;
   return {
-    creatorDisplayName: face.displayName,
-    creatorAvatarUrl: face.avatarUrl,
+    creatorDisplayName: overlaid.displayName,
+    creatorAvatarUrl: overlaid.avatarUrl,
   };
 }
 
@@ -146,10 +187,20 @@ export async function fetchCollectionCreatorFaces(
         })
       );
     }
+    seedCollectionCreatorEntityFaces(
+      ids.map((id) => ({
+        creatorId: id,
+        face: out.get(id) ?? { avatarUrl: null, displayName: null },
+      }))
+    );
   } catch {
     for (const id of ids) {
       if (!out.has(id)) out.set(id, { avatarUrl: null, displayName: null });
     }
+  }
+  for (const id of ids) {
+    const face = out.get(id);
+    if (face) out.set(id, withCollectionCreatorEntityFace(id, face));
   }
   return out;
 }

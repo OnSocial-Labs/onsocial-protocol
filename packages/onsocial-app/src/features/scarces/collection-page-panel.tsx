@@ -63,6 +63,7 @@ import {
 import {
   collectionCreatorNameLine,
   fetchCollectionCreatorFace,
+  withCollectionCreatorEntityFace,
   type CollectionCreatorFace,
 } from '@/features/scarces/collection-creator-face';
 import { readCollectionCreatorFace } from '@/features/scarces/collection-creator-face-cache';
@@ -566,9 +567,11 @@ export function CollectionPagePanel({
   );
   const initialCreatorId =
     initial?.creatorId?.trim() || liveView?.creatorId?.trim() || '';
-  const [seededCreatorFace] = useState(
-    () => initialCreator ?? readCollectionCreatorFace(collectionId)
-  );
+  const [seededCreatorFace] = useState(() => {
+    const face = initialCreator ?? readCollectionCreatorFace(collectionId);
+    if (!face || !initialCreatorId) return face;
+    return withCollectionCreatorEntityFace(initialCreatorId, face);
+  });
   const [creatorAvatarUrl, setCreatorAvatarUrl] = useState<string | null>(
     () => seededCreatorFace?.avatarUrl ?? null
   );

@@ -12,6 +12,11 @@ import {
   PROFILE_SEARCH_MIN_QUERY_LENGTH,
   normalizeProfileSearchQuery,
 } from '@/lib/profile-account-search';
+import {
+  seedProfileEntityRows,
+  withProfileEntityRow,
+  withProfileEntityRows,
+} from '@/lib/profile-row-entity';
 
 const SEARCH_DEBOUNCE_MS = 220;
 const SEARCH_RESULT_LIMIT = 8;
@@ -83,7 +88,10 @@ export function ProfileAccountSearchPicks({
       )
         .then((response) => {
           if (controller.signal.aborted) return;
-          setProfiles(response.profiles);
+          seedProfileEntityRows(response.profiles);
+          setProfiles(
+            withProfileEntityRows(response.profiles, withProfileEntityRow)
+          );
           setError(null);
           setResultKey(key);
         })
@@ -102,7 +110,7 @@ export function ProfileAccountSearchPicks({
 
   const visibleProfiles = useMemo(() => {
     if (!searchActive) return [];
-    return profiles
+    return withProfileEntityRows(profiles, withProfileEntityRow)
       .filter((profile) => {
         if (
           excludeAccountIds.some((id) => accountIdsEqual(profile.accountId, id))
@@ -125,10 +133,7 @@ export function ProfileAccountSearchPicks({
   if (!searchActive) return null;
 
   const showEmpty =
-    Boolean(emptyHint) &&
-    !pending &&
-    visibleProfiles.length === 0 &&
-    !error;
+    Boolean(emptyHint) && !pending && visibleProfiles.length === 0 && !error;
   const showList = visibleProfiles.length > 0;
   if (!error && !showEmpty && !showList) return null;
 
@@ -139,9 +144,7 @@ export function ProfileAccountSearchPicks({
           {error}
         </p>
       ) : null}
-      {showEmpty ? (
-        <p className="guild-add-member-hint">{emptyHint}</p>
-      ) : null}
+      {showEmpty ? <p className="guild-add-member-hint">{emptyHint}</p> : null}
       {showList ? (
         <div
           className={`standing-list guild-add-member-results${
