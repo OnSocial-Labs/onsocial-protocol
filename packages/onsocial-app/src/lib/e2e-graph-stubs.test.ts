@@ -76,6 +76,15 @@ describe('parseE2eGraphCookie', () => {
     ).toBe('catalog=empty&vault=many-creators');
   });
 
+  it('reads actor=delegate for permalink attribution fixtures', () => {
+    expect(parseE2eGraphCookie('actor=delegate')).toEqual({
+      actor: 'delegate',
+    });
+    expect(
+      serializeE2eGraphCookie({ writing: 'reader', actor: 'delegate' })
+    ).toBe('writing=reader&actor=delegate');
+  });
+
   it('reads hub=catalog and hub=held', () => {
     expect(parseE2eGraphCookie('hub=catalog')).toEqual({ hub: 'catalog' });
     expect(parseE2eGraphCookie('hub=held')).toEqual({ hub: 'held' });
@@ -357,14 +366,16 @@ describe('resolveE2eGraphStub', () => {
     ).toHaveLength(2);
     expect(
       resolveE2eGraphStub({
-        query: 'query ScarcesActiveListings($limit: Int!, $search: String!) { x }',
+        query:
+          'query ScarcesActiveListings($limit: Int!, $search: String!) { x }',
         variables: { search: '%e2e-catalog-thumb%' },
         cookieValue: 'market=live-first',
       })?.data.scarcesActiveListings
     ).toHaveLength(0);
     expect(
       resolveE2eGraphStub({
-        query: 'query ScarcesActiveListings($limit: Int!, $search: String!) { x }',
+        query:
+          'query ScarcesActiveListings($limit: Int!, $search: String!) { x }',
         variables: { search: '%e2e-live-first%' },
         cookieValue: 'market=live-first',
       })?.data.scarcesActiveListings

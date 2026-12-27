@@ -32,6 +32,8 @@ import { AccountPlaceLink } from '@/components/portfolio/account-place-link';
 import { MediaFaceIdentity } from '@/components/profile/media-face-identity';
 import { MediaFaceStandButton } from '@/components/ui/media-face-stand-button';
 import { accountIdsEqual } from '@/lib/account-match';
+import { delegatedPostActorId } from '@/lib/delegated-post-actor';
+import { PostActorAttribution } from '@/components/portfolio/post-actor-attribution';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import {
@@ -75,6 +77,11 @@ export type PortfolioWritingArticlePanelProps = {
   showActions?: boolean;
   /** Author face + name row. Off when the jacket mast already shows them. */
   showAuthor?: boolean;
+  /**
+   * Writing permalink only. Quiet `Signed by @actor` beside the author row
+   * when a delegate signed under this account. Overlay readers leave this off.
+   */
+  showActorAttribution?: boolean;
   /** Optional page title node (unused by quiet article chrome). */
   titleRef?: Ref<HTMLHeadingElement>;
   /**
@@ -416,6 +423,7 @@ export function PortfolioWritingArticlePanel({
   coverHint = null,
   showActions = true,
   showAuthor = true,
+  showActorAttribution = false,
   titleRef,
   onReturnToShelf,
   articles,
@@ -467,6 +475,9 @@ export function PortfolioWritingArticlePanel({
   const dateline = formatWritingShelfTimestamp(post.blockTimestamp);
   const datelineIso = postTimestampIso(post.blockTimestamp);
   const articleTitle = article?.title ?? '';
+  const delegateActorId = showActorAttribution
+    ? delegatedPostActorId(post.actorId, post.accountId)
+    : null;
   const coverSvg = useMemo(() => {
     if (!articleTitle || cover.coverUrl) return null;
     return previewWritingCoverSvg({
@@ -588,6 +599,13 @@ export function PortfolioWritingArticlePanel({
             />
           ) : null}
         </div>
+      ) : null}
+
+      {delegateActorId ? (
+        <PostActorAttribution
+          actorId={delegateActorId}
+          className="portfolio-writing-article-actor"
+        />
       ) : null}
 
       {body.trim() ? (

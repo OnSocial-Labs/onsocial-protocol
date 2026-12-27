@@ -1910,6 +1910,7 @@ export function LivePersonalPostPanel({
                 mediaUnmuted={mediaUnmuted}
                 mediaResumeIndex={mediaResumeIndex}
                 detailLayout
+                showActorAttribution={!embedded}
                 rootRevisionLabel={threadRootRevisionLabel(rootRevision)}
                 showRelationBadge={!hasParent}
                 authorProfiles={postAuthorProfiles}

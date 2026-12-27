@@ -134,3 +134,8 @@ export async function setE2eGraphWriting(
 ): Promise<void> {
   await setE2eGraphCookie(page, { writing });
 }
+
+/** Stamp a delegate actor on writing SSR rows. */
+export async function setE2eGraphDelegateActor(page: Page): Promise<void> {
+  await setE2eGraphCookie(page, { actor: 'delegate' });
+}

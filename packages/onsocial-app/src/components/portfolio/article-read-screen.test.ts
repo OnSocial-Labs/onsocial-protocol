@@ -35,20 +35,17 @@ describe('article reader core', () => {
 
   it('hop-yields paint and keeps trail cover painted under the next place', () => {
     expect(screen).toContain('yielded={yielded}');
-    expect(screen).toContain('keepDock={parked || writePinned || threadOpen || dropSheetOpen}');
+    expect(screen).toContain(
+      'keepDock={parked || writePinned || threadOpen || dropSheetOpen}'
+    );
     expect(screen).not.toContain('yielded={parked}');
     expect(feed).toContain('yielded={yielded}');
     expect(feed).toContain('parked={parked}');
   });
 
   it('keeps disc-in-slot back press feedback on the circle, not a square ring', () => {
-    const css = readFileSync(
-      join(here, '../../app/globals.css'),
-      'utf8'
-    );
-    expect(css).toContain(
-      'Disc lives on ::before inside a square 2.35rem hit'
-    );
+    const css = readFileSync(join(here, '../../app/globals.css'), 'utf8');
+    expect(css).toContain('Disc lives on ::before inside a square 2.35rem hit');
     // Immersive screens (drop / guild / hub / play / article) share one family.
     expect(css).toMatch(
       /\.os-app-screen\[data-immersive-header='true'\][\s\S]*?\.glass-sheet-icon-action::before \{[\s\S]*?background: var\(--app-scrim-media\);/
@@ -125,15 +122,11 @@ describe('article reader core', () => {
 
   it('clears the immersive header so Catch up title and close stay reachable', () => {
     const css = readFileSync(join(here, '../../app/globals.css'), 'utf8');
-    expect(css).toContain(
-      '.feed-article-slide .thread-catch-up-panel'
-    );
+    expect(css).toContain('.feed-article-slide .thread-catch-up-panel');
     expect(css).toMatch(
       /\.feed-article-slide \.thread-catch-up-panel[\s\S]*?scroll-margin-top:\s*calc\([\s\S]*?--os-app-screen-nav-row-height/
     );
-    expect(css).toContain(
-      ':has(.thread-catch-up-panel)'
-    );
+    expect(css).toContain(':has(.thread-catch-up-panel)');
   });
 
   it('mounts piece Catch me up on the overlay and permalink readers', () => {
@@ -176,6 +169,18 @@ describe('writing list to article', () => {
     );
     expect(pageFn).toContain('onReturnToShelf={undefined}');
     expect(pageFn).not.toContain('router.push(shelfHref)');
+  });
+
+  it('shows delegate attribution only on the writing permalink reader', () => {
+    const overlay = screen.slice(
+      screen.indexOf('export function ArticleReadOverlay'),
+      screen.indexOf('export function ArticleReadPage')
+    );
+    const pageFn = screen.slice(
+      screen.indexOf('export function ArticleReadPage')
+    );
+    expect(pageFn).toContain('showActorAttribution');
+    expect(overlay).toContain('showActorAttribution={false}');
   });
 
   it('opens Reply in the permalink reader drawer', () => {
