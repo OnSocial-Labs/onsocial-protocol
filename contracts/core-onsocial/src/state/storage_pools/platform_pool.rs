@@ -41,6 +41,7 @@ impl SocialPlatform {
         let platform_account = Self::platform_pool_account();
 
         self.flush_accounting_maps();
+        self.ensure_v1_before_track(&[&platform_account], &[&platform_account]);
         let mut storage = self.user_storage_get(&platform_account).unwrap_or_default();
         storage.storage_tracker.start_tracking();
 

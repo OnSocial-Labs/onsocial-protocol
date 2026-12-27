@@ -67,11 +67,24 @@ where
     let had_legacy = env::storage_has_key(legacy_key);
     map.insert(key, value);
     if had_legacy {
-        // Do not flush here. Pool deposits and atomic share/return measure
-        // storage inside a tracker window; persist_user_storage already
-        // flushes user_storage. LookupMap Drop writes the V1 record later.
+        // Callers that measure storage must migrate the legacy record to V1
+        // and flush it before opening a StorageTracker window. This write
+        // path still drops the legacy key so a later read cannot revive it.
         env::storage_remove(legacy_key);
     }
+}
+
+fn v1_user_storage_present(map: &LookupMap<AccountId, StorageV1>, account_id: &AccountId) -> bool {
+    map.get(account_id).is_some()
+        || env::storage_has_key(&map_storage_key(PREFIX_V1_USER_STORAGE, account_id))
+}
+
+fn v1_shared_pool_present(
+    map: &LookupMap<AccountId, SharedStoragePoolV1>,
+    pool_id: &AccountId,
+) -> bool {
+    map.get(pool_id).is_some()
+        || env::storage_has_key(&map_storage_key(PREFIX_V1_SHARED_STORAGE_POOLS, pool_id))
 }
 
 impl SocialPlatform {
@@ -208,6 +221,51 @@ impl SocialPlatform {
         let encoded = encode_v1(&DataEntryV1::V1(entry.clone()), "DataEntry V1");
         env::storage_write(&v1_key, &encoded);
         env::storage_remove(raw_key.as_bytes());
+    }
+
+    /// Move a legacy user-storage record to V1 and flush it before measurement.
+    pub(crate) fn ensure_user_storage_v1(&mut self, account_id: &AccountId) {
+        if v1_user_storage_present(&self.user_storage, account_id) {
+            return;
+        }
+        let legacy_key = map_storage_key(PREFIX_LEGACY_USER_STORAGE, account_id);
+        let Some(storage) = read_legacy_or_none::<Storage>(&legacy_key, "user_storage") else {
+            return;
+        };
+        self.user_storage
+            .insert(account_id.clone(), StorageV1::from(storage));
+        self.user_storage.flush();
+        env::storage_remove(&legacy_key);
+    }
+
+    /// Move a legacy shared-pool record to V1 and flush it before measurement.
+    pub(crate) fn ensure_shared_pool_v1(&mut self, pool_id: &AccountId) {
+        if v1_shared_pool_present(&self.shared_storage_pools, pool_id) {
+            return;
+        }
+        let legacy_key = map_storage_key(PREFIX_LEGACY_SHARED_STORAGE_POOLS, pool_id);
+        let Some(pool) = read_legacy_or_none::<SharedStoragePool>(&legacy_key, "shared_storage_pools")
+        else {
+            return;
+        };
+        self.shared_storage_pools
+            .insert(pool_id.clone(), SharedStoragePoolV1::from(pool));
+        self.shared_storage_pools.flush();
+        env::storage_remove(&legacy_key);
+    }
+
+    /// Migrate every pool/user record a tracked write may touch.
+    pub(crate) fn ensure_v1_before_track(
+        &mut self,
+        user_ids: &[&AccountId],
+        pool_ids: &[&AccountId],
+    ) {
+        for account_id in user_ids {
+            self.ensure_user_storage_v1(account_id);
+        }
+        for pool_id in pool_ids {
+            self.ensure_shared_pool_v1(pool_id);
+        }
     }
 
     /// Idempotently point the four versioned LookupMaps at the Step 1 prefixes.

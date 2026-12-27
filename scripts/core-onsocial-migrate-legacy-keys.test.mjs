@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { mkdtempSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, existsSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   BATCH_SIZE,
   DEFAULT_NODE_HOST,
@@ -18,7 +20,12 @@ import {
   remainingKeys,
   encodeKeyB64,
   verifyNoLegacyKeys,
+  parseBatchSize,
+  migrationByteGrowth,
+  STORAGE_BYTE_COST,
 } from './core-onsocial-migrate-legacy-keys.mjs';
+
+const SCRIPT = fileURLToPath(new URL('./core-onsocial-migrate-legacy-keys.mjs', import.meta.url));
 
 describe('core-onsocial migrate helper classification', () => {
   it('defaults to Green testnet host without embedding secrets', () => {
@@ -85,20 +92,54 @@ describe('core-onsocial migrate helper classification', () => {
       keys: [Uint8Array.from([0x01, 1])],
     });
     assert.match(command, /--gas 300000000000000/);
+    assert.match(command, /near call 'core.near'/);
+    assert.match(command, /--accountId 'manager.near'/);
     assert.equal(MIGRATE_GAS, '300000000000000');
     assert.doesNotMatch(command, /NEAR_SIGNER_KEY/);
   });
 
-  it('rejects a contract with no spare NEAR balance', () => {
+  it('rejects an underwater contract and enforces growth plus max-record stake', () => {
     assert.throws(
-      () => assertSpareContractBalance({ amount: '0', storage_usage: 10 }),
-      /no spare NEAR balance/
+      () => assertSpareContractBalance({ amount: '1000', locked: '0', storage_usage: 10 }),
+      /below migration need/
     );
-    const spare = assertSpareContractBalance({
-      amount: '1000',
-      storage_usage: 10,
-    });
-    assert.equal(spare.amount, 1000n);
+    const records = [
+      { key: Uint8Array.from([0x01, 1]), value: Uint8Array.from([9, 9, 9]) },
+      { key: Buffer.from('alice.near/profile/name'), value: Uint8Array.from([1]) },
+    ];
+    const { growth, maxRecord } = migrationByteGrowth(records);
+    assert.equal(growth, 3n);
+    const needed = (growth + maxRecord) * STORAGE_BYTE_COST;
+    const storageUsage = 10n;
+    const amount = storageUsage * STORAGE_BYTE_COST + needed;
+    const spare = assertSpareContractBalance(
+      { amount: amount.toString(), locked: '0', storage_usage: 10 },
+      records
+    );
+    assert.equal(spare.needed, needed);
+    assert.throws(
+      () =>
+        assertSpareContractBalance(
+          { amount: (amount - 1n).toString(), locked: '0', storage_usage: 10 },
+          records
+        ),
+      /below migration need/
+    );
+  });
+
+  it('rejects non-numeric and out-of-range batch sizes', () => {
+    assert.throws(() => parseBatchSize('nope'), /1 to 32/);
+    assert.throws(() => parseBatchSize('0'), /1 to 32/);
+    assert.throws(() => parseBatchSize('33'), /1 to 32/);
+    assert.equal(parseBatchSize('32'), 32);
+  });
+
+  it('verify mode fails when view_state values are missing', async () => {
+    const missing = await verifyNoLegacyKeys('http://rpc', 'core.near', async () => ({})).then(
+      () => null,
+      (err) => err
+    );
+    assert.match(String(missing), /values is missing/);
   });
 
   it('verify mode fails when legacy keys remain and passes when none remain', async () => {
@@ -119,12 +160,73 @@ describe('core-onsocial migrate helper classification', () => {
     assert.equal(remaining, 0);
   });
 
-  it('print-only execute does not write a resume file', () => {
+  it('print-only execute does not write a resume file', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'migrate-legacy-'));
-    const resume = join(dir, 'resume.json');
-    writeFileSync(resume, JSON.stringify({ completed: [] }));
-    assert.equal(existsSync(resume), true);
-    const before = existsSync(join(dir, 'printed.resume.json'));
-    assert.equal(before, false);
+    const keysFile = join(dir, 'keys.json');
+    const legacy = Uint8Array.from([0x01, 1]);
+    writeFileSync(
+      keysFile,
+      JSON.stringify([{ key: encodeKeyB64(legacy) }])
+    );
+    writeFileSync(
+      join(dir, 'migrate-legacy-keys.resume.json'),
+      JSON.stringify({ completed: [encodeKeyB64(legacy)] })
+    );
+
+    const server = spawn(
+      'node',
+      [
+        '-e',
+        `const http=require('http');
+         const legacy=${JSON.stringify(encodeKeyB64(legacy))};
+         const server=http.createServer((req,res)=>{
+           let body='';
+           req.on('data',c=>body+=c);
+           req.on('end',()=>{
+             const parsed=JSON.parse(body);
+             const result=parsed.params.request_type==='view_account'
+               ? {amount:'${(100n * 10n ** 19n).toString()}',locked:'0',storage_usage:1}
+               : {values:[{key:legacy,value:Buffer.from([1,2,3]).toString('base64')}]};
+             res.setHeader('content-type','application/json');
+             res.end(JSON.stringify({jsonrpc:'2.0',id:'migrate',result}));
+           });
+         });
+         server.listen(0,'127.0.0.1',()=>console.log(server.address().port));`,
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] }
+    );
+    const port = await new Promise((resolve, reject) => {
+      server.stdout.once('data', (chunk) => resolve(String(chunk).trim()));
+      server.once('error', reject);
+    });
+    try {
+      const output = execFileSync(
+        'node',
+        [
+          SCRIPT,
+          '--keys-file',
+          keysFile,
+          '--contract',
+          'core.near',
+          '--rpc',
+          `http://127.0.0.1:${port}`,
+          '--execute',
+        ],
+        {
+          cwd: dir,
+          encoding: 'utf8',
+          env: { ...process.env, NEAR_ACCOUNT_ID: 'manager.near' },
+        }
+      );
+      assert.match(output, /near call 'core.near'/);
+      assert.match(output, /migrate_legacy_keys/);
+      assert.match(output, /--gas 300000000000000/);
+      const written = readdirSync(dir).filter(
+        (name) => name.endsWith('.resume.json') || name.includes('resume')
+      );
+      assert.deepEqual(written, ['migrate-legacy-keys.resume.json']);
+    } finally {
+      server.kill();
+    }
   });
 });

@@ -138,6 +138,19 @@ mod borsh_migration_tests {
         near_sdk::env::storage_write(&key, &borsh::to_vec(pool).unwrap());
     }
 
+    fn seed_legacy_user(account_id: &AccountId, storage: &Storage) {
+        let key = map_storage_key(PREFIX_LEGACY_USER_STORAGE, account_id);
+        near_sdk::env::storage_write(&key, &borsh::to_vec(storage).unwrap());
+    }
+
+    fn seeded_pool(used_bytes: u64) -> SharedStoragePool {
+        SharedStoragePool {
+            storage_balance: pool_deposit_amount() * 2,
+            used_bytes,
+            shared_bytes: 0,
+        }
+    }
+
     fn pool_deposit_amount() -> u128 {
         near_sdk::NearToken::from_near(1).as_yoctonear()
     }
@@ -381,15 +394,14 @@ mod borsh_migration_tests {
     fn platform_pool_deposit_into_legacy_pool_succeeds_with_zero_personal_balance() {
         let (mut contract, donor) = live();
         let platform = crate::state::models::SocialPlatform::platform_pool_account();
-        seed_legacy_pool(
+        seed_legacy_pool(&platform, &seeded_pool(500));
+        seed_legacy_user(
             &platform,
-            &SharedStoragePool {
-                storage_balance: pool_deposit_amount(),
-                used_bytes: 0,
-                shared_bytes: 0,
+            &Storage {
+                used_bytes: 500,
+                ..Default::default()
             },
         );
-        assert!(contract.get_storage_balance(platform.clone()).is_none());
 
         let amount = pool_deposit_amount();
         testing_env!(get_context_with_deposit(donor.clone(), amount).build());
@@ -408,21 +420,30 @@ mod borsh_migration_tests {
             .platform
             .shared_pool_get(&platform)
             .expect("platform pool");
-        assert_eq!(pool.storage_balance, pool_deposit_amount() + amount);
+        assert_eq!(pool.storage_balance, pool_deposit_amount() * 2 + amount);
+        assert_eq!(pool.used_bytes, 500, "legacy platform pool used_bytes must be preserved");
+        assert_eq!(
+            contract
+                .platform
+                .user_storage_get(&platform)
+                .expect("platform storage")
+                .used_bytes,
+            500,
+            "legacy platform user used_bytes must be preserved"
+        );
     }
 
     #[test]
     fn shared_pool_deposit_into_legacy_pool_succeeds_with_zero_personal_balance() {
         let (mut contract, owner) = live();
-        seed_legacy_pool(
+        seed_legacy_pool(&owner, &seeded_pool(500));
+        seed_legacy_user(
             &owner,
-            &SharedStoragePool {
-                storage_balance: pool_deposit_amount(),
-                used_bytes: 0,
-                shared_bytes: 0,
+            &Storage {
+                used_bytes: 500,
+                ..Default::default()
             },
         );
-        assert!(contract.get_storage_balance(owner.clone()).is_none());
 
         let amount = pool_deposit_amount();
         testing_env!(get_context_with_deposit(owner.clone(), amount).build());
@@ -444,7 +465,74 @@ mod borsh_migration_tests {
             .platform
             .shared_pool_get(&owner)
             .expect("shared pool");
-        assert_eq!(pool.storage_balance, pool_deposit_amount() + amount);
+        assert_eq!(pool.storage_balance, pool_deposit_amount() * 2 + amount);
+        assert_eq!(pool.used_bytes, 500, "legacy shared pool used_bytes must be preserved");
+        assert_eq!(
+            contract
+                .platform
+                .user_storage_get(&owner)
+                .expect("owner storage")
+                .used_bytes,
+            500,
+            "legacy shared-pool owner used_bytes must be preserved"
+        );
+    }
+
+    #[test]
+    fn group_pool_deposit_into_legacy_pool_preserves_used_bytes() {
+        let (mut contract, owner) = live();
+        testing_env!(
+            get_context_with_deposit(
+                owner.clone(),
+                near_sdk::NearToken::from_near(3).as_yoctonear()
+            )
+            .build()
+        );
+        contract
+            .execute_admin(set_request(near_sdk::serde_json::json!({
+                "storage/deposit": { "amount": near_sdk::NearToken::from_near(2).as_yoctonear().to_string() }
+            })))
+            .unwrap();
+        contract
+            .platform
+            .storage_set("groups/g1/config", &near_sdk::serde_json::json!({"owner": owner.to_string()}))
+            .unwrap();
+
+        let pool_key = SharedStoragePool::group_pool_key("g1").unwrap();
+        seed_legacy_pool(&pool_key, &seeded_pool(500));
+        seed_legacy_user(
+            &pool_key,
+            &Storage {
+                used_bytes: 500,
+                ..Default::default()
+            },
+        );
+
+        let amount = pool_deposit_amount();
+        testing_env!(get_context_with_deposit(owner.clone(), amount).build());
+        contract
+            .execute_admin(set_request(near_sdk::serde_json::json!({
+                "storage/group_pool_deposit": {
+                    "group_id": "g1",
+                    "amount": amount.to_string()
+                }
+            })))
+            .expect("legacy group pool deposit must succeed");
+
+        let pool = contract
+            .platform
+            .shared_pool_get(&pool_key)
+            .expect("group pool");
+        assert_eq!(pool.used_bytes, 500, "legacy group pool used_bytes must be preserved");
+        assert_eq!(
+            contract
+                .platform
+                .user_storage_get(&pool_key)
+                .expect("group pool storage")
+                .used_bytes,
+            500,
+            "legacy group pool user used_bytes must be preserved"
+        );
     }
 
     #[test]
@@ -476,6 +564,39 @@ mod borsh_migration_tests {
                 panic!("Live platform_pool ft_on_transfer must start unwrap")
             }
         }
+
+        let platform = crate::state::models::SocialPlatform::platform_pool_account();
+        seed_legacy_pool(&platform, &seeded_pool(500));
+        seed_legacy_user(
+            &platform,
+            &Storage {
+                used_bytes: 500,
+                ..Default::default()
+            },
+        );
+        let current = near_sdk::env::current_account_id();
+        testing_env!(
+            get_context(current).build(),
+            near_sdk::test_vm_config(),
+            near_sdk::RuntimeFeesConfig::test(),
+            Default::default(),
+            vec![near_sdk::PromiseResult::Successful(vec![])]
+        );
+        let refund = contract.on_wnear_unwrapped(
+            format!("platform_pool:{}", test_account(1)),
+            U128(pool_deposit_amount()),
+            Some(test_account(1)),
+        );
+        assert_eq!(refund.0, 0);
+        let pool = contract
+            .platform
+            .shared_pool_get(&platform)
+            .expect("platform pool after wnear");
+        assert_eq!(pool.used_bytes, 500);
+        assert_eq!(
+            pool.storage_balance,
+            pool_deposit_amount() * 2 + pool_deposit_amount()
+        );
     }
 
     fn assert_share_return_exact(contract: &mut Contract, owner: &AccountId, beneficiary: &AccountId) {
@@ -557,6 +678,68 @@ mod borsh_migration_tests {
         assert_share_return_exact(&mut contract, &owner, &beneficiary);
         assert!(
             near_sdk::env::storage_read(&map_storage_key(PREFIX_LEGACY_SHARED_STORAGE_POOLS, &owner))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn return_on_still_legacy_pool_and_beneficiary_restores_exact_accounting() {
+        let (mut contract, owner) = live();
+        let beneficiary = test_account(1);
+        seed_legacy_pool(
+            &owner,
+            &SharedStoragePool {
+                storage_balance: pool_deposit_amount() * 2,
+                used_bytes: 500,
+                shared_bytes: 10_000,
+            },
+        );
+        seed_legacy_user(
+            &owner,
+            &Storage {
+                used_bytes: 500,
+                ..Default::default()
+            },
+        );
+        seed_legacy_user(
+            &beneficiary,
+            &Storage {
+                balance: U128(pool_deposit_amount()),
+                used_bytes: 40,
+                shared_storage: Some(crate::storage::account_storage::AccountSharedStorage {
+                    max_bytes: 10_000,
+                    used_bytes: 0,
+                    pool_id: owner.clone(),
+                }),
+                ..Default::default()
+            },
+        );
+
+        testing_env!(get_context(beneficiary.clone()).build());
+        contract
+            .execute_admin(set_request(near_sdk::serde_json::json!({
+                "storage/return_shared_storage": {}
+            })))
+            .expect("return on still-legacy records");
+
+        let pool = contract
+            .platform
+            .shared_pool_get(&owner)
+            .expect("pool after legacy return");
+        assert_eq!(pool.used_bytes, 500);
+        assert_eq!(pool.shared_bytes, 0);
+        let user = contract
+            .platform
+            .user_storage_get(&beneficiary)
+            .expect("beneficiary after return");
+        assert!(user.shared_storage.is_none());
+        assert_eq!(user.used_bytes, 40);
+        assert!(
+            near_sdk::env::storage_read(&map_storage_key(PREFIX_LEGACY_SHARED_STORAGE_POOLS, &owner))
+                .is_none()
+        );
+        assert!(
+            near_sdk::env::storage_read(&map_storage_key(PREFIX_LEGACY_USER_STORAGE, &beneficiary))
                 .is_none()
         );
     }

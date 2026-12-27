@@ -48,6 +48,7 @@ impl SocialPlatform {
         *ctx.attached_balance = ctx.attached_balance.saturating_sub(amount);
 
         self.flush_accounting_maps();
+        self.ensure_v1_before_track(&[&pool_id], &[&pool_id]);
         let mut storage = self.user_storage_get(&pool_id).unwrap_or_default();
 
         storage.storage_tracker.start_tracking();

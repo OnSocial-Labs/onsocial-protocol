@@ -25,6 +25,7 @@ export const DEFAULT_RPC_PORT = 3030;
 export const BATCH_SIZE = 32;
 export const FINALITY_WAIT_BLOCKS = 3;
 export const MIGRATE_GAS = '300000000000000';
+export const STORAGE_BYTE_COST = 10n ** 19n;
 
 export const PREFIX = {
   LEGACY_POOLS: 0x00,
@@ -141,18 +142,67 @@ export function remainingKeys(keys, completedB64) {
   return keys.filter((key) => !done.has(encodeKeyB64(key)));
 }
 
-export function formatMigrateCall({ contract, accountId, keys }) {
-  const payload = { keys: keys.map((key) => encodeKeyB64(key)) };
-  return `near call ${contract} migrate_legacy_keys '${JSON.stringify({ args: payload })}' --accountId ${accountId} --depositYocto 1 --gas ${MIGRATE_GAS}`;
+export function shellQuote(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
-export function assertSpareContractBalance(account) {
-  const amount = BigInt(account.amount || '0');
-  const storageUsage = BigInt(account.storage_usage || 0);
-  if (amount <= 0n) {
-    throw new Error('contract has no spare NEAR balance');
+export function formatMigrateCall({ contract, accountId, keys }) {
+  const payload = { keys: keys.map((key) => encodeKeyB64(key)) };
+  return `near call ${shellQuote(contract)} migrate_legacy_keys '${JSON.stringify({ args: payload })}' --accountId ${shellQuote(accountId)} --depositYocto 1 --gas ${MIGRATE_GAS}`;
+}
+
+export function parseBatchSize(value) {
+  if (value === undefined || value === null || value === '') {
+    throw new Error('--batch-size must be an integer from 1 to 32');
   }
-  return { amount, storageUsage };
+  if (typeof value === 'number') {
+    if (!Number.isInteger(value) || value < 1 || value > 32) {
+      throw new Error('--batch-size must be an integer from 1 to 32');
+    }
+    return value;
+  }
+  if (!/^[0-9]+$/.test(String(value))) {
+    throw new Error('--batch-size must be an integer from 1 to 32');
+  }
+  const parsed = Number(value);
+  if (parsed < 1 || parsed > 32) {
+    throw new Error('--batch-size must be an integer from 1 to 32');
+  }
+  return parsed;
+}
+
+export function migrationByteGrowth(records) {
+  let growth = 0n;
+  let maxRecord = 0n;
+  for (const record of records) {
+    const key = record.key instanceof Uint8Array ? record.key : decodeKeyBytes(record.key);
+    const classified = classifyLegacyKey(key);
+    if (!classified.migratable) continue;
+    const valueLen = record.value ? BigInt(record.value.length) : 0n;
+    const size = BigInt(key.length) + valueLen;
+    if (size > maxRecord) maxRecord = size;
+    growth += classified.kind === 'data-entry' ? 2n : 1n;
+  }
+  return { growth, maxRecord };
+}
+
+export function spareContractBalance(account) {
+  const amount = BigInt(account.amount || '0');
+  const locked = BigInt(account.locked || '0');
+  const storageUsage = BigInt(account.storage_usage || 0);
+  return amount + locked - storageUsage * STORAGE_BYTE_COST;
+}
+
+export function assertSpareContractBalance(account, records = []) {
+  const spare = spareContractBalance(account);
+  const { growth, maxRecord } = migrationByteGrowth(records);
+  const needed = (growth + maxRecord) * STORAGE_BYTE_COST;
+  if (spare < needed) {
+    throw new Error(
+      `contract spare balance ${spare} is below migration need ${needed}`
+    );
+  }
+  return { spare, growth, maxRecord, needed };
 }
 
 function parseArgs(argv) {
@@ -163,7 +213,7 @@ function parseArgs(argv) {
     viewState: false,
     contract: null,
     rpc: defaultRpcUrl(),
-    resume: 'migrate-legacy-keys.resume.json',
+    resume: null,
     batchSize: BATCH_SIZE,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -177,7 +227,7 @@ function parseArgs(argv) {
     else if (arg === '--host') {
       out.rpc = `http://${argv[++i]}:${process.env.NEAR_NODE_PORT || DEFAULT_RPC_PORT}`;
     } else if (arg === '--resume') out.resume = argv[++i];
-    else if (arg === '--batch-size') out.batchSize = Number(argv[++i]);
+    else if (arg === '--batch-size') out.batchSize = parseBatchSize(argv[++i]);
     else if (arg === '--help' || arg === '-h') out.help = true;
   }
   return out;
@@ -211,7 +261,26 @@ export async function loadKeysFromViewState(rpcUrl, contractId, rpcFn = rpc) {
     account_id: contractId,
     prefix_base64: '',
   });
-  return (result.values || []).map((row) => decodeViewStateKey(row.key));
+  if (!Array.isArray(result.values)) {
+    throw new Error('view_state result.values is missing');
+  }
+  return result.values.map((row) => decodeViewStateKey(row.key));
+}
+
+export async function loadRecordsFromViewState(rpcUrl, contractId, rpcFn = rpc) {
+  const result = await rpcFn(rpcUrl, 'query', {
+    request_type: 'view_state',
+    finality: 'final',
+    account_id: contractId,
+    prefix_base64: '',
+  });
+  if (!Array.isArray(result.values)) {
+    throw new Error('view_state result.values is missing');
+  }
+  return result.values.map((row) => ({
+    key: decodeViewStateKey(row.key),
+    value: row.value ? Uint8Array.from(Buffer.from(row.value, 'base64')) : new Uint8Array(),
+  }));
 }
 
 function loadKeysFromFile(path) {
@@ -246,21 +315,26 @@ async function main() {
 
   if (!args.contract) throw new Error('--contract is required');
   const account = await viewAccount(args.rpc, args.contract);
-  assertSpareContractBalance(account);
-  console.log(
-    `contract_balance=${account.amount} storage_usage=${account.storage_usage}`
-  );
 
   let keys;
-  if (args.keysFile) keys = loadKeysFromFile(args.keysFile);
-  else if (args.viewState) {
-    keys = await loadKeysFromViewState(args.rpc, args.contract);
+  let records;
+  if (args.viewState) {
+    records = await loadRecordsFromViewState(args.rpc, args.contract);
+    keys = records.map((row) => row.key);
+  } else if (args.keysFile) {
+    keys = loadKeysFromFile(args.keysFile);
+    records = await loadRecordsFromViewState(args.rpc, args.contract);
   } else {
     throw new Error('provide --keys-file or --view-state');
   }
 
+  assertSpareContractBalance(account, records);
+  console.log(
+    `contract_balance=${account.amount} locked=${account.locked || 0} storage_usage=${account.storage_usage}`
+  );
+
   const { migratable, rejected } = filterMigratableKeys(keys);
-  const resume = loadResume(args.resume);
+  const resume = args.resume ? loadResume(args.resume) : { completed: [] };
   const pending = remainingKeys(migratable, resume.completed || []);
   const batches = batchKeys(pending, args.batchSize);
 
