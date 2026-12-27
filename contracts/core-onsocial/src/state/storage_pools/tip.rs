@@ -38,9 +38,7 @@ impl SocialPlatform {
         }
 
         let mut sender_storage = self
-            .user_storage
-            .get(account_id)
-            .cloned()
+            .user_storage_get(account_id)
             .ok_or_else(|| crate::invalid_input!("Account not registered"))?;
 
         let sender_previous_balance = sender_storage.balance.0;
@@ -73,11 +71,7 @@ impl SocialPlatform {
         self.flush_accounting_maps();
         sender_storage.storage_tracker.start_tracking();
 
-        let mut recipient_storage = self
-            .user_storage
-            .get(&target_id)
-            .cloned()
-            .unwrap_or_default();
+        let mut recipient_storage = self.user_storage_get(&target_id).unwrap_or_default();
 
         let recipient_previous_balance = recipient_storage.balance.0;
 

@@ -13,8 +13,7 @@ impl SocialPlatform {
     pub fn get_entry(&self, full_path: &str) -> Option<DataEntry> {
         let key = self.resolve_storage_key(full_path)?;
 
-        near_sdk::env::storage_read(key.as_bytes())
-            .and_then(|data| borsh::from_slice::<DataEntry>(&data).ok())
+        self.read_data_entry_raw(&key)
     }
 
     pub fn insert_entry(
@@ -78,23 +77,15 @@ impl SocialPlatform {
             .resolve_storage_key(full_path)
             .ok_or_else(|| SocialError::InvalidInput("Invalid path format".to_string()))?;
 
-        let existing_entry = near_sdk::env::storage_read(key.as_bytes())
-            .and_then(|data| borsh::from_slice::<DataEntry>(&data).ok());
-
-        let serialized_entry = borsh::to_vec(&entry)
-            .map_err(|_| SocialError::InvalidInput("Serialization failed".to_string()))?;
+        let existing_entry = self.read_data_entry_raw(&key);
 
         let account_id = self.resolve_payer_account(full_path)?;
         // Persist earlier buffered writes so they are not billed to this payer.
         self.flush_accounting_maps();
-        let mut storage = self
-            .user_storage
-            .get(&account_id)
-            .cloned()
-            .unwrap_or_default();
+        let mut storage = self.user_storage_get(&account_id).unwrap_or_default();
 
         storage.storage_tracker.start_tracking();
-        near_sdk::env::storage_write(key.as_bytes(), &serialized_entry);
+        self.write_data_entry_raw(&key, &entry);
         match key_index {
             KeyIndexCharge::Insert => {
                 self.key_index_insert(full_path, near_sdk::env::block_height());

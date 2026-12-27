@@ -5,6 +5,7 @@ pub mod unit {
     pub mod accounting_test;
     pub mod advanced_functionalities_test;
     pub mod api_edge_cases_test;
+    pub mod borsh_migration_test;
     pub mod contract_lifecycle_test;
     pub mod custom_proposal_test;
     pub mod delegation_batch_test;

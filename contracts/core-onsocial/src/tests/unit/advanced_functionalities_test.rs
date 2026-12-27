@@ -464,15 +464,12 @@ mod test_advanced_functionalities {
         // Set up storage balance for permission operations (soft delete requires storage for Deleted markers)
         let mut storage = contract
             .platform
-            .user_storage
-            .get(&owner)
-            .cloned()
+            .user_storage_get(&owner)
             .unwrap_or_default();
         storage.balance = near_sdk::json_types::U128(1_000_000_000_000_000_000_000_000u128); // 1 NEAR
         contract
             .platform
-            .user_storage
-            .insert(owner.clone(), storage);
+            .user_storage_insert(owner.clone(), storage);
 
         let root_path = format!("{}/documents", owner.as_str());
 

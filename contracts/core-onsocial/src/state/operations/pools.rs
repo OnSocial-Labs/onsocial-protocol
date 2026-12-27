@@ -19,11 +19,7 @@ impl SocialPlatform {
         account_id: &near_sdk::AccountId,
         event_batch: &mut crate::events::EventBatch,
     ) -> bool {
-        let mut storage = self
-            .user_storage
-            .get(account_id)
-            .cloned()
-            .unwrap_or_default();
+        let mut storage = self.user_storage_get(account_id).unwrap_or_default();
 
         if storage.platform_sponsored {
             return false;
@@ -31,8 +27,7 @@ impl SocialPlatform {
 
         let platform_account = Self::platform_pool_account();
         let pool_has_funds = self
-            .shared_storage_pools
-            .get(&platform_account)
+            .shared_pool_get(&platform_account)
             .map(|pool| pool.storage_balance > 0 && pool.available_bytes() > 0)
             .unwrap_or(false);
 
@@ -42,7 +37,7 @@ impl SocialPlatform {
 
         storage.platform_sponsored = true;
         storage.storage_tracker.reset();
-        self.user_storage.insert(account_id.clone(), storage);
+        self.user_storage_insert(account_id.clone(), storage);
 
         crate::events::EventBuilder::new(
             crate::constants::EVENT_TYPE_STORAGE_UPDATE,
@@ -79,12 +74,12 @@ impl SocialPlatform {
         // Priority 2: Group pool
         if let Some(group_id) = SharedStoragePool::extract_group_id_from_path(full_path) {
             let quota_key = Self::group_sponsor_quota_key(payer, &group_id);
-            let mut quota = self.group_sponsor_quotas.get(&quota_key).cloned();
+            let mut quota = self.group_sponsor_quota_get(&quota_key);
 
             // Lazy-sync non-override quota to latest group default.
             if let Some(q) = quota.as_mut()
                 && !q.is_override
-                && let Some(default_policy) = self.group_sponsor_defaults.get(&group_id)
+                && let Some(default_policy) = self.group_sponsor_default_get(&group_id)
                 && q.applied_default_version != default_policy.version
             {
                 q.enabled = default_policy.enabled;
@@ -94,7 +89,7 @@ impl SocialPlatform {
             }
 
             if quota.is_none()
-                && let Some(default_policy) = self.group_sponsor_defaults.get(&group_id)
+                && let Some(default_policy) = self.group_sponsor_default_get(&group_id)
                 && default_policy.enabled
             {
                 quota = Some(crate::state::models::GroupSponsorAccount {
@@ -112,7 +107,7 @@ impl SocialPlatform {
                 q.refill(now);
                 if !q.enabled || !q.can_spend(bytes) {
                     // Disabled or exhausted quota; fall through to personal payment.
-                    self.group_sponsor_quotas.insert(quota_key, q.clone());
+                    self.group_sponsor_quota_insert(quota_key, q.clone());
                 } else if self.try_allocate_from_group_pool(&group_id, bytes) {
                     storage.group_pool_used_bytes =
                         storage.group_pool_used_bytes.saturating_add(bytes);
@@ -123,7 +118,7 @@ impl SocialPlatform {
                     self.group_pool_usage.insert(k, prev.saturating_add(bytes));
 
                     q.spend(bytes);
-                    self.group_sponsor_quotas.insert(quota_key, q.clone());
+                    self.group_sponsor_quota_insert(quota_key, q.clone());
 
                     return Some(SponsorOutcome::GroupSpend {
                         group_id,
@@ -133,7 +128,7 @@ impl SocialPlatform {
                     });
                 } else {
                     // Pool exhausted; persist refill.
-                    self.group_sponsor_quotas.insert(quota_key, q.clone());
+                    self.group_sponsor_quota_insert(quota_key, q.clone());
                 }
             }
             // No active quota or enabled default: skip unmetered group-pool payment.
@@ -143,7 +138,7 @@ impl SocialPlatform {
         if let Some(shared) = storage.shared_storage.as_mut()
             && shared.is_valid_for_path(full_path)
             && shared.can_use_additional_bytes(bytes)
-            && let Some(pool) = self.shared_storage_pools.get(&shared.pool_id).cloned()
+            && let Some(pool) = self.shared_pool_get(&shared.pool_id)
             && pool.can_allocate_additional(bytes)
         {
             shared.used_bytes = shared.used_bytes.saturating_add(bytes);
@@ -209,12 +204,12 @@ impl SocialPlatform {
 
     fn try_allocate_from_platform_pool(&mut self, bytes: u64) -> bool {
         let platform_account = Self::platform_pool_account();
-        if let Some(pool) = self.shared_storage_pools.get(&platform_account)
+        if let Some(pool) = self.shared_pool_get(&platform_account)
             && pool.can_allocate_additional(bytes)
         {
             let mut updated = pool.clone();
             updated.used_bytes = updated.used_bytes.saturating_add(bytes);
-            self.shared_storage_pools.insert(platform_account, updated);
+            self.shared_pool_insert(platform_account, updated);
             return true;
         }
         false
@@ -222,10 +217,10 @@ impl SocialPlatform {
 
     fn try_deallocate_from_platform_pool(&mut self, bytes: u64) -> bool {
         let platform_account = Self::platform_pool_account();
-        if let Some(pool) = self.shared_storage_pools.get(&platform_account) {
+        if let Some(pool) = self.shared_pool_get(&platform_account) {
             let mut updated = pool.clone();
             updated.used_bytes = updated.used_bytes.saturating_sub(bytes);
-            self.shared_storage_pools.insert(platform_account, updated);
+            self.shared_pool_insert(platform_account, updated);
             return true;
         }
         false
@@ -235,12 +230,12 @@ impl SocialPlatform {
         let Ok(pool_key) = SharedStoragePool::group_pool_key(group_id) else {
             return false;
         };
-        if let Some(pool) = self.shared_storage_pools.get(&pool_key)
+        if let Some(pool) = self.shared_pool_get(&pool_key)
             && pool.can_allocate_additional(bytes)
         {
             let mut updated = pool.clone();
             updated.used_bytes = updated.used_bytes.saturating_add(bytes);
-            self.shared_storage_pools.insert(pool_key, updated);
+            self.shared_pool_insert(pool_key, updated);
             return true;
         }
         false
@@ -250,28 +245,28 @@ impl SocialPlatform {
         let Ok(pool_key) = SharedStoragePool::group_pool_key(group_id) else {
             return false;
         };
-        if let Some(pool) = self.shared_storage_pools.get(&pool_key) {
+        if let Some(pool) = self.shared_pool_get(&pool_key) {
             let mut updated = pool.clone();
             updated.used_bytes = updated.used_bytes.saturating_sub(bytes);
-            self.shared_storage_pools.insert(pool_key, updated);
+            self.shared_pool_insert(pool_key, updated);
             return true;
         }
         false
     }
 
     fn add_pool_usage(&mut self, pool_id: &near_sdk::AccountId, bytes: u64) {
-        if let Some(pool) = self.shared_storage_pools.get(pool_id) {
+        if let Some(pool) = self.shared_pool_get(pool_id) {
             let mut updated = pool.clone();
             updated.used_bytes = updated.used_bytes.saturating_add(bytes);
-            self.shared_storage_pools.insert(pool_id.clone(), updated);
+            self.shared_pool_insert(pool_id.clone(), updated);
         }
     }
 
     fn subtract_pool_usage(&mut self, pool_id: &near_sdk::AccountId, bytes: u64) {
-        if let Some(pool) = self.shared_storage_pools.get(pool_id) {
+        if let Some(pool) = self.shared_pool_get(pool_id) {
             let mut updated = pool.clone();
             updated.used_bytes = updated.used_bytes.saturating_sub(bytes);
-            self.shared_storage_pools.insert(pool_id.clone(), updated);
+            self.shared_pool_insert(pool_id.clone(), updated);
         }
     }
 }

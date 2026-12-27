@@ -23,6 +23,20 @@ pub struct DataEntry {
     pub block_height: u64,
 }
 
+/// Versioned Borsh envelope for [`DataEntry`]. Step 1 writes `V1` at prefix `0x20`.
+#[derive(BorshDeserialize, BorshSerialize, Clone)]
+pub enum DataEntryV1 {
+    V1(DataEntry),
+}
+
+impl DataEntryV1 {
+    pub fn into_inner(self) -> DataEntry {
+        match self {
+            Self::V1(entry) => entry,
+        }
+    }
+}
+
 #[derive(
     NearSchema,
     BorshDeserialize,
@@ -80,6 +94,49 @@ impl SharedStoragePool {
     }
 }
 
+/// Versioned Borsh envelope for [`SharedStoragePool`].
+#[derive(BorshDeserialize, BorshSerialize, Clone)]
+pub enum SharedStoragePoolV1 {
+    V1(SharedStoragePool),
+}
+
+impl Default for SharedStoragePoolV1 {
+    fn default() -> Self {
+        Self::V1(SharedStoragePool::default())
+    }
+}
+
+impl SharedStoragePoolV1 {
+    pub fn into_inner(self) -> SharedStoragePool {
+        match self {
+            Self::V1(pool) => pool,
+        }
+    }
+}
+
+impl std::ops::Deref for SharedStoragePoolV1 {
+    type Target = SharedStoragePool;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::V1(pool) => pool,
+        }
+    }
+}
+
+impl std::ops::DerefMut for SharedStoragePoolV1 {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::V1(pool) => pool,
+        }
+    }
+}
+
+impl From<SharedStoragePool> for SharedStoragePoolV1 {
+    fn from(pool: SharedStoragePool) -> Self {
+        Self::V1(pool)
+    }
+}
+
 #[derive(
     NearSchema,
     BorshDeserialize,
@@ -134,6 +191,76 @@ pub struct GroupSponsorDefault {
     /// Monotonic; incremented on update to trigger lazy sync of derived quotas.
     #[serde(default)]
     pub version: u64,
+}
+
+/// Versioned Borsh envelope for [`GroupSponsorAccount`].
+#[derive(BorshDeserialize, BorshSerialize, Clone, Debug)]
+pub enum GroupSponsorAccountV1 {
+    V1(GroupSponsorAccount),
+}
+
+impl Default for GroupSponsorAccountV1 {
+    fn default() -> Self {
+        Self::V1(GroupSponsorAccount::default())
+    }
+}
+
+impl GroupSponsorAccountV1 {
+    pub fn into_inner(self) -> GroupSponsorAccount {
+        match self {
+            Self::V1(quota) => quota,
+        }
+    }
+}
+
+impl std::ops::Deref for GroupSponsorAccountV1 {
+    type Target = GroupSponsorAccount;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::V1(quota) => quota,
+        }
+    }
+}
+
+impl From<GroupSponsorAccount> for GroupSponsorAccountV1 {
+    fn from(quota: GroupSponsorAccount) -> Self {
+        Self::V1(quota)
+    }
+}
+
+/// Versioned Borsh envelope for [`GroupSponsorDefault`].
+#[derive(BorshDeserialize, BorshSerialize, Clone, Debug)]
+pub enum GroupSponsorDefaultV1 {
+    V1(GroupSponsorDefault),
+}
+
+impl Default for GroupSponsorDefaultV1 {
+    fn default() -> Self {
+        Self::V1(GroupSponsorDefault::default())
+    }
+}
+
+impl GroupSponsorDefaultV1 {
+    pub fn into_inner(self) -> GroupSponsorDefault {
+        match self {
+            Self::V1(policy) => policy,
+        }
+    }
+}
+
+impl std::ops::Deref for GroupSponsorDefaultV1 {
+    type Target = GroupSponsorDefault;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::V1(policy) => policy,
+        }
+    }
+}
+
+impl From<GroupSponsorDefault> for GroupSponsorDefaultV1 {
+    fn from(policy: GroupSponsorDefault) -> Self {
+        Self::V1(policy)
+    }
 }
 
 impl GroupSponsorAccount {
@@ -209,11 +336,11 @@ pub struct SocialPlatform {
     pub status: ContractStatus,
     pub manager: AccountId,
     pub config: GovernanceConfig,
-    pub shared_storage_pools: LookupMap<AccountId, SharedStoragePool>,
-    pub user_storage: LookupMap<AccountId, crate::storage::Storage>,
+    pub shared_storage_pools: LookupMap<AccountId, SharedStoragePoolV1>,
+    pub user_storage: LookupMap<AccountId, crate::storage::StorageV1>,
     pub group_pool_usage: LookupMap<String, u64>,
-    pub group_sponsor_quotas: LookupMap<String, GroupSponsorAccount>,
-    pub group_sponsor_defaults: LookupMap<String, GroupSponsorDefault>,
+    pub group_sponsor_quotas: LookupMap<String, GroupSponsorAccountV1>,
+    pub group_sponsor_defaults: LookupMap<String, GroupSponsorDefaultV1>,
     pub key_index: TreeMap<String, u64>,
     /// Temporary override for storage payer during proposal execution.
     /// When set, group path storage is charged to this account instead of predecessor.

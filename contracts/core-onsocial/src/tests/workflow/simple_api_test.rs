@@ -90,15 +90,12 @@ fn test_simple_permission_operations() {
     // Set up storage balance (soft delete requires storage for Deleted markers)
     let mut storage = contract
         .platform
-        .user_storage
-        .get(&alice)
-        .cloned()
+        .user_storage_get(&alice)
         .unwrap_or_default();
     storage.balance = near_sdk::json_types::U128(1_000_000_000_000_000_000_000_000u128); // 1 NEAR
     contract
         .platform
-        .user_storage
-        .insert(alice.clone(), storage);
+        .user_storage_insert(alice.clone(), storage);
 
     // Grant permission to bob
     let permission_data = json!({

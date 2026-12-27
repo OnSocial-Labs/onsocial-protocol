@@ -42,11 +42,7 @@ impl SocialPlatform {
             return Err(crate::invalid_input!("Cannot share storage with yourself"));
         }
 
-        let target_storage = self
-            .user_storage
-            .get(target_id)
-            .cloned()
-            .unwrap_or_default();
+        let target_storage = self.user_storage_get(target_id).unwrap_or_default();
         if target_storage.shared_storage.is_some() {
             return Err(crate::invalid_input!(
                 "Target account already has shared storage allocation"
@@ -54,9 +50,7 @@ impl SocialPlatform {
         }
 
         let pool = self
-            .shared_storage_pools
-            .get(pool_owner)
-            .cloned()
+            .shared_pool_get(pool_owner)
             .ok_or_else(|| crate::invalid_input!("Shared storage pool does not exist"))?;
         if !pool.can_allocate_additional(max_bytes) {
             return Err(crate::insufficient_storage!(
@@ -80,25 +74,22 @@ impl SocialPlatform {
 
         // Measure overhead from struct inserts
         let storage_before = env::storage_usage();
-        self.user_storage
-            .insert(target_id.clone(), updated_target.clone());
-        self.shared_storage_pools
-            .insert(pool_owner.clone(), updated_pool.clone());
+        self.user_storage_insert(target_id.clone(), updated_target.clone());
+        self.shared_pool_insert(pool_owner.clone(), updated_pool.clone());
         let storage_after = env::storage_usage();
         let delta = storage_after.saturating_sub(storage_before);
 
         // Validate capacity including overhead before finalizing
         updated_pool.used_bytes = updated_pool.used_bytes.saturating_add(delta);
         if updated_pool.available_bytes() < max_bytes {
-            self.user_storage.insert(target_id.clone(), original_target);
-            self.shared_storage_pools.insert(pool_owner.clone(), pool);
+            self.user_storage_insert(target_id.clone(), original_target);
+            self.shared_pool_insert(pool_owner.clone(), pool);
             return Err(crate::insufficient_storage!(
                 "Pool has insufficient capacity for overhead"
             ));
         }
         if delta > 0 {
-            self.shared_storage_pools
-                .insert(pool_owner.clone(), updated_pool.clone());
+            self.shared_pool_insert(pool_owner.clone(), updated_pool.clone());
         }
 
         EventBuilder::new(
@@ -124,11 +115,7 @@ impl SocialPlatform {
         account_id: &AccountId,
         event_batch: &mut EventBatch,
     ) -> Result<(), SocialError> {
-        let mut storage = self
-            .user_storage
-            .get(account_id)
-            .cloned()
-            .unwrap_or_default();
+        let mut storage = self.user_storage_get(account_id).unwrap_or_default();
 
         let shared = storage
             .shared_storage
@@ -141,9 +128,7 @@ impl SocialPlatform {
         let storage_before = env::storage_usage();
 
         let mut pool = self
-            .shared_storage_pools
-            .get(&shared.pool_id)
-            .cloned()
+            .shared_pool_get(&shared.pool_id)
             .ok_or_else(|| crate::invalid_input!("Shared storage pool does not exist"))?;
 
         if shared.used_bytes > pool.used_bytes || shared.max_bytes > pool.shared_bytes {
@@ -154,10 +139,9 @@ impl SocialPlatform {
 
         pool.used_bytes = pool.used_bytes.saturating_sub(shared.used_bytes);
         pool.shared_bytes = pool.shared_bytes.saturating_sub(shared.max_bytes);
-        self.shared_storage_pools
-            .insert(shared.pool_id.clone(), pool.clone());
+        self.shared_pool_insert(shared.pool_id.clone(), pool.clone());
 
-        self.user_storage.insert(account_id.clone(), storage);
+        self.user_storage_insert(account_id.clone(), storage);
 
         let storage_after = env::storage_usage();
 
@@ -165,8 +149,7 @@ impl SocialPlatform {
         if storage_before > storage_after {
             let freed = storage_before - storage_after;
             pool.used_bytes = pool.used_bytes.saturating_sub(freed);
-            self.shared_storage_pools
-                .insert(shared.pool_id.clone(), pool.clone());
+            self.shared_pool_insert(shared.pool_id.clone(), pool.clone());
         }
 
         EventBuilder::new(
