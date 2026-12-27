@@ -36,6 +36,26 @@ const post = {
   value: '{"v":1,"text":"hello"}',
 };
 
+function declaredGraphqlVars(query: string): string[] {
+  const header = query.match(/query\s+[A-Za-z_][A-Za-z0-9_]*\s*\(([^)]*)\)/);
+  if (!header) return [];
+  return [...header[1].matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)].map(
+    (match) => match[1]
+  );
+}
+
+function graphqlBody(query: string): string {
+  const start = query.indexOf('{');
+  return start >= 0 ? query.slice(start) : query;
+}
+
+function unusedDeclaredGraphqlVars(query: string): string[] {
+  const body = graphqlBody(query);
+  return declaredGraphqlVars(query).filter(
+    (name) => !new RegExp(`\\$${name}\\b`).test(body)
+  );
+}
+
 describe('verifyPersonalPostScarceClear', () => {
   it('clears a plain post after empty event, collection, and listing walks', async () => {
     const graphql = emptyGraphql();
@@ -71,6 +91,65 @@ describe('verifyPersonalPostScarceClear', () => {
           query.includes('sourcePostPath')
       )
     ).toBe(true);
+    const eventQuery = queries.find((query) => query.includes('scarcesEvents'));
+    expect(eventQuery).toContain('eventType');
+    expect(eventQuery).toContain('operation');
+    expect(eventQuery).not.toContain('event_type');
+    for (const call of graphql.mock.calls) {
+      const request = call[0] as {
+        query?: string;
+        variables?: Record<string, unknown>;
+      };
+      const query = String(request.query ?? '');
+      const variables = request.variables ?? {};
+      expect(unusedDeclaredGraphqlVars(query)).toEqual([]);
+      for (const name of declaredGraphqlVars(query)) {
+        expect(Object.prototype.hasOwnProperty.call(variables, name)).toBe(
+          true
+        );
+      }
+      expect(Object.keys(variables).sort()).toEqual(
+        declaredGraphqlVars(query).sort()
+      );
+    }
+    const authorListing = graphql.mock.calls
+      .map(
+        (call) =>
+          call[0] as {
+            query?: string;
+            variables?: Record<string, unknown>;
+          }
+      )
+      .find((request) =>
+        String(request.query ?? '').includes(
+          'DeleteGuardScarcesListingsByAuthor'
+        )
+      );
+    expect(authorListing?.query).toContain('$author: String!');
+    expect(authorListing?.query).not.toContain('$sourcePostPath');
+    expect(authorListing?.variables).toEqual({
+      limit: 40,
+      offset: 0,
+      author: 'alice.near',
+    });
+    const pathListing = graphql.mock.calls
+      .map(
+        (call) =>
+          call[0] as {
+            query?: string;
+            variables?: Record<string, unknown>;
+          }
+      )
+      .find((request) =>
+        String(request.query ?? '').includes('DeleteGuardScarcesListingsByPath')
+      );
+    expect(pathListing?.query).toContain('$sourcePostPath: String!');
+    expect(pathListing?.query).not.toContain('$author');
+    expect(pathListing?.variables).toEqual({
+      limit: 40,
+      offset: 0,
+      sourcePostPath: 'alice.near/post/root',
+    });
   });
 
   it('lets an author with unrelated token events delete a plain post', async () => {

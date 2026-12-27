@@ -210,17 +210,11 @@ async function paginateCollections(
 ): Promise<CollectionLite[]> {
   const rows: CollectionLite[] = [];
   let offset = 0;
-  while (offset < COLLECTION_SAFETY_CAP) {
-    const where = opts.sourcePostPath
-      ? 'sourcePostPath: { _eq: $sourcePostPath }'
-      : 'creatorId: { _eq: $creatorId }';
-    const data = await graphqlData<{
-      scarcesCollectionsCurrent: CollectionLite[];
-    }>(
-      client,
-      `query DeleteGuardScarcesCollections($limit: Int!, $offset: Int!, $creatorId: String, $sourcePostPath: String) {
+  const byPath = Boolean(opts.sourcePostPath);
+  const query = byPath
+    ? `query DeleteGuardScarcesCollectionsByPath($limit: Int!, $offset: Int!, $sourcePostPath: String!) {
         scarcesCollectionsCurrent(
-          where: { ${where} },
+          where: { sourcePostPath: { _eq: $sourcePostPath } },
           limit: $limit,
           offset: $offset,
           orderBy: [{collectionId: ASC}]
@@ -231,13 +225,38 @@ async function paginateCollections(
           metadataTemplate
           metadata
         }
-      }`,
-      {
-        limit: COLLECTION_PAGE,
-        offset,
-        creatorId: opts.creatorId ?? null,
-        sourcePostPath: opts.sourcePostPath ?? null,
-      }
+      }`
+    : `query DeleteGuardScarcesCollectionsByCreator($limit: Int!, $offset: Int!, $creatorId: String!) {
+        scarcesCollectionsCurrent(
+          where: { creatorId: { _eq: $creatorId } },
+          limit: $limit,
+          offset: $offset,
+          orderBy: [{collectionId: ASC}]
+        ) {
+          collectionId
+          sourcePostPath
+          extraJson
+          metadataTemplate
+          metadata
+        }
+      }`;
+  while (offset < COLLECTION_SAFETY_CAP) {
+    const data = await graphqlData<{
+      scarcesCollectionsCurrent: CollectionLite[];
+    }>(
+      client,
+      query,
+      byPath
+        ? {
+            limit: COLLECTION_PAGE,
+            offset,
+            sourcePostPath: opts.sourcePostPath,
+          }
+        : {
+            limit: COLLECTION_PAGE,
+            offset,
+            creatorId: opts.creatorId,
+          }
     );
     const page = data.scarcesCollectionsCurrent;
     if (!Array.isArray(page)) {
@@ -308,20 +327,11 @@ async function paginateListings(
 ): Promise<ListingLite[]> {
   const rows: ListingLite[] = [];
   let offset = 0;
-  while (offset < LISTING_SAFETY_CAP) {
-    const where = opts.sourcePostPath
-      ? 'sourcePostPath: { _eq: $sourcePostPath }'
-      : `_or: [
-              { creatorId: { _eq: $author } },
-              { sellerId: { _eq: $author } }
-            ]`;
-    const data = await graphqlData<{
-      scarcesActiveListings: ListingLite[];
-    }>(
-      client,
-      `query DeleteGuardScarcesListings($limit: Int!, $offset: Int!, $author: String, $sourcePostPath: String) {
+  const byPath = Boolean(opts.sourcePostPath);
+  const query = byPath
+    ? `query DeleteGuardScarcesListingsByPath($limit: Int!, $offset: Int!, $sourcePostPath: String!) {
         scarcesActiveListings(
-          where: { ${where} },
+          where: { sourcePostPath: { _eq: $sourcePostPath } },
           limit: $limit,
           offset: $offset,
           orderBy: [{listingKey: ASC}]
@@ -330,13 +340,41 @@ async function paginateListings(
           sourcePostPath
           extraJson
         }
-      }`,
-      {
-        limit: LISTING_PAGE,
-        offset,
-        author: opts.author ?? null,
-        sourcePostPath: opts.sourcePostPath ?? null,
-      }
+      }`
+    : `query DeleteGuardScarcesListingsByAuthor($limit: Int!, $offset: Int!, $author: String!) {
+        scarcesActiveListings(
+          where: {
+            _or: [
+              { creatorId: { _eq: $author } },
+              { sellerId: { _eq: $author } }
+            ]
+          },
+          limit: $limit,
+          offset: $offset,
+          orderBy: [{listingKey: ASC}]
+        ) {
+          listingKey
+          sourcePostPath
+          extraJson
+        }
+      }`;
+  while (offset < LISTING_SAFETY_CAP) {
+    const data = await graphqlData<{
+      scarcesActiveListings: ListingLite[];
+    }>(
+      client,
+      query,
+      byPath
+        ? {
+            limit: LISTING_PAGE,
+            offset,
+            sourcePostPath: opts.sourcePostPath,
+          }
+        : {
+            limit: LISTING_PAGE,
+            offset,
+            author: opts.author,
+          }
     );
     const page = data.scarcesActiveListings;
     if (!Array.isArray(page)) {
