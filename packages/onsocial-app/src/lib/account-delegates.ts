@@ -34,6 +34,10 @@ export const DELEGATE_COPY = {
   accountMissing: 'That account was not found.',
   accountNeeded: 'Enter a full account.',
   network: 'Network error — try again in a moment.',
+  wholeAccountNote:
+    'Whole account covers all account data (profile, DMs, and posts), not just posts.',
+  truncated: 'Some grants may be missing. This list stopped early.',
+  otherGrantsRemain: 'Their other active grant(s) will remain active.',
 } as const;
 
 export type ListGrantsFn = (
@@ -41,14 +45,20 @@ export type ListGrantsFn = (
   opts: { fromKey?: string; limit?: number }
 ) => Promise<GrantView[]>;
 
+export type OwnerGrantsPage = {
+  grants: GrantView[];
+  truncated: boolean;
+};
+
 /** Walk `listGrants` pages of 50 and stop on a short page or a stuck cursor. */
 export async function listAllOwnerGrants(
   listGrants: ListGrantsFn,
   owner: string
-): Promise<GrantView[]> {
+): Promise<OwnerGrantsPage> {
   const out: GrantView[] = [];
   const seenCursors = new Set<string>();
   let fromKey: string | undefined;
+  let truncated = false;
 
   for (let page = 0; page < GRANT_PAGE_GUARD; page += 1) {
     const rows = await listGrants(owner, {
@@ -68,9 +78,12 @@ export async function listAllOwnerGrants(
     }
     seenCursors.add(lastKey);
     fromKey = lastKey;
+    if (page === GRANT_PAGE_GUARD - 1) {
+      truncated = true;
+    }
   }
 
-  return out;
+  return { grants: out, truncated };
 }
 
 export function isGroupGrantPath(path: string, owner: string): boolean {
@@ -127,12 +140,67 @@ export function delegateScopeLabel(path: string, owner: string): string {
   return rest.replace(/\//g, ' · ');
 }
 
-export function delegateRoleLabel(level: PermissionLevel | number): string {
-  if (level === PERMISSION.CREATE) return 'Can add new posts';
-  if (level === PERMISSION.WRITE) return 'Can add and edit';
+export function delegateRoleLabel(
+  level: PermissionLevel | number,
+  path?: string,
+  owner?: string
+): string {
+  const whole =
+    path != null && owner != null && isWholeAccountGrantPath(path, owner);
+  if (level === PERMISSION.CREATE) {
+    return whole ? 'Can add anywhere' : 'Can add new posts';
+  }
+  if (level === PERMISSION.WRITE) {
+    return whole ? 'Can add, edit, and delete' : 'Can add and edit';
+  }
   if (level === PERMISSION.MODERATE) return 'Can moderate';
   if (level === PERMISSION.MANAGE) return 'Can manage';
   return `Permission ${level}`;
+}
+
+export function delegateFormRoleLabel(
+  role: DelegateRole,
+  scope: DelegateScope
+): string {
+  if (scope === 'whole') {
+    return role === DELEGATE_ROLE_WRITE
+      ? 'Can add, edit, and delete'
+      : 'Can add anywhere';
+  }
+  return role === DELEGATE_ROLE_WRITE ? 'Can add and edit' : 'Can add new posts';
+}
+
+export function delegateRevokeTargetLabel(path: string, owner: string): string {
+  if (isPostsGrantPath(path, owner)) return 'Posts (post/)';
+  if (isWholeAccountGrantPath(path, owner)) {
+    return `Whole account (${owner.trim()})`;
+  }
+  const scope = delegateScopeLabel(path, owner);
+  const listed = path.trim() || owner.trim();
+  return `${scope} (${listed})`;
+}
+
+export function delegateHasOtherActiveGrants(
+  grants: readonly GrantView[],
+  grant: GrantView
+): boolean {
+  const grantee = grant.grantee?.trim() ?? '';
+  if (!grantee) return false;
+  return grants.some(
+    (row) => row.key !== grant.key && (row.grantee?.trim() ?? '') === grantee
+  );
+}
+
+export function delegateRevokeConfirmBody(
+  grant: GrantView,
+  owner: string,
+  grants: readonly GrantView[]
+): string {
+  const grantee = grant.grantee?.trim() || 'This delegate';
+  const target = delegateRevokeTargetLabel(grant.path, owner);
+  const lead = `This removes ${target} for ${grantee}.`;
+  if (!delegateHasOtherActiveGrants(grants, grant)) return lead;
+  return `${lead} ${DELEGATE_COPY.otherGrantsRemain}`;
 }
 
 export function formatGrantExpiry(
@@ -187,7 +255,7 @@ export function delegateRowDescription(
 ): string {
   const parts = [
     delegateScopeLabel(grant.path, owner),
-    delegateRoleLabel(grant.level),
+    delegateRoleLabel(grant.level, grant.path, owner),
     formatGrantExpiry(grant.expires_at),
   ];
   const usage = formatGrantStorageUsage(grant.byte_cap, grant.bytes_used);

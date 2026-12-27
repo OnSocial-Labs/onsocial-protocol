@@ -23,6 +23,7 @@ export type E2eMockSignerCall = {
   receiverId: string;
   methodName: string;
   args: unknown;
+  deposit?: string;
 };
 
 declare global {
@@ -77,15 +78,17 @@ function recordCall(call: E2eMockSignerCall): void {
 function actionCalls(
   actions: ReadonlyArray<{
     type?: string;
-    params?: { methodName?: string; args?: unknown };
+    params?: { methodName?: string; args?: unknown; deposit?: string };
     methodName?: string;
     args?: unknown;
+    deposit?: string;
   }>
 ): E2eMockSignerCall[] {
   return actions.map((action) => ({
     receiverId: '',
     methodName: String(action.params?.methodName ?? action.methodName ?? ''),
     args: action.params?.args ?? action.args ?? null,
+    deposit: String(action.params?.deposit ?? action.deposit ?? '0'),
   }));
 }
 
@@ -110,9 +113,10 @@ export function createE2eMockWallet(accountId: string): NearWalletBase {
       receiverId?: string;
       actions?: ReadonlyArray<{
         type?: string;
-        params?: { methodName?: string; args?: unknown };
+        params?: { methodName?: string; args?: unknown; deposit?: string };
         methodName?: string;
         args?: unknown;
+        deposit?: string;
       }>;
     }) {
       const receiverId = String(params.receiverId ?? '');

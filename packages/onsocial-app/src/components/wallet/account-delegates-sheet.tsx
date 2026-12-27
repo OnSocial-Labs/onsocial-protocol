@@ -26,6 +26,8 @@ import {
   DELEGATE_ROLE_WRITE,
   DELEGATE_STORAGE_PRESETS,
   buildDelegateGrantPayload,
+  delegateFormRoleLabel,
+  delegateRevokeConfirmBody,
   delegateRowDescription,
   filterPersonalAccountGrants,
   isSelfDelegateAccount,
@@ -94,6 +96,7 @@ export function AccountDelegatesSheet({
   const { getSigningWallet } = useAppWallet();
   const accountFieldId = useId();
   const [grants, setGrants] = useState<GrantView[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<SheetMode>('list');
@@ -142,9 +145,11 @@ export function AccountDelegatesSheet({
         (owner, opts) => client.permissions.listGrants(owner, opts),
         accountId
       );
-      setGrants(filterPersonalAccountGrants(listed, accountId));
+      setGrants(filterPersonalAccountGrants(listed.grants, accountId));
+      setTruncated(listed.truncated);
     } catch {
       setError(mapDelegateReadError());
+      setTruncated(false);
     } finally {
       setLoading(false);
     }
@@ -257,7 +262,7 @@ export function AccountDelegatesSheet({
               confirmLabel="Revoke"
               pending={writePending}
               pendingLabel="Revoking"
-              body={`${revoking.grantee} will no longer be able to post for you.`}
+              body={delegateRevokeConfirmBody(revoking, accountId, grants)}
               onConfirm={() => void confirmRevoke()}
               onCancel={() => {
                 setRevoking(null);
@@ -304,8 +309,14 @@ export function AccountDelegatesSheet({
               value={String(role)}
               disabled={writePending}
               options={[
-                { id: String(DELEGATE_ROLE_CREATE), label: 'Can add new posts' },
-                { id: String(DELEGATE_ROLE_WRITE), label: 'Can add and edit' },
+                {
+                  id: String(DELEGATE_ROLE_CREATE),
+                  label: delegateFormRoleLabel(DELEGATE_ROLE_CREATE, scope),
+                },
+                {
+                  id: String(DELEGATE_ROLE_WRITE),
+                  label: delegateFormRoleLabel(DELEGATE_ROLE_WRITE, scope),
+                },
               ]}
               onChange={(id) =>
                 setRole(
@@ -325,6 +336,11 @@ export function AccountDelegatesSheet({
               ]}
               onChange={(id) => setScope(id === 'whole' ? 'whole' : 'posts')}
             />
+            {scope === 'whole' ? (
+              <p className="standing-panel-empty-primary" role="status">
+                {DELEGATE_COPY.wholeAccountNote}
+              </p>
+            ) : null}
             <DelegateChoiceRow
               label="Expiry"
               value={expiry}
@@ -400,6 +416,11 @@ export function AccountDelegatesSheet({
           </p>
         ) : (
           <>
+            {truncated ? (
+              <p className="standing-panel-empty-primary" role="status">
+                {DELEGATE_COPY.truncated}
+              </p>
+            ) : null}
             {grants.length === 0 ? (
               <div className="standing-panel-empty-block">
                 <div className="standing-panel-empty-state">

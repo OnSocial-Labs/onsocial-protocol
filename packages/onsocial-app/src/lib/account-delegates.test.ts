@@ -5,10 +5,14 @@ import {
   DELEGATE_COPY,
   DELEGATE_ROLE_CREATE,
   DELEGATE_ROLE_WRITE,
+  GRANT_PAGE_GUARD,
   GRANT_PAGE_LIMIT,
   buildDelegateGrantPayload,
   delegateExpiryMs,
+  delegateFormRoleLabel,
   delegateGrantPath,
+  delegateRevokeConfirmBody,
+  delegateRevokeTargetLabel,
   delegateRoleLabel,
   delegateRowDescription,
   delegateScopeLabel,
@@ -85,7 +89,8 @@ describe('grant pagination', () => {
       .mockResolvedValueOnce(second);
 
     const listed = await listAllOwnerGrants(listGrants, OWNER);
-    expect(listed).toHaveLength(GRANT_PAGE_LIMIT + 1);
+    expect(listed.truncated).toBe(false);
+    expect(listed.grants).toHaveLength(GRANT_PAGE_LIMIT + 1);
     expect(listGrants).toHaveBeenNthCalledWith(1, OWNER, {
       limit: GRANT_PAGE_LIMIT,
     });
@@ -100,9 +105,10 @@ describe('grant pagination', () => {
       grant({ key: index === GRANT_PAGE_LIMIT - 1 ? '' : `k${index}` })
     );
     const emptyCursor = vi.fn().mockResolvedValue(stuck);
-    await expect(listAllOwnerGrants(emptyCursor, OWNER)).resolves.toHaveLength(
-      GRANT_PAGE_LIMIT
-    );
+    await expect(listAllOwnerGrants(emptyCursor, OWNER)).resolves.toEqual({
+      grants: stuck,
+      truncated: false,
+    });
     expect(emptyCursor).toHaveBeenCalledTimes(1);
 
     const loopPage = Array.from({ length: GRANT_PAGE_LIMIT }, (_, index) =>
@@ -115,6 +121,22 @@ describe('grant pagination', () => {
       limit: GRANT_PAGE_LIMIT,
       fromKey: 'loop49',
     });
+  });
+
+  it('marks truncated when the 40-page cap ends on a full page', async () => {
+    let page = 0;
+    const listGrants = vi.fn().mockImplementation(async () => {
+      const start = page * GRANT_PAGE_LIMIT;
+      page += 1;
+      return Array.from({ length: GRANT_PAGE_LIMIT }, (_, index) =>
+        grant({ key: `cap${start + index}` })
+      );
+    });
+
+    const listed = await listAllOwnerGrants(listGrants, OWNER);
+    expect(listGrants).toHaveBeenCalledTimes(GRANT_PAGE_GUARD);
+    expect(listed.grants).toHaveLength(GRANT_PAGE_GUARD * GRANT_PAGE_LIMIT);
+    expect(listed.truncated).toBe(true);
   });
 });
 
@@ -131,6 +153,24 @@ describe('grant labels', () => {
   it('maps create, write, and other roles', () => {
     expect(delegateRoleLabel(PERMISSION.CREATE)).toBe('Can add new posts');
     expect(delegateRoleLabel(PERMISSION.WRITE)).toBe('Can add and edit');
+    expect(delegateRoleLabel(PERMISSION.CREATE, `${OWNER}/post/`, OWNER)).toBe(
+      'Can add new posts'
+    );
+    expect(delegateRoleLabel(PERMISSION.WRITE, `${OWNER}/post/`, OWNER)).toBe(
+      'Can add and edit'
+    );
+    expect(delegateRoleLabel(PERMISSION.CREATE, OWNER, OWNER)).toBe(
+      'Can add anywhere'
+    );
+    expect(delegateRoleLabel(PERMISSION.WRITE, OWNER, OWNER)).toBe(
+      'Can add, edit, and delete'
+    );
+    expect(delegateFormRoleLabel(DELEGATE_ROLE_CREATE, 'posts')).toBe(
+      'Can add new posts'
+    );
+    expect(delegateFormRoleLabel(DELEGATE_ROLE_WRITE, 'whole')).toBe(
+      'Can add, edit, and delete'
+    );
     expect(delegateRoleLabel(PERMISSION.MODERATE)).toBe('Can moderate');
     expect(delegateRoleLabel(9)).toBe('Permission 9');
   });
@@ -158,6 +198,40 @@ describe('grant labels', () => {
         OWNER
       )
     ).toBe('Posts · Can add new posts · No expiry · 12 KB of 1 MB');
+    expect(
+      delegateRowDescription(
+        grant({
+          key: 'whole-write',
+          path: OWNER,
+          level: PERMISSION.WRITE,
+        }),
+        OWNER
+      )
+    ).toBe('Whole account · Can add, edit, and delete · No expiry');
+  });
+});
+
+describe('revoke confirm copy', () => {
+  it('names the exact path and warns when the same delegate has another grant', () => {
+    const posts = grant({
+      key: 'posts',
+      path: `${OWNER}/post/`,
+    });
+    const whole = grant({
+      key: 'whole',
+      path: OWNER,
+      level: PERMISSION.WRITE,
+    });
+    expect(delegateRevokeTargetLabel(posts.path, OWNER)).toBe('Posts (post/)');
+    expect(delegateRevokeTargetLabel(whole.path, OWNER)).toBe(
+      `Whole account (${OWNER})`
+    );
+    expect(delegateRevokeConfirmBody(posts, OWNER, [posts])).toBe(
+      `This removes Posts (post/) for bob.testnet.`
+    );
+    expect(delegateRevokeConfirmBody(posts, OWNER, [posts, whole])).toBe(
+      `This removes Posts (post/) for bob.testnet. ${DELEGATE_COPY.otherGrantsRemain}`
+    );
   });
 });
 

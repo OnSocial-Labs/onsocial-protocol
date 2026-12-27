@@ -13,6 +13,7 @@ export type E2eMockSignerCall = {
   receiverId: string;
   methodName: string;
   args: unknown;
+  deposit?: string;
 };
 
 declare global {

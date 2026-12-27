@@ -183,7 +183,7 @@ test.describe('account delegates sheet', () => {
     await expect(sheet.getByText('carol.testnet')).toHaveCount(0);
     await expect(sheet.getByText('erin.testnet')).toBeVisible();
     await expect(sheet.getByText('Whole account')).toBeVisible();
-    await expect(sheet.getByText('Can add and edit')).toBeVisible();
+    await expect(sheet.getByText('Can add, edit, and delete')).toBeVisible();
   });
 
   test('shows the empty state when there are no personal grants', async ({
@@ -246,7 +246,10 @@ test.describe('account delegates sheet', () => {
         timeout: 15_000,
       })
       .toBeGreaterThan(0);
-    const action = extractPreparedAction((await readE2eSignerCalls(page))[0]!);
+    const call = (await readE2eSignerCalls(page))[0]!;
+    expect(call.methodName).toBe('execute_admin');
+    expect(call.deposit).toBe('1');
+    const action = extractPreparedAction(call);
     expect(action).toMatchObject({
       type: 'set_permission',
       grantee: DELEGATE,
@@ -260,6 +263,10 @@ test.describe('account delegates sheet', () => {
   test('adds a delegate with custom role, scope, expiry, and storage', async ({
     page,
   }) => {
+    const nowMs = 1_798_390_800_000;
+    await page.addInitScript((fixedNow) => {
+      Date.now = () => fixedNow;
+    }, nowMs);
     await seedE2eMockSigner(page, OWNER, { succeed: true });
     await stubGrants(page, () => ({ body: [] }));
     await gotoApp(page, '/home');
@@ -270,8 +277,16 @@ test.describe('account delegates sheet', () => {
     const sheet = page.getByRole('dialog', { name: 'Delegates' });
     await expect(sheet.getByRole('button', { name: 'Limit storage' })).toBeVisible();
     await expect(sheet.getByRole('button', { name: '100 KB' })).toHaveCount(0);
-    await sheet.getByRole('button', { name: 'Can add and edit' }).click();
     await sheet.getByRole('button', { name: 'Whole account' }).click();
+    await expect(
+      sheet.getByRole('button', { name: 'Can add anywhere' })
+    ).toBeVisible();
+    await expect(
+      sheet.getByText(
+        'Whole account covers all account data (profile, DMs, and posts), not just posts.'
+      )
+    ).toBeVisible();
+    await sheet.getByRole('button', { name: 'Can add, edit, and delete' }).click();
     await sheet.getByRole('button', { name: '7 days' }).click();
     await sheet.getByRole('button', { name: 'Limit storage' }).click();
     await sheet.getByRole('button', { name: '100 KB' }).click();
@@ -282,17 +297,18 @@ test.describe('account delegates sheet', () => {
         timeout: 15_000,
       })
       .toBeGreaterThan(0);
-    const action = extractPreparedAction((await readE2eSignerCalls(page))[0]!);
+    const call = (await readE2eSignerCalls(page))[0]!;
+    expect(call.methodName).toBe('execute_admin');
+    expect(call.deposit).toBe('1');
+    const action = extractPreparedAction(call);
     expect(action).toMatchObject({
       type: 'set_permission',
       grantee: DELEGATE,
       path: OWNER,
       level: 1,
       byte_cap: '100000',
+      expires_at: String((nowMs + 7 * 24 * 60 * 60 * 1000) * 1_000_000),
     });
-    const expiresAt = (action as { expires_at?: unknown } | null)?.expires_at;
-    expect(typeof expiresAt).toBe('string');
-    expect(expiresAt).not.toBe('0');
   });
 
   test('rejects adding the owner as a delegate', async ({ page }) => {
@@ -332,16 +348,58 @@ test.describe('account delegates sheet', () => {
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('warns when the grant list hits the page cap', async ({ page }) => {
+    await seedE2eMockSigner(page, OWNER, { succeed: true });
+    await stubGrants(page, (url) => {
+      const fromKey = url.searchParams.get('fromKey') ?? '';
+      const start = fromKey
+        ? Number(fromKey.replace('cap-', '')) + 1
+        : 0;
+      return {
+        body: Array.from({ length: PAGE_LIMIT }, (_, index) => ({
+          key: `cap-${start + index}`,
+          grantee: null,
+          public_key: `ed25519:cap${start + index}`,
+          path: `${OWNER}/post/`,
+          level: 1,
+          expires_at: '0',
+        })),
+      };
+    });
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+
+    const { sheet } = await openDelegates(page);
+    await expect(
+      sheet.getByRole('status').filter({
+        hasText: 'Some grants may be missing. This list stopped early.',
+      })
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+  });
+
   test('revokes a delegate only after confirm', async ({ page }) => {
     await seedE2eMockSigner(page, OWNER, { succeed: true });
     let revoked = false;
     await stubGrants(page, () => ({
       body: revoked
-        ? []
+        ? [
+            personalGrant(1, {
+              key: `${OWNER}/permissions/${DELEGATE}/`,
+              grantee: DELEGATE,
+              path: OWNER,
+              level: 1,
+            }),
+          ]
         : [
             personalGrant(0, {
               key: `${OWNER}/permissions/${DELEGATE}/post/`,
               grantee: DELEGATE,
+            }),
+            personalGrant(1, {
+              key: `${OWNER}/permissions/${DELEGATE}/`,
+              grantee: DELEGATE,
+              path: OWNER,
+              level: 1,
             }),
           ],
     }));
@@ -349,8 +407,14 @@ test.describe('account delegates sheet', () => {
     await dismissNextDevOverlay(page);
 
     const { sheet } = await openDelegates(page);
-    await sheet.getByRole('button', { name: new RegExp(DELEGATE) }).click();
+    await sheet.getByRole('button', { name: new RegExp(`${DELEGATE}[\\s\\S]*Posts`) }).click();
     await expect(sheet.getByRole('button', { name: 'Revoke' })).toBeVisible();
+    await expect(
+      sheet.getByText(`This removes Posts (post/) for ${DELEGATE}.`)
+    ).toBeVisible();
+    await expect(
+      sheet.getByText('Their other active grant(s) will remain active.')
+    ).toBeVisible();
     expect(await readE2eSignerCalls(page)).toHaveLength(0);
     revoked = true;
     await sheet.getByRole('button', { name: 'Revoke' }).click();
@@ -359,15 +423,19 @@ test.describe('account delegates sheet', () => {
         timeout: 15_000,
       })
       .toBeGreaterThan(0);
-    const action = extractPreparedAction((await readE2eSignerCalls(page))[0]!);
+    const call = (await readE2eSignerCalls(page))[0]!;
+    expect(call.methodName).toBe('execute_admin');
+    expect(call.deposit).toBe('1');
+    const action = extractPreparedAction(call);
     expect(action).toMatchObject({
       type: 'set_permission',
       grantee: DELEGATE,
       path: `${OWNER}/post/`,
       level: 0,
     });
-    await expect(sheet.getByText('No delegates yet.')).toBeVisible({
+    await expect(sheet.getByText('Whole account')).toBeVisible({
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
+    await expect(sheet.getByText('Can add, edit, and delete')).toBeVisible();
   });
 });
