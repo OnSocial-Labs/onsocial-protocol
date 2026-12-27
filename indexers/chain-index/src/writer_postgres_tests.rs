@@ -1194,6 +1194,39 @@ async fn writer_historical_same_block_revoke_wins_then_live_replay_supersedes() 
         .get(0);
     assert_eq!(ivy_active, 0, "historical revoke must win over higher grant log_index");
 
+    client
+        .batch_execute(
+            "INSERT INTO permission_updates (
+               id, block_height, block_timestamp, receipt_id, operation, author,
+               path, target_id, public_key, level, expires_at, deleted, permission_nonce,
+               log_index, data_index
+             ) VALUES
+               ('hist-same-grant-0-0-permission', 72, 1, 'hist-same-receipt', 'grant',
+                'wpchist.near', 'wpchist.near/level/', 'dave.near', '', 1, 0, false, 1, 0, 0),
+               ('hist-same-grant-1-0-permission', 72, 1, 'hist-same-receipt', 'grant',
+                'wpchist.near', 'wpchist.near/level/', 'dave.near', '', 4, 1700000000000000000, false, 1, 1, 0),
+               ('hist-same-revoke-0-0-permission', 73, 1, 'hist-regrant-receipt', 'revoke',
+                'wpchist.near', 'wpchist.near/regrant/', 'erin.near', '', 0, 0, true, 1, 0, 0),
+               ('hist-same-regrant-1-0-permission', 73, 1, 'hist-regrant-receipt', 'grant',
+                'wpchist.near', 'wpchist.near/regrant/', 'erin.near', '', 2, 0, false, 1, 1, 0);
+             SELECT backfill_permissions_current();",
+        )
+        .await
+        .expect("same-receipt historical backfill");
+
+    let narrowed = current_row(&client, "wpchist.near", "dave.near", "wpchist.near/level/")
+        .await
+        .expect("same-receipt grant update");
+    assert_eq!(narrowed.0, 4);
+    assert!(!narrowed.1);
+    assert_eq!(narrowed.2, "1700000000000000000");
+
+    let regranted = current_row(&client, "wpchist.near", "erin.near", "wpchist.near/regrant/")
+        .await
+        .expect("same-receipt regrant");
+    assert_eq!(regranted.0, 2);
+    assert!(!regranted.1, "same-receipt re-grant must stay active");
+
     apply_block(
         &mut client,
         &schema,
@@ -1254,7 +1287,8 @@ async fn writer_historical_same_block_revoke_wins_then_live_replay_supersedes() 
         .batch_execute(
             "DELETE FROM permissions_current WHERE owner = 'wpchist.near';
              DELETE FROM permission_updates WHERE author = 'wpchist.near'
-               OR id LIKE 'live-hist-%';",
+               OR id LIKE 'live-hist-%'
+               OR id LIKE 'hist-same-%';",
         )
         .await
         .ok();

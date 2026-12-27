@@ -238,6 +238,105 @@ BEGIN
     RETURN;
   END IF;
 
+  -- Historical rows keep intra-receipt (log_index, data_index) order after
+  -- expanding revoke twins. Fail-closed revoke > grant applies only across
+  -- distinct receipt_ids in the same block.
+  FOR rec IN
+    WITH personal AS (
+      SELECT
+        id,
+        block_height,
+        block_timestamp,
+        receipt_id,
+        COALESCE(NULLIF(receipt_id, ''), id) AS receipt_key,
+        operation,
+        path,
+        split_part(path, '/', 1) AS owner,
+        target_id AS grantee,
+        level,
+        expires_at,
+        deleted,
+        permission_nonce,
+        receipt_index,
+        COALESCE(log_index, permission_updates_parsed_log_index(id)) AS event_log_index,
+        COALESCE(data_index, permission_updates_parsed_data_index(id)) AS event_data_index,
+        (
+          operation = 'revoke'
+          OR COALESCE(deleted, false)
+          OR COALESCE(level, 0) = 0
+        ) AS event_is_revoke
+      FROM permission_updates
+      WHERE receipt_index IS NULL
+        AND permissions_is_personal_account_event(operation, target_id, public_key, path)
+        AND split_part(path, '/', 1) <> ''
+    ),
+    expanded AS (
+      SELECT
+        id, block_height, block_timestamp, receipt_id, receipt_key,
+        owner, grantee, path, level, expires_at, permission_nonce,
+        event_log_index, event_data_index, event_is_revoke
+      FROM personal
+      UNION ALL
+      SELECT
+        id, block_height, block_timestamp, receipt_id, receipt_key,
+        owner, grantee, permissions_path_twin(path) AS path,
+        level, expires_at, permission_nonce,
+        event_log_index, event_data_index, event_is_revoke
+      FROM personal
+      WHERE event_is_revoke
+        AND permissions_path_twin(path) IS DISTINCT FROM path
+    ),
+    historical_reduced AS (
+      SELECT DISTINCT ON (block_height, receipt_key, owner, grantee, path)
+        *
+      FROM expanded
+      ORDER BY
+        block_height,
+        receipt_key,
+        owner,
+        grantee,
+        path,
+        event_log_index DESC,
+        event_data_index DESC,
+        id DESC
+    ),
+    historical_winners AS (
+      SELECT DISTINCT ON (block_height, owner, grantee, path)
+        *
+      FROM historical_reduced
+      ORDER BY
+        block_height,
+        owner,
+        grantee,
+        path,
+        event_is_revoke DESC,
+        receipt_key DESC,
+        id DESC
+    )
+    SELECT *
+    FROM historical_winners
+    ORDER BY block_height, owner, grantee, path
+  LOOP
+    PERFORM permissions_current_upsert_row(
+      rec.owner,
+      rec.grantee,
+      rec.path,
+      CASE WHEN rec.event_is_revoke THEN 0 ELSE COALESCE(rec.level, 0) END,
+      CASE WHEN rec.event_is_revoke THEN 0 ELSE COALESCE(rec.expires_at, 0)::numeric END,
+      rec.event_is_revoke,
+      rec.block_height,
+      rec.block_timestamp,
+      rec.receipt_id,
+      NULL,
+      rec.event_log_index,
+      rec.event_data_index,
+      CASE WHEN rec.event_is_revoke THEN '-1' ELSE '-2' END,
+      rec.permission_nonce
+    );
+  END LOOP;
+
+  -- Live / replayed rows keep exact receipt order and still supersede
+  -- historical rows at the same block_height.
   FOR rec IN
     SELECT
       id,
@@ -256,15 +355,11 @@ BEGIN
       log_index,
       data_index
     FROM permission_updates
-    WHERE permissions_is_personal_account_event(operation, target_id, public_key, path)
+    WHERE receipt_index IS NOT NULL
+      AND permissions_is_personal_account_event(operation, target_id, public_key, path)
     ORDER BY
       block_height ASC,
-      (receipt_index IS NOT NULL) ASC,
-      CASE
-        WHEN receipt_index IS NULL THEN (CASE WHEN operation = 'grant' THEN 0 ELSE 1 END)
-        ELSE 0
-      END ASC,
-      receipt_index ASC NULLS FIRST,
+      receipt_index ASC,
       COALESCE(log_index, permission_updates_parsed_log_index(id)) ASC,
       COALESCE(data_index, permission_updates_parsed_data_index(id)) ASC,
       id ASC
@@ -276,9 +371,7 @@ BEGIN
 
     log_i := COALESCE(rec.log_index, permission_updates_parsed_log_index(rec.id));
     data_i := COALESCE(rec.data_index, permission_updates_parsed_data_index(rec.id));
-    ordinal := permissions_row_exec_ordinal(
-      rec.receipt_index, log_i, data_i, rec.operation
-    );
+    ordinal := permissions_exec_ordinal(rec.receipt_index, log_i, data_i);
     is_revoke := rec.operation = 'revoke'
       OR COALESCE(rec.deleted, false)
       OR COALESCE(rec.level, 0) = 0;

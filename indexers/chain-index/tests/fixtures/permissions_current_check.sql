@@ -124,6 +124,40 @@ INSERT INTO permission_updates (
     1, 0
   );
 
+-- Same-receipt historical grant update: later level/expiry must win.
+INSERT INTO permission_updates (
+  id, block_height, block_timestamp, receipt_id, operation, author,
+  path, target_id, public_key, level, expires_at, deleted, permission_nonce,
+  log_index, data_index
+) VALUES
+  (
+    'hist-d-grant-0-0-permission', 63, 1, 'hist-d-receipt', 'grant', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-d/', 'pcfix-kate.near', '', 1, 0, false, 1,
+    0, 0
+  ),
+  (
+    'hist-d-grant-1-0-permission', 63, 1, 'hist-d-receipt', 'grant', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-d/', 'pcfix-kate.near', '', 4, 1700000000000000000, false, 1,
+    1, 0
+  );
+
+-- Same-receipt historical revoke then re-grant must leave the re-grant active.
+INSERT INTO permission_updates (
+  id, block_height, block_timestamp, receipt_id, operation, author,
+  path, target_id, public_key, level, expires_at, deleted, permission_nonce,
+  log_index, data_index
+) VALUES
+  (
+    'hist-e-revoke-0-0-permission', 64, 1, 'hist-e-receipt', 'revoke', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-e/', 'pcfix-liam.near', '', 0, 0, true, 1,
+    0, 0
+  ),
+  (
+    'hist-e-grant-1-0-permission', 64, 1, 'hist-e-receipt', 'grant', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-e/', 'pcfix-liam.near', '', 2, 0, false, 1,
+    1, 0
+  );
+
 -- Historical grant that a later live replay will supersede in receipt order.
 INSERT INTO permission_updates (
   id, block_height, block_timestamp, receipt_id, operation, author,

@@ -118,13 +118,18 @@ pcfix-alice.near|pcfix-ivy.near|pcfix-alice.near/hist-b|0|true|0|-1
 pcfix-alice.near|pcfix-ivy.near|pcfix-alice.near/hist-b/|0|true|0|-1
 pcfix-alice.near|pcfix-jane.near|pcfix-alice.near/hist-c|0|true|0|0000000000-0000000000-0000000000
 pcfix-alice.near|pcfix-jane.near|pcfix-alice.near/hist-c/|3|false|0|0000000001-0000000000-0000000000
+pcfix-alice.near|pcfix-kate.near|pcfix-alice.near/hist-d/|4|false|1700000000000000000|-2
+pcfix-alice.near|pcfix-liam.near|pcfix-alice.near/hist-e|0|true|0|-1
+pcfix-alice.near|pcfix-liam.near|pcfix-alice.near/hist-e/|2|false|0|-2
 active-dave|1
 twin-carol-active|0
 excluded|0
 bigint-cast-u64-max|ok
 hist-a-active|0
 hist-b-active|0
-live-c|3|false|0000000001-0000000000-0000000000"
+live-c|3|false|0000000001-0000000000-0000000000
+hist-d|4|false|1700000000000000000
+hist-e|2|false"
 if [ "$hist_rows" != "$expected_hist_rows" ]; then
   echo "error: unexpected permissions_current historical fixture rows" >&2
   echo "  expected: $expected_hist_rows" >&2

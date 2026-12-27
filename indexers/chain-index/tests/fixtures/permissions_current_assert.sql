@@ -76,3 +76,22 @@ SELECT concat_ws(
 )
 FROM permissions_current
 WHERE grantee = 'pcfix-jane.near' AND path = 'pcfix-alice.near/hist-c/';
+
+SELECT concat_ws(
+  '|',
+  'hist-d',
+  level::text,
+  deleted::text,
+  expires_at::text
+)
+FROM permissions_current
+WHERE grantee = 'pcfix-kate.near' AND path = 'pcfix-alice.near/hist-d/';
+
+SELECT concat_ws(
+  '|',
+  'hist-e',
+  level::text,
+  deleted::text
+)
+FROM permissions_current
+WHERE grantee = 'pcfix-liam.near' AND path = 'pcfix-alice.near/hist-e/';
