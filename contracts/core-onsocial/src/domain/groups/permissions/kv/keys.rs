@@ -10,6 +10,11 @@ pub(crate) fn build_permission_key(owner_or_group_id: &str, grantee: &str, path:
     }
 }
 
+/// Separate KV key for per-grant byte quota. Never mixed into `{level}:{expires_at}`.
+pub(crate) fn build_permission_quota_key(grant_key: &str) -> String {
+    format!("{grant_key}#quota")
+}
+
 #[inline]
 pub(crate) fn build_group_permission_key(
     group_id: &str,

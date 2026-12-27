@@ -11,6 +11,7 @@ pub(crate) struct OperationContext<'a> {
     pub attached_balance: Option<&'a mut u128>,
     pub actor_id: AccountId,
     pub payer_id: AccountId,
+    pub app_grant_pk: Option<near_sdk::PublicKey>,
 }
 
 pub(crate) struct DataOperationContext<'a> {
@@ -26,10 +27,12 @@ pub(crate) struct ApiOperationContext<'a> {
     pub processed_accounts: &'a mut std::collections::HashSet<AccountId>,
     pub actor_id: AccountId,
     pub payer_id: AccountId,
+    pub app_grant_pk: Option<near_sdk::PublicKey>,
 }
 
 pub(crate) struct VerifiedContext {
     pub actor_id: AccountId,
     pub payer_id: AccountId,
     pub deposit_owner: AccountId,
+    pub app_grant_pk: Option<near_sdk::PublicKey>,
 }

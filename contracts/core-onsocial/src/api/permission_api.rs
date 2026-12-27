@@ -70,4 +70,18 @@ impl Contract {
             &user_id,
         )
     }
+
+    /// Live grants for `owner`. Expired entries are skipped. Reads `key_index`.
+    pub fn list_grants(
+        &self,
+        owner: AccountId,
+        from_key: Option<String>,
+        limit: Option<u32>,
+    ) -> Vec<crate::GrantView> {
+        self.platform.list_grants(
+            owner.as_str(),
+            from_key.as_deref(),
+            limit.unwrap_or(20).min(50),
+        )
+    }
 }

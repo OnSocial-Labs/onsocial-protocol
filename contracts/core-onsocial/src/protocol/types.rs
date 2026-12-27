@@ -93,12 +93,16 @@ pub enum Action {
         path: String,
         level: u8,
         expires_at: Option<U64>,
+        #[serde(default)]
+        byte_cap: Option<U64>,
     },
     SetKeyPermission {
         public_key: PublicKey,
         path: String,
         level: u8,
         expires_at: Option<U64>,
+        #[serde(default)]
+        byte_cap: Option<U64>,
     },
 }
 

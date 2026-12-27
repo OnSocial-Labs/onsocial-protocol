@@ -845,7 +845,8 @@ async fn test_session_key_first_write_uses_platform_sponsorship_no_deposit() -> 
 }
 
 #[tokio::test]
-async fn test_key_permission_grant_platform_sponsors_storage_user_keeps_one_yocto() -> anyhow::Result<()> {
+async fn test_key_permission_grant_platform_sponsors_storage_user_keeps_one_yocto(
+) -> anyhow::Result<()> {
     let worker = near_workspaces::sandbox().await?;
     let root = worker.root_account()?;
     let contract = deploy_and_init(&worker).await?;
@@ -912,7 +913,12 @@ async fn test_key_permission_grant_platform_sponsors_storage_user_keeps_one_yoct
         .get("balance")
         .and_then(|v| v.as_str())
         .and_then(|s| s.parse::<u128>().ok())
-        .or_else(|| storage_after.get("balance").and_then(|v| v.as_u64()).map(|n| n as u128))
+        .or_else(|| {
+            storage_after
+                .get("balance")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as u128)
+        })
         .unwrap_or(0);
     assert_eq!(
         balance, 1,
@@ -1089,9 +1095,8 @@ async fn test_key_permission_expired_blocks_access() -> anyhow::Result<()> {
         .await?;
     assert!(res.is_success());
 
-    // Grant permission with an already-expired timestamp (1 nanosecond in the past is fine,
-    // but we use 1 which is epoch + 1ns, definitely in the past)
-    let res = alice
+    // D6 rejects a grant whose expiry is already in the past.
+    let past = alice
         .call(contract.id(), "execute_admin")
         .args_json(json!({
             "request": {
@@ -1103,9 +1108,30 @@ async fn test_key_permission_expired_blocks_access() -> anyhow::Result<()> {
         .transact()
         .await?;
     assert!(
-        res.is_success(),
-        "Grant with past expiry should succeed (storage write)"
+        !past.is_success(),
+        "Grant with past expiry must be rejected: {:?}",
+        past.failures()
     );
+
+    // Grant a short live window, then advance sandbox time so the grant expires.
+    let expires_at = worker.view_block().await?.timestamp() + 2_000_000_000;
+    let res = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": expires_at.to_string() }
+            }
+        }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(
+        res.is_success(),
+        "short-lived key grant should succeed: {:?}",
+        res.failures()
+    );
+    worker.fast_forward(20).await?;
 
     // Relayer attempts to use expired permission - should fail
     let res = relayer
@@ -1837,6 +1863,106 @@ async fn test_revoke_nonexistent_key_permission_emits_deleted_false() -> anyhow:
     assert!(
         !has_perm,
         "Key permission should still not exist after revoking non-existent"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_phase2a_key_grant_direct_and_account_grant() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_and_init(&worker).await?;
+
+    let alice = create_user(&root, "p2a_key_alice", TEN_NEAR).await?;
+    let bob = create_user(&root, "p2a_key_bob", TEN_NEAR).await?;
+
+    let deposit = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/deposit": {"amount": "1000000000000000000000000"}
+                } }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(deposit.is_success(), "{:?}", deposit.failures());
+
+    let alice_pk = alice.secret_key().public_key();
+    let grant_key = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set_key_permission",
+                    "public_key": alice_pk,
+                    "path": "profile/",
+                    "level": 1,
+                    "expires_at": null
+                }
+            }
+        }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(grant_key.is_success(), "{:?}", grant_key.failures());
+
+    // Direct wallet call: predecessor == signer, so the key grant can authorize
+    // a write only when the caller is not already the owner. Alice writing her
+    // own path does not need the grant; Bob uses an account grant instead.
+    let grant_bob = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set_permission",
+                    "grantee": bob.id(),
+                    "path": "profile/",
+                    "level": 1,
+                    "expires_at": null
+                }
+            }
+        }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(grant_bob.is_success(), "{:?}", grant_bob.failures());
+
+    let account_write = bob
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "target_account": alice.id(),
+                "action": { "type": "set", "data": { "profile/bio": "account grant" } }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(
+        account_write.is_success(),
+        "account grant must still work for a direct caller: {:?}",
+        account_write.failures()
+    );
+
+    let listed: serde_json::Value = contract
+        .view("list_grants")
+        .args_json(json!({ "owner": alice.id(), "from_key": null, "limit": 50 }))
+        .await?
+        .json()?;
+    assert!(
+        listed.as_array().is_some_and(|rows| rows.iter().any(|row| {
+            row["public_key"].as_str() == Some(&alice_pk.to_string())
+                || row["grantee"].as_str() == Some(bob.id().as_str())
+        })),
+        "list_grants should include the new key or account grant: {listed}"
     );
 
     Ok(())

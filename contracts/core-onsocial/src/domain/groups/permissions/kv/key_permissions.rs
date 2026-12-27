@@ -68,9 +68,18 @@ pub fn grant_permissions_to_key(
     if !is_valid_permission_level(grant.level, false) {
         return Err(crate::invalid_input!("Invalid permission level"));
     }
+    if let Some(expires_at) = grant.expires_at
+        && expires_at != 0
+        && expires_at <= env::block_timestamp()
+    {
+        return Err(crate::invalid_input!(
+            "expires_at must be a future timestamp"
+        ));
+    }
     let key = build_key_permission_key(owner.as_str(), public_key, grant.path);
     let value = format!("{}:{}", grant.level, grant.expires_at.unwrap_or(0));
     platform.storage_write_string(&key, &value, attached_balance)?;
+    platform.key_index_insert(&key, env::block_height());
 
     let key_str = String::from(public_key);
     let expires_at_string = grant.expires_at.unwrap_or(0).to_string();
@@ -101,6 +110,24 @@ pub fn revoke_permissions_for_key(
 
     if let Some(entry) = platform.get_entry(&key) {
         deleted = crate::storage::soft_delete_entry(platform, &key, entry)?;
+        if deleted {
+            platform.key_index_remove(&key);
+            platform.clear_grant_quota(&key)?;
+        }
+    }
+
+    let slash_path = if path.ends_with('/') {
+        path.trim_end_matches('/').to_string()
+    } else {
+        format!("{path}/")
+    };
+    if !path.is_empty() && slash_path != path {
+        let slash_key = build_key_permission_key(owner.as_str(), public_key, &slash_path);
+        if let Some(entry) = platform.get_entry(&slash_key) {
+            deleted |= crate::storage::soft_delete_entry(platform, &slash_key, entry)?;
+            platform.key_index_remove(&slash_key);
+            platform.clear_grant_quota(&slash_key)?;
+        }
     }
 
     let key_str = String::from(public_key);
@@ -155,6 +182,11 @@ pub fn has_permissions_or_key_for_actor(
 ) -> bool {
     if super::eval::has_permissions(platform, owner, actor_id, path, required_level) {
         return true;
+    }
+    // Key grants bind to the transaction signer key. A foreign predecessor
+    // must not inherit that grant; account grants stay predecessor-trusted.
+    if env::predecessor_account_id() != env::signer_account_id() {
+        return false;
     }
     has_permissions_for_key(platform, owner, actor_pk, path, required_level)
 }

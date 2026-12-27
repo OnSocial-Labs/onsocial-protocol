@@ -66,6 +66,12 @@ impl SocialPlatform {
             block_height: near_sdk::env::block_height(),
         };
 
+        self.enforce_delegated_write_guards(data_ctx, ctx)?;
+
+        let storage_payer = self
+            .resolve_payer_account(data_ctx.full_path)
+            .unwrap_or_else(|_| ctx.payer_id.clone());
+
         if data_ctx.value.is_null() {
             let deleted = if let Some(entry) = self.get_entry(data_ctx.full_path) {
                 crate::storage::soft_delete_entry(self, data_ctx.full_path, entry)?
@@ -83,7 +89,7 @@ impl SocialPlatform {
                 .with_path(data_ctx.full_path)
                 .with_value(data_ctx.value.clone())
                 .with_field("actor_id", ctx.actor_id.to_string())
-                .with_field("payer_id", ctx.payer_id.to_string())
+                .with_field("payer_id", storage_payer.to_string())
                 .emit(ctx.event_batch);
             }
         } else {
@@ -96,7 +102,7 @@ impl SocialPlatform {
             .with_path(data_ctx.full_path)
             .with_value(data_ctx.value.clone())
             .with_field("actor_id", ctx.actor_id.to_string())
-            .with_field("payer_id", ctx.payer_id.to_string())
+            .with_field("payer_id", storage_payer.to_string())
             .emit(ctx.event_batch);
 
             let sponsor_outcome = self
@@ -136,6 +142,106 @@ impl SocialPlatform {
         Ok(())
     }
 
+    fn enforce_delegated_write_guards(
+        &mut self,
+        data_ctx: &DataOperationContext,
+        ctx: &mut OperationContext,
+    ) -> Result<(), SocialError> {
+        let path_owner =
+            crate::domain::groups::permissions::kv::extract_path_owner(self, data_ctx.full_path)
+                .unwrap_or_else(|| data_ctx.account_id.as_str().to_string());
+        if ctx.app_grant_pk.is_none() && ctx.actor_id.as_str() == path_owner.as_str() {
+            return Ok(());
+        }
+
+        let actor_pk = ctx
+            .app_grant_pk
+            .clone()
+            .unwrap_or_else(near_sdk::env::signer_account_pk);
+        let (has_write, has_create) = if ctx.app_grant_pk.is_some() {
+            (
+                crate::domain::groups::permissions::kv::has_permissions_for_key(
+                    self,
+                    &path_owner,
+                    &actor_pk,
+                    data_ctx.full_path,
+                    crate::domain::groups::permissions::kv::types::WRITE,
+                ),
+                crate::domain::groups::permissions::kv::has_permissions_for_key(
+                    self,
+                    &path_owner,
+                    &actor_pk,
+                    data_ctx.full_path,
+                    crate::domain::groups::permissions::kv::types::CREATE,
+                ),
+            )
+        } else {
+            (
+                crate::domain::groups::permissions::kv::has_permissions_or_key_for_actor(
+                    self,
+                    &path_owner,
+                    data_ctx.full_path,
+                    crate::domain::groups::permissions::kv::types::WRITE,
+                    ctx.actor_id.as_str(),
+                    &actor_pk,
+                ),
+                crate::domain::groups::permissions::kv::has_permissions_or_key_for_actor(
+                    self,
+                    &path_owner,
+                    data_ctx.full_path,
+                    crate::domain::groups::permissions::kv::types::CREATE,
+                    ctx.actor_id.as_str(),
+                    &actor_pk,
+                ),
+            )
+        };
+
+        if !has_write && has_create {
+            if data_ctx.value.is_null() {
+                return Err(crate::permission_denied!("delete", data_ctx.full_path));
+            }
+            if let Some(entry) = self.get_entry(data_ctx.full_path)
+                && matches!(entry.value, crate::state::models::DataValue::Value(_))
+            {
+                return Err(crate::permission_denied!("overwrite", data_ctx.full_path));
+            }
+        }
+
+        if has_write || has_create {
+            let debit = if data_ctx.value.is_null() {
+                0
+            } else {
+                crate::validation::serialize_json_with_max_len(
+                    data_ctx.value,
+                    self.config.max_value_bytes as usize,
+                    "Serialization failed",
+                    "Value payload too large",
+                )?
+                .len() as u64
+            };
+            if ctx.app_grant_pk.is_some() {
+                self.debit_app_grant_byte_allowance(
+                    &path_owner,
+                    &actor_pk,
+                    data_ctx.full_path,
+                    debit,
+                    ctx.attached_balance.as_deref_mut(),
+                )?;
+            } else {
+                self.debit_grant_byte_allowance(
+                    &path_owner,
+                    ctx.actor_id.as_str(),
+                    &actor_pk,
+                    data_ctx.full_path,
+                    debit,
+                    ctx.attached_balance.as_deref_mut(),
+                )?;
+            }
+        }
+
+        Ok(())
+    }
+
     pub(crate) fn handle_api_data_operation(
         &mut self,
         path: &str,
@@ -145,41 +251,18 @@ impl SocialPlatform {
         ctx: &mut ApiOperationContext,
     ) -> Result<(), SocialError> {
         // Ensure storage coverage is initialized once per account.
+        // Do not credit the whole attached deposit onto an empty target:
+        // `ensure_storage_covered` takes only the shortfall, and unused
+        // remainder is refunded or credited to `deposit_owner`.
         if !ctx.processed_accounts.contains(account_id) {
-            let mut storage = self
+            let storage = self
                 .user_storage
                 .get(account_id)
                 .cloned()
                 .unwrap_or_default();
 
-            let already_sponsored = storage.platform_sponsored;
-            let has_shared = storage.shared_storage.is_some();
-            let has_personal_balance = storage.balance.0 > 0;
-
-            if !already_sponsored
-                && self.activate_platform_sponsorship_if_available(account_id, ctx.event_batch)
-            {
-                // Sponsorship is now initialized; allocation happens during the write.
-            } else if !(already_sponsored || has_shared || has_personal_balance)
-                && *ctx.attached_balance > 0
-            {
-                let deposit_amount = *ctx.attached_balance;
-                let previous_balance = storage.balance.0;
-                storage.balance.0 = storage.balance.0.saturating_add(deposit_amount);
-                let new_balance = storage.balance.0;
-                storage.storage_tracker.reset();
-                self.user_storage.insert(account_id.clone(), storage);
-                *ctx.attached_balance = 0;
-
-                crate::events::EventBuilder::new(
-                    crate::constants::EVENT_TYPE_STORAGE_UPDATE,
-                    "attached_deposit",
-                    account_id.clone(),
-                )
-                .with_field("amount", deposit_amount.to_string())
-                .with_field("previous_balance", previous_balance.to_string())
-                .with_field("new_balance", new_balance.to_string())
-                .emit(ctx.event_batch);
+            if !storage.platform_sponsored {
+                self.activate_platform_sponsorship_if_available(account_id, ctx.event_batch);
             }
 
             ctx.processed_accounts.insert(account_id.clone());
@@ -194,6 +277,7 @@ impl SocialPlatform {
             attached_balance: Some(ctx.attached_balance),
             actor_id: ctx.actor_id.clone(),
             payer_id: ctx.payer_id.clone(),
+            app_grant_pk: ctx.app_grant_pk.clone(),
         };
         self.process_operation(path, value, account_id, predecessor, &mut op_ctx)?;
 

@@ -30,9 +30,19 @@ impl SocialPlatform {
             Some(crate::storage::partitioning::make_key(
                 "accounts", account_id, rel_path,
             ))
+        } else if crate::validation::parse_account_id_str_opt(full_path).is_some() {
+            Some(crate::storage::partitioning::make_key(
+                "accounts", full_path, "",
+            ))
         } else {
             None
         }
+    }
+
+    /// Quota key for a permission grant. Stored beside the grant, not inside it.
+    #[inline(always)]
+    pub(crate) fn grant_quota_key(grant_key: &str) -> String {
+        crate::domain::groups::permissions::kv::keys::build_permission_quota_key(grant_key)
     }
 
     /// Resolve which account pays for storage at the given path.
@@ -59,6 +69,13 @@ impl SocialPlatform {
         if let Some((account_id, _)) = crate::storage::utils::parse_path(full_path) {
             return crate::validation::parse_account_id_str(
                 account_id,
+                SocialError::InvalidInput("Invalid account ID".to_string()),
+            );
+        }
+
+        if crate::validation::parse_account_id_str_opt(full_path).is_some() {
+            return crate::validation::parse_account_id_str(
+                full_path,
                 SocialError::InvalidInput("Invalid account ID".to_string()),
             );
         }

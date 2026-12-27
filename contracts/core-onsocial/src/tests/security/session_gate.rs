@@ -77,6 +77,7 @@ mod session_gate_tests {
                     path: path.to_string(),
                     level: WRITE,
                     expires_at,
+                    byte_cap: None,
                 },
                 options: Some(Options::default()),
             })
@@ -384,6 +385,7 @@ mod session_gate_tests {
                         path: "profile/".into(),
                         level: WRITE,
                         expires_at: None,
+                        byte_cap: None,
                     },
                     options: None,
                 })
@@ -487,13 +489,16 @@ mod session_gate_tests {
         assert!(join.unwrap_err().to_string().contains("app_action"));
 
         let expired = key_from_seed(5);
-        grant_key(
-            &mut contract,
-            &alice,
-            expired.clone(),
-            "apps/widget/",
-            Some(U64(1)),
-        );
+        let expired_key =
+            crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                alice.as_str(),
+                &expired,
+                "apps/widget/",
+            );
+        contract
+            .platform
+            .storage_write_string(&expired_key, "1:1", None)
+            .expect("store already-expired app grant");
         as_key(&alice, &expired, 0);
         assert_denied(
             exec_app(
@@ -592,13 +597,16 @@ mod session_gate_tests {
             .unwrap_err(),
         );
 
-        grant_key(
-            &mut contract,
-            &alice,
-            app_key.clone(),
-            "apps/widget/",
-            Some(U64(1)),
-        );
+        let expired_key =
+            crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                alice.as_str(),
+                &app_key,
+                "apps/widget/",
+            );
+        contract
+            .platform
+            .storage_write_string(&expired_key, "1:1", None)
+            .expect("store already-expired app grant");
         as_key(&alice, &app_key, 0);
         assert_denied(
             exec_app(
@@ -792,6 +800,7 @@ mod session_gate_tests {
                     path: "apps/widget/".into(),
                     level: WRITE,
                     expires_at: Some(live_app_expiry()),
+                    byte_cap: None,
                 },
                 options: None,
             })

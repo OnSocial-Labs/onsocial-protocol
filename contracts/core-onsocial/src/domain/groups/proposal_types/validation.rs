@@ -115,7 +115,9 @@ impl ProposalType {
                 if !GroupStorage::is_member(platform, group_id, target_user) {
                     return Err(invalid_input!("Target user must be a member"));
                 }
-                if !kv_permissions::types::is_valid_permission_level(*level, true) {
+                if !kv_permissions::types::is_valid_permission_level(*level, true)
+                    || *level == kv_permissions::types::CREATE
+                {
                     return Err(invalid_input!("Invalid permission level"));
                 }
                 if let Some(member_data) =
@@ -146,7 +148,9 @@ impl ProposalType {
                 if parsed.group_id != group_id {
                     return Err(invalid_input!("Path must be within this group"));
                 }
-                if !kv_permissions::types::is_valid_permission_level(*level, false) {
+                if !kv_permissions::types::is_valid_permission_level(*level, false)
+                    || *level == kv_permissions::types::CREATE
+                {
                     return Err(invalid_input!("Invalid permission level"));
                 }
                 if let Some(exp) = expires_at {

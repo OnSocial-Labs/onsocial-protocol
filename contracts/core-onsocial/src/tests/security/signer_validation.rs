@@ -1109,4 +1109,94 @@ mod signer_validation_core_tests {
             "✅ Both set() and set_for() handle storage consistently"
         );
     }
+
+    fn ed25519_pk(seed: u8) -> near_sdk::PublicKey {
+        let mut bytes = [0u8; 32];
+        bytes[0] = seed;
+        bytes[31] = seed.wrapping_add(1);
+        format!("ed25519:{}", bs58::encode(bytes).into_string())
+            .parse()
+            .expect("ed25519 public key")
+    }
+
+    #[test]
+    fn test_cross_contract_key_grant_fallback_requires_predecessor_eq_signer() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let app = test_account(5);
+        let pk = ed25519_pk(9);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetKeyPermission {
+                    public_key: pk.clone(),
+                    path: format!("{}/profile/", alice),
+                    level: WRITE,
+                    expires_at: None,
+                    byte_cap: None,
+                },
+                options: None,
+            })
+            .unwrap();
+
+        let mut cross = VMContextBuilder::new();
+        cross
+            .current_account_id(accounts(0))
+            .signer_account_id(alice.clone())
+            .signer_account_pk(pk)
+            .predecessor_account_id(app)
+            .attached_deposit(NearToken::from_near(1))
+            .block_timestamp(TEST_BASE_TIMESTAMP)
+            .is_view(false);
+        testing_env!(cross.build());
+        let result = contract.execute(set_request_for(
+            alice.clone(),
+            json!({ "profile/bio": "cross-contract key grant" }),
+        ));
+        assert!(
+            result.is_err(),
+            "key-grant fallback must reject predecessor != signer"
+        );
+    }
+
+    #[test]
+    fn test_cross_contract_account_grant_still_works() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let app = test_account(5);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+        contract
+            .execute_admin(set_permission_request(
+                app.clone(),
+                format!("{}/profile/", alice),
+                WRITE,
+                None,
+            ))
+            .unwrap();
+
+        let mut cross = VMContextBuilder::new();
+        cross
+            .current_account_id(accounts(0))
+            .signer_account_id(alice.clone())
+            .predecessor_account_id(app)
+            .attached_deposit(NearToken::from_near(1))
+            .block_timestamp(TEST_BASE_TIMESTAMP)
+            .is_view(false);
+        testing_env!(cross.build());
+        contract
+            .execute(set_request_for(
+                alice.clone(),
+                json!({ "profile/bio": "cross-contract account grant" }),
+            ))
+            .expect("account grants must still work when predecessor != signer");
+    }
 }

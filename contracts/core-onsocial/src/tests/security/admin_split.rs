@@ -46,6 +46,7 @@ mod admin_split_tests {
                 path: "alice/posts".into(),
                 level: 1,
                 expires_at: None,
+                byte_cap: None,
             },
             options: Some(Options::default()),
         };
@@ -68,6 +69,7 @@ mod admin_split_tests {
                 path: "alice/posts".into(),
                 level: 1,
                 expires_at: Some(U64(0)),
+                byte_cap: None,
             },
             options: Some(Options::default()),
         };
@@ -139,6 +141,7 @@ mod admin_split_tests {
                 path: "alice/posts".into(),
                 level: 1,
                 expires_at: None,
+                byte_cap: None,
             },
             options: Some(Options::default()),
         };

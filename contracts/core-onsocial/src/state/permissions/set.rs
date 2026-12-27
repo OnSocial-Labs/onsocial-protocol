@@ -12,6 +12,7 @@ pub struct SetPermission<'a> {
     pub path: String,
     pub level: u8,
     pub expires_at: Option<u64>,
+    pub byte_cap: Option<u64>,
     pub caller: &'a AccountId,
 }
 
@@ -21,6 +22,7 @@ pub struct SetKeyPermission<'a> {
     pub path: String,
     pub level: u8,
     pub expires_at: Option<u64>,
+    pub byte_cap: Option<u64>,
     pub caller: &'a AccountId,
 }
 
@@ -29,7 +31,7 @@ impl SocialPlatform {
         &mut self,
         perm: SetPermission,
         external_batch: Option<&mut EventBatch>,
-        attached_balance: Option<&mut u128>,
+        mut attached_balance: Option<&mut u128>,
     ) -> Result<(), SocialError> {
         let should_emit = external_batch.is_none();
         let mut local_batch = EventBatch::new();
@@ -49,6 +51,7 @@ impl SocialPlatform {
         let group_path_info =
             crate::domain::groups::permissions::kv::classify_group_path(&full_path);
         let group_id_from_path = group_path_info.as_ref().map(|info| info.group_id.as_str());
+        reject_unsupported_group_grant(&full_path, perm.level, perm.byte_cap)?;
 
         let (path_identifier, group_owner, is_member_driven_group): (String, Option<String>, bool) =
             if let Some(group_id) = group_id_from_path {
@@ -215,9 +218,21 @@ impl SocialPlatform {
                 &perm.grantee,
                 &grant,
                 event_batch,
-                attached_balance,
+                attached_balance.as_deref_mut(),
                 group_id_from_path,
             )?;
+            let grant_key = permission_grant_storage_key(
+                self,
+                perm.caller,
+                &perm.grantee,
+                &full_path,
+                group_id_from_path,
+            )?;
+            if let Some(cap) = perm.byte_cap {
+                self.write_grant_quota(&grant_key, cap, 0, attached_balance)?;
+            } else {
+                self.clear_grant_quota(&grant_key)?;
+            }
         }
 
         // Sync member record when group-root permission changes.
@@ -275,7 +290,7 @@ impl SocialPlatform {
         &mut self,
         perm: SetKeyPermission,
         external_batch: Option<&mut EventBatch>,
-        attached_balance: Option<&mut u128>,
+        mut attached_balance: Option<&mut u128>,
     ) -> Result<(), SocialError> {
         let should_emit = external_batch.is_none();
         let mut local_batch = EventBatch::new();
@@ -296,6 +311,7 @@ impl SocialPlatform {
                 .full_path()
                 .to_string()
         };
+        reject_unsupported_group_grant(&full_path, perm.level, perm.byte_cap)?;
 
         if perm.level == 0 {
             crate::domain::groups::permissions::kv::revoke_permissions_for_key(
@@ -319,8 +335,19 @@ impl SocialPlatform {
                 &perm.public_key,
                 &grant,
                 event_batch,
-                attached_balance,
+                attached_balance.as_deref_mut(),
             )?;
+            let grant_key =
+                crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                    perm.caller.as_str(),
+                    &perm.public_key,
+                    &full_path,
+                );
+            if let Some(cap) = perm.byte_cap {
+                self.write_grant_quota(&grant_key, cap, 0, attached_balance)?;
+            } else {
+                self.clear_grant_quota(&grant_key)?;
+            }
         }
 
         if should_emit {
@@ -328,5 +355,65 @@ impl SocialPlatform {
         }
 
         Ok(())
+    }
+}
+
+fn reject_unsupported_group_grant(
+    full_path: &str,
+    level: u8,
+    byte_cap: Option<u64>,
+) -> Result<(), SocialError> {
+    let is_group = crate::domain::groups::permissions::kv::classify_group_path(full_path).is_some()
+        || full_path.starts_with("groups/");
+    if !is_group {
+        return Ok(());
+    }
+    if byte_cap.is_some() {
+        return Err(crate::invalid_input!(
+            "byte_cap is not supported on groups/ paths"
+        ));
+    }
+    if level == crate::domain::groups::permissions::kv::types::CREATE {
+        return Err(crate::invalid_input!(
+            "CREATE_ONLY is not supported on groups/ paths"
+        ));
+    }
+    Ok(())
+}
+
+fn permission_grant_storage_key(
+    platform: &SocialPlatform,
+    granter: &AccountId,
+    grantee: &AccountId,
+    path: &str,
+    expected_group_id: Option<&str>,
+) -> Result<String, SocialError> {
+    if let Some(group_id) = expected_group_id {
+        let info = crate::domain::groups::permissions::kv::types::parse_group_path(path)
+            .ok_or_else(|| crate::invalid_input!("Path must be within this group"))?;
+        let nonce_path = format!("groups/{group_id}/member_nonces/{grantee}");
+        let nonce = platform
+            .storage_get(&nonce_path)
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| crate::invalid_input!("Member nonce missing"))?;
+        Ok(
+            crate::domain::groups::permissions::kv::keys::build_group_permission_key(
+                group_id,
+                grantee.as_str(),
+                &info.normalized,
+                nonce,
+            ),
+        )
+    } else {
+        let path_identifier =
+            crate::domain::groups::permissions::kv::extract_path_owner(platform, path)
+                .unwrap_or_else(|| granter.as_str().to_string());
+        Ok(
+            crate::domain::groups::permissions::kv::keys::build_permission_key(
+                &path_identifier,
+                grantee.as_str(),
+                path,
+            ),
+        )
     }
 }

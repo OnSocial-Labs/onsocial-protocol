@@ -36,12 +36,14 @@ impl SocialPlatform {
             .unwrap_or(1); // WRITE
 
         let expires_at = crate::validation::parse_optional_u64_field(value, "expires_at")?;
+        let byte_cap = crate::validation::parse_optional_u64_field(value, "byte_cap")?;
 
         let perm = SetPermission {
             grantee,
             path: path.to_string(),
             level,
             expires_at,
+            byte_cap,
             caller: actor_id,
         };
         self.set_permission(perm, Some(event_batch), Some(attached_balance))
@@ -73,6 +75,7 @@ impl SocialPlatform {
             path: path.to_string(),
             level: 0,
             expires_at: None,
+            byte_cap: None,
             caller: actor_id,
         };
         self.set_permission(perm, Some(event_batch), None)
