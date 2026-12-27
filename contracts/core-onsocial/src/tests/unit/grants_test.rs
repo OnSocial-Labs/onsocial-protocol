@@ -383,7 +383,9 @@ mod grants_tests {
 
         // Deposit storage for alice
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let mut event_batch = EventBatch::new();

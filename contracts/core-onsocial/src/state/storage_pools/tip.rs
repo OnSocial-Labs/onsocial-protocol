@@ -70,6 +70,7 @@ impl SocialPlatform {
         sender_storage.balance.0 = sender_storage.balance.0.saturating_sub(amount);
 
         // Track recipient insert overhead — sender pays for new map entry if recipient is unregistered
+        self.flush_accounting_maps();
         sender_storage.storage_tracker.start_tracking();
 
         let mut recipient_storage = self
@@ -81,8 +82,7 @@ impl SocialPlatform {
         let recipient_previous_balance = recipient_storage.balance.0;
 
         recipient_storage.balance.0 = recipient_storage.balance.0.saturating_add(amount);
-        self.user_storage
-            .insert(target_id.clone(), recipient_storage);
+        self.persist_user_storage(target_id.clone(), &recipient_storage);
 
         sender_storage.storage_tracker.stop_tracking();
         let delta = sender_storage.storage_tracker.delta();
@@ -101,7 +101,7 @@ impl SocialPlatform {
             std::cmp::Ordering::Equal => {}
         }
 
-        self.user_storage.insert(account_id.clone(), sender_storage);
+        self.persist_user_storage(account_id.clone(), &sender_storage);
 
         EventBuilder::new(
             crate::constants::EVENT_TYPE_STORAGE_UPDATE,

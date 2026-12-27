@@ -17,11 +17,45 @@ impl SocialPlatform {
     #[inline(always)]
     pub fn key_index_insert(&mut self, full_path: &str, block_height: u64) {
         self.key_index.insert(full_path.to_string(), block_height);
+        self.key_index.flush();
     }
 
     #[inline(always)]
     pub fn key_index_remove(&mut self, full_path: &str) {
         self.key_index.remove(&full_path.to_string());
+        self.key_index.flush();
+    }
+
+    /// Persist buffered `key_index` / `user_storage` writes so `StorageTracker`
+    /// can observe them through `env::storage_usage()`.
+    #[inline(always)]
+    pub(crate) fn flush_accounting_maps(&mut self) {
+        self.key_index.flush();
+        self.user_storage.flush();
+    }
+
+    #[inline(always)]
+    pub(crate) fn persist_user_storage(
+        &mut self,
+        account_id: near_sdk::AccountId,
+        storage: &crate::storage::Storage,
+    ) {
+        // Rebuild the record so an in-flight tracker is not cloned into the map.
+        let record = crate::storage::Storage {
+            balance: storage.balance,
+            used_bytes: storage.used_bytes,
+            shared_storage: storage.shared_storage.clone(),
+            group_pool_used_bytes: storage.group_pool_used_bytes,
+            platform_pool_used_bytes: storage.platform_pool_used_bytes,
+            platform_sponsored: storage.platform_sponsored,
+            platform_first_write_ns: storage.platform_first_write_ns,
+            platform_allowance: storage.platform_allowance,
+            platform_last_refill_ns: storage.platform_last_refill_ns,
+            locked_balance: storage.locked_balance,
+            storage_tracker: Default::default(),
+        };
+        self.user_storage.insert(account_id, record);
+        self.user_storage.flush();
     }
 
     /// Prefix scan with cursor-based pagination. Returns keys in lexicographic order.

@@ -294,7 +294,9 @@ mod permission_tests {
 
         // Ensure manager has storage balance for permission writes.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         // Test 1: Manager with MANAGE on events path grants WRITE permission to member1
@@ -506,7 +508,9 @@ mod permission_tests {
 
         // Ensure manager has storage balance for permission writes.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let grant_write_result = contract.execute_admin(set_permission_request(
@@ -926,7 +930,9 @@ mod permission_tests {
 
         // Ensure admin has storage balance for permission writes.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let admin_promote_result = contract.execute_admin(set_permission_request(

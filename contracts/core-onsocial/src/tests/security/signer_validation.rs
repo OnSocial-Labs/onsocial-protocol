@@ -377,7 +377,7 @@ mod signer_validation_core_tests {
         let alice = test_account(0);
         let bob = test_account(1);
         // Step 1: Alice grants permission to Bob for her profile
-        let deposit = calculate_test_deposit_for_operations(2, 200);
+        let deposit = calculate_test_deposit_for_operations(2, 500);
         let context = get_context_with_deposit(alice.clone(), deposit);
         testing_env!(context.build());
 
@@ -398,7 +398,7 @@ mod signer_validation_core_tests {
         // Step 2: Bob tries to "fake" an alice write by prefixing the key.
         // This must not modify alice's state.
         let context =
-            get_context_with_deposit(bob.clone(), calculate_test_deposit_for_operations(1, 200));
+            get_context_with_deposit(bob.clone(), calculate_test_deposit_for_operations(1, 500));
         testing_env!(context.build());
         let result = contract.execute(set_request(json!({
             "alice.near/profile/bio": "This should stay under bob's namespace"
@@ -810,7 +810,7 @@ mod signer_validation_core_tests {
         let alice = test_account(0);
         let service = test_account(1);
         // Grant permission to service
-        let deposit = calculate_test_deposit_for_operations(1, 200);
+        let deposit = calculate_test_deposit_for_operations(1, 500);
         let context = get_context_with_deposit(alice.clone(), deposit);
         testing_env!(context.build());
 
@@ -830,7 +830,7 @@ mod signer_validation_core_tests {
             .unwrap();
         let context = get_context_with_deposit(
             service.clone(),
-            calculate_test_deposit_for_operations(1, 200),
+            calculate_test_deposit_for_operations(1, 500),
         );
         testing_env!(context.build());
         let result = contract.execute(set_request(json!({
@@ -1128,7 +1128,9 @@ mod signer_validation_core_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(crate::protocol::Request {
@@ -1172,7 +1174,9 @@ mod signer_validation_core_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(

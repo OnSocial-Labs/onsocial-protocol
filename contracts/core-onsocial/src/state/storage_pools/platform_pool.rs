@@ -40,6 +40,7 @@ impl SocialPlatform {
     ) -> Result<(), SocialError> {
         let platform_account = Self::platform_pool_account();
 
+        self.flush_accounting_maps();
         let mut storage = self
             .user_storage
             .get(&platform_account)
@@ -74,7 +75,7 @@ impl SocialPlatform {
             }
             std::cmp::Ordering::Equal => {}
         }
-        self.user_storage.insert(platform_account.clone(), storage);
+        self.persist_user_storage(platform_account.clone(), &storage);
 
         EventBuilder::new(
             crate::constants::EVENT_TYPE_STORAGE_UPDATE,

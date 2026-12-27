@@ -28,6 +28,7 @@ impl SocialPlatform {
 
         *ctx.attached_balance = ctx.attached_balance.saturating_sub(amount);
 
+        self.flush_accounting_maps();
         let mut storage = self
             .user_storage
             .get(account_id)
@@ -40,6 +41,7 @@ impl SocialPlatform {
 
         storage.balance.0 = storage.balance.0.saturating_add(amount);
         let new_balance = storage.balance.0;
+        self.persist_user_storage(account_id.clone(), &storage);
 
         storage.storage_tracker.stop_tracking();
         let delta = storage.storage_tracker.delta();
@@ -58,7 +60,7 @@ impl SocialPlatform {
             std::cmp::Ordering::Equal => {}
         }
 
-        self.user_storage.insert(account_id.clone(), storage);
+        self.persist_user_storage(account_id.clone(), &storage);
 
         EventBuilder::new(
             crate::constants::EVENT_TYPE_STORAGE_UPDATE,

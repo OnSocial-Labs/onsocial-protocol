@@ -364,7 +364,9 @@ mod path_permission_grant_expiry_tests {
         testing_env!(get_context_with_deposit(owner.clone(), test_deposits::ten_near()).build());
         let mut contract = init_live_contract();
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let expires = TEST_BASE_TIMESTAMP + 3_600_000_000_000;

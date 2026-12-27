@@ -37,6 +37,7 @@ impl SocialPlatform {
 
         let pool_key = crate::state::models::SharedStoragePool::group_pool_key(&group_id)?;
 
+        self.flush_accounting_maps();
         let mut storage = self
             .user_storage
             .get(&pool_key)
@@ -70,7 +71,7 @@ impl SocialPlatform {
             }
             std::cmp::Ordering::Equal => {}
         }
-        self.user_storage.insert(pool_key.clone(), storage);
+        self.persist_user_storage(pool_key.clone(), &storage);
 
         if is_new_pool {
             EventBuilder::new(
