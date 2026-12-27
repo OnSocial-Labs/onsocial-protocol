@@ -10,6 +10,7 @@ import { ThreadRail } from '@/features/home/thread-rail';
 import { ThreadFoldLink } from '@/features/home/thread-fold-button';
 import type { PostAuthorProfile } from '@/hooks/use-post-author-profiles';
 import type { PostEngagement } from '@/hooks/use-post-engagement';
+import { resolveFeedRepostCard } from '@/lib/feed-repost-card';
 import type { PollTally } from '@/lib/poll-votes';
 import { resolveThreadFoldLabel } from '@/lib/thread-fold-label';
 import type { ThreadSheetContext } from '@/lib/guild-thread-card-context';
@@ -281,7 +282,7 @@ function samePoll(
   );
 }
 
-function sameBlockPaint(
+function samePaintedCard(
   prev: FeedThreadBlockProps,
   next: FeedThreadBlockProps,
   post: PostRow
@@ -294,10 +295,46 @@ function sameBlockPaint(
     Boolean(prev.quoteSettled?.(post)) === Boolean(next.quoteSettled?.(post)) &&
     Boolean(prev.isReactionPending(post)) ===
       Boolean(next.isReactionPending(post)) &&
-    Boolean(prev.isSavePending?.(post)) === Boolean(next.isSavePending?.(post)) &&
+    Boolean(prev.isSavePending?.(post)) ===
+      Boolean(next.isSavePending?.(post)) &&
     Boolean(prev.isSharePending?.(post)) ===
       Boolean(next.isSharePending?.(post)) &&
     samePoll(prev, next, post)
+  );
+}
+
+function paintedCardsForBlock(
+  post: PostRow,
+  quotedPosts: Record<string, PostRow>
+): PostRow[] {
+  const resolved = resolveFeedRepostCard(post, quotedPosts);
+  if (resolved.pending || resolved.card === post) return [post];
+  const cards = [post, resolved.card];
+  if (resolved.quoted) cards.push(resolved.quoted);
+  return cards;
+}
+
+function sameQuotedPaint(
+  prev: FeedThreadBlockProps,
+  next: FeedThreadBlockProps,
+  post: PostRow
+): boolean {
+  for (const card of paintedCardsForBlock(post, next.quotedPosts)) {
+    const path = card.refPath?.trim();
+    if (path && prev.quotedPosts[path] !== next.quotedPosts[path]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameBlockPaint(
+  prev: FeedThreadBlockProps,
+  next: FeedThreadBlockProps,
+  post: PostRow
+): boolean {
+  return paintedCardsForBlock(post, next.quotedPosts).every((card) =>
+    samePaintedCard(prev, next, card)
   );
 }
 
@@ -339,12 +376,7 @@ export function feedThreadBlockPropsEqual(
     ...next.block,
     ...(next.standingPeek ? [next.standingPeek] : []),
   ];
-  if (
-    posts.some((post) => {
-      const path = post.refPath?.trim();
-      return Boolean(path) && prev.quotedPosts[path!] !== next.quotedPosts[path!];
-    })
-  ) {
+  if (posts.some((post) => !sameQuotedPaint(prev, next, post))) {
     return false;
   }
   return posts.every((post) => sameBlockPaint(prev, next, post));

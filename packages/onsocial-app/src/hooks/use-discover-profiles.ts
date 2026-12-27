@@ -138,6 +138,19 @@ function mergeDiscoverProfiles(
   return merged;
 }
 
+/** Fold a refreshed page-0 into a restored multi-page Discover list. */
+function mergeDiscoverRestoredHead(
+  current: DiscoverProfileSummary[],
+  incoming: DiscoverProfileSummary[]
+): DiscoverProfileSummary[] {
+  if (current.length === 0) return incoming;
+  if (incoming.length === 0) return current;
+
+  const incomingIds = new Set(incoming.map((profile) => profile.accountId));
+  const tail = current.filter((profile) => !incomingIds.has(profile.accountId));
+  return [...incoming, ...tail];
+}
+
 function isAbortError(cause: unknown): boolean {
   return cause instanceof DOMException && cause.name === 'AbortError';
 }
@@ -705,6 +718,22 @@ export function useDiscoverProfiles(
       )
         .then((response) => {
           if (loadIdRef.current !== loadId) return;
+          if (canUseRestoredSession) {
+            setProfiles((current) => {
+              const merged = mergeDiscoverRestoredHead(
+                current,
+                response.profiles
+              );
+              writeDiscoverListCache(cacheKey, {
+                viewerAccountId: viewerKey,
+                profiles: merged,
+                hasMore: hasMoreRef.current,
+              });
+              return merged;
+            });
+            setProfilesLensKey(nextLens);
+            return;
+          }
           setProfiles(response.profiles);
           setProfilesLensKey(nextLens);
           setHasMore(response.hasMore);

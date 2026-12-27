@@ -17,14 +17,18 @@ function row(postId: string): PostRow {
   } as PostRow;
 }
 
-function node(postId: string, replies: ThreadNode[] = []): ThreadNode {
+function node(
+  postId: string,
+  replies: ThreadNode[] = [],
+  quotes: ThreadNode[] = []
+): ThreadNode {
   return {
     post: row(postId),
     path: `alice.near/post/${postId}`,
     edge: 'reply',
     depth: 1,
     replies,
-    quotes: [],
+    quotes,
   };
 }
 
@@ -90,6 +94,35 @@ describe('threadReplyTreeAfterMemoryTrim', () => {
     expect(kept.map((entry) => entry.post.postId)).toEqual(['r0']);
     expect(kept[0]?.replies.map((entry) => entry.post.postId)).toEqual([
       'r0-child',
+    ]);
+  });
+
+  it('keeps nested replies and quotes of direct replies that survived the trim', () => {
+    const tree = [
+      node(
+        'r0',
+        [node('r0-child', [node('r0-grandchild')])],
+        [node('r0-quote')]
+      ),
+      node('r1', [node('r1-child')], [node('r1-quote')]),
+      node('r2'),
+    ];
+    const kept = threadReplyTreeAfterMemoryTrim(tree, [row('r0'), row('r1')]);
+    expect(kept.map((entry) => entry.post.postId)).toEqual(['r0', 'r1']);
+    expect(kept[0]?.replies.map((entry) => entry.post.postId)).toEqual([
+      'r0-child',
+    ]);
+    expect(
+      kept[0]?.replies[0]?.replies.map((entry) => entry.post.postId)
+    ).toEqual(['r0-grandchild']);
+    expect(kept[0]?.quotes.map((entry) => entry.post.postId)).toEqual([
+      'r0-quote',
+    ]);
+    expect(kept[1]?.replies.map((entry) => entry.post.postId)).toEqual([
+      'r1-child',
+    ]);
+    expect(kept[1]?.quotes.map((entry) => entry.post.postId)).toEqual([
+      'r1-quote',
     ]);
   });
 });

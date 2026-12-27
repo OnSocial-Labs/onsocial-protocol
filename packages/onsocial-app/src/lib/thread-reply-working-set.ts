@@ -61,17 +61,20 @@ export function threadReplyTreeAfterMemoryTrim(
   keptReplies: readonly PostRow[]
 ): ThreadNode[] {
   const kept = new Set(keptReplies.map(postKey));
-  const retain = (nodes: readonly ThreadNode[]): ThreadNode[] => {
-    const next: ThreadNode[] = [];
-    for (const node of nodes) {
-      if (!kept.has(postKey(node.post))) continue;
-      next.push({
-        ...node,
-        replies: retain(node.replies),
-        quotes: retain(node.quotes),
-      });
-    }
-    return next;
-  };
-  return retain(tree);
+  const retainDescendants = (nodes: readonly ThreadNode[]): ThreadNode[] =>
+    nodes.map((node) => ({
+      ...node,
+      replies: retainDescendants(node.replies),
+      quotes: retainDescendants(node.quotes),
+    }));
+  const next: ThreadNode[] = [];
+  for (const node of tree) {
+    if (!kept.has(postKey(node.post))) continue;
+    next.push({
+      ...node,
+      replies: retainDescendants(node.replies),
+      quotes: retainDescendants(node.quotes),
+    });
+  }
+  return next;
 }

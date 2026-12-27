@@ -14,9 +14,9 @@ export type AppCacheOptions<V> = {
   /** Entries older than this read as missing. */
   ttlMs?: number;
   /**
-   * Drop an entry this long after its last read. Defaults to five minutes,
-   * the same unused window TanStack Query keeps. `null` keeps the entry
-   * until the size cap — playhead, scroll, and row geometry.
+   * Drop an entry this long after its last read. Defaults to five minutes.
+   * `null` keeps the entry until the size cap — playhead, scroll, and row
+   * geometry.
    */
   idleMs?: number | null;
   /** Entries older than this still read, and `read` / `stale` ask for a refresh. */
@@ -187,9 +187,7 @@ export function createAppCache<V>(options: AppCacheOptions<V>): AppCache<V> {
   const max = Math.max(1, Math.floor(options.max));
   const { ttlMs, staleMs, weigh, maxWeight } = options;
   const idleMs =
-    options.idleMs === null
-      ? undefined
-      : (options.idleMs ?? APP_CACHE_IDLE_MS);
+    options.idleMs === null ? undefined : (options.idleMs ?? APP_CACHE_IDLE_MS);
   // The server process is shared by every visitor: viewer data is never kept
   // there. Public seeds still land so a render can read what it just seeded.
   const keeps = !(options.viewer && isServerRender());
