@@ -139,7 +139,10 @@ export function watchOpenWalletPickerFocus(
   let focused = false;
   let pickerWasOpen = false;
   const active =
-    doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
+    typeof HTMLElement !== 'undefined' &&
+    doc.activeElement instanceof HTMLElement
+      ? doc.activeElement
+      : null;
   // Connect disables its button before the picker mounts, which drops focus
   // to the body. The caller passes the control that was focused before that.
   const opener =

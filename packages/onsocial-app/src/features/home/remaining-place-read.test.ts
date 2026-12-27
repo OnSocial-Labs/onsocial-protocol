@@ -68,7 +68,7 @@ describe('remaining place reads', () => {
     // return-to-post with a Read host must paint via setStack, not only the ref.
     const returnToPost = layer.slice(
       layer.indexOf('// Parked Read → Open post must commit the stack'),
-      layer.indexOf('// Await the panel chunk so a cold hard-refresh')
+      layer.indexOf('// Cold tap waits for the chunk so the sheet never mounts blank.')
     );
     expect(returnToPost).toContain('setStack(nextStack)');
     expect(returnToPost).toContain('stackRef.current = nextStack');

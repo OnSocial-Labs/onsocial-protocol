@@ -794,6 +794,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
 
         const active =
           typeof document !== 'undefined' &&
+          typeof HTMLElement !== 'undefined' &&
           document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
@@ -966,6 +967,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
 
     pickerOpenerRef.current =
       typeof document !== 'undefined' &&
+      typeof HTMLElement !== 'undefined' &&
       document.activeElement instanceof HTMLElement &&
       document.activeElement !== document.body
         ? document.activeElement
