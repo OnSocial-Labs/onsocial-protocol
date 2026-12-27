@@ -149,6 +149,7 @@ mod key_permission_storage_key_tests {
                     path: "profile/".to_string(),
                     level: WRITE,
                     expires_at: Some(U64(TEST_BASE_TIMESTAMP + 1_000_000_000)),
+                    byte_cap: None,
                 },
                 options: Some(Options::default()),
             })

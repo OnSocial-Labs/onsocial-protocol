@@ -77,6 +77,7 @@ mod session_gate_tests {
                     path: path.to_string(),
                     level: WRITE,
                     expires_at,
+                    byte_cap: None,
                 },
                 options: Some(Options::default()),
             })
@@ -384,6 +385,7 @@ mod session_gate_tests {
                         path: "profile/".into(),
                         level: WRITE,
                         expires_at: None,
+                        byte_cap: None,
                     },
                     options: None,
                 })
@@ -798,6 +800,7 @@ mod session_gate_tests {
                     path: "apps/widget/".into(),
                     level: WRITE,
                     expires_at: Some(live_app_expiry()),
+                    byte_cap: None,
                 },
                 options: None,
             })

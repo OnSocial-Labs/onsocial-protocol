@@ -145,7 +145,7 @@ impl SocialPlatform {
     fn enforce_delegated_write_guards(
         &mut self,
         data_ctx: &DataOperationContext,
-        ctx: &OperationContext,
+        ctx: &mut OperationContext,
     ) -> Result<(), SocialError> {
         let path_owner =
             crate::domain::groups::permissions::kv::extract_path_owner(self, data_ctx.full_path)
@@ -201,7 +201,7 @@ impl SocialPlatform {
                 &actor_pk,
                 data_ctx.full_path,
                 debit,
-                ctx.attached_balance.is_some(),
+                ctx.attached_balance.as_deref_mut(),
             )?;
         }
 

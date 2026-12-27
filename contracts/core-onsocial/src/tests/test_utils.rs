@@ -431,6 +431,7 @@ pub fn set_permission_request(
             path,
             level,
             expires_at,
+            byte_cap: None,
         },
         options: None,
     }

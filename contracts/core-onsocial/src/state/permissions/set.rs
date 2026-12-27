@@ -220,15 +220,17 @@ impl SocialPlatform {
                 attached_balance.as_deref_mut(),
                 group_id_from_path,
             )?;
+            let grant_key = permission_grant_storage_key(
+                self,
+                perm.caller,
+                &perm.grantee,
+                &full_path,
+                group_id_from_path,
+            )?;
             if let Some(cap) = perm.byte_cap {
-                let grant_key = permission_grant_storage_key(
-                    self,
-                    perm.caller,
-                    &perm.grantee,
-                    &full_path,
-                    group_id_from_path,
-                )?;
                 self.write_grant_quota(&grant_key, cap, 0, attached_balance)?;
+            } else {
+                self.clear_grant_quota(&grant_key)?;
             }
         }
 
@@ -333,14 +335,16 @@ impl SocialPlatform {
                 event_batch,
                 attached_balance.as_deref_mut(),
             )?;
+            let grant_key =
+                crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                    perm.caller.as_str(),
+                    &perm.public_key,
+                    &full_path,
+                );
             if let Some(cap) = perm.byte_cap {
-                let grant_key =
-                    crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
-                        perm.caller.as_str(),
-                        &perm.public_key,
-                        &full_path,
-                    );
                 self.write_grant_quota(&grant_key, cap, 0, attached_balance)?;
+            } else {
+                self.clear_grant_quota(&grant_key)?;
             }
         }
 

@@ -119,26 +119,31 @@ impl SocialPlatform {
         actor_pk: &near_sdk::PublicKey,
         path: &str,
         bytes: u64,
-        _attached_present: bool,
+        attached_balance: Option<&mut u128>,
     ) -> Result<(), SocialError> {
         if bytes == 0 {
             return Ok(());
         }
 
         if let Some(grant_key) = self.find_account_grant_quota_key(owner, actor_id, path) {
-            return self.debit_quota_key(&grant_key, bytes);
+            return self.debit_quota_key(&grant_key, bytes, attached_balance);
         }
 
         if near_sdk::env::predecessor_account_id() == near_sdk::env::signer_account_id()
             && let Some(grant_key) = self.find_key_grant_quota_key(owner, actor_pk, path)
         {
-            return self.debit_quota_key(&grant_key, bytes);
+            return self.debit_quota_key(&grant_key, bytes, attached_balance);
         }
 
         Ok(())
     }
 
-    fn debit_quota_key(&mut self, grant_key: &str, bytes: u64) -> Result<(), SocialError> {
+    fn debit_quota_key(
+        &mut self,
+        grant_key: &str,
+        bytes: u64,
+        attached_balance: Option<&mut u128>,
+    ) -> Result<(), SocialError> {
         let Some((cap, used)) = self.read_grant_quota(grant_key) else {
             return Ok(());
         };
@@ -146,7 +151,19 @@ impl SocialPlatform {
         if next > cap {
             return Err(crate::invalid_input!("Grant byte cap exhausted"));
         }
-        self.write_grant_quota(grant_key, cap, next, None)
+        self.write_grant_quota(grant_key, cap, next, attached_balance)
+    }
+
+    fn grant_entry_is_live(&self, grant_key: &str) -> bool {
+        let Some(value) = self.storage_get_string(grant_key) else {
+            return false;
+        };
+        let Some((_, expires_at)) =
+            crate::domain::groups::permissions::kv::types::parse_permission_value(&value)
+        else {
+            return false;
+        };
+        expires_at == 0 || expires_at > near_sdk::env::block_timestamp()
     }
 
     fn find_account_grant_quota_key(
@@ -160,14 +177,14 @@ impl SocialPlatform {
             let key = crate::domain::groups::permissions::kv::keys::build_permission_key(
                 owner, grantee, &current,
             );
-            if self.read_grant_quota(&key).is_some() {
+            if self.grant_entry_is_live(&key) && self.read_grant_quota(&key).is_some() {
                 return Some(key);
             }
             let slash = format!("{}/", current.trim_end_matches('/'));
             let slash_key = crate::domain::groups::permissions::kv::keys::build_permission_key(
                 owner, grantee, &slash,
             );
-            if self.read_grant_quota(&slash_key).is_some() {
+            if self.grant_entry_is_live(&slash_key) && self.read_grant_quota(&slash_key).is_some() {
                 return Some(slash_key);
             }
             current = crate::domain::groups::permissions::kv::types::get_parent_path(&current)?;
@@ -186,7 +203,7 @@ impl SocialPlatform {
                 crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
                     owner, public_key, &current,
                 );
-            if self.read_grant_quota(&key).is_some() {
+            if self.grant_entry_is_live(&key) && self.read_grant_quota(&key).is_some() {
                 return Some(key);
             }
             let slash = format!("{}/", current.trim_end_matches('/'));
@@ -194,7 +211,7 @@ impl SocialPlatform {
                 crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
                     owner, public_key, &slash,
                 );
-            if self.read_grant_quota(&slash_key).is_some() {
+            if self.grant_entry_is_live(&slash_key) && self.read_grant_quota(&slash_key).is_some() {
                 return Some(slash_key);
             }
             current = crate::domain::groups::permissions::kv::types::get_parent_path(&current)?;

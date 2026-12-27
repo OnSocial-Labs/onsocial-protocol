@@ -416,6 +416,7 @@ mod delegation_batch_tests {
                     path: format!("{alice}/profile/"),
                     level: WRITE,
                     expires_at: None,
+                    byte_cap: None,
                 },
                 options: None,
             })
@@ -437,6 +438,222 @@ mod delegation_batch_tests {
         assert!(
             result.is_err(),
             "key-grant fallback must require predecessor == signer"
+        );
+    }
+
+    #[test]
+    fn execute_set_permission_and_key_permission_accept_byte_cap() {
+        let mut contract = init_live_contract();
+        let alice = acct(0);
+        let bob = acct(1);
+        let pk = ed25519_pk(3);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetPermission {
+                    grantee: bob.clone(),
+                    path: format!("{alice}/notes/"),
+                    level: WRITE,
+                    expires_at: None,
+                    byte_cap: Some(near_sdk::json_types::U64(80)),
+                },
+                options: None,
+            })
+            .expect("execute SetPermission with byte_cap");
+        let account_key = format!("{alice}/permissions/{bob}/notes/");
+        assert_eq!(
+            contract
+                .platform
+                .storage_get_string(&format!("{account_key}#quota"))
+                .as_deref(),
+            Some("80:0")
+        );
+
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetKeyPermission {
+                    public_key: pk.clone(),
+                    path: format!("{alice}/profile/"),
+                    level: WRITE,
+                    expires_at: None,
+                    byte_cap: Some(near_sdk::json_types::U64(40)),
+                },
+                options: None,
+            })
+            .expect("execute SetKeyPermission with byte_cap");
+        let key_grant = crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+            alice.as_str(),
+            &pk,
+            &format!("{alice}/profile/"),
+        );
+        assert_eq!(
+            contract
+                .platform
+                .storage_get_string(&format!("{key_grant}#quota"))
+                .as_deref(),
+            Some("40:0")
+        );
+    }
+
+    #[test]
+    fn regrant_without_byte_cap_clears_old_quota() {
+        let mut contract = init_live_contract();
+        let alice = acct(0);
+        let bob = acct(1);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+        contract
+            .execute_admin(set_request(json!({
+                "permission/grant": {
+                    "grantee": bob.to_string(),
+                    "path": format!("{alice}/notes/"),
+                    "level": WRITE,
+                    "byte_cap": 10
+                }
+            })))
+            .unwrap();
+        let grant_key = format!("{alice}/permissions/{bob}/notes/");
+        assert!(
+            contract
+                .platform
+                .storage_get_string(&format!("{grant_key}#quota"))
+                .is_some()
+        );
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({
+                "permission/grant": {
+                    "grantee": bob.to_string(),
+                    "path": format!("{alice}/notes/"),
+                    "level": WRITE
+                }
+            })))
+            .expect("re-grant without byte_cap");
+        assert!(
+            contract
+                .platform
+                .storage_get_string(&format!("{grant_key}#quota"))
+                .is_none(),
+            "re-grant with byte_cap: None must clear the old #quota"
+        );
+
+        testing_env!(get_context_with_deposit(bob.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute(set_request_for(
+                alice.clone(),
+                json!({ "notes/a": "this write is larger than the previous cap of ten bytes" }),
+            ))
+            .expect("uncapped re-grant must allow a write larger than the old cap");
+    }
+
+    #[test]
+    fn expired_child_quota_does_not_block_live_parent_grant() {
+        let mut contract = init_live_contract();
+        let alice = acct(0);
+        let bob = acct(1);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+        contract
+            .execute_admin(set_permission_request(
+                bob.clone(),
+                format!("{alice}/notes/"),
+                WRITE,
+                None,
+            ))
+            .unwrap();
+        let child_expiry = TEST_BASE_TIMESTAMP + 1_000;
+        contract
+            .execute_admin(set_request(json!({
+                "permission/grant": {
+                    "grantee": bob.to_string(),
+                    "path": format!("{alice}/notes/a"),
+                    "level": WRITE,
+                    "expires_at": child_expiry,
+                    "byte_cap": 5
+                }
+            })))
+            .unwrap();
+
+        testing_env!(get_context_with_deposit(bob.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute(set_request_for(alice.clone(), json!({ "notes/a": "x" })))
+            .expect("child grant write under cap");
+
+        let mut later = get_context_with_deposit(bob.clone(), test_deposits::ten_near());
+        later.block_timestamp(child_expiry + 1);
+        testing_env!(later.build());
+        contract
+            .execute(set_request_for(
+                alice.clone(),
+                json!({ "notes/a": "parent grant still allows this longer write" }),
+            ))
+            .expect("expired child quota must not shadow the live parent grant");
+    }
+
+    #[test]
+    fn list_grants_paginates_with_grant_view_key_even_after_cursor_delete() {
+        let mut contract = init_live_contract();
+        let alice = acct(0);
+        let bob = acct(1);
+        let carol = acct(2);
+        let dave = acct(3);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+        for grantee in [&bob, &carol, &dave] {
+            contract
+                .execute_admin(set_permission_request(
+                    grantee.clone(),
+                    format!("{alice}/notes"),
+                    WRITE,
+                    None,
+                ))
+                .unwrap();
+        }
+
+        let page1 = contract.list_grants(alice.clone(), None, Some(1));
+        assert_eq!(page1.len(), 1);
+        let cursor = page1[0].key.clone();
+        assert!(!cursor.is_empty(), "GrantView.key is the pagination cursor");
+
+        let page2 = contract.list_grants(alice.clone(), Some(cursor.clone()), Some(1));
+        assert_eq!(page2.len(), 1);
+        assert_ne!(page2[0].key, cursor);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({
+                "permission/revoke": {
+                    "grantee": page1[0].grantee.as_ref().unwrap().to_string(),
+                    "path": format!("{alice}/notes")
+                }
+            })))
+            .unwrap();
+
+        let after_delete = contract.list_grants(alice, Some(cursor), Some(10));
+        assert!(
+            !after_delete.is_empty(),
+            "pagination must advance when from_key was revoked: {after_delete:?}"
+        );
+        assert!(
+            after_delete.iter().all(|g| g.key != page1[0].key),
+            "deleted cursor must not reappear"
         );
     }
 }

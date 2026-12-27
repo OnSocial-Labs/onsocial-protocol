@@ -290,6 +290,7 @@ mod types_tests {
         assert!(PermissionLevel::FullAccess.at_least(MANAGE));
         assert!(PermissionLevel::None.at_least(NONE));
         assert!(!PermissionLevel::None.at_least(WRITE));
+        assert!(PermissionLevel::Create.at_least(NONE));
         assert!(!PermissionLevel::Create.at_least(WRITE));
         assert!(
             PermissionLevel::Create.at_least(crate::domain::groups::permissions::kv::types::CREATE)

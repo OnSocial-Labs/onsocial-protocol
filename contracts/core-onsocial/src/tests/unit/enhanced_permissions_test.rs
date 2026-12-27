@@ -167,6 +167,7 @@ mod test_enhanced_permissions {
                     path: grant_path,
                     level: WRITE,
                     expires_at: Some(U64(TEST_BASE_TIMESTAMP + 1_000_000_000)),
+                    byte_cap: None,
                 },
                 options: Some(Options::default()),
             })
@@ -203,6 +204,7 @@ mod test_enhanced_permissions {
                     path: grant_path,
                     level: WRITE,
                     expires_at: Some(U64(TEST_BASE_TIMESTAMP + 1_000_000_000)),
+                    byte_cap: None,
                 },
                 options: Some(Options::default()),
             })

@@ -1138,6 +1138,7 @@ mod signer_validation_core_tests {
                     path: format!("{}/profile/", alice),
                     level: WRITE,
                     expires_at: None,
+                    byte_cap: None,
                 },
                 options: None,
             })

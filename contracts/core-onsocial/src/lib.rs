@@ -62,6 +62,7 @@ pub struct EntryView {
 )]
 #[serde(crate = "near_sdk::serde")]
 pub struct GrantView {
+    pub key: String,
     pub grantee: Option<near_sdk::AccountId>,
     pub public_key: Option<String>,
     pub path: String,

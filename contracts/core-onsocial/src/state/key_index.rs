@@ -121,16 +121,22 @@ impl SocialPlatform {
         }
 
         let now = near_sdk::env::block_timestamp();
+        // Lexicographic prefix order so `from_key` pagination is stable.
         let prefixes = [
-            format!("{owner}/permissions/"),
             format!("{owner}/key_permissions/"),
+            format!("{owner}/permissions/"),
         ];
         let mut out = Vec::new();
-        let mut started = from_key.is_none();
 
         for prefix in prefixes {
+            if let Some(cursor) = from_key
+                && !cursor.starts_with(&prefix)
+                && prefix.as_str() < cursor
+            {
+                continue;
+            }
             let start = from_key
-                .filter(|cursor| cursor.starts_with(&prefix) || *cursor < prefix.as_str())
+                .filter(|cursor| cursor.starts_with(&prefix))
                 .unwrap_or(prefix.as_str())
                 .to_string();
             for (key, _) in self.key_index.range(start..) {
@@ -140,10 +146,7 @@ impl SocialPlatform {
                 if key.ends_with("#quota") {
                     continue;
                 }
-                if !started {
-                    if Some(key.as_str()) == from_key {
-                        started = true;
-                    }
+                if Some(key.as_str()) == from_key {
                     continue;
                 }
                 if let Some(view) = self.grant_view_from_key(owner, key, now) {
@@ -189,6 +192,7 @@ impl SocialPlatform {
 
         let quota = self.read_grant_quota(key);
         Some(crate::GrantView {
+            key: key.to_string(),
             grantee,
             public_key,
             path,

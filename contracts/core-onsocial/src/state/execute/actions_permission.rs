@@ -21,6 +21,7 @@ impl SocialPlatform {
         path: &str,
         level: u8,
         expires_at: Option<U64>,
+        byte_cap: Option<U64>,
         ctx: &mut ExecuteContext,
     ) -> Result<(), SocialError> {
         self.prepare_permission_storage(ctx);
@@ -29,7 +30,7 @@ impl SocialPlatform {
             path: path.to_string(),
             level,
             expires_at: expires_at.map(|v| v.0),
-            byte_cap: None,
+            byte_cap: byte_cap.map(|v| v.0),
             caller: &ctx.actor_id,
         };
         let result = self.set_permission(perm, None, Some(&mut ctx.attached_balance));
@@ -43,6 +44,7 @@ impl SocialPlatform {
         path: &str,
         level: u8,
         expires_at: Option<U64>,
+        byte_cap: Option<U64>,
         ctx: &mut ExecuteContext,
     ) -> Result<(), SocialError> {
         self.prepare_permission_storage(ctx);
@@ -51,7 +53,7 @@ impl SocialPlatform {
             path: path.to_string(),
             level,
             expires_at: expires_at.map(|v| v.0),
-            byte_cap: None,
+            byte_cap: byte_cap.map(|v| v.0),
             caller: &ctx.actor_id,
         };
         let result = self.set_key_permission(perm, None, Some(&mut ctx.attached_balance));

@@ -41,6 +41,9 @@ impl PermissionLevel {
     /// Create because they can also create.
     #[inline]
     pub(crate) fn at_least(self, required_level: u8) -> bool {
+        if required_level == NONE {
+            return true;
+        }
         if required_level == CREATE {
             return !matches!(self, Self::None);
         }
