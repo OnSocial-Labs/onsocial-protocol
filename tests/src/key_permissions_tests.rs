@@ -1095,9 +1095,8 @@ async fn test_key_permission_expired_blocks_access() -> anyhow::Result<()> {
         .await?;
     assert!(res.is_success());
 
-    // Grant permission with an already-expired timestamp (1 nanosecond in the past is fine,
-    // but we use 1 which is epoch + 1ns, definitely in the past)
-    let res = alice
+    // D6 rejects a grant whose expiry is already in the past.
+    let past = alice
         .call(contract.id(), "execute_admin")
         .args_json(json!({
             "request": {
@@ -1109,9 +1108,30 @@ async fn test_key_permission_expired_blocks_access() -> anyhow::Result<()> {
         .transact()
         .await?;
     assert!(
-        res.is_success(),
-        "Grant with past expiry should succeed (storage write)"
+        !past.is_success(),
+        "Grant with past expiry must be rejected: {:?}",
+        past.failures()
     );
+
+    // Grant a short live window, then advance sandbox time so the grant expires.
+    let expires_at = worker.view_block().await?.timestamp() + 2_000_000_000;
+    let res = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set_key_permission", "public_key": relayer_pk, "path": "profile/", "level": 1, "expires_at": expires_at.to_string() }
+            }
+        }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(
+        res.is_success(),
+        "short-lived key grant should succeed: {:?}",
+        res.failures()
+    );
+    worker.fast_forward(20).await?;
 
     // Relayer attempts to use expired permission - should fail
     let res = relayer
