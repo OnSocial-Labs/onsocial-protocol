@@ -151,6 +151,9 @@ import { parsePostContentLabels } from '@/lib/post-content-labels';
 import { accountIdsEqual } from '@/lib/account-match';
 import { consumeEssayReopen } from '@/lib/essay-return';
 import { portfolioPath, writingArticlePath } from '@/lib/overlay-routes';
+import { delegatedPostActorId } from '@/lib/delegated-post-actor';
+import { PostActorAttribution } from '@/components/portfolio/post-actor-attribution';
+
 import {
   parseArticleSnapshot,
   resolveArticleCover,
@@ -301,6 +304,11 @@ interface PostCardProps
    */
   detailLayout?: boolean;
   /**
+   * Permalink root only. Quiet `Signed by @actor` when a delegate signed
+   * under this account. Feed, replies, and embedded sheets leave this off.
+   */
+  showActorAttribution?: boolean;
+  /**
    * Feed-row open only. The painted row stays; this is the background
    * refetch's Edited / Deleted note on the detail time line.
    */
@@ -372,6 +380,7 @@ function PostCardImpl({
   mediaUnmuted = false,
   mediaResumeIndex = 0,
   detailLayout = false,
+  showActorAttribution = false,
   rootRevisionLabel = null,
   preferActionHref = false,
   returnToPost = false,
@@ -1322,6 +1331,10 @@ function PostCardImpl({
   const detailTimestampIso = detailLayout
     ? postTimestampIso(post.blockTimestamp)
     : undefined;
+  const delegateActorId =
+    detailLayout && showActorAttribution
+      ? delegatedPostActorId(post.actorId, post.accountId)
+      : null;
   const repostedByLabel = repostedBy
     ? viewerAccountId && accountIdsEqual(viewerAccountId, repostedBy.accountId)
       ? 'You reposted'
@@ -1961,6 +1974,12 @@ function PostCardImpl({
               <span className="post-card-detail-revision">
                 {rootRevisionLabel}
               </span>
+            ) : null}
+            {delegateActorId ? (
+              <PostActorAttribution
+                actorId={delegateActorId}
+                className="post-card-detail-actor"
+              />
             ) : null}
           </div>
         ) : null}

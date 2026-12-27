@@ -4,8 +4,79 @@ import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-cli
 const POST_ROW_SELECTION = `
   accountId postId value blockHeight blockTimestamp receiptId
   parentPath parentAuthor parentType refPath refAuthor refType channel kind audiences
+  groupId isGroupContent actorId
+`;
+
+const POST_ROW_SELECTION_WITHOUT_ACTOR = `
+  accountId postId value blockHeight blockTimestamp receiptId
+  parentPath parentAuthor parentType refPath refAuthor refType channel kind audiences
   groupId isGroupContent
 `;
+
+/** Downgrade window after a schema miss before retrying the full query. */
+const ACTOR_ID_FALLBACK_TTL_MS = 5 * 60 * 1000;
+let actorIdUnavailableUntil = 0;
+
+function actorIdFallbackActive(): boolean {
+  return Date.now() < actorIdUnavailableUntil;
+}
+
+function tripActorIdFallback(): void {
+  actorIdUnavailableUntil = Date.now() + ACTOR_ID_FALLBACK_TTL_MS;
+}
+
+function clearActorIdFallback(): void {
+  actorIdUnavailableUntil = 0;
+}
+
+/** Test-only: drop the schema-miss latch between cases. */
+export function resetPersonalPostActorIdFallback(): void {
+  clearActorIdFallback();
+}
+
+function isActorIdUnavailableError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const extra =
+    'errors' in err && Array.isArray((err as { errors?: unknown }).errors)
+      ? (err as { errors: Array<{ message?: string }> }).errors
+          .map((entry) => entry.message ?? '')
+          .join(' ')
+      : '';
+  const hay = `${err.name} ${err.message} ${extra}`.toLowerCase();
+  return hay.includes('actorid') || hay.includes('actor_id');
+}
+
+function selectionForQuery(): string {
+  return actorIdFallbackActive()
+    ? POST_ROW_SELECTION_WITHOUT_ACTOR
+    : POST_ROW_SELECTION;
+}
+
+async function graphqlPostsCurrent<T extends { postsCurrent: PostRow[] }>(
+  client: OnSocial,
+  queryFor: (selection: string) => string,
+  variables: Record<string, unknown>
+): Promise<T | undefined> {
+  const selection = selectionForQuery();
+  try {
+    const res = await client.query.graphql<T>({
+      query: queryFor(selection),
+      variables,
+    });
+    if (selection.includes('actorId')) clearActorIdFallback();
+    return res.data;
+  } catch (err) {
+    if (selection.includes('actorId') && isActorIdUnavailableError(err)) {
+      tripActorIdFallback();
+      const res = await client.query.graphql<T>({
+        query: queryFor(POST_ROW_SELECTION_WITHOUT_ACTOR),
+        variables,
+      });
+      return res.data;
+    }
+    throw err;
+  }
+}
 
 /** Indexed personal post by author + id (`isGroupContent: false`). */
 export async function fetchPersonalPost(
@@ -16,8 +87,9 @@ export async function fetchPersonalPost(
   /** Inject `createServerOnSocialClient()` on SSR; browser default is OnAPI proxy. */
   client: OnSocial = createReadOnlyOnSocialClient()
 ): Promise<PostRow | null> {
-  const res = await client.query.graphql<{ postsCurrent: PostRow[] }>({
-    query: `query PersonalPost($accountId: String!, $postId: String!) {
+  const data = await graphqlPostsCurrent<{ postsCurrent: PostRow[] }>(
+    client,
+    (selection) => `query PersonalPost($accountId: String!, $postId: String!) {
       postsCurrent(
         where: {
           accountId: {_eq: $accountId},
@@ -27,15 +99,15 @@ export async function fetchPersonalPost(
         limit: 1,
         orderBy: [{blockHeight: DESC}]
       ) {
-        ${POST_ROW_SELECTION}
+        ${selection}
       }
     }`,
-    variables: {
+    {
       accountId: ref.author,
       postId: ref.postId,
-    },
-  });
-  return res.data?.postsCurrent?.[0] ?? null;
+    }
+  );
+  return data?.postsCurrent?.[0] ?? null;
 }
 
 /** Indexed post by author + id — personal or guild. */
@@ -46,8 +118,9 @@ export async function fetchIndexedPost(
   },
   client: OnSocial = createReadOnlyOnSocialClient()
 ): Promise<PostRow | null> {
-  const res = await client.query.graphql<{ postsCurrent: PostRow[] }>({
-    query: `query IndexedPost($accountId: String!, $postId: String!) {
+  const data = await graphqlPostsCurrent<{ postsCurrent: PostRow[] }>(
+    client,
+    (selection) => `query IndexedPost($accountId: String!, $postId: String!) {
       postsCurrent(
         where: {
           accountId: {_eq: $accountId},
@@ -56,15 +129,15 @@ export async function fetchIndexedPost(
         limit: 1,
         orderBy: [{blockHeight: DESC}]
       ) {
-        ${POST_ROW_SELECTION}
+        ${selection}
       }
     }`,
-    variables: {
+    {
       accountId: ref.author,
       postId: ref.postId,
-    },
-  });
-  return res.data?.postsCurrent?.[0] ?? null;
+    }
+  );
+  return data?.postsCurrent?.[0] ?? null;
 }
 
 function postRefKey(author: string, postId: string): string {
@@ -94,27 +167,30 @@ export async function fetchIndexedPostsByRefs(
   if (unique.size === 0) return new Map();
 
   const list = [...unique.values()];
-  const res = await client.query.graphql<{ postsCurrent: PostRow[] }>({
-    query: `query IndexedPostsByRefs($or: [PostsCurrentBoolExp!]!, $limit: Int!) {
+  const data = await graphqlPostsCurrent<{ postsCurrent: PostRow[] }>(
+    client,
+    (
+      selection
+    ) => `query IndexedPostsByRefs($or: [PostsCurrentBoolExp!]!, $limit: Int!) {
       postsCurrent(
         where: { _or: $or },
         limit: $limit,
         orderBy: [{blockHeight: DESC}]
       ) {
-        ${POST_ROW_SELECTION}
+        ${selection}
       }
     }`,
-    variables: {
+    {
       or: list.map((ref) => ({
         accountId: { _eq: ref.author },
         postId: { _eq: ref.postId },
       })),
       limit: list.length,
-    },
-  });
+    }
+  );
 
   const out = new Map<string, PostRow>();
-  for (const row of res.data?.postsCurrent ?? []) {
+  for (const row of data?.postsCurrent ?? []) {
     const key = postRefKey(row.accountId, row.postId);
     if (!out.has(key)) out.set(key, row);
   }
@@ -164,8 +240,11 @@ export async function fetchIndexedGroupPostsByRefs(
   if (unique.size === 0) return new Map();
 
   const list = [...unique.values()];
-  const res = await client.query.graphql<{ postsCurrent: PostRow[] }>({
-    query: `query IndexedGroupPostsByRefs($or: [PostsCurrentBoolExp!]!, $limit: Int!) {
+  const data = await graphqlPostsCurrent<{ postsCurrent: PostRow[] }>(
+    client,
+    (
+      selection
+    ) => `query IndexedGroupPostsByRefs($or: [PostsCurrentBoolExp!]!, $limit: Int!) {
       postsCurrent(
         where: {
           isGroupContent: {_eq: true},
@@ -174,21 +253,21 @@ export async function fetchIndexedGroupPostsByRefs(
         limit: $limit,
         orderBy: [{blockHeight: DESC}]
       ) {
-        ${POST_ROW_SELECTION}
+        ${selection}
       }
     }`,
-    variables: {
+    {
       or: list.map((ref) => ({
         accountId: { _eq: ref.author },
         groupId: { _eq: ref.groupId },
         postId: { _eq: ref.postId },
       })),
       limit: list.length,
-    },
-  });
+    }
+  );
 
   const out = new Map<string, PostRow>();
-  for (const row of res.data?.postsCurrent ?? []) {
+  for (const row of data?.postsCurrent ?? []) {
     const groupId = row.groupId?.trim();
     if (!groupId) continue;
     const key = groupPostRefKey(row.accountId, groupId, row.postId);

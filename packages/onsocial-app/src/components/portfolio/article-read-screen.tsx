@@ -282,6 +282,7 @@ function ArticleReadBody(
           coverHint={panel.coverHint}
           showActions={false}
           showAuthor
+          showActorAttribution={panel.showActorAttribution}
           onReturnToShelf={panel.onReturnToShelf}
           articles={panel.articles}
           coverHints={panel.coverHints}
@@ -527,6 +528,7 @@ export function ArticleReadOverlay({
           <ArticleReadBody
             {...panel}
             post={current}
+            showActorAttribution={false}
             onReturnToShelf={onReturnToShelf}
             coverHint={hintForArticle(
               current,
@@ -640,10 +642,7 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
         </>
       }
       footer={
-        <ArticleReadFooter
-          post={current}
-          onReply={() => setThreadOpen(true)}
-        />
+        <ArticleReadFooter post={current} onReply={() => setThreadOpen(true)} />
       }
       pane={
         <FeedFaceThreadPane
@@ -659,6 +658,7 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
       <ArticleReadBody
         {...panel}
         post={current}
+        showActorAttribution
         // Solid permalink — More expands in this reader (no shelf under it).
         onReturnToShelf={undefined}
         coverHint={hintForArticle(

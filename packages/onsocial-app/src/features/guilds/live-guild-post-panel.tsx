@@ -1645,6 +1645,7 @@ export function LiveGuildPostPanel({
                 mediaUnmuted={mediaUnmuted}
                 mediaResumeIndex={mediaResumeIndex}
                 detailLayout
+                showActorAttribution={!embedded}
                 rootRevisionLabel={threadRootRevisionLabel(rootRevision)}
                 // Parent drawn above with a chain line already says "reply".
                 showRelationBadge={!hasParent}

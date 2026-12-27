@@ -5,7 +5,7 @@
  *
  * Tests opt in with cookie `onsocial.e2e.graph`
  * (`catalog=night-roads`, `vault=default`, `hub=catalog`, `guild=empty`,
- * `market=shop`, `market=window`, `market=dollar`, `drop=default`, `drops=covers`, `drops=events`, `drops=window`, `writing=shelf`, `writing=reader`, `articles=window`, `guildFeed=alice`, or combined).
+ * `market=shop`, `market=window`, `market=dollar`, `drop=default`, `drops=covers`, `drops=events`, `drops=window`, `writing=shelf`, `writing=reader`, `articles=window`, `guildFeed=alice`, `actor=delegate`, or combined).
  * No cookie → live indexer / existing `page.route` only (SSR miss still works).
  */
 
@@ -80,7 +80,12 @@ export type E2eGraphCookieValue = {
    * `guild` alone keeps the empty SSR feed.
    */
   guildFeed?: 'alice';
+  /** Stamp a delegate `actorId` on writing SSR rows. */
+  actor?: 'delegate';
 };
+
+/** Delegate signer used by permalink attribution fixtures. */
+export const E2E_DELEGATE_ACTOR = 'pat.delegate.testnet';
 
 const TWO_NEAR_YOCTO = '2000000000000000000000000';
 const ONE_NEAR_YOCTO = '1000000000000000000000000';
@@ -179,6 +184,7 @@ export function parseE2eGraphCookie(
   }
   if (params.get('thread') === 'alpha') parsed.thread = 'alpha';
   if (params.get('guildFeed') === 'alice') parsed.guildFeed = 'alice';
+  if (params.get('actor') === 'delegate') parsed.actor = 'delegate';
   return parsed;
 }
 
@@ -203,6 +209,7 @@ export function serializeE2eGraphCookie(opts: E2eGraphCookieValue): string {
   if (opts.profile) params.set('profile', opts.profile);
   if (opts.thread) params.set('thread', opts.thread);
   if (opts.guildFeed) params.set('guildFeed', opts.guildFeed);
+  if (opts.actor) params.set('actor', opts.actor);
   return params.toString();
 }
 
@@ -1673,17 +1680,21 @@ export function resolveE2eGraphStub(opts: {
   }
 
   const writingRows = e2eWritingRows(parsed.writing);
-  if (writingRows && isPostsFeedQuery(opts.query)) {
-    return { data: { postsFeed: writingRows } };
+  const attributedWritingRows =
+    writingRows && parsed.actor === 'delegate'
+      ? writingRows.map((row) => ({ ...row, actorId: E2E_DELEGATE_ACTOR }))
+      : writingRows;
+  if (attributedWritingRows && isPostsFeedQuery(opts.query)) {
+    return { data: { postsFeed: attributedWritingRows } };
   }
-  if (writingRows && isPostsCurrentQuery(opts.query)) {
+  if (attributedWritingRows && isPostsCurrentQuery(opts.query)) {
     const postId =
       typeof variables.postId === 'string' ? variables.postId.trim() : '';
     return {
       data: {
         postsCurrent: postId
-          ? writingRows.filter((row) => row.postId === postId)
-          : writingRows,
+          ? attributedWritingRows.filter((row) => row.postId === postId)
+          : attributedWritingRows,
       },
     };
   }
