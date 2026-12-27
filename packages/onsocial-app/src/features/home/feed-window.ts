@@ -1,3 +1,5 @@
+import { createAppCache, type AppCache } from '@/lib/app-cache';
+
 /**
  * Flow-based feed windowing core — pure math, no React. Rows keep document
  * flow; far rows collapse into top/bottom spacers sized from a measured
@@ -103,16 +105,24 @@ export type FeedWindowRange = { start: number; end: number };
  * scrolled away and back keeps its real height in the spacer math.
  */
 export class FeedWindowSizeCache {
-  private sizes = new Map<string, number>();
+  private sizes: AppCache<number>;
+
+  constructor() {
+    this.sizes = createAppCache<number>({
+      name: 'feed-window-heights',
+      max: FEED_WINDOW_SIZE_PERSIST_LIMIT,
+      idleMs: null,
+    });
+  }
 
   get(key: string): number | undefined {
-    return this.sizes.get(key);
+    return this.sizes.peek(key);
   }
 
   /** True when the stored height meaningfully changed (1px threshold). */
   set(key: string, px: number): boolean {
     if (!Number.isFinite(px) || px <= 0) return false;
-    const prev = this.sizes.get(key);
+    const prev = this.sizes.peek(key);
     if (prev !== undefined && Math.abs(prev - px) < 1) return false;
     this.sizes.set(key, px);
     return true;
@@ -144,11 +154,10 @@ export class FeedWindowSizeCache {
   toJSON(
     limit: number = FEED_WINDOW_SIZE_PERSIST_LIMIT
   ): Record<string, number> {
-    const entries = [...this.sizes];
-    const kept =
-      entries.length > limit ? entries.slice(entries.length - limit) : entries;
+    const keys = this.sizes.keys();
+    const kept = keys.length > limit ? keys.slice(keys.length - limit) : keys;
     return Object.fromEntries(
-      kept.map(([key, value]) => [key, Math.round(value)])
+      kept.map((key) => [key, Math.round(this.sizes.peek(key) ?? 0)])
     );
   }
 }

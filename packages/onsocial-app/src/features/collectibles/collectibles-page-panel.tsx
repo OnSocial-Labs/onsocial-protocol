@@ -151,6 +151,7 @@ const collectiblesPlaces = createAppCache<HoldingsState>({
   weigh: (holdings) => holdings.owned.length,
   maxWeight: COLLECTIBLES_PLACE_ITEM_BUDGET,
   ttlMs: CATALOG_PLACE_MEMORY_TTL_MS,
+  viewer: true,
 });
 /** Accounts whose snapshot must not be rewritten until the next successful fetch. */
 const collectiblesVaultDirty = new Set<string>();

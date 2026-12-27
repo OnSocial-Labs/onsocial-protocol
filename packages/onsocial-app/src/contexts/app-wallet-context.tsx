@@ -417,6 +417,8 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
     generation: number;
   } | null>(null);
   const pickerGenerationRef = useRef(0);
+  /** Control focused before Connect disables itself and drops focus to the body. */
+  const pickerOpenerRef = useRef<HTMLElement | null>(null);
   /** Wallet accepted by the latest attempt. Stale sign-ins belong to another. */
   const acceptedWalletRef = useRef<NearWalletBase | null>(null);
   /**
@@ -790,7 +792,17 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
         const attempt = { preferredAccountId, promise, generation };
         pickerAttemptRef.current = attempt;
 
-        const stopPickerFocus = watchOpenWalletPickerFocus();
+        const active =
+          typeof document !== 'undefined' &&
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        const stopPickerFocus = watchOpenWalletPickerFocus(
+          undefined,
+          active && active !== document.body
+            ? active
+            : pickerOpenerRef.current
+        );
         const timer = setTimeout(() => {
           timedOut = true;
           if (pickerAttemptRef.current === attempt) {
@@ -952,6 +964,12 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    pickerOpenerRef.current =
+      typeof document !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+        ? document.activeElement
+        : null;
     setIsConnecting(true);
     try {
       // Already signed in — resume session instead of reopening the picker.

@@ -42,17 +42,29 @@ import {
  * Nearest scrollable ancestor. The list never owns its scroller (home screen
  * body, profile drawer, …), so windowing detects it — and stays off when no
  * scroller exists rather than guessing at the document.
+ *
+ * A sheet lock writes `overflow: hidden` on that same scroller. The column
+ * is still the scroll root: dropping it unmounts the window and mounts every
+ * loaded row on the tap that opens the sheet.
  */
 export function findFeedWindowScrollRoot(
   host: HTMLElement | null
 ): HTMLElement | null {
   let node = host?.parentElement ?? null;
   while (node && node !== document.body) {
-    const { overflowY } = getComputedStyle(node);
-    if (overflowY === 'auto' || overflowY === 'scroll') return node;
+    if (isFeedWindowScrollRoot(node)) return node;
     node = node.parentElement;
   }
   return null;
+}
+
+function isFeedWindowScrollRoot(node: HTMLElement): boolean {
+  const { overflowY } = getComputedStyle(node);
+  if (overflowY === 'auto' || overflowY === 'scroll') return true;
+  return (
+    (overflowY === 'hidden' || overflowY === 'clip') &&
+    node.scrollHeight > node.clientHeight
+  );
 }
 
 export type FeedWindowRangeChange = {
@@ -172,6 +184,8 @@ export function useFeedWindow({
   });
 
   const rootRef = useRef<HTMLElement | null>(null);
+  const hostTopRef = useRef(0);
+  const hostGeomRef = useRef({ scrollHeight: -1, clientHeight: -1 });
   const rangeAnchorRef = useRef<FeedScrollAnchor | null>(null);
   const rangeCorrectionRef = useRef(false);
   const measureCorrectionRef = useRef(false);
@@ -228,21 +242,43 @@ export function useFeedWindow({
     onRangeChangeRef.current = onRangeChange;
   });
 
+  const measureHostTop = useCallback(() => {
+    const node = rootRef.current;
+    const host = hostRef.current;
+    if (!node || !host) {
+      hostTopRef.current = 0;
+      hostGeomRef.current = { scrollHeight: -1, clientHeight: -1 };
+      return;
+    }
+    const scrollTop = readAppScrollTop(node);
+    // List offset inside the scroller. Stable while the person scrolls;
+    // remeasure when content above the list changes the scroll height.
+    hostTopRef.current =
+      host.getBoundingClientRect().top -
+      node.getBoundingClientRect().top +
+      scrollTop;
+    hostGeomRef.current = {
+      scrollHeight: node.scrollHeight,
+      clientHeight: node.clientHeight,
+    };
+  }, [hostRef]);
+
   const syncRange = useCallback(() => {
     const node = rootRef.current;
     if (!node) return;
     // Offsets are list-relative while scroll is root-relative. Use Lenis
     // live top when it owns the root — native scrollTop lags during coast.
     const scrollTop = readAppScrollTop(node);
-    const host = hostRef.current;
-    const hostTop = host
-      ? host.getBoundingClientRect().top -
-        node.getBoundingClientRect().top +
-        scrollTop
-      : 0;
+    const geom = hostGeomRef.current;
+    if (
+      node.scrollHeight !== geom.scrollHeight ||
+      node.clientHeight !== geom.clientHeight
+    ) {
+      measureHostTop();
+    }
     const next = feedWindowRangeForScroll({
       offsets: offsetsRef.current.offsets,
-      scrollTop: scrollTop - hostTop,
+      scrollTop: scrollTop - hostTopRef.current,
       viewportHeight: node.clientHeight,
       overscan: overscanRef.current,
     });
@@ -266,15 +302,22 @@ export function useFeedWindow({
       }
       return { ...next, keys: keysRef.current };
     });
-  }, [hostRef]);
+  }, [measureHostTop]);
 
   // Scroll root detection — every commit, cheap ancestor walk. State bail-out
   // keeps this free once settled; the host node can change without hostRef
   // changing identity, so a deps array would miss it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const detected = findFeedWindowScrollRoot(hostRef.current);
-    setRoot((prev) => (prev === detected ? prev : detected));
+    const host = hostRef.current;
+    const detected = findFeedWindowScrollRoot(host);
+    setRoot((prev) => {
+      if (detected) return prev === detected ? prev : detected;
+      // Overflow can read as hidden for a frame before the lock settles.
+      // Keep the scroller that still owns this list.
+      if (prev && prev.isConnected && host && prev.contains(host)) return prev;
+      return prev === detected ? prev : detected;
+    });
   });
 
   // Scroll + viewport-resize drive the range, rAF-coalesced. Overscan warm
@@ -290,15 +333,22 @@ export function useFeedWindow({
       });
     };
     root.addEventListener('scroll', schedule, { passive: true });
-    const observer = new ResizeObserver(schedule);
+    const remeasure = () => {
+      measureHostTop();
+      schedule();
+    };
+    const observer = new ResizeObserver(remeasure);
     observer.observe(root);
+    const host = hostRef.current;
+    if (host) observer.observe(host);
+    measureHostTop();
     syncRange();
     return () => {
       root.removeEventListener('scroll', schedule);
       observer.disconnect();
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [root, resolvedOverscan, syncRange]);
+  }, [root, resolvedOverscan, syncRange, measureHostTop, hostRef]);
 
   const rowKeyByEl = useRef(new Map<Element, string>());
   const rowCallbacks = useRef(
@@ -399,8 +449,9 @@ export function useFeedWindow({
   // List mutations (append / prepend / re-rank / filter) shift offsets —
   // re-derive the range before paint from the untouched scroll position.
   useLayoutEffect(() => {
+    measureHostTop();
     syncRange();
-  }, [keys, syncRange]);
+  }, [keys, measureHostTop, syncRange]);
 
   const revealRow = useCallback(
     (key: string) => {
@@ -411,10 +462,8 @@ export function useFeedWindow({
       const rowOffset = offsetsRef.current.offsets[index] ?? 0;
       const rowEnd = offsetsRef.current.offsets[index + 1] ?? rowOffset;
       const liveTop = readAppScrollTop(node);
-      const hostTop =
-        host.getBoundingClientRect().top -
-        node.getBoundingClientRect().top +
-        liveTop;
+      measureHostTop();
+      const hostTop = hostTopRef.current;
       const top = feedWindowScrollTopForRow({
         hostTop,
         rowOffset,
@@ -429,7 +478,7 @@ export function useFeedWindow({
       syncRange();
       return true;
     },
-    [hostRef, syncRange]
+    [hostRef, measureHostTop, syncRange]
   );
 
   const registerRow = useCallback((key: string) => {

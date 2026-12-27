@@ -379,6 +379,43 @@ describe('createAppCache', () => {
     expect(shared.get('a')).toBe(1);
   });
 
+  it('drops an entry five minutes after the last read', () => {
+    vi.useFakeTimers();
+    const cache = createAppCache<number>({ name: 'test', max: 2 });
+    cache.set('a', 1);
+    vi.advanceTimersByTime(4 * 60_000);
+    expect(cache.peek('a')).toBe(1);
+    vi.advanceTimersByTime(4 * 60_000);
+    expect(cache.peek('a')).toBe(1);
+    vi.advanceTimersByTime(5 * 60_000 + 1);
+    expect(cache.peek('a')).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  it('keeps a session entry that opted out of the idle window', () => {
+    vi.useFakeTimers();
+    const cache = createAppCache<number>({
+      name: 'test',
+      max: 2,
+      idleMs: null,
+    });
+    cache.set('a', 1);
+    vi.advanceTimersByTime(6 * 60_000);
+    cache.prune();
+    expect(cache.peek('a')).toBe(1);
+    vi.useRealTimers();
+  });
+
+  it('drops idle entries on prune even when the cache has no write ttl', () => {
+    vi.useFakeTimers();
+    const cache = createAppCache<number>({ name: 'test', max: 2 });
+    cache.set('a', 1);
+    vi.advanceTimersByTime(5 * 60_000 + 1);
+    cache.prune();
+    expect(cache.size).toBe(0);
+    vi.useRealTimers();
+  });
+
   it('lists unexpired keys without reordering', () => {
     vi.useFakeTimers();
     const cache = createAppCache<number>({ name: 'test', max: 3, ttlMs: 100 });

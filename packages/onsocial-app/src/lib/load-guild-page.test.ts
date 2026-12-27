@@ -29,6 +29,7 @@ describe('loadGuildPageData keyset SSR', () => {
       'nextBeforeBlockHeight: initial.nextBeforeBlockHeight'
     );
     expect(client).toContain('nextBeforeEventKey: initial.nextBeforeEventKey');
+    expect(client).toContain('mergeGuildRpcMode');
     expect(client).not.toMatch(
       /Cursor lands with the first keyed page — don't invent one from SSR/
     );

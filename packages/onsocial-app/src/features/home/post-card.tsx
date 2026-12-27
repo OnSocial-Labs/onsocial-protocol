@@ -2296,6 +2296,15 @@ function repostedByEqual(
  * lets untouched cards skip this render entirely. `repostedBy` is rebuilt
  * per render for repost rows — compare it by value.
  */
+function relationProfile(
+  props: PostCardProps
+): PostAuthorProfile | undefined {
+  if (!props.showRelationBadge || !props.authorProfiles) return undefined;
+  const relation = postRelationContext(props.post);
+  if (!relation || relation.kind === 'repost') return undefined;
+  return props.authorProfiles[relation.handle];
+}
+
 function postCardPropsEqual(prev: PostCardProps, next: PostCardProps): boolean {
   const keys = new Set<keyof PostCardProps>([
     ...(Object.keys(prev) as Array<keyof PostCardProps>),
@@ -2304,6 +2313,12 @@ function postCardPropsEqual(prev: PostCardProps, next: PostCardProps): boolean {
   for (const key of keys) {
     if (key === 'repostedBy') {
       if (!repostedByEqual(prev.repostedBy, next.repostedBy)) return false;
+      continue;
+    }
+    // The feed rebuilds this map when a page adds authors. A card only
+    // reads the reply target's profile from it.
+    if (key === 'authorProfiles') {
+      if (relationProfile(prev) !== relationProfile(next)) return false;
       continue;
     }
     if (!Object.is(prev[key], next[key])) return false;

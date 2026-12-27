@@ -43,19 +43,6 @@ export function homeFeedLensLabel(lens: HomeFeedLens): string {
   }
 }
 
-export function homeFeedLensSubtitle(lens: HomeFeedLens): string {
-  switch (lens) {
-    case 'pulse':
-      return 'Latest from people you stand with — their posts, and threads they joined.';
-    case 'circle':
-      return 'Posts from you and people you stand with only.';
-    case 'global':
-      return 'Recent posts across OnSocial.';
-    case 'saved':
-      return 'Posts you bookmarked for later.';
-  }
-}
-
 export function homeFeedLensEmptyCopy(lens: HomeFeedLens): string {
   switch (lens) {
     case 'pulse':
@@ -63,21 +50,16 @@ export function homeFeedLensEmptyCopy(lens: HomeFeedLens): string {
     case 'circle':
       return 'No posts from your circle yet.';
     case 'global':
-      return 'No posts yet. Be the first to share something.';
+      return 'No posts yet.';
     case 'saved':
-      return 'No saved posts yet. Tap the bookmark on a post to save it.';
+      return 'No saved posts yet.';
   }
 }
 
-export function homeFeedLensEmptySecondary(lens: HomeFeedLens): string | null {
-  switch (lens) {
-    case 'pulse':
-      return 'Pulse is from everyone you stand with—their posts and threads they join.';
-    case 'circle':
-      return 'Your circle is everyone you stand with.';
-    default:
-      return null;
-  }
+export function homeFeedLensEmptySecondary(
+  _lens: HomeFeedLens
+): string | null {
+  return null;
 }
 
 export function homeFeedLensEmptyAction(
@@ -89,19 +71,6 @@ export function homeFeedLensEmptyAction(
       return { label: 'Discover', href: APP_DISCOVER_PATH };
     default:
       return null;
-  }
-}
-
-export function homeFeedLensDescription(lens: HomeFeedLens): string {
-  switch (lens) {
-    case 'pulse':
-      return 'Activity from people you stand with';
-    case 'circle':
-      return 'You and people you stand with';
-    case 'global':
-      return 'Everyone on OnSocial';
-    case 'saved':
-      return 'Your bookmarked posts';
   }
 }
 

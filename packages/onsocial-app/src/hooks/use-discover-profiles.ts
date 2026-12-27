@@ -657,14 +657,12 @@ export function useDiscoverProfiles(
           hasMore: restored.hasMore,
         });
       }
+      restoredSessionRef.current = null;
       setIsLoading(false);
-      setIsListRefreshing(false);
+      setIsListRefreshing(true);
       setLoadError(null);
       setRelationshipSynced(true);
-      return;
-    }
-
-    if (cachedEntry && cacheReady) {
+    } else if (cachedEntry && cacheReady) {
       setProfiles(cachedEntry.profiles);
       setProfilesLensKey(nextLens);
       setHasMore(cachedEntry.hasMore);
@@ -691,8 +689,11 @@ export function useDiscoverProfiles(
       setRelationshipSynced(false);
     }
 
-    const fetchDelay =
-      cacheReady || canUseInitialPage ? 0 : normalizedQuery.trim() ? 220 : 250;
+    const keepPainted =
+      canUseRestoredSession ||
+      Boolean(cachedEntry && cacheReady) ||
+      canUseInitialPage;
+    const fetchDelay = keepPainted ? 0 : normalizedQuery.trim() ? 220 : 250;
 
     const handle = window.setTimeout(() => {
       void fetchDiscoverListPage(
@@ -718,7 +719,7 @@ export function useDiscoverProfiles(
           const message =
             cause instanceof Error ? cause.message : 'Could not load profiles.';
           setLoadError(message);
-          if (!cacheReady && !canUseInitialPage) {
+          if (!keepPainted) {
             setProfiles([]);
             setProfilesLensKey(nextLens);
             setHasMore(false);

@@ -74,7 +74,6 @@ import { dollarStickerLabel } from '@/features/scarces/dollar-price';
 import {
   APP_DROP_CREATE_PATH,
   APP_EVENTS_PATH,
-  APP_MARKET_PATH,
   collectionPath,
   dropsPath,
   parseDropsMediumParam,
@@ -114,6 +113,8 @@ type CatalogCacheEntry = {
 const dropsCatalogPages = createAppCache<CatalogCacheEntry>({
   name: 'drops-catalog-pages',
   max: CATALOG_CACHE_MAX_ENTRIES,
+  ttlMs: CATALOG_CACHE_TTL_MS,
+  idleMs: CATALOG_CACHE_TTL_MS,
 });
 
 function peekFreshDropsCatalog(
@@ -1485,13 +1486,6 @@ export function DropsPagePanel({
               />
             ) : null}
           </section>
-
-          {!searching ? (
-            <DropsEmptyRecovery
-              copy="Looking for secondary listings?"
-              actions={[{ href: APP_MARKET_PATH, label: 'Open Market' }]}
-            />
-          ) : null}
         </div>
       </div>
     </OsAppScreen>

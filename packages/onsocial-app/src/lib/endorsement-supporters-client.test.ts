@@ -45,6 +45,16 @@ describe('fetchEndorsementSupporters', () => {
     expect(second[0]?.accountId).toBe('carol.testnet');
   });
 
+  it('refetches when the sheet opens again', async () => {
+    const fetchMock = stubFetchOnce({ supporters: [] });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchEndorsementSupporters('endorsement-reopen');
+    await fetchEndorsementSupporters('endorsement-reopen');
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('refetches after invalidation', async () => {
     const fetchMock = stubFetchOnce({ supporters: [] });
     vi.stubGlobal('fetch', fetchMock);

@@ -419,7 +419,10 @@ describe('seeded thread open chunks', () => {
     expect(source).toContain('warmFeedOpenChunks');
     expect(source).not.toContain('warmFeedOpenChunksIdle');
     expect(source).toContain('ensurePostPanelChunk');
+    expect(source).toContain('postPanelChunkReady');
     expect(source).toContain('warmDropPanel');
+    expect(source).toContain('value={stableValue}');
+    expect(source).toContain('valueRef.current.openPostThread');
   });
 
   it('parks trail cover painted; readers yield when covered or on profile hop', () => {

@@ -150,6 +150,42 @@ test.describe('feed photo chrome', () => {
     await expect(hero).toHaveCSS('opacity', '1');
   });
 
+  test('photo face chevron stays on the post-page chrome seat', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubFeedGraph(page);
+    await stubCdn(page);
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    const globalTab = page.getByRole('tab', { name: 'Global' });
+    if ((await globalTab.count()) > 0) {
+      await globalTab.click();
+    }
+    const feed = page.locator('.home-feed-list');
+    await expect(feed).toContainText('Quiet photo post');
+    await feed.locator('.post-media-tile').first().click();
+
+    const slide = page.locator('.feed-photo-slide');
+    await expect(slide).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('.feed-photo-zoom-layer')).toHaveCount(0, {
+      timeout: 8_000,
+    });
+    const faceBack = slide.getByRole('button', { name: 'Back from media' });
+    await expect(faceBack).toBeVisible();
+    const faceBox = await faceBack.boundingBox();
+    expect(faceBox).toBeTruthy();
+
+    await gotoApp(page, '/@alice.near/posts/quiet-photo-post');
+    await dismissNextDevOverlay(page);
+    const postBack = page.getByRole('button', { name: 'Back' });
+    await expect(postBack).toBeVisible({ timeout: 10_000 });
+    const postBox = await postBack.boundingBox();
+    expect(postBox).toBeTruthy();
+    expect(Math.abs((faceBox?.x ?? 0) - (postBox?.x ?? 0))).toBeLessThan(0.6);
+    expect(Math.abs((faceBox?.y ?? 0) - (postBox?.y ?? 0))).toBeLessThan(0.6);
+  });
+
   test('swipe keeps chrome quiet until a second tap', async ({ page }) => {
     await stubFeedGraph(page, [ALBUM_POST]);
     await stubCdn(page);

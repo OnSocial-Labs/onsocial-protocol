@@ -10,6 +10,7 @@ const THREAD_WINDOW_HEIGHTS_LIMIT = 15;
 const caches = createAppCache<FeedWindowSizeCache>({
   name: 'thread-window-heights',
   max: THREAD_WINDOW_HEIGHTS_LIMIT,
+  idleMs: null,
 });
 
 export function threadWindowSizeCache(rootPath: string): FeedWindowSizeCache {

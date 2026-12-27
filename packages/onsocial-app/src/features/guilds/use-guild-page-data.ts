@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { GroupMemberRow, Paginated, PostRow } from '@onsocial/sdk';
 import {
+  mergeGuildRpcMode,
   normalizeGuildConfig,
   type GuildConfigSnapshot,
 } from '@/features/guilds/guild-config';
@@ -289,10 +290,7 @@ export function useGuildPageData({
         }
         setState((current) => ({
           ...current,
-          feedError:
-            cause instanceof Error
-              ? cause.message
-              : 'Could not load guild posts.',
+          feedError: 'Could not load guild posts.',
         }));
       } finally {
         if (
@@ -428,6 +426,8 @@ export function useGuildPageData({
         if (groupIdRef.current !== groupId) return;
         if (rawConfig) {
           const fromRpc = normalizeGuildConfig(groupId, rawConfig);
+          const painted = configRef.current ?? currentConfig;
+          const mode = mergeGuildRpcMode(painted, fromRpc, rawConfig);
           const rosterOwnerId =
             indexedRows[0]?.ownerId?.trim() ||
             (currentConfig.ownerId?.trim() ?? '');
@@ -447,8 +447,8 @@ export function useGuildPageData({
                 fromRpc.topics.length > 0
                   ? fromRpc.topics
                   : (current.config ?? currentConfig).topics,
-              accessGated: fromRpc.accessGated,
-              memberDriven: fromRpc.memberDriven,
+              accessGated: mode.accessGated,
+              memberDriven: mode.memberDriven,
               ownerId: keepGuildRosterOwner(
                 rosterOwnerId || (current.config ?? currentConfig).ownerId,
                 fromRpc.ownerId
@@ -458,7 +458,7 @@ export function useGuildPageData({
               badgeUrl: fromRpc.badgeUrl,
             },
           }));
-          await applyViewerAccess(client, fromRpc);
+          await applyViewerAccess(client, { ...fromRpc, ...mode });
           return;
         }
       } catch {
@@ -589,8 +589,16 @@ export function useGuildPageData({
       }
       if (rawConfig) {
         const fromRpc = normalizeGuildConfig(groupId, rawConfig);
+        const painted = configRef.current ?? normalizedConfig;
+        const mode = painted
+          ? mergeGuildRpcMode(painted, fromRpc, rawConfig)
+          : {
+              accessGated: fromRpc.accessGated,
+              memberDriven: fromRpc.memberDriven,
+            };
         normalizedConfig = {
           ...fromRpc,
+          ...mode,
           ownerId: keepGuildRosterOwner(
             normalizedConfig?.ownerId ?? configRef.current?.ownerId,
             fromRpc.ownerId
@@ -982,9 +990,9 @@ export function useGuildPageData({
           return { ...current, posts: nextPosts };
         });
         setHasMorePosts(hasMore);
-      } catch (cause) {
+      } catch {
         // Keep the current list; Retry replaces the sentinel so it does not loop.
-        setLoadMoreError(guildFeedLoadMoreError(cause));
+        setLoadMoreError(guildFeedLoadMoreError());
       } finally {
         loadMoreInFlightRef.current = false;
         setLoadingMore(false);

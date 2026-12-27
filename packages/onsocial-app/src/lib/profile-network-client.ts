@@ -38,6 +38,7 @@ const memoryCache = createAppCache<NetworkOrbitResult>({
   max: PROFILE_NETWORK_CACHE_MAX,
   staleMs: FRESH_MS,
   ttlMs: STALE_MS,
+  viewer: true,
 });
 
 export function clearProfileNetworkCacheForTests(): void {

@@ -20,6 +20,15 @@ const supportersCache = createAppCache<AppEndorsementSupporter[]>({
   max: SUPPORTERS_CACHE_MAX,
 });
 
+/** Last list painted for this vouch, if the sheet already loaded it. */
+export function peekEndorsementSupporters(
+  endorsementId: string
+): AppEndorsementSupporter[] | undefined {
+  const supporters = supportersCache.peek(endorsementId);
+  if (!supporters) return undefined;
+  return withProfileEntityRows(supporters, withProfileEntityFace);
+}
+
 async function requestEndorsementSupporters(
   endorsementId: string
 ): Promise<AppEndorsementSupporter[]> {
@@ -46,11 +55,10 @@ async function requestEndorsementSupporters(
 export async function fetchEndorsementSupporters(
   endorsementId: string
 ): Promise<AppEndorsementSupporter[]> {
-  const supporters =
-    supportersCache.get(endorsementId) ??
-    (await supportersCache.load(endorsementId, () =>
-      requestEndorsementSupporters(endorsementId)
-    ));
+  // Reopening the sheet paints the cached list, then this read replaces it.
+  const supporters = await supportersCache.load(endorsementId, () =>
+    requestEndorsementSupporters(endorsementId)
+  );
   return withProfileEntityRows(supporters, withProfileEntityFace);
 }
 

@@ -20,6 +20,8 @@ export interface GuildThreadSessionSnapshot extends GuildPostPageData {
  * Cap is part of `THREAD_SCREEN_MEMORY` in thread-memory-budget.ts.
  */
 export const THREAD_SESSION_CACHE_MAX = 15;
+/** Reopen paints the snapshot, then a background read replaces it. */
+export const THREAD_SESSION_STALE_MS = 45_000;
 
 export type ThreadSessionGeneration = {
   cache: number;
@@ -30,6 +32,7 @@ function createThreadSessionCache<TData>(name: string) {
   const cache = createAppCache<TData & { fetchedAt: number }>({
     name,
     max: THREAD_SESSION_CACHE_MAX,
+    staleMs: THREAD_SESSION_STALE_MS,
   });
   /** Bumped by clear so a late write cannot refill the module cache. */
   let cacheGeneration = 0;
@@ -53,6 +56,10 @@ function createThreadSessionCache<TData>(name: string) {
   return {
     read(rootPath: string): (TData & { fetchedAt: number }) | null {
       return cache.get(rootPath) ?? null;
+    },
+
+    stale(rootPath: string): boolean {
+      return cache.stale(rootPath);
     },
 
     capture(rootPath: string): ThreadSessionGeneration {
@@ -97,6 +104,10 @@ export function readThreadSession(
   return personalCache.read(rootPath);
 }
 
+export function threadSessionIsStale(rootPath: string): boolean {
+  return personalCache.stale(rootPath);
+}
+
 export function captureThreadSessionGeneration(
   rootPath: string
 ): ThreadSessionGeneration {
@@ -124,6 +135,10 @@ export function readGuildThreadSession(
   rootPath: string
 ): GuildThreadSessionSnapshot | null {
   return guildCache.read(rootPath);
+}
+
+export function guildThreadSessionIsStale(rootPath: string): boolean {
+  return guildCache.stale(rootPath);
 }
 
 export function writeGuildThreadSession(

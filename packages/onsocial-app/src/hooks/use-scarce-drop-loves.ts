@@ -43,6 +43,7 @@ const DROP_LOVE_CACHE_MAX = 48;
 const dropLoveCache = createAppCache<DropLoveState>({
   name: 'drop-loves',
   max: DROP_LOVE_CACHE_MAX,
+  viewer: true,
 });
 
 function peekStoredWalletAccountId(): string | null {

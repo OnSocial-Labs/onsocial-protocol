@@ -94,7 +94,7 @@ test.describe('Home feed visible cards', () => {
     await gotoApp(page, '/home');
     await dismissNextDevOverlay(page);
     await expect(page.locator('.home-feed-empty')).toContainText(
-      'No posts yet. Be the first to share something.'
+      'No posts yet.'
     );
     await expect(page.locator('.home-feed-list')).toHaveCount(0);
   });

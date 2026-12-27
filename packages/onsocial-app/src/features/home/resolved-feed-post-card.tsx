@@ -1,6 +1,6 @@
 'use client';
 
-import type { ComponentProps } from 'react';
+import { memo, type ComponentProps } from 'react';
 import type { PostRow } from '@onsocial/sdk';
 import { PostCard, postKey } from '@/features/home/post-card';
 import { PostRowSkeleton } from '@/features/home/post-skeleton';
@@ -9,6 +9,7 @@ import {
   EMPTY_POST_ENGAGEMENT,
   type PostEngagement,
 } from '@/hooks/use-post-engagement';
+import { createAppCache } from '@/lib/app-cache';
 import { resolveFeedRepostCard } from '@/lib/feed-repost-card';
 import { peekGuildChannelTitle } from '@/lib/guild-channel-titles';
 import type { PollTally } from '@/lib/poll-votes';
@@ -16,8 +17,18 @@ import { displayName } from '@/lib/profile-display';
 
 type PostCardProps = ComponentProps<typeof PostCard>;
 
+/**
+ * Row fallbacks, reused so a scroll does not hand PostCard a new profile
+ * object. PostCard skips a render only when that object is the same one.
+ */
+const rowProfileFallbacks = createAppCache<PostAuthorProfile>({
+  name: 'feed-row-profile-fallbacks',
+  max: 400,
+  idleMs: null,
+});
+
 /** Name and avatar already on the feed row, until a fresher profile arrives. */
-function profileOnRow(
+export function profileOnRow(
   row: PostRow,
   fetched: PostAuthorProfile | undefined,
   shell: PostRow
@@ -30,14 +41,25 @@ function profileOnRow(
     avatarUrl = shell.refAuthorAvatar?.trim() || null;
   }
   if (!displayName && !avatarUrl) return undefined;
-  return { accountId: row.accountId, displayName, avatarUrl };
+  const key = `${row.accountId}\0${displayName}\0${avatarUrl ?? ''}`;
+  const cached = rowProfileFallbacks.get(key);
+  if (
+    cached &&
+    cached.displayName === displayName &&
+    cached.avatarUrl === avatarUrl
+  ) {
+    return cached;
+  }
+  const next = { accountId: row.accountId, displayName, avatarUrl };
+  rowProfileFallbacks.set(key, next);
+  return next;
 }
 
 /**
  * Feed / thread PostCard with bare-repost Structure→Paint: attribution +
  * text chassis until the original resolves, then the original as the card.
  */
-export function ResolvedFeedPostCard({
+function ResolvedFeedPostCardImpl({
   post,
   quotedPosts,
   postAuthorProfiles,
@@ -156,3 +178,97 @@ export function ResolvedFeedPostCard({
     />
   );
 }
+
+type ResolvedFeedPostCardProps = ComponentProps<typeof ResolvedFeedPostCardImpl>;
+
+function sameResolvedCard(
+  prev: ResolvedFeedPostCardProps,
+  next: ResolvedFeedPostCardProps
+): boolean {
+  const keys = new Set([
+    ...(Object.keys(prev) as Array<keyof ResolvedFeedPostCardProps>),
+    ...(Object.keys(next) as Array<keyof ResolvedFeedPostCardProps>),
+  ]);
+  for (const key of keys) {
+    if (
+      key === 'engagement' ||
+      key === 'postAuthorProfiles' ||
+      key === 'quotedPosts' ||
+      key === 'isReactionPending' ||
+      key === 'isSavePending' ||
+      key === 'isSharePending' ||
+      key === 'pollTallyFor' ||
+      key === 'isPollVotePending' ||
+      key === 'quoteSettled' ||
+      key === 'hrefForPost'
+    ) {
+      continue;
+    }
+    if (!Object.is(prev[key], next[key])) return false;
+  }
+  const posts = [next.post];
+  const quotedPath = next.post.refPath?.trim();
+  const quoted = quotedPath ? next.quotedPosts[quotedPath] : undefined;
+  if (quoted) posts.push(quoted);
+  for (const post of posts) {
+    const cardKey = postKey(post);
+    if (prev.engagement[cardKey] !== next.engagement[cardKey]) return false;
+    if (
+      prev.postAuthorProfiles[post.accountId] !==
+      next.postAuthorProfiles[post.accountId]
+    ) {
+      return false;
+    }
+    if (prev.hrefForPost(post) !== next.hrefForPost(post)) return false;
+    if (
+      Boolean(prev.isReactionPending(post)) !==
+      Boolean(next.isReactionPending(post))
+    ) {
+      return false;
+    }
+    if (
+      Boolean(prev.isSavePending?.(post)) !== Boolean(next.isSavePending?.(post))
+    ) {
+      return false;
+    }
+    if (
+      Boolean(prev.isSharePending?.(post)) !==
+      Boolean(next.isSharePending?.(post))
+    ) {
+      return false;
+    }
+    if (
+      Boolean(prev.quoteSettled?.(post)) !== Boolean(next.quoteSettled?.(post))
+    ) {
+      return false;
+    }
+    if (
+      Boolean(prev.isPollVotePending?.(post)) !==
+      Boolean(next.isPollVotePending?.(post))
+    ) {
+      return false;
+    }
+    const prevTally = prev.pollTallyFor?.(post);
+    const nextTally = next.pollTallyFor?.(post);
+    if (prevTally !== nextTally) {
+      if (!prevTally || !nextTally) return false;
+      if (
+        prevTally.total !== nextTally.total ||
+        prevTally.viewerOptionIndex !== nextTally.viewerOptionIndex ||
+        prevTally.counts.join() !== nextTally.counts.join()
+      ) {
+        return false;
+      }
+    }
+  }
+  if (quotedPath && prev.quotedPosts[quotedPath] !== next.quotedPosts[quotedPath]) {
+    return false;
+  }
+  return true;
+}
+
+/** Scroll moves the window; unchanged rows keep the card they already painted. */
+export const ResolvedFeedPostCard = memo(
+  ResolvedFeedPostCardImpl,
+  sameResolvedCard
+);

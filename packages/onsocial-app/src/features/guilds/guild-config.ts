@@ -225,6 +225,39 @@ function readBoolean(value: unknown): boolean {
 }
 
 /** Same access derivation for cards, hero, and settings — config wins over indexer. */
+export function guildConfigNamesAccess(
+  raw: Record<string, unknown>
+): boolean {
+  return (
+    'is_private' in raw ||
+    'isPrivate' in raw ||
+    'isPublic' in raw ||
+    'is_public' in raw
+  );
+}
+
+export function guildConfigNamesMemberDriven(
+  raw: Record<string, unknown>
+): boolean {
+  return 'member_driven' in raw || 'memberDriven' in raw;
+}
+
+/** Keep a painted mode unless the chain payload actually names that field. */
+export function mergeGuildRpcMode(
+  painted: Pick<GuildConfigSnapshot, 'accessGated' | 'memberDriven'>,
+  fromRpc: Pick<GuildConfigSnapshot, 'accessGated' | 'memberDriven'>,
+  raw: Record<string, unknown>
+): Pick<GuildConfigSnapshot, 'accessGated' | 'memberDriven'> {
+  return {
+    accessGated: guildConfigNamesAccess(raw)
+      ? fromRpc.accessGated
+      : painted.accessGated,
+    memberDriven: guildConfigNamesMemberDriven(raw)
+      ? fromRpc.memberDriven
+      : painted.memberDriven,
+  };
+}
+
 export function deriveGuildAccessGated(
   input: Record<string, unknown> | {
     isPublic?: boolean | null;

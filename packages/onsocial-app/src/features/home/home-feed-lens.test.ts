@@ -5,7 +5,6 @@ import {
   homeFeedLensEmptyCopy,
   homeFeedLensEmptySecondary,
   homeFeedLensLabel,
-  homeFeedLensSubtitle,
   homeFeedVisibleLenses,
   resolveHomeFeedLens,
 } from '@/features/home/home-feed-lens';
@@ -16,16 +15,13 @@ describe('home-feed-lens', () => {
     expect(homeFeedLensLabel('circle')).toBe('Circle');
     expect(homeFeedLensLabel('global')).toBe('Global');
     expect(homeFeedLensLabel('saved')).toBe('Saved');
-    expect(homeFeedLensSubtitle('pulse')).toMatch(
-      /Latest from people you stand with/i
+    expect(homeFeedLensEmptyCopy('pulse')).toBe('Nothing in your pulse yet.');
+    expect(homeFeedLensEmptyCopy('circle')).toBe(
+      'No posts from your circle yet.'
     );
-    expect(homeFeedLensSubtitle('circle')).toMatch(/stand with only/i);
-    expect(homeFeedLensSubtitle('global')).toMatch(/OnSocial/);
-    expect(homeFeedLensSubtitle('saved')).toMatch(/bookmark/i);
-    expect(homeFeedLensEmptyCopy('pulse')).toMatch(/pulse/i);
-    expect(homeFeedLensEmptyCopy('circle')).toMatch(/circle/i);
-    expect(homeFeedLensEmptyCopy('saved')).toMatch(/bookmark/i);
-    expect(homeFeedLensEmptySecondary('pulse')).toBeTruthy();
+    expect(homeFeedLensEmptyCopy('global')).toBe('No posts yet.');
+    expect(homeFeedLensEmptyCopy('saved')).toBe('No saved posts yet.');
+    expect(homeFeedLensEmptySecondary('pulse')).toBeNull();
     expect(homeFeedLensEmptyAction('pulse')?.href).toBe('/discover');
   });
 

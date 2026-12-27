@@ -18,10 +18,8 @@ export type GuildFeedFilterId = 'all' | string;
 
 export const GUILD_FEED_LOAD_MORE_ERROR = 'Could not load more posts.';
 
-export function guildFeedLoadMoreError(cause: unknown): string {
-  return cause instanceof Error && cause.message.trim()
-    ? cause.message
-    : GUILD_FEED_LOAD_MORE_ERROR;
+export function guildFeedLoadMoreError(): string {
+  return GUILD_FEED_LOAD_MORE_ERROR;
 }
 
 export interface ViewerGuildState {

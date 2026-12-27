@@ -117,17 +117,16 @@ export function summarizeUnseenFeedPosts(
   return { count, authorIds };
 }
 
-/** Count head-page posts the viewer has not loaded yet. */
-export function countUnseenFeedPosts(
-  head: readonly PostRow[],
-  seenKeys: ReadonlySet<string>,
-  options?: SummarizeUnseenFeedOptions
-): number {
-  return summarizeUnseenFeedPosts(head, seenKeys, options).count;
-}
-
 export function feedPostKeySet(posts: readonly PostRow[]): Set<string> {
   return new Set(posts.map(postKey));
+}
+
+/** Add loaded keys without dropping posts the reader already saw this visit. */
+export function rememberFeedPostKeys(
+  seen: Set<string>,
+  posts: readonly PostRow[]
+): void {
+  for (const post of posts) seen.add(postKey(post));
 }
 
 function parentPostKey(post: PostRow): string | null {

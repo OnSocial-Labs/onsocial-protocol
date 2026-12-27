@@ -4,9 +4,12 @@ import { describe, expect, it } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import {
   PROFILE_MEDIA_PAGE_SIZE,
+  PROFILE_MEDIA_WINDOW_MIN_ROWS,
   PageDrawerMediaGrid,
   profileMediaAdvance,
   profileMediaCovers,
+  profileMediaRowKey,
+  profileMediaRows,
 } from '@/components/portfolio/page-drawer-media-grid';
 
 function row(postId: string, value: string): PostRow {
@@ -107,6 +110,42 @@ describe('profileMediaCovers', () => {
 
     expect(covers[0]?.href).toBe('/@alice.testnet/writing/essay');
     expect(covers[0]?.title).toBe('Field notes');
+  });
+});
+
+describe('profileMediaRows', () => {
+  it('pairs covers so the window measures two-column rows', () => {
+    const covers = profileMediaCovers([
+      row(
+        'a',
+        JSON.stringify({
+          media: [{ cid: 'https://cdn.example/a.jpg', mime: 'image/jpeg' }],
+        })
+      ),
+      row(
+        'b',
+        JSON.stringify({
+          media: [{ cid: 'https://cdn.example/b.jpg', mime: 'image/jpeg' }],
+        })
+      ),
+      row(
+        'c',
+        JSON.stringify({
+          media: [{ cid: 'https://cdn.example/c.jpg', mime: 'image/jpeg' }],
+        })
+      ),
+    ]);
+    const rows = profileMediaRows(covers);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.map((cover) => cover.key)).toEqual([
+      'alice.testnet:a',
+      'alice.testnet:b',
+    ]);
+    expect(rows[1]?.map((cover) => cover.key)).toEqual(['alice.testnet:c']);
+    expect(profileMediaRowKey(rows[0]!)).toBe(
+      'media:alice.testnet:a\0alice.testnet:b'
+    );
+    expect(PROFILE_MEDIA_WINDOW_MIN_ROWS).toBe(6);
   });
 });
 

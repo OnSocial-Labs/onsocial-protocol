@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -198,6 +199,7 @@ import {
 } from '@/lib/thread-confirmed-reply';
 import { threadReplyRowEstimatePx } from '@/features/home/feed-block-estimate';
 import { useFeedWindow } from '@/features/home/use-feed-window';
+import { useThreadReplyMemoryTrim } from '@/features/home/use-thread-reply-memory-trim';
 import { THREAD_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { resolveThreadFoldLabel } from '@/lib/thread-fold-label';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
@@ -512,6 +514,13 @@ export function LivePersonalPostPanel({
       onError: (message) => setTxResult({ type: 'error', msg: message }),
     }
   );
+  const castVoteRef = useRef(castVote);
+  useLayoutEffect(() => {
+    castVoteRef.current = castVote;
+  }, [castVote]);
+  const handlePollVote = useCallback((post: PostRow, optionIndex: number) => {
+    void castVoteRef.current(post, optionIndex);
+  }, []);
 
   // Indexer quote total — share row uses counts; the quotes page loads on open.
   const rootEngagement = conversation.root
@@ -1255,6 +1264,25 @@ export function LivePersonalPostPanel({
     rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
   });
 
+  useThreadReplyMemoryTrim({
+    replies: conversation.replies,
+    replyTree,
+    replySort,
+    scrollRootRef: threadScrollRef,
+    hostRef: threadHostRef,
+    busy: loadingMore || loadState !== 'ready',
+    focusPending: Boolean(threadFocus.pendingPostId),
+    paginatedRef,
+    hasMoreRepliesRef,
+    setHasMoreReplies,
+    setReplies: (next) => {
+      setConversation((current) =>
+        current.replies === next ? current : { ...current, replies: next }
+      );
+    },
+    setReplyTree,
+  });
+
   const canPostInThread = Boolean(isConnected && accountId);
 
   const insertConfirmedReply = (optimisticPost: PostRow) => {
@@ -1313,11 +1341,14 @@ export function LivePersonalPostPanel({
     insertConfirmedReply(optimisticPost);
   };
 
-  const openComposerModal = (mode: ComposerMode) => (target: PostRow) => {
-    setModalMode(mode);
-    setModalError(null);
-    setModalTarget(target);
-  };
+  const openComposerModal = useCallback(
+    (mode: ComposerMode) => (target: PostRow) => {
+      setModalMode(mode);
+      setModalError(null);
+      setModalTarget(target);
+    },
+    []
+  );
 
   const submitFromModal = async (payload: ComposerSubmit) => {
     const target = modalTarget;
@@ -1368,79 +1399,130 @@ export function LivePersonalPostPanel({
   };
 
   const focusWriteDock = useFocusWriteDock();
-  const replyHandler = (post: PostRow) => {
+  const root = conversation.root;
+  const threadDraftKey = root
+    ? writeDockDraftKey('post', postKey(root))
+    : undefined;
+  const threadWriteRef = useRef({
+    threadDraftKey,
+    focusWriteDock,
+    openComposerModal,
+    accountId,
+    getClient,
+    trackTransaction,
+    withSharePending,
+    confirmRepost,
+    confirmUnrepost,
+    scheduleReconcile,
+  });
+  useLayoutEffect(() => {
+    threadWriteRef.current = {
+      threadDraftKey,
+      focusWriteDock,
+      openComposerModal,
+      accountId,
+      getClient,
+      trackTransaction,
+      withSharePending,
+      confirmRepost,
+      confirmUnrepost,
+      scheduleReconcile,
+    };
+  }, [
+    accountId,
+    confirmRepost,
+    confirmUnrepost,
+    focusWriteDock,
+    getClient,
+    openComposerModal,
+    scheduleReconcile,
+    threadDraftKey,
+    trackTransaction,
+    withSharePending,
+  ]);
+  const replyHandler = useCallback((post: PostRow) => {
+    const write = threadWriteRef.current;
     setDockTarget(post);
-    focusWriteDock();
+    write.focusWriteDock();
     // One shared dock land — same helper as compose confirm.
     scheduleOpenedPostAboveWriteDock(post.postId);
-  };
-  const quoteHandler = canPostInThread
-    ? (post: PostRow) => {
-        setModalSeed({ text: '', files: [] });
-        openComposerModal('quote')(post);
-      }
-    : undefined;
-  const expandReply = (post: PostRow, payload: WriteDockSubmit) => {
-    const draftKey = threadDraftKey ?? writeDockDraftKey('post', postKey(post));
+  }, []);
+  const quoteHandler = useMemo(() => {
+    if (!canPostInThread) return undefined;
+    return (post: PostRow) => {
+      const write = threadWriteRef.current;
+      setModalSeed({ text: '', files: [] });
+      write.openComposerModal('quote')(post);
+    };
+  }, [canPostInThread]);
+  const expandReply = useCallback((post: PostRow, payload: WriteDockSubmit) => {
+    const write = threadWriteRef.current;
+    const draftKey =
+      write.threadDraftKey ?? writeDockDraftKey('post', postKey(post));
     const seed = writeDockExpandSeed(draftKey, payload);
     setModalSeed({ text: seed.initialText, files: seed.initialFiles });
-    openComposerModal('reply')(post);
-  };
-  const repostHandler = canPostInThread
-    ? (post: PostRow) => {
-        void withSharePending(post, async () => {
-          if (!accountId) return;
-          try {
-            const { client } = await getClient();
-            const result = await submitPersonalRepost({
-              client,
-              accountId,
-              target: post,
-              trackTransaction,
+    write.openComposerModal('reply')(post);
+  }, []);
+  const repostHandler = useMemo(() => {
+    if (!canPostInThread) return undefined;
+    return (post: PostRow) => {
+      const write = threadWriteRef.current;
+      void write.withSharePending(post, async () => {
+        const accountId = write.accountId;
+        if (!accountId) return;
+        try {
+          const { client } = await write.getClient();
+          const result = await submitPersonalRepost({
+            client,
+            accountId,
+            target: post,
+            trackTransaction: write.trackTransaction,
+          });
+          if (result.confirmed && result.optimisticPost) {
+            write.confirmRepost(post, {
+              postId: result.optimisticPost.postId,
+              groupId: result.optimisticPost.groupId,
             });
-            if (result.confirmed && result.optimisticPost) {
-              confirmRepost(post, {
-                postId: result.optimisticPost.postId,
-                groupId: result.optimisticPost.groupId,
-              });
-              // Reposts are not quote-tab rows; wait for indexer reconcile.
-              scheduleReconcile();
-            }
-          } catch {
-            // toast via trackTransaction
+            // Reposts are not quote-tab rows; wait for indexer reconcile.
+            write.scheduleReconcile();
           }
-        });
-      }
-    : undefined;
-  const undoRepostHandler = canPostInThread
-    ? (post: PostRow) => {
-        const viewer = engagement[postKey(post)];
-        const viewerRepostId = viewer?.viewerRepostId;
-        if (!accountId || !viewerRepostId) return;
-        void withSharePending(post, async () => {
-          try {
-            const { client } = await getClient();
-            const result = await submitPersonalUnrepost({
-              client,
-              accountId,
-              target: post,
-              viewerRepost: {
-                postId: viewerRepostId,
-                groupId: viewer.viewerRepostGroupId,
-              },
-              trackTransaction,
-            });
-            if (result.confirmed) confirmUnrepost(post);
-          } catch {
-            // toast via trackTransaction
-          }
-        });
-      }
-    : undefined;
+        } catch {
+          // toast via trackTransaction
+        }
+      });
+    };
+  }, [canPostInThread]);
+  const undoRepostHandler = useMemo(() => {
+    if (!canPostInThread) return undefined;
+    return (post: PostRow) => {
+      const viewer = engagementLatestRef.current?.[postKey(post)];
+      const viewerRepostId = viewer?.viewerRepostId;
+      const write = threadWriteRef.current;
+      const accountId = write.accountId;
+      if (!accountId || !viewerRepostId || !viewer) return;
+      void write.withSharePending(post, async () => {
+        try {
+          const { client } = await write.getClient();
+          const result = await submitPersonalUnrepost({
+            client,
+            accountId,
+            target: post,
+            viewerRepost: {
+              postId: viewerRepostId,
+              groupId: viewer.viewerRepostGroupId,
+            },
+            trackTransaction: write.trackTransaction,
+          });
+          if (result.confirmed) write.confirmUnrepost(post);
+        } catch {
+          // toast via trackTransaction
+        }
+      });
+    };
+  }, [canPostInThread]);
 
   const hrefForPost = (target: PostRow) => postThreadPath(target);
 
-  const root = conversation.root;
   const writeTarget = dockTarget ?? root;
   const nestedDockReply = Boolean(
     root && writeTarget && postKey(writeTarget) !== postKey(root)
@@ -1451,9 +1533,6 @@ export function LivePersonalPostPanel({
         postAuthorProfiles[writeTarget.accountId]?.displayName
       )
     : '';
-  const threadDraftKey = root
-    ? writeDockDraftKey('post', postKey(root))
-    : undefined;
   const nestMenuZ = embedded ? SHEET_Z.confirm : undefined;
   const writePreview =
     nestedDockReply && writeTarget
@@ -1582,9 +1661,7 @@ export function LivePersonalPostPanel({
             onUndoRepost={undoRepostHandler}
             pollTallyFor={pollTallyFor}
             isPollVotePending={isPollVotePending}
-            onPollVote={(post, optionIndex) => {
-              void castVote(post, optionIndex);
-            }}
+            onPollVote={handlePollVote}
           />
         </div>
       </div>
@@ -1796,9 +1873,7 @@ export function LivePersonalPostPanel({
                       onUndoRepost={undoRepostHandler}
                       pollTallyFor={pollTallyFor}
                       isPollVotePending={isPollVotePending}
-                      onPollVote={(post, optionIndex) => {
-                        void castVote(post, optionIndex);
-                      }}
+                      onPollVote={handlePollVote}
                     />
                   </div>
                 ))}
@@ -1852,9 +1927,7 @@ export function LivePersonalPostPanel({
                 onUndoRepost={undoRepostHandler}
                 pollTallyFor={pollTallyFor}
                 isPollVotePending={isPollVotePending}
-                onPollVote={(post, optionIndex) => {
-                  void castVote(post, optionIndex);
-                }}
+                onPollVote={handlePollVote}
               />
             </div>
           </div>

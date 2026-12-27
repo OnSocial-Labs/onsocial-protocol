@@ -187,4 +187,16 @@ describe('OsSlideOverScreen card chrome grid', () => {
       /\.app-surface\s*>\s*\.os-slide-over\.profile-about-edit-slide\s*>\s*\.os-app-screen-column\s*>\s*\.os-app-screen-header/
     );
   });
+
+  it('puts the hairline 1px back on the media-face jacket', () => {
+    expect(globalsCss).toContain(
+      '.app-surface > .os-slide-over .os-media-face-hero'
+    );
+    expect(globalsCss).toMatch(
+      /\.feed-photo-slide:not\(\.feed-photo-slide--thread\)\s+\.os-media-face-hero,[\s\S]*?margin-top:\s*calc\(\s*var\(--os-app-chrome-pad-y,\s*0\.3rem\)\s*\+\s*1px\s*\)/
+    );
+    expect(globalsCss).toMatch(
+      /\.app-surface\s*>\s*\.os-slide-over\s+\.os-media-face-hero,[\s\S]*?padding-left:\s*calc\(\s*max\(var\(--os-gutter,\s*0\.75rem\),\s*env\(safe-area-inset-left,\s*0px\)\)\s*\+\s*1px\s*\)/
+    );
+  });
 });

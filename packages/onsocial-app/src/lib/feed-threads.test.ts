@@ -6,6 +6,7 @@ import {
   coalesceFeedThreads,
   feedBlockTipKey,
   feedVisibleThreadSeedReplies,
+  homeFeedPostsForSessionPersist,
 } from './feed-threads';
 
 function post(overrides: Partial<PostRow> & Pick<PostRow, 'postId'>): PostRow {
@@ -421,5 +422,30 @@ describe('feedVisibleThreadSeedReplies', () => {
     expect(
       feedVisibleThreadSeedReplies([root], { standingPeek: peek })
     ).toEqual([peek]);
+  });
+});
+
+describe('homeFeedPostsForSessionPersist', () => {
+  it('keeps a parent that sits past the session head, in feed order', () => {
+    const posts = Array.from({ length: 66 }, (_, index) =>
+      post({ postId: String(index), blockHeight: 100 - index })
+    );
+    posts[3] = post({
+      postId: '3',
+      blockHeight: 97,
+      parentPath: parentPathFor('alice.near', '65'),
+      parentAuthor: 'alice.near',
+    });
+    const kept = homeFeedPostsForSessionPersist(posts, 60);
+    expect(kept).toHaveLength(61);
+    expect(kept.slice(0, 60).map((row) => row.postId)).toEqual(
+      posts.slice(0, 60).map((row) => row.postId)
+    );
+    expect(kept.at(-1)?.postId).toBe('65');
+  });
+
+  it('does not grow a list that already fits', () => {
+    const posts = [post({ postId: 'a' }), post({ postId: 'b' })];
+    expect(homeFeedPostsForSessionPersist(posts, 60)).toEqual(posts);
   });
 });

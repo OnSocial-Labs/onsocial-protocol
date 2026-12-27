@@ -29,6 +29,7 @@ export interface DiscoverListCacheEntry {
 const discoverListCache = createAppCache<DiscoverListCacheEntry>({
   name: 'discover-list',
   max: DISCOVER_LIST_CACHE_MAX,
+  viewer: true,
 });
 
 export function discoverListCacheKey(

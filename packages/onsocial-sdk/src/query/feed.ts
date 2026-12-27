@@ -503,7 +503,7 @@ export class FeedQuery {
       return { items: [] };
     }
 
-    const items = await this.hydrateStubRows(args.hydrateName, stubs, limit);
+    const items = await this.hydrateStubRows(args.hydrateName, stubs);
     return topicStubPage(items, stubs, limit, {
       sort,
       usedKeyset,
@@ -811,41 +811,43 @@ export class FeedQuery {
 
   /**
    * Hydrate index stubs (accountId + postId) into full feed rows,
-   * preserving stub order. Shared by hashtag / ticker / place feeds.
+   * preserving stub order. Shared by hashtag / ticker / place feeds
+   * and by `statesByIds`.
+   *
+   * Each stub is its own `(accountId, postId)` pair. An `_in` × `_in`
+   * filter matches every combination, and a short limit can then drop a
+   * live pair — Home reconcile reads that miss as a deletion.
    */
   private async hydrateStubRows(
     queryName: string,
-    stubs: Array<{ accountId: string; postId: string }>,
-    limit: number
+    stubs: Array<{ accountId: string; postId: string }>
   ): Promise<PostRow[]> {
-    const accountIds = Array.from(new Set(stubs.map((row) => row.accountId)));
-    const postIds = Array.from(new Set(stubs.map((row) => row.postId)));
-    const variables = {
-      accounts: accountIds,
-      postIds,
-      limit: Math.max(stubs.length * 2, limit),
+    const variables: Record<string, string | number> = {
+      limit: stubs.length,
     };
-    const whereClause = `where: {
-            _and: [
-              { accountId: { _in: $accounts } },
-              { postId: { _in: $postIds } }
-            ]
-          },
-          limit: $limit`;
+    const params = ['$limit: Int!'];
+    const clauses = stubs.map((stub, index) => {
+      variables[`account${index}`] = stub.accountId;
+      variables[`post${index}`] = stub.postId;
+      params.push(`$account${index}: String!`, `$post${index}: String!`);
+      return `{accountId: {_eq: $account${index}}, postId: {_eq: $post${index}}}`;
+    });
+    const whereClause = `where: { _or: [${clauses.join(', ')}] }, limit: $limit`;
+    const signature = params.join(', ');
 
     const hydratedRows = await this.queryFeedRows({
       variables,
-      postsFeedQuery: `query ${queryName}($accounts: [String!]!, $postIds: [String!]!, $limit: Int!) {
+      postsFeedQuery: `query ${queryName}(${signature}) {
         postsFeed(${whereClause}) {
           ${FEED_POST_ROW_FIELDS}
         }
       }`,
-      postsFeedQueryNoHeat: `query ${queryName}($accounts: [String!]!, $postIds: [String!]!, $limit: Int!) {
+      postsFeedQueryNoHeat: `query ${queryName}(${signature}) {
         postsFeed(${whereClause}) {
           ${FEED_POST_ROW_FIELDS_NO_HEAT}
         }
       }`,
-      postsCurrentQuery: `query ${queryName}($accounts: [String!]!, $postIds: [String!]!, $limit: Int!) {
+      postsCurrentQuery: `query ${queryName}(${signature}) {
         postsCurrent(${whereClause}) {
           ${POST_ROW_FIELDS}
         }
@@ -1137,7 +1139,7 @@ export class FeedQuery {
     }
     const stubs = [...unique.values()];
     if (stubs.length === 0) return [];
-    return this.hydrateStubRows('PostStatesByIds', stubs, stubs.length);
+    return this.hydrateStubRows('PostStatesByIds', stubs);
   }
 
   /**

@@ -5,6 +5,7 @@ import {
   isOwnJoinRequestProposal,
   memberRequestRowToProposal,
   mergeGuildOnsocialMetadataPatch,
+  mergeGuildRpcMode,
   normalizeGuildConfig,
   normalizeGuildTagList,
   normalizeGuildTagsInput,
@@ -70,6 +71,23 @@ describe('guild topics', () => {
     expect(
       normalizeGuildTagList(['Near', 'near', 'grants', 'dao'])
     ).toEqual(['near', 'grants']);
+  });
+
+  it('keeps a painted mode when RPC omits the access fields', () => {
+    expect(
+      mergeGuildRpcMode(
+        { accessGated: true, memberDriven: true },
+        { accessGated: false, memberDriven: false },
+        { name: 'DAO' }
+      )
+    ).toEqual({ accessGated: true, memberDriven: true });
+    expect(
+      mergeGuildRpcMode(
+        { accessGated: false, memberDriven: false },
+        { accessGated: true, memberDriven: false },
+        { name: 'DAO', is_private: true }
+      )
+    ).toEqual({ accessGated: true, memberDriven: false });
   });
 
   it('reads topics[] from group config', () => {

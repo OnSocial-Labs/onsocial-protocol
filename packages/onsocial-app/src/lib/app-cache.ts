@@ -13,6 +13,12 @@ export type AppCacheOptions<V> = {
   max: number;
   /** Entries older than this read as missing. */
   ttlMs?: number;
+  /**
+   * Drop an entry this long after its last read. Defaults to five minutes,
+   * the same unused window TanStack Query keeps. `null` keeps the entry
+   * until the size cap — playhead, scroll, and row geometry.
+   */
+  idleMs?: number | null;
   /** Entries older than this still read, and `read` / `stale` ask for a refresh. */
   staleMs?: number;
   /** Size of one value, in the unit of `maxWeight` (e.g. list items). */
@@ -111,7 +117,16 @@ export type AppCacheStats = {
   misses: number;
 };
 
-type Entry<V> = { value: V; at: number; stamp: number; weight: number };
+type Entry<V> = {
+  value: V;
+  at: number;
+  usedAt: number;
+  stamp: number;
+  weight: number;
+};
+
+/** Unused entries leave after this long unless a cache opts out. */
+export const APP_CACHE_IDLE_MS = 5 * 60_000;
 
 type Flight<V> = {
   promise: Promise<V>;
@@ -171,6 +186,10 @@ function bindHiddenPrune(): void {
 export function createAppCache<V>(options: AppCacheOptions<V>): AppCache<V> {
   const max = Math.max(1, Math.floor(options.max));
   const { ttlMs, staleMs, weigh, maxWeight } = options;
+  const idleMs =
+    options.idleMs === null
+      ? undefined
+      : (options.idleMs ?? APP_CACHE_IDLE_MS);
   // The server process is shared by every visitor: viewer data is never kept
   // there. Public seeds still land so a render can read what it just seeded.
   const keeps = !(options.viewer && isServerRender());
@@ -210,7 +229,8 @@ export function createAppCache<V>(options: AppCacheOptions<V>): AppCache<V> {
   };
 
   const expired = (entry: Entry<V>, now: number) =>
-    ttlMs !== undefined && now - entry.at > ttlMs;
+    (ttlMs !== undefined && now - entry.at > ttlMs) ||
+    (idleMs !== undefined && now - entry.usedAt > idleMs);
 
   const live = (key: string): Entry<V> | undefined => {
     const entry = entries.get(key);
@@ -227,9 +247,11 @@ export function createAppCache<V>(options: AppCacheOptions<V>): AppCache<V> {
     remove(key);
     const entryWeight = weigh ? Math.max(0, weigh(value)) : 0;
     nextStamp += 1;
+    const now = Date.now();
     entries.set(key, {
       value,
-      at: Date.now(),
+      at: now,
+      usedAt: now,
       stamp: nextStamp,
       weight: entryWeight,
     });
@@ -252,14 +274,19 @@ export function createAppCache<V>(options: AppCacheOptions<V>): AppCache<V> {
         return undefined;
       }
       hits += 1;
+      entry.usedAt = Date.now();
       entries.delete(key);
       entries.set(key, entry);
       return entry.value;
     },
     peek(key) {
       const entry = live(key);
-      if (entry) hits += 1;
-      else misses += 1;
+      if (entry) {
+        hits += 1;
+        // A painted screen is still using the entry. Idle time starts
+        // when nothing reads it, including a render snapshot.
+        entry.usedAt = Date.now();
+      } else misses += 1;
       return entry?.value;
     },
     has(key) {
@@ -305,7 +332,7 @@ export function createAppCache<V>(options: AppCacheOptions<V>): AppCache<V> {
       changed('all', clearOptions?.notify ?? true);
     },
     prune() {
-      if (ttlMs === undefined) return;
+      if (ttlMs === undefined && idleMs === undefined) return;
       const now = Date.now();
       for (const [key, entry] of entries) {
         if (expired(entry, now)) remove(key);

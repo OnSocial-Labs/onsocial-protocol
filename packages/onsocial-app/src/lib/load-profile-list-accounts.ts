@@ -18,6 +18,7 @@ const PROFILE_LIST_ACCOUNTS_LIMIT = 32;
 const profileListAccounts = createAppCache<ProfileListAccount[]>({
   name: 'profile-list-accounts',
   max: PROFILE_LIST_ACCOUNTS_LIMIT,
+  viewer: true,
 });
 
 export function profileListAccountsCacheKey(

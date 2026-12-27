@@ -17,7 +17,6 @@ describe('os load more', () => {
 
   it('wires catalog and feed load-more to OsLoadMore', () => {
     const wiring = [
-      'features/market/market-page-panel.tsx',
       'components/portfolio/page-drawer-store.tsx',
       // Personal/guild thread retries via shared reply footer.
       'features/home/thread-reply-load-more-footer.tsx',
@@ -40,6 +39,8 @@ describe('os load more', () => {
       expect(source).toContain('INFINITE_SCROLL_LEAD_MARGIN');
       expect(source).toContain('PulsingDots');
       expect(source).not.toContain('Show more');
+      expect(source).not.toContain('Show less');
+      expect(source).not.toMatch(/Show \{/);
     }
     const collectibles = readFileSync(
       join(appSrc, 'features/collectibles/collectibles-page-panel.tsx'),
@@ -47,6 +48,19 @@ describe('os load more', () => {
     );
     expect(collectibles).not.toContain('OsLoadMore');
     expect(collectibles).toContain('Couldn’t load more.');
+    const market = readFileSync(
+      join(appSrc, 'features/market/market-page-panel.tsx'),
+      'utf8'
+    );
+    expect(market).not.toContain('OsLoadMore');
+    expect(market).toContain('salesSentinelRef');
+    expect(market).toContain('ttlMs: CATALOG_CACHE_TTL_MS');
+    const drops = readFileSync(
+      join(appSrc, 'features/drops/drops-page-panel.tsx'),
+      'utf8'
+    );
+    expect(drops).toContain('ttlMs: CATALOG_CACHE_TTL_MS');
+    expect(drops).not.toContain('Looking for secondary listings?');
   });
 
   it('pages DAO proposals by scroll without a Load more button', () => {

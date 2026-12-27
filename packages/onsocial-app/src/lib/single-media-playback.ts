@@ -389,11 +389,13 @@ const PLAYHEAD_FILE_LIMIT = 200;
 const progress = createAppCache<number>({
   name: 'media-playhead',
   max: PLAYHEAD_FILE_LIMIT,
+  idleMs: null,
 });
 /** File whose playhead was set by a scrub. A later copy must not jump past it. */
 const rewoundTo = createAppCache<number>({
   name: 'media-rewound-to',
   max: PLAYHEAD_FILE_LIMIT,
+  idleMs: null,
 });
 
 export function resetSingleMediaPlaybackForTests(): void {

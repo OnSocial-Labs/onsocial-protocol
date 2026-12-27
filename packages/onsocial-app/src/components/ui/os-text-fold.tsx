@@ -12,7 +12,10 @@ import {
 import { useOsReveal } from '@onsocial/ui';
 
 /** Closed peek height from line metrics. */
-export function textFoldPeekPx(lineHeight: number, closedLines: number): number {
+export function textFoldPeekPx(
+  lineHeight: number,
+  closedLines: number
+): number {
   return Math.ceil(lineHeight * closedLines);
 }
 
@@ -35,6 +38,42 @@ function resolveLineHeight(style: CSSStyleDeclaration): number {
 function setHostVar(host: HTMLElement, name: string, value: string) {
   if (host.style.getPropertyValue(name) === value) return;
   host.style.setProperty(name, value);
+}
+
+type CappedFoldRead = {
+  host: HTMLElement;
+  scrollHeight: number;
+  overflows: boolean;
+};
+
+type CappedFoldJob = {
+  read: () => CappedFoldRead | null;
+  write: (read: CappedFoldRead) => void;
+};
+
+const cappedFoldJobs = new Set<CappedFoldJob>();
+let cappedFoldFrame = 0;
+
+/** One layout pass for every capped fold that mounted or resized this frame. */
+function flushCappedFoldMeasures() {
+  cappedFoldFrame = 0;
+  const jobs = [...cappedFoldJobs];
+  cappedFoldJobs.clear();
+  const reads = jobs.map((job) => job.read());
+  for (let i = 0; i < jobs.length; i += 1) {
+    const read = reads[i];
+    if (read) jobs[i]!.write(read);
+  }
+}
+
+function scheduleCappedFoldMeasure(job: CappedFoldJob) {
+  cappedFoldJobs.add(job);
+  if (cappedFoldFrame) return;
+  cappedFoldFrame = requestAnimationFrame(flushCappedFoldMeasures);
+}
+
+function cancelCappedFoldMeasure(job: CappedFoldJob) {
+  cappedFoldJobs.delete(job);
 }
 
 /**
@@ -77,10 +116,62 @@ export function OsTextFold({
   const onOverflowRef = useRef(onOverflow);
   const lastOverflowRef = useRef<boolean | null>(null);
   const lastScrollHeightRef = useRef<number | null>(null);
+  const cappedRef = useRef(capped);
+  const closedLinesRef = useRef(closedLines);
 
   useEffect(() => {
     onOverflowRef.current = onOverflow;
   }, [onOverflow]);
+
+  const readCapped = useCallback((): CappedFoldRead | null => {
+    const host = hostRef.current;
+    const inner = innerRef.current;
+    if (!host || !inner) return null;
+    const scrollHeight = inner.scrollHeight;
+    const text =
+      inner.firstElementChild instanceof HTMLElement
+        ? inner.firstElementChild
+        : inner;
+    const lineHeight = resolveLineHeight(getComputedStyle(text));
+    const peekPx = textFoldPeekPx(lineHeight, closedLinesRef.current);
+    return {
+      host,
+      scrollHeight,
+      overflows: textFoldOverflows(scrollHeight, peekPx),
+    };
+  }, [hostRef, innerRef]);
+
+  const writeCapped = useCallback((read: CappedFoldRead) => {
+    const { host, scrollHeight, overflows } = read;
+    // Capped folds keep the CSS `--os-fold-lines` seat on first paint.
+    // Measure only drives open height + overflow ink — never rewrite the
+    // closed seat (px vs em mismatch) or flip it to `auto`.
+    const openPx = Math.ceil(scrollHeight);
+    if (host.style.getPropertyValue('--os-reveal-closed')) {
+      host.style.removeProperty('--os-reveal-closed');
+    }
+    setHostVar(host, '--os-reveal-open', `${openPx}px`);
+    lastScrollHeightRef.current = scrollHeight;
+    if (lastOverflowRef.current !== overflows) {
+      lastOverflowRef.current = overflows;
+      onOverflowRef.current?.(overflows);
+    }
+  }, []);
+
+  const readCappedRef = useRef(readCapped);
+  const writeCappedRef = useRef(writeCapped);
+  const cappedJobRef = useRef<CappedFoldJob | null>(null);
+
+  useLayoutEffect(() => {
+    cappedRef.current = capped;
+    closedLinesRef.current = closedLines;
+    readCappedRef.current = readCapped;
+    writeCappedRef.current = writeCapped;
+    cappedJobRef.current ??= {
+      read: () => readCappedRef.current(),
+      write: (read) => writeCappedRef.current(read),
+    };
+  });
 
   const sync = useCallback(() => {
     const host = hostRef.current;
@@ -97,21 +188,10 @@ export function OsTextFold({
     const peekPx = textFoldPeekPx(lineHeight, closedLines);
     const overflows = textFoldOverflows(scrollHeight, peekPx);
 
-    // Capped folds keep the CSS `--os-fold-lines` seat on first paint.
-    // Measure only drives open height + overflow ink — never rewrite the
-    // closed seat (px vs em mismatch) or flip it to `auto`.
-    if (capped) {
-      const openPx = Math.ceil(scrollHeight);
-      if (host.style.getPropertyValue('--os-reveal-closed')) {
-        host.style.removeProperty('--os-reveal-closed');
-      }
-      setHostVar(host, '--os-reveal-open', `${openPx}px`);
-    } else {
-      measure({ closedPx: peekPx });
-      if (!overflows) {
-        setHostVar(host, '--os-reveal-closed', 'auto');
-        setHostVar(host, '--os-reveal-open', 'auto');
-      }
+    measure({ closedPx: peekPx });
+    if (!overflows) {
+      setHostVar(host, '--os-reveal-closed', 'auto');
+      setHostVar(host, '--os-reveal-open', 'auto');
     }
 
     lastScrollHeightRef.current = scrollHeight;
@@ -119,11 +199,26 @@ export function OsTextFold({
       lastOverflowRef.current = overflows;
       onOverflowRef.current?.(overflows);
     }
-  }, [capped, closedLines, clipRef, hostRef, innerRef, measure]);
+  }, [closedLines, clipRef, hostRef, innerRef, measure]);
 
   useLayoutEffect(() => {
     lastOverflowRef.current = null;
     lastScrollHeightRef.current = null;
+    // Capped folds already have the CSS closed seat. Measuring before paint
+    // on the tap that opens a post is a long task; the overflow ink can
+    // settle on the next frame. Window slides mount several folds at once,
+    // so they share that frame instead of measuring one card at a time.
+    if (capped) {
+      const job =
+        cappedJobRef.current ??
+        ({
+          read: () => readCappedRef.current(),
+          write: (read) => writeCappedRef.current(read),
+        } satisfies CappedFoldJob);
+      cappedJobRef.current = job;
+      scheduleCappedFoldMeasure(job);
+      return () => cancelCappedFoldMeasure(job);
+    }
     sync();
   }, [contentKey, capped, closedLines, sync]);
 
@@ -133,6 +228,10 @@ export function OsTextFold({
     const observer = new ResizeObserver(() => {
       const height = inner.scrollHeight;
       if (lastScrollHeightRef.current === height) return;
+      if (cappedRef.current) {
+        scheduleCappedFoldMeasure(cappedJobRef.current!);
+        return;
+      }
       sync();
     });
     observer.observe(inner);
