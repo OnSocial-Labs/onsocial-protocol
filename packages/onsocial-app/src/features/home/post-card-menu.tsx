@@ -346,6 +346,7 @@ export const PostCardMenu = memo(function PostCardMenu({
       const result = await submitPersonalPostDelete({
         client,
         post: deletePost,
+        viewerAccountId: viewerAccountId ?? '',
         trackTransaction,
       });
       if (!result.confirmed) {

@@ -274,10 +274,10 @@ export function usePostScarceEmbed(
   const embed = resolveScarceEmbed(key, seed);
 
   const status: PostScarceEmbedStatus =
-    seed != null
-      ? 'ready'
-      : errorKey === key
-        ? 'error'
+    errorKey === key
+      ? 'error'
+      : seed != null
+        ? 'ready'
         : shouldFetch
           ? 'loading'
           : 'idle';

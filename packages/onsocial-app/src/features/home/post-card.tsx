@@ -110,6 +110,7 @@ import {
   type ScarcePlayableMedia,
 } from '@/features/market/market-listings';
 import {
+  getScarceEmbedSeed,
   postScarceKey,
   scarceEmbedFetchSettled,
   setScarceEmbedOverride,
@@ -577,12 +578,17 @@ function PostCardImpl({
     enabled: !hasCollectionEmbed && !hasTokenEmbed,
     force: isSelf || menuForceEmbed,
   });
+  const fetchedScarceEmbed = getScarceEmbedSeed(
+    postScarceKey(post.accountId, post.postId)
+  );
   const deleteEligible = personalPostDeleteEligible({
     isSelf,
     isConnected,
     post,
     scarceStatus: fromPostScarceStatus,
-    scarceEmbedStatus: fromPostScarceEmbed?.status,
+    scarceEmbedStatus: fetchedScarceEmbed?.status,
+    scarceTokenId: fetchedScarceEmbed?.tokenId,
+    scarceCollectionId: fetchedScarceEmbed?.collectionId,
   });
   const [, setDeleteErrorEpoch] = useState(0);
   const deleteError = peekPersonalPostDeleteFailure(post);

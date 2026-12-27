@@ -17,6 +17,16 @@ vi.mock('@/features/home/assert-can-reply-to-guild-post', () => ({
   assertCanReplyToGuildPost: vi.fn().mockResolvedValue(undefined),
 }));
 
+const verifyPersonalPostScarceClear = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(true)
+);
+
+vi.mock('@/features/home/personal-post-delete-verify', () => ({
+  verifyPersonalPostScarceClear: (...args: unknown[]) =>
+    verifyPersonalPostScarceClear(...args),
+  postValueHasScarceMarker: () => false,
+}));
+
 function mockClient(overrides: {
   create?: ReturnType<typeof vi.fn>;
   reply?: ReturnType<typeof vi.fn>;
@@ -839,6 +849,7 @@ describe('submitPersonalPostDelete', () => {
     const result = await submitPersonalPostDelete({
       client,
       post,
+      viewerAccountId: 'alice.testnet',
       trackTransaction,
     });
 
@@ -859,9 +870,49 @@ describe('submitPersonalPostDelete', () => {
           blockTimestamp: 1,
           groupId: 'builders',
         },
+        viewerAccountId: 'alice.testnet',
         trackTransaction: vi.fn(),
       })
     ).rejects.toThrow(/Guild posts/);
+    expect(socialSet).not.toHaveBeenCalled();
+  });
+
+  it('refuses a delegate viewer before signing', async () => {
+    const socialSet = vi.fn();
+    await expect(
+      submitPersonalPostDelete({
+        client: mockClient({ socialSet }),
+        post: {
+          accountId: 'alice.testnet',
+          postId: '42',
+          value: '{"v":1,"text":"bye"}',
+          blockHeight: 1,
+          blockTimestamp: 1,
+        },
+        viewerAccountId: 'bob.testnet',
+        trackTransaction: vi.fn(),
+      })
+    ).rejects.toThrow(/Only the author/);
+    expect(socialSet).not.toHaveBeenCalled();
+  });
+
+  it('aborts before signing when the fresh scarce verifier is not clear', async () => {
+    verifyPersonalPostScarceClear.mockResolvedValueOnce(false);
+    const socialSet = vi.fn();
+    await expect(
+      submitPersonalPostDelete({
+        client: mockClient({ socialSet }),
+        post: {
+          accountId: 'alice.testnet',
+          postId: '42',
+          value: '{"v":1,"text":"bye"}',
+          blockHeight: 1,
+          blockTimestamp: 1,
+        },
+        viewerAccountId: 'alice.testnet',
+        trackTransaction: vi.fn(),
+      })
+    ).rejects.toThrow(/cannot be deleted/);
     expect(socialSet).not.toHaveBeenCalled();
   });
 });

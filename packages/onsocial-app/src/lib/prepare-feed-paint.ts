@@ -78,24 +78,29 @@ async function quotedByPaths(
   }
 
   if (personal.length > 0) {
-    const found = await fetchIndexedPostsByRefs(personal, client).catch(
-      () => new Map<string, PostRow>()
-    );
-    for (const ref of personal) {
-      quoted[ref.path] =
-        found.get(indexedPostRefKey(ref.author, ref.postId)) ?? null;
+    try {
+      const found = await fetchIndexedPostsByRefs(personal, client);
+      for (const ref of personal) {
+        quoted[ref.path] =
+          found.get(indexedPostRefKey(ref.author, ref.postId)) ?? null;
+      }
+    } catch {
+      // Leave personal quote paths unset so the client can retry. A failed
+      // lookup is not a verified miss and must not seed "deleted".
     }
   }
 
   if (groups.length > 0) {
-    const found = await fetchIndexedGroupPostsByRefs(groups, client).catch(
-      () => new Map<string, PostRow>()
-    );
-    for (const ref of groups) {
-      quoted[ref.path] =
-        found.get(
-          indexedGroupPostRefKey(ref.author, ref.groupId, ref.postId)
-        ) ?? null;
+    try {
+      const found = await fetchIndexedGroupPostsByRefs(groups, client);
+      for (const ref of groups) {
+        quoted[ref.path] =
+          found.get(
+            indexedGroupPostRefKey(ref.author, ref.groupId, ref.postId)
+          ) ?? null;
+      }
+    } catch {
+      // Same as personal quotes: omit failed paths from the seed.
     }
   }
   return quoted;
@@ -202,7 +207,9 @@ function postFromFeedValue(
 }
 
 /** True when this page came back with the posts_feed paint columns. */
-export function feedRowsIncludePublicCounts(posts: readonly PostRow[]): boolean {
+export function feedRowsIncludePublicCounts(
+  posts: readonly PostRow[]
+): boolean {
   if (posts.length === 0) return false;
   return posts.every((post) => countFromFeedValue(post.replyCount) != null);
 }
@@ -367,7 +374,9 @@ export async function settleFeedSidePaint(args: {
   tallies: Promise<Record<string, PollTally>>;
   memberships:
     | Promise<Record<string, ProtocolDaoMemberships>>
-    | ((signal: AbortSignal) => Promise<Record<string, ProtocolDaoMemberships>>);
+    | ((
+        signal: AbortSignal
+      ) => Promise<Record<string, ProtocolDaoMemberships>>);
   /** `FEED_SIDE_PAINT_CAP_MS`. */
   capMs: number;
 }): Promise<{

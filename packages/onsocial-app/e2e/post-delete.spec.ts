@@ -105,6 +105,17 @@ async function stubGraph(
       return;
     }
     if (
+      query.includes('scarcesTokensCurrent') ||
+      query.includes('ScarcesTokensCurrent')
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { scarcesTokensCurrent: [] } }),
+      });
+      return;
+    }
+    if (
       query.includes('scarcesCollectionsCurrent') ||
       query.includes('ScarcesCollections')
     ) {

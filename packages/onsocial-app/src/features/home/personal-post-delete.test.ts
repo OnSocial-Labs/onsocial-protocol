@@ -60,6 +60,13 @@ describe('personalPostDeleteEligible', () => {
     expect(personalPostDeleteEligible({ ...base, scarceStatus: 'error' })).toBe(
       false
     );
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        scarceStatus: 'error',
+        scarceEmbedStatus: 'none',
+      })
+    ).toBe(false);
   });
 
   it('hides Delete for collection, token, minted, listed, auction, drop, and sold Scarce', () => {
@@ -113,6 +120,27 @@ describe('personalPostDeleteEligible', () => {
         personalPostDeleteEligible({ ...base, scarceEmbedStatus: status })
       ).toBe(false);
     }
+  });
+
+  it('fail-closes when post JSON carries a drop snapshot or token on a none embed', () => {
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        post: row({
+          value: JSON.stringify({
+            v: 1,
+            text: 'drop',
+            x: { onsocial: { drop: { collectionId: 'night' } } },
+          }),
+        }),
+      })
+    ).toBe(false);
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        scarceTokenId: 's:1',
+      })
+    ).toBe(false);
   });
 
   it('hides Delete on guild posts and writing articles', () => {

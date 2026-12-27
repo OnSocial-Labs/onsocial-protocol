@@ -2,11 +2,8 @@ import type { PostRow, PostScarceEmbed } from '@onsocial/sdk';
 import type { PostScarceEmbedStatus } from '@/features/scarces/use-post-scarce-embed';
 import { isArticlePost } from '@/lib/article-post-payload';
 import { createAppCache } from '@/lib/app-cache';
-import {
-  parsePostCollectionEmbed,
-  parsePostTokenEmbed,
-  postKey,
-} from '@/lib/post-display';
+import { postKey } from '@/lib/post-display';
+import { postValueHasScarceMarker } from '@/features/home/personal-post-delete-verify';
 
 export const THIS_POST_WAS_DELETED = 'This post was deleted';
 
@@ -55,13 +52,18 @@ export function personalPostDeleteEligible(input: {
   post: Pick<PostRow, 'groupId' | 'value'>;
   scarceStatus: PostScarceEmbedStatus;
   scarceEmbedStatus: PostScarceEmbed['status'] | null | undefined;
+  scarceTokenId?: string | null;
+  scarceCollectionId?: string | null;
 }): boolean {
   if (!input.isSelf || !input.isConnected) return false;
   if (!isPersonalDeletablePost(input.post)) return false;
-  if (parsePostCollectionEmbed(input.post.value)) return false;
-  if (parsePostTokenEmbed(input.post.value)) return false;
+  if (postValueHasScarceMarker(input.post.value)) return false;
   if (input.scarceStatus !== 'ready') return false;
-  return (input.scarceEmbedStatus ?? 'none') === 'none';
+  if (input.scarceEmbedStatus !== 'none') return false;
+  if (input.scarceTokenId?.trim() || input.scarceCollectionId?.trim()) {
+    return false;
+  }
+  return true;
 }
 
 export function isPersonalPostDeleted(

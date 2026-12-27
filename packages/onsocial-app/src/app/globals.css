@@ -25657,14 +25657,14 @@ a.os-surface-row,
   .post-thread-deleted {
     margin: 0;
     padding: 0.35rem 0 0.85rem;
-    color: rgb(var(--fg-rgb) / 0.45);
+    color: rgb(var(--fg-rgb) / 0.62);
     font-size: var(--os-stamp-size, 0.75rem);
     line-height: 1.35;
   }
 
   .post-card-delete-error {
     margin: 0.35rem 0 0;
-    color: var(--signal-error, var(--protocol-red));
+    color: var(--protocol-red-ink, #dc2626);
     font-size: var(--os-stamp-size, 0.75rem);
     line-height: 1.35;
   }

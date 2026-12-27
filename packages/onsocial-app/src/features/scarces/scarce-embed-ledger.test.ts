@@ -226,6 +226,20 @@ describe('scarce-embed-ledger', () => {
     expect(getScarceEmbedOverride(KEY)).toBeNull();
   });
 
+  it('does not let a local none override hide a fetched token from delete', () => {
+    setScarceEmbedOverride(KEY, embed({ status: 'none' }));
+    const fetched = embed({
+      status: 'minted',
+      tokenId: 's:1',
+      collectionId: 'night',
+    });
+    rememberScarceEmbedFetch(KEY, fetched);
+    const resolved = resolveScarceEmbed(KEY, fetched);
+    expect(resolved?.status).toBe('none');
+    expect(getScarceEmbedSeed(KEY)?.tokenId).toBe('s:1');
+    expect(getScarceEmbedSeed(KEY)?.status).toBe('minted');
+  });
+
   it('keeps cancel override until indexer drops the listing', () => {
     setScarceEmbedOverride(KEY, embed({ status: 'none' }));
     expect(

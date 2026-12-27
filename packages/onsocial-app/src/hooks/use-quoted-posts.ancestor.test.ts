@@ -18,8 +18,14 @@ vi.mock('@/lib/fetch-personal-post', () => ({
 
 import {
   asAncestorChainState,
+  clearQuotedPostCache,
+  hasQuotedPostCacheEntry,
   useAncestorChain,
+  useQuotedPosts,
 } from '@/hooks/use-quoted-posts';
+import { QuotedPostInsetDeleted } from '@/features/home/post-card-quote';
+import { THIS_POST_WAS_DELETED } from '@/features/home/personal-post-delete';
+import type { PostRow } from '@onsocial/sdk';
 
 function Probe({ path }: { path: string }) {
   const state = asAncestorChainState(useAncestorChain(path));
@@ -41,6 +47,7 @@ describe('useAncestorChain missing parent', () => {
     document.body.appendChild(host);
     root = createRoot(host);
     fetchIndexedPostsByRefs.mockReset();
+    clearQuotedPostCache();
   });
 
   afterEach(() => {
@@ -68,5 +75,86 @@ describe('useAncestorChain missing parent', () => {
     expect(host.querySelector('[data-count]')?.getAttribute('data-count')).toBe(
       '0'
     );
+  });
+
+  it('does not claim deletion when the parent lookup rejects', async () => {
+    fetchIndexedPostsByRefs.mockRejectedValue(new Error('500'));
+    await act(async () => {
+      root.render(createElement(Probe, { path: 'alice.near/post/gone' }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(
+      host.querySelector('[data-missing]')?.getAttribute('data-missing')
+    ).toBe('false');
+    expect(host.textContent).not.toContain(THIS_POST_WAS_DELETED);
+  });
+});
+
+function QuoteProbe({ post }: { post: PostRow }) {
+  const quoted = useQuotedPosts([post]);
+  const path = post.refPath?.trim() ?? '';
+  const settled = Boolean(path && hasQuotedPostCacheEntry(path));
+  const quotedPost = path ? quoted[path] : undefined;
+  if (quotedPost) return createElement('span', null, 'quoted');
+  if (settled) return createElement(QuotedPostInsetDeleted);
+  return createElement('span', { 'data-pending': 'true' }, 'pending');
+}
+
+describe('quoted post lookup errors', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  const quotePost: PostRow = {
+    accountId: 'bob.near',
+    postId: 'quote',
+    value: '{"v":1,"text":"quoting"}',
+    blockHeight: 1,
+    blockTimestamp: 1,
+    refPath: 'alice.near/post/missing-quote',
+    refType: 'quote',
+  };
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    fetchIndexedPostsByRefs.mockReset();
+    clearQuotedPostCache();
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  });
+
+  it('does not render This post was deleted when the quote lookup rejects', async () => {
+    fetchIndexedPostsByRefs.mockRejectedValue(new Error('500'));
+    await act(async () => {
+      root.render(createElement(QuoteProbe, { post: quotePost }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(host.textContent).not.toContain(THIS_POST_WAS_DELETED);
+    expect(
+      host.querySelector('[data-pending]')?.getAttribute('data-pending')
+    ).toBe('true');
+  });
+
+  it('renders This post was deleted only after a verified empty quote lookup', async () => {
+    fetchIndexedPostsByRefs.mockResolvedValue(new Map());
+    await act(async () => {
+      root.render(createElement(QuoteProbe, { post: quotePost }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(host.textContent).toContain(THIS_POST_WAS_DELETED);
   });
 });
