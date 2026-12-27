@@ -311,6 +311,7 @@ interface AccountShortcutDockProps {
   onClose: () => void;
   onOpenAccess: () => void;
   onOpenDevices: () => void;
+  onOpenDelegates: () => void;
   /** Orange attention when the session is missing or expired. */
   accessNeeded?: boolean;
   onSwitchWallet: () => void;
@@ -323,6 +324,7 @@ export function AccountShortcutDock({
   onClose,
   onOpenAccess,
   onOpenDevices,
+  onOpenDelegates,
   accessNeeded = false,
   onSwitchWallet,
   onDisconnect,
@@ -368,6 +370,11 @@ export function AccountShortcutDock({
         label="Devices"
         hint="Which phones and browsers can open your messages"
         onClick={onOpenDevices}
+      />
+      <AccountMenuRow
+        label="Delegates"
+        hint="People who can post for you"
+        onClick={onOpenDelegates}
       />
       <AccountMenuRow
         label="Switch wallet"
