@@ -7,11 +7,14 @@ import {
 
 const EVENT_PAGE = 50;
 const COLLECTION_PAGE = 40;
+const LISTING_PAGE = 40;
 /** Stop before an unbounded walk; hitting this without exhaustion fails closed. */
 const EVENT_SAFETY_CAP = 2000;
 const COLLECTION_SAFETY_CAP = 800;
+const LISTING_SAFETY_CAP = 800;
 
 type ScarceEventLite = {
+  id?: string | null;
   tokenId?: string | null;
   collectionId?: string | null;
   extraData?: string | null;
@@ -25,10 +28,10 @@ type CollectionLite = {
   metadata?: string | null;
 };
 
-type TokenLite = {
-  tokenId?: string | null;
-  metadata?: string | null;
+type ListingLite = {
+  listingKey?: string | null;
   sourcePostPath?: string | null;
+  extraJson?: string | null;
 };
 
 function parseJsonObject(value: unknown): Record<string, unknown> | null {
@@ -48,6 +51,48 @@ function parseJsonObject(value: unknown): Record<string, unknown> | null {
   }
 }
 
+function jsonString(
+  obj: Record<string, unknown>,
+  key: string
+): string | undefined {
+  const value = obj[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * Same unwrap as the indexer `event_extra_blob`: `extra` first (object or
+ * JSON string), else `metadata` then `metadata.extra`.
+ */
+function eventExtraBlob(
+  data: Record<string, unknown>
+): Record<string, unknown> | null {
+  if (data.extra !== undefined && data.extra !== null) {
+    return parseJsonObject(data.extra);
+  }
+  const metadata = parseJsonObject(data.metadata);
+  if (!metadata) return null;
+  return parseJsonObject(metadata.extra);
+}
+
+/** Mirrors indexer `source_post_path_from_extra`. */
+function sourcePostFromExtra(extra: Record<string, unknown>): {
+  author?: string;
+  postId?: string;
+  path?: string;
+} | null {
+  const direct =
+    jsonString(extra, 'postPath') ?? jsonString(extra, 'sourcePostPath');
+  if (direct) return { path: direct };
+  const nested = parseJsonObject(extra.sourcePost);
+  if (!nested) return null;
+  const path = jsonString(nested, 'path');
+  if (path) return { path };
+  const author = jsonString(nested, 'author');
+  const postId = jsonString(nested, 'postId');
+  if (!author && !postId) return null;
+  return { author, postId };
+}
+
 function sourcePostFromUnknown(value: unknown): {
   author?: string;
   postId?: string;
@@ -55,22 +100,9 @@ function sourcePostFromUnknown(value: unknown): {
 } | null {
   const obj = parseJsonObject(value);
   if (!obj) return null;
-  const nested = parseJsonObject(obj.sourcePost) ?? obj;
-  const author =
-    typeof nested.author === 'string'
-      ? nested.author
-      : typeof nested.postAuthor === 'string'
-        ? nested.postAuthor
-        : undefined;
-  const postId = typeof nested.postId === 'string' ? nested.postId : undefined;
-  const path =
-    typeof nested.path === 'string'
-      ? nested.path
-      : typeof nested.postPath === 'string'
-        ? nested.postPath
-        : undefined;
-  if (!author && !postId && !path) return null;
-  return { author, postId, path };
+  const extra = eventExtraBlob(obj);
+  if (extra) return sourcePostFromExtra(extra);
+  return sourcePostFromExtra(obj);
 }
 
 function sourcePostMatches(
@@ -82,6 +114,19 @@ function sourcePostMatches(
   if (!source) return false;
   if (source.path && source.path === wantPath) return true;
   return source.author === author && source.postId === postId;
+}
+
+function rowSourcesPost(
+  sourcePostPath: string | null | undefined,
+  blobs: unknown[],
+  author: string,
+  postId: string,
+  wantPath: string
+): boolean {
+  if (sourcePostPath?.trim() === wantPath) return true;
+  return blobs.some((blob) =>
+    sourcePostMatches(sourcePostFromUnknown(blob), author, postId, wantPath)
+  );
 }
 
 /** True when post JSON names a drop, scarce, collection, or token product. */
@@ -132,8 +177,9 @@ async function paginateEvents(
           where: { author: { _eq: $author } },
           limit: $limit,
           offset: $offset,
-          orderBy: [{blockHeight: DESC}]
+          orderBy: [{blockHeight: DESC}, {id: DESC}]
         ) {
+          id
           tokenId
           collectionId
           extraData
@@ -170,7 +216,8 @@ async function paginateCollections(
         scarcesCollectionsCurrent(
           where: { ${where} },
           limit: $limit,
-          offset: $offset
+          offset: $offset,
+          orderBy: [{collectionId: ASC}]
         ) {
           collectionId
           sourcePostPath
@@ -197,31 +244,51 @@ async function paginateCollections(
   throw new Error('Scarce collection lookup hit the safety cap.');
 }
 
-async function tokensByIds(
+async function paginateListings(
   client: OnSocial,
-  tokenIds: string[]
-): Promise<TokenLite[]> {
-  if (tokenIds.length === 0) return [];
-  const data = await graphqlData<{ scarcesTokensCurrent: TokenLite[] }>(
-    client,
-    `query DeleteGuardTokens($ids: [String!]!) {
-      scarcesTokensCurrent(where: { tokenId: { _in: $ids } }) {
-        tokenId
-        metadata
-        sourcePostPath
-      }
-    }`,
-    { ids: tokenIds }
-  );
-  if (!Array.isArray(data.scarcesTokensCurrent)) {
-    throw new Error('Scarce token lookup returned no data.');
+  author: string
+): Promise<ListingLite[]> {
+  const rows: ListingLite[] = [];
+  let offset = 0;
+  while (offset < LISTING_SAFETY_CAP) {
+    const data = await graphqlData<{
+      scarcesActiveListings: ListingLite[];
+    }>(
+      client,
+      `query DeleteGuardScarcesListings($author: String!, $limit: Int!, $offset: Int!) {
+        scarcesActiveListings(
+          where: {
+            _or: [
+              { creatorId: { _eq: $author } },
+              { sellerId: { _eq: $author } }
+            ]
+          },
+          limit: $limit,
+          offset: $offset,
+          orderBy: [{listingKey: ASC}]
+        ) {
+          listingKey
+          sourcePostPath
+          extraJson
+        }
+      }`,
+      { author, limit: LISTING_PAGE, offset }
+    );
+    const page = data.scarcesActiveListings;
+    if (!Array.isArray(page)) {
+      throw new Error('Scarce listing lookup returned no data.');
+    }
+    rows.push(...page);
+    if (page.length < LISTING_PAGE) return rows;
+    offset += LISTING_PAGE;
   }
-  return data.scarcesTokensCurrent;
+  throw new Error('Scarce listing lookup hit the safety cap.');
 }
 
 /**
- * Fail-closed scarce / collection / token check for personal post delete.
+ * Fail-closed scarce / collection / listing check for personal post delete.
  * Any query error or incomplete walk means the post is not eligible.
+ * Reads only Hasura-exposed scarces tables.
  */
 export async function verifyPersonalPostScarceClear(
   client: OnSocial,
@@ -237,12 +304,7 @@ export async function verifyPersonalPostScarceClear(
     const events = await paginateEvents(client, author);
     if (
       events.some((row) =>
-        sourcePostMatches(
-          sourcePostFromUnknown(row.extraData),
-          author,
-          postId,
-          wantPath
-        )
+        rowSourcesPost(null, [row.extraData], author, postId, wantPath)
       )
     ) {
       return false;
@@ -252,17 +314,14 @@ export async function verifyPersonalPostScarceClear(
       sourcePostPath: wantPath,
     });
     if (
-      byPath.some(
-        (row) =>
-          row.sourcePostPath === wantPath ||
-          sourcePostMatches(
-            sourcePostFromUnknown(row.extraJson) ??
-              sourcePostFromUnknown(row.metadataTemplate) ??
-              sourcePostFromUnknown(row.metadata),
-            author,
-            postId,
-            wantPath
-          )
+      byPath.some((row) =>
+        rowSourcesPost(
+          row.sourcePostPath,
+          [row.extraJson, row.metadataTemplate],
+          author,
+          postId,
+          wantPath
+        )
       )
     ) {
       return false;
@@ -270,40 +329,29 @@ export async function verifyPersonalPostScarceClear(
 
     const byCreator = await paginateCollections(client, { creatorId: author });
     if (
-      byCreator.some(
-        (row) =>
-          row.sourcePostPath === wantPath ||
-          sourcePostMatches(
-            sourcePostFromUnknown(row.extraJson) ??
-              sourcePostFromUnknown(row.metadataTemplate) ??
-              sourcePostFromUnknown(row.metadata),
-            author,
-            postId,
-            wantPath
-          )
+      byCreator.some((row) =>
+        rowSourcesPost(
+          row.sourcePostPath,
+          [row.extraJson, row.metadataTemplate],
+          author,
+          postId,
+          wantPath
+        )
       )
     ) {
       return false;
     }
 
-    const tokenIds = [
-      ...new Set(
-        events
-          .map((row) => row.tokenId?.trim())
-          .filter((id): id is string => Boolean(id))
-      ),
-    ];
-    const tokens = await tokensByIds(client, tokenIds);
+    const listings = await paginateListings(client, author);
     if (
-      tokens.some(
-        (token) =>
-          token.sourcePostPath === wantPath ||
-          sourcePostMatches(
-            sourcePostFromUnknown(token.metadata),
-            author,
-            postId,
-            wantPath
-          )
+      listings.some((row) =>
+        rowSourcesPost(
+          row.sourcePostPath,
+          [row.extraJson],
+          author,
+          postId,
+          wantPath
+        )
       )
     ) {
       return false;
