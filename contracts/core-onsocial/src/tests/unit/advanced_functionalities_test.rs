@@ -193,7 +193,9 @@ mod test_advanced_functionalities {
 
         // Convert attached deposit into storage balance for `owner`.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let base_path = format!("{}/content", owner.as_str());
@@ -305,7 +307,9 @@ mod test_advanced_functionalities {
 
         // Convert attached deposit into storage balance for `owner`.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let test_path = format!("{}/temp", owner.as_str());

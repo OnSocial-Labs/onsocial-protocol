@@ -134,9 +134,10 @@ impl Contract {
         Ok(())
     }
 
+    #[payable]
     #[handle_result]
-    pub fn update_contract(&self) -> Result<Promise, SocialError> {
-        self.platform.require_manager()?;
+    pub fn update_contract(&mut self) -> Result<Promise, SocialError> {
+        self.platform.require_manager_one_yocto()?;
         let code = env::input().expect("No input").to_vec();
         Ok(Promise::new(env::current_account_id())
             .deploy_contract(code)
@@ -149,12 +150,13 @@ impl Contract {
             .as_return())
     }
 
+    #[payable]
     #[handle_result]
     pub fn update_contract_from_hash(
-        &self,
+        &mut self,
         code_hash: Base58CryptoHash,
     ) -> Result<Promise, SocialError> {
-        self.platform.require_manager()?;
+        self.platform.require_manager_one_yocto()?;
         Ok(Promise::new(env::current_account_id())
             .use_global_contract(code_hash)
             .function_call(

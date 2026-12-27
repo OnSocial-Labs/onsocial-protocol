@@ -31,6 +31,7 @@ pub mod unit {
     pub mod proposal_index_test;
     pub mod sdk_parity_test;
     pub mod stats_test;
+    pub mod storage_flush_upgrade_test;
     pub mod storage_tip_test;
     pub mod storage_tracker_helpers_test;
     pub mod storage_tracking_test;

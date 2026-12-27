@@ -1088,7 +1088,9 @@ mod member_edge_cases {
         // Grant admin proper permissions to manage config
         // Ensure owner has storage for permission writes.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(
@@ -1105,7 +1107,9 @@ mod member_edge_cases {
         );
         // Ensure admin has storage for permission writes.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(
@@ -1121,7 +1125,9 @@ mod member_edge_cases {
         );
         // Ensure owner has storage for permission writes.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(

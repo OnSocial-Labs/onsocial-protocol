@@ -96,8 +96,7 @@ pub fn grant_permissions(
     };
 
     let value = format!("{}:{}", grant.level, grant.expires_at.unwrap_or(0));
-    platform.storage_write_string(&key, &value, attached_balance)?;
-    platform.key_index_insert(&key, near_sdk::env::block_height());
+    platform.storage_write_string_indexed(&key, &value, attached_balance)?;
 
     let expires_at_string = grant.expires_at.unwrap_or(0).to_string();
 
@@ -123,9 +122,8 @@ fn soft_delete_permission_key(
     key: &str,
 ) -> Result<bool, SocialError> {
     if let Some(entry) = platform.get_entry(key) {
-        let deleted = crate::storage::soft_delete_entry(platform, key, entry)?;
+        let deleted = platform.soft_delete_indexed_entry(key, entry)?;
         if deleted {
-            platform.key_index_remove(key);
             platform.clear_grant_quota(key)?;
         }
         Ok(deleted)

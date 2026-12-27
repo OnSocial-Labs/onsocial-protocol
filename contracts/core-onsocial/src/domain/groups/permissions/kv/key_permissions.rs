@@ -78,8 +78,7 @@ pub fn grant_permissions_to_key(
     }
     let key = build_key_permission_key(owner.as_str(), public_key, grant.path);
     let value = format!("{}:{}", grant.level, grant.expires_at.unwrap_or(0));
-    platform.storage_write_string(&key, &value, attached_balance)?;
-    platform.key_index_insert(&key, env::block_height());
+    platform.storage_write_string_indexed(&key, &value, attached_balance)?;
 
     let key_str = String::from(public_key);
     let expires_at_string = grant.expires_at.unwrap_or(0).to_string();
@@ -109,9 +108,8 @@ pub fn revoke_permissions_for_key(
     let mut deleted = false;
 
     if let Some(entry) = platform.get_entry(&key) {
-        deleted = crate::storage::soft_delete_entry(platform, &key, entry)?;
+        deleted = platform.soft_delete_indexed_entry(&key, entry)?;
         if deleted {
-            platform.key_index_remove(&key);
             platform.clear_grant_quota(&key)?;
         }
     }
@@ -124,8 +122,7 @@ pub fn revoke_permissions_for_key(
     if !path.is_empty() && slash_path != path {
         let slash_key = build_key_permission_key(owner.as_str(), public_key, &slash_path);
         if let Some(entry) = platform.get_entry(&slash_key) {
-            deleted |= crate::storage::soft_delete_entry(platform, &slash_key, entry)?;
-            platform.key_index_remove(&slash_key);
+            deleted |= platform.soft_delete_indexed_entry(&slash_key, entry)?;
             platform.clear_grant_quota(&slash_key)?;
         }
     }

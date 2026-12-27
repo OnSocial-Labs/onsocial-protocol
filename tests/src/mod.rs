@@ -11,6 +11,8 @@ pub mod core_execute_coverage;
 #[cfg(test)]
 pub mod core_onsocial_tests;
 #[cfg(test)]
+pub mod core_storage_flush_upgrade_tests;
+#[cfg(test)]
 pub mod governance_request_parsing_tests;
 #[cfg(test)]
 pub mod group_content_tests;

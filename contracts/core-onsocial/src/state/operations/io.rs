@@ -1,6 +1,13 @@
 use crate::errors::SocialError;
 use crate::state::models::{DataEntry, SocialPlatform};
 
+#[derive(Clone, Copy)]
+enum KeyIndexCharge {
+    Skip,
+    Insert,
+    Remove,
+}
+
 impl SocialPlatform {
     /// Soft-deleted entries are returned; filtering happens at higher layers.
     pub fn get_entry(&self, full_path: &str) -> Option<DataEntry> {
@@ -18,6 +25,33 @@ impl SocialPlatform {
         Ok(self.insert_entry_with_fallback(full_path, entry, None)?.0)
     }
 
+    pub(crate) fn insert_indexed_entry_with_fallback(
+        &mut self,
+        full_path: &str,
+        entry: DataEntry,
+        attached_balance: Option<&mut u128>,
+    ) -> Result<(Option<DataEntry>, Option<super::SponsorOutcome>), SocialError> {
+        self.insert_entry_charging(full_path, entry, attached_balance, KeyIndexCharge::Insert)
+    }
+
+    /// Soft-delete a key and drop it from `key_index` inside the same storage window.
+    pub(crate) fn soft_delete_indexed_entry(
+        &mut self,
+        key: &str,
+        entry: DataEntry,
+    ) -> Result<bool, SocialError> {
+        if matches!(entry.value, crate::state::models::DataValue::Deleted(_)) {
+            return Ok(false);
+        }
+
+        let mut updated_entry = entry;
+        let deleted_at = near_sdk::env::block_height();
+        updated_entry.value = crate::state::models::DataValue::Deleted(deleted_at);
+        updated_entry.block_height = deleted_at;
+        self.insert_entry_charging(key, updated_entry, None, KeyIndexCharge::Remove)?;
+        Ok(true)
+    }
+
     /// Storage payment priority:
     /// 1. Platform Pool (rate-limited free tier)
     /// 2. Group Pool (path-driven for group content)
@@ -28,7 +62,17 @@ impl SocialPlatform {
         &mut self,
         full_path: &str,
         entry: DataEntry,
+        attached_balance: Option<&mut u128>,
+    ) -> Result<(Option<DataEntry>, Option<super::SponsorOutcome>), SocialError> {
+        self.insert_entry_charging(full_path, entry, attached_balance, KeyIndexCharge::Skip)
+    }
+
+    fn insert_entry_charging(
+        &mut self,
+        full_path: &str,
+        entry: DataEntry,
         mut attached_balance: Option<&mut u128>,
+        key_index: KeyIndexCharge,
     ) -> Result<(Option<DataEntry>, Option<super::SponsorOutcome>), SocialError> {
         let key = self
             .resolve_storage_key(full_path)
@@ -41,6 +85,8 @@ impl SocialPlatform {
             .map_err(|_| SocialError::InvalidInput("Serialization failed".to_string()))?;
 
         let account_id = self.resolve_payer_account(full_path)?;
+        // Persist earlier buffered writes so they are not billed to this payer.
+        self.flush_accounting_maps();
         let mut storage = self
             .user_storage
             .get(&account_id)
@@ -49,6 +95,16 @@ impl SocialPlatform {
 
         storage.storage_tracker.start_tracking();
         near_sdk::env::storage_write(key.as_bytes(), &serialized_entry);
+        match key_index {
+            KeyIndexCharge::Insert => {
+                self.key_index_insert(full_path, near_sdk::env::block_height());
+            }
+            KeyIndexCharge::Remove => {
+                self.key_index_remove(full_path);
+            }
+            KeyIndexCharge::Skip => {}
+        }
+        self.persist_user_storage(account_id.clone(), &storage);
         storage.storage_tracker.stop_tracking();
 
         let delta = storage.storage_tracker.delta();
@@ -82,7 +138,7 @@ impl SocialPlatform {
 
         self.ensure_storage_covered(&mut storage, &mut attached_balance)?;
 
-        self.user_storage.insert(account_id, storage);
+        self.persist_user_storage(account_id, &storage);
         Ok((existing_entry, sponsor_outcome))
     }
 

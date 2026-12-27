@@ -360,7 +360,9 @@ mod member_data_lifecycle_tests {
         // Grant admin permission to manage config
         // set_permission does not consume attached_deposit, so ensure owner has a storage balance.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(
@@ -383,7 +385,9 @@ mod member_data_lifecycle_tests {
         );
         // Ensure admin has storage balance for permission writes.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(
@@ -422,7 +426,9 @@ mod member_data_lifecycle_tests {
         );
         // Ensure owner has storage balance for permission writes.
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(

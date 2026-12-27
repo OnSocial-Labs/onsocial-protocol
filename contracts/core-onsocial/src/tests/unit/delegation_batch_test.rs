@@ -96,7 +96,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_request(json!({
@@ -145,7 +147,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(
@@ -182,7 +186,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(
@@ -239,7 +245,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let bob = acct(1);
@@ -277,7 +285,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let past = TEST_BASE_TIMESTAMP.saturating_sub(1);
@@ -305,7 +315,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(
@@ -350,7 +362,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let live_expiry = TEST_BASE_TIMESTAMP + 60_000_000_000;
@@ -406,7 +420,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(crate::protocol::Request {
@@ -450,7 +466,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         contract
@@ -488,11 +506,12 @@ mod delegation_batch_tests {
                 options: None,
             })
             .expect("execute SetKeyPermission with byte_cap");
-        let key_grant = crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
-            alice.as_str(),
-            &pk,
-            &format!("{alice}/profile/"),
-        );
+        let key_grant =
+            crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                alice.as_str(),
+                &pk,
+                &format!("{alice}/profile/"),
+            );
         assert_eq!(
             contract
                 .platform
@@ -510,7 +529,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_request(json!({
@@ -565,7 +586,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(
@@ -614,7 +637,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         for grantee in [&bob, &carol, &dave] {
             contract
@@ -661,7 +686,9 @@ mod delegation_batch_tests {
         use ed25519_dalek::SigningKey;
         let signing = SigningKey::from_bytes(&[seed; 32]);
         let encoded = bs58::encode(signing.verifying_key().to_bytes()).into_string();
-        format!("ed25519:{encoded}").parse().expect("app public key")
+        format!("ed25519:{encoded}")
+            .parse()
+            .expect("app public key")
     }
 
     fn signed_app_request(
@@ -685,7 +712,9 @@ mod delegation_batch_tests {
         );
         let auth = crate::domain::authz::app_signature::AppAuth {
             public_key: app_key_from_seed(seed),
-            signature: near_sdk::json_types::Base64VecU8(signing.sign(&message).to_bytes().to_vec()),
+            signature: near_sdk::json_types::Base64VecU8(
+                signing.sign(&message).to_bytes().to_vec(),
+            ),
             nonce,
             app_id: app_id.to_string(),
             expires_at: near_sdk::json_types::U64(expires_at),
@@ -780,7 +809,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(set_permission_request(
@@ -872,7 +903,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(crate::protocol::Request {
@@ -890,11 +923,12 @@ mod delegation_batch_tests {
             })
             .expect("capped app key grant");
 
-        let grant_key = crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
-            alice.as_str(),
-            &pk,
-            &format!("{alice}/apps/widget/"),
-        );
+        let grant_key =
+            crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                alice.as_str(),
+                &pk,
+                &format!("{alice}/apps/widget/"),
+            );
 
         testing_env!(get_context(alice.clone()).build());
         let (raw, auth) = signed_app_request(
@@ -914,7 +948,10 @@ mod delegation_batch_tests {
             .split_once(':')
             .and_then(|(_, used)| used.parse().ok())
             .unwrap_or(0);
-        assert!(used > 0, "execute_app must debit the app key #quota, got {quota}");
+        assert!(
+            used > 0,
+            "execute_app must debit the app key #quota, got {quota}"
+        );
 
         testing_env!(get_context(alice.clone()).build());
         let (raw, auth) = signed_app_request(
@@ -943,7 +980,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(crate::protocol::Request {
@@ -976,7 +1015,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(bob.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let app_grant_key =
@@ -1093,7 +1134,9 @@ mod delegation_batch_tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         contract
             .execute_admin(crate::protocol::Request {
@@ -1109,11 +1152,12 @@ mod delegation_batch_tests {
             })
             .unwrap();
 
-        let slash_key = crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
-            alice.as_str(),
-            &pk,
-            &format!("{alice}/post/"),
-        );
+        let slash_key =
+            crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                alice.as_str(),
+                &pk,
+                &format!("{alice}/post/"),
+            );
         assert!(contract.platform.storage_get_string(&slash_key).is_some());
         assert!(
             contract
@@ -1154,12 +1198,7 @@ mod delegation_batch_tests {
             "revoked twin must leave list_grants: {listed:?}"
         );
         assert!(
-            !contract.has_key_permission(
-                alice.clone(),
-                pk.clone(),
-                format!("{alice}/post"),
-                WRITE
-            ),
+            !contract.has_key_permission(alice.clone(), pk.clone(), format!("{alice}/post"), WRITE),
             "slash twin must not remain active after revoke"
         );
 
@@ -1177,11 +1216,12 @@ mod delegation_batch_tests {
                 options: None,
             })
             .unwrap();
-        let bare_key = crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
-            alice.as_str(),
-            &pk,
-            &format!("{alice}/post"),
-        );
+        let bare_key =
+            crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                alice.as_str(),
+                &pk,
+                &format!("{alice}/post"),
+            );
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
             .execute_admin(crate::protocol::Request {

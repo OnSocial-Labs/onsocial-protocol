@@ -461,7 +461,9 @@ mod tests {
 
         testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         let path = format!("{}/notes", alice);

@@ -335,22 +335,25 @@ mod storage_tip_tests {
 
         assert!(available > 0, "Should have available balance");
 
-        // Tip exact available amount
+        // Tip charges the recipient user_storage record, so leave that overhead.
+        let recipient_overhead = crate::storage::calculate_storage_balance_needed(200);
+        let tip_amount = available.saturating_sub(recipient_overhead);
+        assert!(tip_amount > 0, "Should still have tippable balance");
+
         testing_env!(get_context(alice.clone()).build());
         let result = contract.execute_admin(set_request(json!({
             "storage/tip": {
                 "target_id": bob.to_string(),
-                "amount": available.to_string()
+                "amount": tip_amount.to_string()
             }
         })));
         assert!(
             result.is_ok(),
-            "Tipping exact available balance should succeed"
+            "Tipping available balance after recipient overhead should succeed: {:?}",
+            result.err()
         );
 
-        // Alice should have 0 available
-        // Bob should have the tipped amount
         let bob_bal = contract.get_storage_balance(bob).unwrap();
-        assert_eq!(bob_bal.balance.0, available);
+        assert_eq!(bob_bal.balance.0, tip_amount);
     }
 }

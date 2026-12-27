@@ -256,10 +256,10 @@ mod storage_tracking_tests {
         // Verify storage was allocated and tracker properly reset
         let balance = contract.get_storage_balance(alice.clone()).unwrap();
         assert_eq!(balance.balance.0, deposit_amount);
-        // used_bytes should be 0 after proper reset (no data stored yet)
-        assert_eq!(
-            balance.used_bytes, 0,
-            "Storage tracker should be properly reset to 0"
+        // Deposit persists the user_storage record, so used_bytes covers that entry.
+        assert!(
+            balance.used_bytes > 0,
+            "Deposit should charge the user_storage record"
         );
 
         println!("✅ Storage tracker sequence works correctly");

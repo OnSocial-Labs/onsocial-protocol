@@ -15,7 +15,9 @@ mod comprehensive_integration_tests {
 
         // Ensure Alice has a storage balance (set_permission does not consume attached_deposit).
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         // Alice grants Bob permission to write to her posts path
@@ -96,7 +98,9 @@ mod comprehensive_integration_tests {
 
         // Ensure Alice has a storage balance (set_permission does not consume attached_deposit).
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         contract
@@ -980,7 +984,9 @@ mod comprehensive_integration_tests {
 
         // Ensure Alice has a storage balance (permission grants do not consume attached_deposit).
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
 
         // Grant directory-level permission

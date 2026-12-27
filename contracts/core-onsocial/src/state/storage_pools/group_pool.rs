@@ -37,6 +37,7 @@ impl SocialPlatform {
 
         let pool_key = crate::state::models::SharedStoragePool::group_pool_key(&group_id)?;
 
+        self.flush_accounting_maps();
         let mut storage = self
             .user_storage
             .get(&pool_key)
@@ -54,6 +55,9 @@ impl SocialPlatform {
         pool.storage_balance = pool.storage_balance.saturating_add(amount);
         let new_pool_balance = pool.storage_balance;
         self.shared_storage_pools.insert(pool_key.clone(), pool);
+        // Group pool keys have no personal NEAR balance requirement here, so the
+        // pool's own user_storage record can be metered inside the tracker window.
+        self.persist_user_storage(pool_key.clone(), &storage);
 
         storage.storage_tracker.stop_tracking();
         let delta = storage.storage_tracker.delta();
@@ -70,7 +74,7 @@ impl SocialPlatform {
             }
             std::cmp::Ordering::Equal => {}
         }
-        self.user_storage.insert(pool_key.clone(), storage);
+        self.persist_user_storage(pool_key.clone(), &storage);
 
         if is_new_pool {
             EventBuilder::new(

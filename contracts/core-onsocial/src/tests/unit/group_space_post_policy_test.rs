@@ -459,7 +459,9 @@ mod group_space_post_policy_tests {
         let context = get_context_with_deposit(admin.clone(), 1_000_000_000_000_000_000_000_000);
         testing_env!(context.build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         let grant = contract.execute_admin(set_permission_request(
             member.clone(),
@@ -527,7 +529,9 @@ mod group_space_post_policy_tests {
             get_context_with_deposit(room_lead.clone(), 1_000_000_000_000_000_000_000_000);
         testing_env!(context.build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         let lead_grant = contract.execute_admin(set_permission_request(
             member.clone(),
@@ -558,7 +562,9 @@ mod group_space_post_policy_tests {
         let context = get_context_with_deposit(admin.clone(), 1_000_000_000_000_000_000_000_000);
         testing_env!(context.build());
         contract
-            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .execute_admin(set_request(
+                json!({"storage/deposit": {"amount": "1000000000000000000000000"}}),
+            ))
             .unwrap();
         let admin_revoke = contract.execute_admin(set_permission_request(
             member.clone(),

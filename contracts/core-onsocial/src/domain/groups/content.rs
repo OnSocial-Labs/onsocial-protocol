@@ -51,11 +51,9 @@ impl GroupContentManager {
 
         if content.is_null() {
             if let Some(entry) = platform.get_entry(&user_storage_path) {
-                let deleted =
-                    crate::storage::soft_delete_entry(platform, &user_storage_path, entry)?;
+                let deleted = platform.soft_delete_indexed_entry(&user_storage_path, entry)?;
 
                 if deleted {
-                    platform.key_index_remove(&user_storage_path);
                     EventBuilder::new(
                         crate::constants::EVENT_TYPE_GROUP_UPDATE,
                         "delete",
@@ -92,10 +90,8 @@ impl GroupContentManager {
         };
 
         let sponsor_outcome = platform
-            .insert_entry_with_fallback(&user_storage_path, data_entry, attached_balance)?
+            .insert_indexed_entry_with_fallback(&user_storage_path, data_entry, attached_balance)?
             .1;
-
-        platform.key_index_insert(&user_storage_path, near_sdk::env::block_height());
 
         if let Some(crate::state::operations::SponsorOutcome::GroupSpend {
             group_id,
