@@ -49,11 +49,16 @@ test.describe('empty action', () => {
     );
   });
 
-  test('Drops Open Market uses the shared empty action', async ({ page }) => {
+  test('Drops does not stack a Market recovery under the catalog', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await gotoApp(page, '/drops');
-    await expectOsEmptyAction(
+    await expect(page.getByRole('main')).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(
       page.getByRole('main').getByRole('link', { name: 'Open Market' })
-    );
+    ).toHaveCount(0);
   });
 });

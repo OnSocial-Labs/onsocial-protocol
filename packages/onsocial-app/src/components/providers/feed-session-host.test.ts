@@ -27,6 +27,7 @@ describe('feed session host wiring', () => {
     );
 
     expect(host).toContain('<HomePagePanel />');
+    expect(host).toContain('memo(function FeedSessionHost');
     expect(host).toContain('let feedTree = page');
     expect(host).toContain('retainFeed ? openedFeed');
     expect(host).toContain('shouldRetainOpenedFeed');

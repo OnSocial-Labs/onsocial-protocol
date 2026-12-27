@@ -1,11 +1,14 @@
 import type { DiscoverFaceFilter } from '@onsocial/sdk';
 import { discoverPeopleSearchQuery } from '@/features/discover/discover-omni-search';
 import type { DiscoverTab } from '@/features/discover/discover-tabs';
+import { createAppCache } from '@/lib/app-cache';
 import type { DiscoverProfileSummary } from '@/lib/discover-profiles';
 import type { DiscoverTabScrollMap } from '@/lib/discover-tab-scroll';
 
 /** In-tab memory only — hard refresh starts from SSR. */
 export const DISCOVER_LIST_SESSION_TTL_MS = 30 * 60 * 1000;
+
+const DISCOVER_LIST_SESSION_CACHE_KEY = 'discover';
 
 export type DiscoverListSessionSnapshot = {
   sessionKey: string;
@@ -28,10 +31,21 @@ export function discoverListSessionKey(input: {
   return `${query || '__all__'}|${input.face}|${industry}|${craft}`;
 }
 
-let snapshot: DiscoverListSessionSnapshot | null = null;
+/**
+ * One restored Discover list. Idle matches the session TTL so a return
+ * after a few minutes still paints the saved rows. Viewer-owned: standing
+ * flags on the rows belong to the connected account.
+ */
+const discoverListSessionCache = createAppCache<DiscoverListSessionSnapshot>({
+  name: 'discover-list-session',
+  max: 1,
+  ttlMs: DISCOVER_LIST_SESSION_TTL_MS,
+  idleMs: DISCOVER_LIST_SESSION_TTL_MS,
+  viewer: true,
+});
 
 export function clearDiscoverListSession(): void {
-  snapshot = null;
+  discoverListSessionCache.clear();
 }
 
 function copyTabScroll(tabScroll: DiscoverTabScrollMap): DiscoverTabScrollMap {
@@ -57,22 +71,25 @@ export function writeDiscoverListSession(input: {
   if (input.profiles.length === 0 && !hasRememberedScroll(input.tabScroll)) {
     return;
   }
-  snapshot = {
+  discoverListSessionCache.set(DISCOVER_LIST_SESSION_CACHE_KEY, {
     sessionKey,
     tab: input.tab,
     profiles: [...input.profiles],
     hasMore: input.hasMore,
     tabScroll: copyTabScroll(input.tabScroll),
     savedAt: input.now ?? Date.now(),
-  };
+  });
 }
 
 export function peekDiscoverListSession(
   now: number = Date.now()
 ): DiscoverListSessionSnapshot | null {
+  const snapshot = discoverListSessionCache.peek(
+    DISCOVER_LIST_SESSION_CACHE_KEY
+  );
   if (!snapshot) return null;
   if (now - snapshot.savedAt > DISCOVER_LIST_SESSION_TTL_MS) {
-    snapshot = null;
+    clearDiscoverListSession();
     return null;
   }
   if (

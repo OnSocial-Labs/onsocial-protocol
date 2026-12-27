@@ -49,4 +49,30 @@ describe('guild loading contract', () => {
     );
     expect(source).not.toContain('onExpandReply={openFullReply}');
   });
+
+  it('keeps guild feed write handlers stable across redraws', () => {
+    const source = readFileSync(join(guildDir, 'live-guild-panel.tsx'), 'utf8');
+    expect(source).toContain('const replyHandler = useMemo');
+    expect(source).toContain('const quoteHandler = useMemo');
+    expect(source).toContain('const repostHandler = useMemo');
+    expect(source).toContain('const undoRepostHandler = useMemo');
+    expect(source).toMatch(/const handlePollVote = useCallback/);
+    expect(source).toContain('onPollVote={handlePollVote}');
+    expect(source).not.toContain('const replyHandler = canCompose');
+  });
+
+  it('keeps guild post write handlers stable across redraws', () => {
+    const source = readFileSync(
+      join(guildDir, 'live-guild-post-panel.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('const replyHandler = useCallback');
+    expect(source).toContain('const quoteHandler = useMemo');
+    expect(source).toContain('const expandReply = useCallback');
+    expect(source).toContain('const repostHandler = useMemo');
+    expect(source).toContain('const undoRepostHandler = useMemo');
+    expect(source).toMatch(/const handlePollVote = useCallback/);
+    expect(source).toContain('onPollVote={handlePollVote}');
+    expect(source).not.toContain('onPollVote={(post, optionIndex) => {');
+  });
 });

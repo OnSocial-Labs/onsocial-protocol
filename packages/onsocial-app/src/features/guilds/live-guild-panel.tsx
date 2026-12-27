@@ -143,7 +143,6 @@ import {
   restoreFeedAnchor,
   type FeedScrollAnchor,
 } from '@/features/home/home-feed-scroll-anchor';
-import type { FeedWindowRangeChange } from '@/features/home/use-feed-window';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { usePostEngagement } from '@/hooks/use-post-engagement';
 import { usePollVotes } from '@/hooks/use-poll-votes';
@@ -598,18 +597,7 @@ export function LiveGuildPanel({
     [feedBlocks, quotedPosts]
   );
   const feedListRef = useRef<HTMLDivElement | null>(null);
-  const feedWindowRangeRef = useRef<FeedWindowRangeChange>({
-    start: 0,
-    end: 0,
-    blockCount: 0,
-  });
   const [trimAnchor, setTrimAnchor] = useState<FeedScrollAnchor | null>(null);
-  const onFeedWindowRangeChange = useCallback(
-    (range: FeedWindowRangeChange) => {
-      feedWindowRangeRef.current = range;
-    },
-    []
-  );
   /*
    * Same windowing + typed block estimates as home PersonalFeedList —
    * media/thread/jacket spacers so scroll-back does not jiggle.
@@ -627,7 +615,6 @@ export function LiveGuildPanel({
     sizeCache: heightSlot.cache,
     estimate: feedRowEstimates,
     pinnedKey: trimAnchor?.key ?? null,
-    onRangeChange: onFeedWindowRangeChange,
   });
   const shellPresentation = resolveAppLoadingPresentation(
     loadState === 'loading'
@@ -714,6 +701,13 @@ export function LiveGuildPanel({
       onError: (message) => setTxResult({ type: 'error', msg: message }),
     }
   );
+  const castVoteRef = useRef(castVote);
+  useLayoutEffect(() => {
+    castVoteRef.current = castVote;
+  }, [castVote]);
+  const handlePollVote = useCallback((post: PostRow, optionIndex: number) => {
+    void castVoteRef.current(post, optionIndex);
+  }, []);
 
   // Soft-fill scarce CTAs when the feed changes (space filter / refresh).
   useEffect(() => {
@@ -818,7 +812,7 @@ export function LiveGuildPanel({
     onIntersect: loadMoreFeed,
   });
 
-  // Keyset load-more — around-window trim like home. Optimistic local rows
+  // Keyset load-more — near-top tail trim like home. Optimistic local rows
   // sit above the indexed list; keep tail-only trim while they are present.
   // Dep stays `localPosts.length`: rows are only prepended. The ref is read
   // at trim time. The scroll effect calls this from the scroll handler only.
@@ -844,12 +838,9 @@ export function LiveGuildPanel({
         droppedTail: keepHead.dropped,
       };
     } else {
-      const range = feedWindowRangeRef.current;
       trimmed = planHomeFeedMemoryTrim({
         posts: current,
         scrollTop: readAppScrollTop(root),
-        windowStart: range.start,
-        windowEnd: range.end,
       });
       if (
         trimmed.droppedHead.length === 0 &&
@@ -1050,11 +1041,6 @@ export function LiveGuildPanel({
     accessResolved: viewerAccessResolved,
     canOpenSettings,
   });
-
-  const openComposerModal = (mode: ComposerMode) => (target: PostRow) => {
-    setModalError(null);
-    setComposer({ mode, target });
-  };
 
   const openPostComposer = useCallback(() => {
     setModalError(null);
@@ -1263,14 +1249,19 @@ export function LiveGuildPanel({
   const startReplyRef = useRef<
     (post: PostRow, opts?: { blockedMessage?: string | null }) => void
   >(() => {});
+  const guildWriteRef = useRef({ canPostInChannel, composerSpace });
+  useLayoutEffect(() => {
+    guildWriteRef.current = { canPostInChannel, composerSpace };
+  }, [canPostInChannel, composerSpace]);
 
   /** Dock enlarge and card expand share one full-composer path. */
   const expandReply = useCallback(
     (target: PostRow, draft?: WriteDockSubmit) => {
+      const { canPostInChannel: canPost, composerSpace: space } =
+        guildWriteRef.current;
       const channel =
-        target.channel ??
-        (composerSpace ? guildSpaceFeedChannel(composerSpace) : null);
-      if (!canPostInChannel(channel)) {
+        target.channel ?? (space ? guildSpaceFeedChannel(space) : null);
+      if (!canPost(channel)) {
         startReplyRef.current(target, {
           blockedMessage: txToastInfo.guildCannotReplyInRoom,
         });
@@ -1288,7 +1279,7 @@ export function LiveGuildPanel({
         initialFiles: seed.initialFiles,
       });
     },
-    [canPostInChannel, composerSpace]
+    []
   );
 
   const { startReply, clearReply } = useFeedReplyWriteDock({
@@ -1307,97 +1298,141 @@ export function LiveGuildPanel({
     },
   });
   startReplyRef.current = startReply;
+  const canShareGuildPost = Boolean(viewer?.isMember && config);
+  const engagementRef = useRef(engagement);
+  const shareWriteRef = useRef({
+    accountId,
+    getClient,
+    trackTransaction,
+    withSharePending,
+    confirmRepost,
+    confirmUnrepost,
+    startReply,
+    clearReply,
+  });
+  useLayoutEffect(() => {
+    engagementRef.current = engagement;
+    shareWriteRef.current = {
+      accountId,
+      getClient,
+      trackTransaction,
+      withSharePending,
+      confirmRepost,
+      confirmUnrepost,
+      startReply,
+      clearReply,
+    };
+  }, [
+    accountId,
+    clearReply,
+    confirmRepost,
+    confirmUnrepost,
+    engagement,
+    getClient,
+    startReply,
+    trackTransaction,
+    withSharePending,
+  ]);
 
-  const replyHandler = canCompose
-    ? (post: PostRow) => {
-        const channel =
-          post.channel ??
-          (composerSpace ? guildSpaceFeedChannel(composerSpace) : null);
-        if (!canPostInChannel(channel)) {
-          startReply(post, {
-            blockedMessage: txToastInfo.guildCannotReplyInRoom,
-          });
-          return;
-        }
-        startReply(post);
+  const replyHandler = useMemo(() => {
+    if (!canCompose) return undefined;
+    return (post: PostRow) => {
+      const { canPostInChannel: canPost, composerSpace: space } =
+        guildWriteRef.current;
+      const channel =
+        post.channel ?? (space ? guildSpaceFeedChannel(space) : null);
+      if (!canPost(channel)) {
+        shareWriteRef.current.startReply(post, {
+          blockedMessage: txToastInfo.guildCannotReplyInRoom,
+        });
+        return;
       }
-    : undefined;
-  const quoteHandler =
-    viewer?.isMember && config
-      ? (post: PostRow) => {
-          const channel =
-            post.channel ??
-            (composerSpace ? guildSpaceFeedChannel(composerSpace) : null);
-          if (!canPostInChannel(channel)) {
-            startReply(post, {
-              blockedMessage: txToastInfo.guildCannotReplyInRoom,
-            });
-            return;
-          }
-          clearReply();
-          openComposerModal('quote')(post);
-        }
-      : undefined;
-  const repostHandler =
-    viewer?.isMember && config
-      ? (post: PostRow) => {
-          const channel =
-            post.channel ??
-            (composerSpace ? guildSpaceFeedChannel(composerSpace) : null);
-          if (!canPostInChannel(channel)) {
-            startReply(post, {
-              blockedMessage: txToastInfo.guildCannotReplyInRoom,
-            });
-            return;
-          }
-          void withSharePending(post, async () => {
-            if (!accountId) return;
-            try {
-              const { client } = await getClient();
-              const result = await submitPersonalRepost({
-                client,
-                accountId,
-                target: post,
-                trackTransaction,
-              });
-              if (result.confirmed && result.optimisticPost) {
-                confirmRepost(post, {
-                  postId: result.optimisticPost.postId,
-                  groupId: result.optimisticPost.groupId,
-                });
-              }
-            } catch {
-              // toast via trackTransaction
-            }
+      shareWriteRef.current.startReply(post);
+    };
+  }, [canCompose]);
+  const quoteHandler = useMemo(() => {
+    if (!canShareGuildPost) return undefined;
+    return (post: PostRow) => {
+      const { canPostInChannel: canPost, composerSpace: space } =
+        guildWriteRef.current;
+      const channel =
+        post.channel ?? (space ? guildSpaceFeedChannel(space) : null);
+      if (!canPost(channel)) {
+        shareWriteRef.current.startReply(post, {
+          blockedMessage: txToastInfo.guildCannotReplyInRoom,
+        });
+        return;
+      }
+      shareWriteRef.current.clearReply();
+      setModalError(null);
+      setComposer({ mode: 'quote', target: post });
+    };
+  }, [canShareGuildPost]);
+  const repostHandler = useMemo(() => {
+    if (!canShareGuildPost) return undefined;
+    return (post: PostRow) => {
+      const { canPostInChannel: canPost, composerSpace: space } =
+        guildWriteRef.current;
+      const channel =
+        post.channel ?? (space ? guildSpaceFeedChannel(space) : null);
+      if (!canPost(channel)) {
+        shareWriteRef.current.startReply(post, {
+          blockedMessage: txToastInfo.guildCannotReplyInRoom,
+        });
+        return;
+      }
+      const share = shareWriteRef.current;
+      void share.withSharePending(post, async () => {
+        const accountId = share.accountId;
+        if (!accountId) return;
+        try {
+          const { client } = await share.getClient();
+          const result = await submitPersonalRepost({
+            client,
+            accountId,
+            target: post,
+            trackTransaction: share.trackTransaction,
           });
+          if (result.confirmed && result.optimisticPost) {
+            share.confirmRepost(post, {
+              postId: result.optimisticPost.postId,
+              groupId: result.optimisticPost.groupId,
+            });
+          }
+        } catch {
+          // toast via trackTransaction
         }
-      : undefined;
-  const undoRepostHandler =
-    viewer?.isMember && config
-      ? (post: PostRow) => {
-          const viewerRow = engagement[postKey(post)];
-          const viewerRepostId = viewerRow?.viewerRepostId;
-          if (!accountId || !viewerRepostId) return;
-          void withSharePending(post, async () => {
-            try {
-              const { client } = await getClient();
-              const result = await submitPersonalUnrepost({
-                client,
-                accountId,
-                target: post,
-                viewerRepost: {
-                  postId: viewerRepostId,
-                  groupId: viewerRow.viewerRepostGroupId,
-                },
-                trackTransaction,
-              });
-              if (result.confirmed) confirmUnrepost(post);
-            } catch {
-              // toast via trackTransaction
-            }
+      });
+    };
+  }, [canShareGuildPost]);
+  const undoRepostHandler = useMemo(() => {
+    if (!canShareGuildPost) return undefined;
+    return (post: PostRow) => {
+      const viewerRow = engagementRef.current[postKey(post)];
+      const viewerRepostId = viewerRow?.viewerRepostId;
+      const share = shareWriteRef.current;
+      const accountId = share.accountId;
+      if (!accountId || !viewerRepostId) return;
+      void share.withSharePending(post, async () => {
+        try {
+          const { client } = await share.getClient();
+          const result = await submitPersonalUnrepost({
+            client,
+            accountId,
+            target: post,
+            viewerRepost: {
+              postId: viewerRepostId,
+              groupId: viewerRow.viewerRepostGroupId,
+            },
+            trackTransaction: share.trackTransaction,
           });
+          if (result.confirmed) share.confirmUnrepost(post);
+        } catch {
+          // toast via trackTransaction
         }
-      : undefined;
+      });
+    };
+  }, [canShareGuildPost]);
 
   const renderFeedFilters = () => (
     <GuildFeedFilterList
@@ -1622,9 +1657,7 @@ export function LiveGuildPanel({
                             onAmplifyConfirmed={confirmAmplify}
                             pollTallyFor={pollTallyFor}
                             isPollVotePending={isPollVotePending}
-                            onPollVote={(post, optionIndex) => {
-                              void castVote(post, optionIndex);
-                            }}
+                            onPollVote={handlePollVote}
                             onReply={replyHandler}
                             onExpandReply={canCompose ? expandReply : undefined}
                             onQuote={quoteHandler}
@@ -1673,7 +1706,6 @@ export function LiveGuildPanel({
                   {state.feedError ? (
                     <div className="guild-state-card is-error">
                       <p>Guild posts could not load from the indexed feed.</p>
-                      <small>{state.feedError}</small>
                       <OsEmptyAction onClick={() => void refresh()}>
                         Retry
                       </OsEmptyAction>

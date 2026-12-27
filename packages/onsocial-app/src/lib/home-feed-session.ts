@@ -4,6 +4,8 @@ import type { HomeFeedSort } from '@/features/home/home-feed-sort';
 import type { PostEngagement } from '@/hooks/use-post-engagement';
 import { accountIdsEqual } from '@/lib/account-match';
 import type { PollTally } from '@/lib/poll-votes';
+import { createAppCache } from '@/lib/app-cache';
+import { homeFeedPostsForSessionPersist } from '@/lib/feed-threads';
 import { postKey } from '@/lib/post-display';
 import type { FeedQuoteSeed } from '@/lib/prepare-feed-paint';
 import type { ProtocolDaoMemberships } from '@/lib/protocol-dao-memberships';
@@ -220,10 +222,33 @@ export function shouldKeepPaintedHomeFeedDuringLoad(input: {
   );
 }
 
-let snapshot: HomeFeedSessionSnapshot | null = null;
+const HOME_FEED_SESSION_CACHE_KEY = 'home';
+/**
+ * One restored list. Idle matches the 30 minute session TTL so a return
+ * after a few minutes on another screen still paints the saved rows.
+ * The default five minute idle would drop that restore.
+ */
+const homeFeedSessionCache = createAppCache<HomeFeedSessionSnapshot>({
+  name: 'home-feed-session',
+  max: 1,
+  ttlMs: HOME_FEED_SESSION_TTL_MS,
+  idleMs: HOME_FEED_SESSION_TTL_MS,
+});
 /** True once a storage read was attempted this page load. */
 let storageRead = false;
 let hintSetAt = 0;
+
+function readSessionSnapshot(): HomeFeedSessionSnapshot | null {
+  return homeFeedSessionCache.peek(HOME_FEED_SESSION_CACHE_KEY) ?? null;
+}
+
+function writeSessionSnapshot(next: HomeFeedSessionSnapshot | null): void {
+  if (!next) {
+    homeFeedSessionCache.clear();
+    return;
+  }
+  homeFeedSessionCache.set(HOME_FEED_SESSION_CACHE_KEY, next);
+}
 
 export function homeFeedSessionHintPresent(
   value: string | null | undefined
@@ -292,7 +317,10 @@ function writeStorage(next: HomeFeedSessionSnapshot): void {
     if (typeof sessionStorage === 'undefined') return;
     const persisted: HomeFeedSessionSnapshot = {
       ...next,
-      posts: next.posts.slice(0, HOME_FEED_SESSION_PERSISTED_POSTS),
+      posts: homeFeedPostsForSessionPersist(
+        next.posts,
+        HOME_FEED_SESSION_PERSISTED_POSTS
+      ),
     };
     sessionStorage.setItem(
       HOME_FEED_SESSION_STORAGE_KEY,
@@ -479,7 +507,7 @@ export function clampHomeFeedCursorAfterTrim(input: {
 }
 
 export function clearHomeFeedSession(): void {
-  snapshot = null;
+  writeSessionSnapshot(null);
   storageRead = false;
   clearStorage();
   clearHomeFeedSessionHint();
@@ -511,8 +539,14 @@ export function writeHomeFeedSession(input: {
 }): void {
   const sessionKey = input.sessionKey?.trim();
   if (!sessionKey || input.posts.length === 0) return;
-  const posts = input.posts.slice(0, HOME_FEED_SESSION_PERSISTED_POSTS);
-  const edgeRow = posts[posts.length - 1];
+  // Live lists keep the newest posts at index 0. Persist that head, plus
+  // any parent a kept reply still needs — never a mid-list slice.
+  const head = input.posts.slice(0, HOME_FEED_SESSION_PERSISTED_POSTS);
+  const posts = homeFeedPostsForSessionPersist(
+    input.posts,
+    HOME_FEED_SESSION_PERSISTED_POSTS
+  );
+  const edgeRow = head[head.length - 1];
   const edge = edgeRow?.blockHeight;
   const edgeHeat = edgeRow?.amplifyHeat;
   const pagination = clampHomeFeedSessionPagination({
@@ -528,10 +562,11 @@ export function writeHomeFeedSession(input: {
         ? edgeHeat
         : undefined,
     offsetShiftApplied: input.offsetShiftApplied,
-    truncated: input.posts.length > posts.length,
+    truncated: input.posts.length > head.length,
   });
-  const previous = snapshot?.sessionKey === sessionKey ? snapshot : null;
-  snapshot = {
+  const current = readSessionSnapshot();
+  const previous = current?.sessionKey === sessionKey ? current : null;
+  const snapshot: HomeFeedSessionSnapshot = {
     sessionKey,
     posts,
     nextOffset: pagination.nextOffset,
@@ -573,14 +608,19 @@ export function writeHomeFeedSession(input: {
         ? recordForPosts(posts, input.engagement, postKey)
         : previous?.engagement,
   };
+  writeSessionSnapshot(snapshot);
   if (input.storage !== false) writeStorage(snapshot);
   touchHomeFeedSessionHint(input.storage !== false);
 }
 
 /** Scroll moved without a React render. Leave can remount from this line. */
 export function noteHomeFeedSessionScroll(scrollTop: number): void {
+  const snapshot = readSessionSnapshot();
   if (!snapshot) return;
-  snapshot.scrollTop = Math.max(0, scrollTop);
+  writeSessionSnapshot({
+    ...snapshot,
+    scrollTop: Math.max(0, scrollTop),
+  });
 }
 
 export function peekHomeFeedSession(
@@ -595,8 +635,10 @@ export function peekHomeFeedSession(
   // Render passes `hydrateStorage: false` — the server and the first client
   // render must agree, so storage only joins in an effect after hydration.
   const hydrate = options.hydrateStorage ?? true;
+  let snapshot = readSessionSnapshot();
   if (!snapshot && hydrate && !storageRead) {
     snapshot = readStorage();
+    if (snapshot) writeSessionSnapshot(snapshot);
   }
   if (!snapshot) return null;
   if (
@@ -610,9 +652,7 @@ export function peekHomeFeedSession(
     return null;
   }
   if (now - snapshot.savedAt > HOME_FEED_SESSION_TTL_MS) {
-    snapshot = null;
-    clearStorage();
-    clearHomeFeedSessionHint();
+    clearHomeFeedSession();
     return null;
   }
   if (snapshot.posts.length === 0) return null;
@@ -641,6 +681,7 @@ export function peekHomeFeedSession(
       nextBeforeEventKey: pagination.nextBeforeEventKey,
       offsetShiftApplied: pagination.offsetShiftApplied,
     };
+    writeSessionSnapshot(snapshot);
   }
   return {
     ...snapshot,

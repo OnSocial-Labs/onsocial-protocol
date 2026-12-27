@@ -60,15 +60,13 @@ afterEach(() => {
 describe('feedListMutationNeedsScrollAnchor', () => {
   it('is true for reorder, head drop, remove, or update', () => {
     expect(feedListMutationNeedsScrollAnchor({ reordered: true })).toBe(true);
-    expect(feedListMutationNeedsScrollAnchor({ droppedHead: true })).toBe(
+    expect(feedListMutationNeedsScrollAnchor({ droppedHead: true })).toBe(true);
+    expect(feedListMutationNeedsScrollAnchor({ removedKeys: ['a/1'] })).toBe(
       true
     );
-    expect(
-      feedListMutationNeedsScrollAnchor({ removedKeys: ['a/1'] })
-    ).toBe(true);
-    expect(
-      feedListMutationNeedsScrollAnchor({ updatedKeys: ['a/1'] })
-    ).toBe(true);
+    expect(feedListMutationNeedsScrollAnchor({ updatedKeys: ['a/1'] })).toBe(
+      true
+    );
   });
 
   it('is false for a no-op mutation', () => {
@@ -113,6 +111,36 @@ describe('captureVisibleFeedAnchor', () => {
       fakeBlock({ top: 99, height: 10, key: 'a/2' }),
     ]);
     expect(captureVisibleFeedAnchor(root)?.key).toBe('a/2');
+  });
+
+  it('finds the reading row without measuring every mounted block', () => {
+    let reads = 0;
+    const blocks = Array.from({ length: 24 }, (_, i) => {
+      const block = fakeBlock({
+        top: 100 + (i - 12) * 80,
+        height: 80,
+        key: `a/${i}`,
+      });
+      const read = block.getBoundingClientRect;
+      block.getBoundingClientRect = () => {
+        reads += 1;
+        return read();
+      };
+      return block;
+    });
+    const root = fakeRoot(100, blocks);
+    // Rows 0–11 sit above the fold; row 12 is the first still visible.
+    expect(captureVisibleFeedAnchor(root)?.key).toBe('a/12');
+    expect(reads).toBeLessThan(12);
+  });
+
+  it('still finds the reading row when mounted blocks are out of order', () => {
+    const root = fakeRoot(100, [
+      fakeBlock({ top: 160, height: 80, key: 'a/3' }),
+      fakeBlock({ top: -300, height: 200, key: 'a/1' }),
+      fakeBlock({ top: -40, height: 200, key: 'a/2' }),
+    ]);
+    expect(captureVisibleFeedAnchor(root)?.key).toBe('a/3');
   });
 });
 
@@ -184,12 +212,10 @@ describe('restoreFeedAnchor', () => {
       fakeBlock({ top: 100 + 40 + 1824, height: 93, key: 'a/2' }),
     ]);
     root.scrollTop = 2080;
-    const scrollTo = vi.fn(
-      (options: { top?: number } | number) => {
-        const top = typeof options === 'number' ? options : options.top;
-        if (typeof top === 'number') root.scrollTop = top;
-      }
-    );
+    const scrollTo = vi.fn((options: { top?: number } | number) => {
+      const top = typeof options === 'number' ? options : options.top;
+      if (typeof top === 'number') root.scrollTop = top;
+    });
     root.scrollTo = scrollTo as HTMLElement['scrollTo'];
     smoothScroll.registerAppLenis(root, {
       limit: 3904,

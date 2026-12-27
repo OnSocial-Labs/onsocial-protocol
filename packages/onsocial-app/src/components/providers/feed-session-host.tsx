@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  memo,
   Suspense,
   useLayoutEffect,
   useRef,
@@ -65,7 +66,7 @@ const FRONT_READY_SELECTOR =
  * Soft-nav Writing is special: Next layout `children` is a live slot, so the
  * open article is parked and remounted here under `data-feed-session`.
  */
-export function FeedSessionHost({
+export const FeedSessionHost = memo(function FeedSessionHost({
   page,
   children,
 }: {
@@ -213,4 +214,4 @@ export function FeedSessionHost({
       {shelfHop ? <WritingShelfOpening /> : null}
     </>
   );
-}
+});

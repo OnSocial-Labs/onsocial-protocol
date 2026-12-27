@@ -57,6 +57,17 @@ describe('feed read place', () => {
     expect(home).toContain('usePlaceDepth');
     expect(home).toContain('feedColumnSession(placeDepth)');
     expect(home).toContain('feedSession={columnSession}');
+    expect(home).toContain('HomeFeedStableBody');
+    expect(home).toContain('export const HomePagePanel = memo(function HomePagePanel');
+    expect(home).toContain('function HomeFeedComposerHost');
+    expect(home).toContain('replyDockEnabled: pathname === APP_HOME_PATH');
+    const homePanel = home.slice(
+      home.indexOf('export const HomePagePanel = memo(function HomePagePanel'),
+      home.indexOf('type HomeFeedComposerApi')
+    );
+    expect(homePanel.length).toBeGreaterThan(0);
+    expect(homePanel).not.toContain('usePathname');
+    expect(homePanel).not.toContain('usePersonalComposer');
     const screen = readFileSync(
       join(here, '../../components/app/os-app-screen.tsx'),
       'utf8'

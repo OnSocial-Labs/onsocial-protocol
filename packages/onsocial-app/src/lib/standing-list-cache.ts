@@ -30,6 +30,7 @@ export interface StandingListCacheEntry {
 const standingListCache = createAppCache<StandingListCacheEntry>({
   name: 'standing-list',
   max: STANDING_LIST_CACHE_MAX,
+  viewer: true,
 });
 
 export function standingListCacheKey(

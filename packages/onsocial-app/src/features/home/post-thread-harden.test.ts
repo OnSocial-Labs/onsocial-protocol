@@ -40,7 +40,12 @@ describe('post thread harden contracts', () => {
     ]) {
       const source = readFileSync(join(here, file), 'utf8');
       expect(source).toContain('useFeedWindow');
-      expect(source).toMatch(/anchorQuery:\s*(THREAD_ANCHOR_QUERY|SECONDARY_ANCHOR_QUERY)/);
+      expect(source).toMatch(
+        /anchorQuery:\s*(THREAD_ANCHOR_QUERY|SECONDARY_ANCHOR_QUERY)/
+      );
+      if (file !== 'post-quotes-panel.tsx') {
+        expect(source).toContain('useThreadReplyMemoryTrim');
+      }
     }
     const guildFeed = readFileSync(
       join(here, '../guilds/live-guild-panel.tsx'),
@@ -93,7 +98,9 @@ describe('post thread harden contracts', () => {
       'utf8'
     );
     // requestFocus → beginFocus → compose docks above write; cite/underHeader pins.
-    expect(focus).toContain('beginFocus(post.postId, seat, options?.force === true)');
+    expect(focus).toContain(
+      'beginFocus(post.postId, seat, options?.force === true)'
+    );
     expect(focus).toContain('pinOpenedPostUnderHeaderSeat(node)');
     expect(focus).toContain("seat === 'compose'");
   });
@@ -156,9 +163,7 @@ describe('post thread harden contracts', () => {
       'utf8'
     );
     expect(graft).toContain('[...nodes, leafThreadNode(reply, replyPath)]');
-    expect(graft).not.toContain(
-      '[leafThreadNode(reply, replyPath), ...nodes]'
-    );
+    expect(graft).not.toContain('[leafThreadNode(reply, replyPath), ...nodes]');
     const personal = readFileSync(
       join(here, 'live-personal-post-panel.tsx'),
       'utf8'
@@ -210,7 +215,9 @@ describe('post thread harden contracts', () => {
       join(here, '../guilds/live-guild-post-panel.tsx'),
       'utf8'
     );
-    expect(guild).toContain('guildMember: viewerAccessResolved && viewerAccess.isMember');
+    expect(guild).toContain(
+      'guildMember: viewerAccessResolved && viewerAccess.isMember'
+    );
   });
 
   it('deep-link focus waits for land then releases the seat guard before scroll', () => {
@@ -377,7 +384,9 @@ describe('post thread harden contracts', () => {
     expect(layer).toContain('seedReplies');
     expect(card).toContain('seedReplies: openThreadSeedReplies');
     expect(block).toContain('feedVisibleThreadSeedReplies');
-    expect(block).toContain('openThreadSeedReplies={first ? rootSeedReplies : null}');
+    expect(block).toContain(
+      'openThreadSeedReplies={first ? rootSeedReplies : null}'
+    );
   });
 
   it('media-face thread sheet routes guild roots to LiveGuildPostPanel', () => {
@@ -399,6 +408,22 @@ describe('post thread harden contracts', () => {
     );
   });
 
+  it('keeps personal post write handlers stable across redraws', () => {
+    const source = readFileSync(
+      join(here, 'live-personal-post-panel.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('const replyHandler = useCallback');
+    expect(source).toContain('const quoteHandler = useMemo');
+    expect(source).toContain('const expandReply = useCallback');
+    expect(source).toContain('const repostHandler = useMemo');
+    expect(source).toContain('const undoRepostHandler = useMemo');
+    expect(source).toMatch(/const handlePollVote = useCallback/);
+    expect(source).toContain('onPollVote={handlePollVote}');
+    expect(source).not.toContain('onPollVote={(post, optionIndex) => {');
+    expect(source).not.toContain('const replyHandler = (post: PostRow)');
+  });
+
   it('personal and guild thread share load-more footer + guild focus seats', () => {
     const personal = readFileSync(
       join(here, 'live-personal-post-panel.tsx'),
@@ -414,7 +439,9 @@ describe('post thread harden contracts', () => {
     }
     expect(guild).toContain('data-thread-focus-reply={ancestor.postId}');
     expect(guild).toContain('data-thread-focus-key={postKey(ancestor)}');
-    expect(guild).toContain('data-thread-focus-reply={conversation.root.postId}');
+    expect(guild).toContain(
+      'data-thread-focus-reply={conversation.root.postId}'
+    );
     expect(guild).toContain('menuZIndex={nestMenuZ}');
   });
 });

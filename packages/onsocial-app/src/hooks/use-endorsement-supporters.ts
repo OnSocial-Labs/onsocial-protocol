@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import type { AppEndorsementSupporter } from '@/lib/app-endorsement-supporters';
-import { fetchEndorsementSupporters } from '@/lib/endorsement-supporters-client';
+import {
+  fetchEndorsementSupporters,
+  peekEndorsementSupporters,
+} from '@/lib/endorsement-supporters-client';
 
 type FetchedSupporters = {
   key: string;
@@ -11,9 +14,8 @@ type FetchedSupporters = {
 };
 
 /**
- * Who put SOCIAL on one vouch. `supporters` stays null until the response for
- * the current id + refreshKey lands, so callers never render a stale list for
- * a different vouch.
+ * Who put SOCIAL on one vouch. A reopen paints the cached list, then the
+ * refresh replaces it. A different vouch stays null until its own list lands.
  */
 export function useEndorsementSupporters(
   endorsementId: string | null,
@@ -22,6 +24,10 @@ export function useEndorsementSupporters(
   const requestKey =
     enabled && endorsementId ? `${endorsementId}:${refreshKey}` : '';
   const [fetched, setFetched] = useState<FetchedSupporters | null>(null);
+  const cached =
+    requestKey && endorsementId
+      ? peekEndorsementSupporters(endorsementId)
+      : undefined;
 
   useEffect(() => {
     if (!requestKey || !endorsementId) return;
@@ -37,10 +43,7 @@ export function useEndorsementSupporters(
         setFetched({
           key,
           supporters: [],
-          error:
-            cause instanceof Error
-              ? cause.message
-              : 'Could not load supporters.',
+          error: 'Could not load supporters.',
         });
       });
     return () => {
@@ -50,7 +53,7 @@ export function useEndorsementSupporters(
 
   const ready = fetched?.key === requestKey;
   return {
-    supporters: ready ? fetched.supporters : null,
+    supporters: ready ? fetched.supporters : (cached ?? null),
     error: ready ? fetched.error : null,
   };
 }

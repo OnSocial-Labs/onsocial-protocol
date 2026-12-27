@@ -1505,7 +1505,8 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   height: var(--os-app-screen-nav-row-height);
   min-height: var(--os-app-screen-nav-row-height);
   max-height: var(--os-app-screen-nav-row-height);
-  margin-top: var(--os-app-chrome-pad-y, 0.3rem);
+  /* Face bleeds 1px for the hairline; seat the chevron on the Post grid. */
+  margin-top: calc(var(--os-app-chrome-pad-y, 0.3rem) + 1px);
 }
 
 /*
@@ -2601,6 +2602,22 @@ button.market-listing-title-link {
     calc(max(var(--os-gutter, 0.75rem), env(safe-area-inset-right, 0px)) + 1px)
     var(--os-app-chrome-pad-y, 0.3rem)
     calc(max(var(--os-gutter, 0.75rem), env(safe-area-inset-left, 0px)) + 1px);
+}
+
+/*
+ * Photo / video / audio faces hide that screen header and paint the jacket
+ * instead. Same bleed, so the jacket pad adds the 1px back on the sides.
+ * Vertical seat is margin-top on the photo / thought hero.
+ */
+.app-surface > .os-slide-over .os-media-face-hero,
+.portfolio-frame > .os-slide-over .os-media-face-hero,
+.frame > .os-slide-over .os-media-face-hero {
+  padding-left: calc(
+    max(var(--os-gutter, 0.75rem), env(safe-area-inset-left, 0px)) + 1px
+  );
+  padding-right: calc(
+    max(var(--os-gutter, 0.75rem), env(safe-area-inset-right, 0px)) + 1px
+  );
 }
 
 .profile-edit-slide > .os-app-screen-column > .os-app-screen-header,
@@ -18203,10 +18220,16 @@ a.os-surface-row,
 
   /* Profile Media — same cover card as created works, wrapped so you can scan. */
   .page-drawer-media-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding-top: 0.35rem;
+  }
+
+  .page-drawer-media-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.55rem;
-    padding-top: 0.35rem;
   }
 
   .page-drawer-media-grid .page-drawer-media-card {
@@ -23440,6 +23463,10 @@ a.os-surface-row,
     display: flex;
     flex-direction: column;
     gap: 0;
+  }
+
+  .home-feed-list.has-new-posts-chip {
+    padding-top: var(--os-nav-band, 2.35rem);
   }
 
   /*

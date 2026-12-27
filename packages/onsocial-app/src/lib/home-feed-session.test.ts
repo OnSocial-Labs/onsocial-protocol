@@ -539,10 +539,41 @@ describe('home feed session storage mirror', () => {
     expect(parsed.snapshot.posts).toHaveLength(
       HOME_FEED_SESSION_PERSISTED_POSTS
     );
+    expect(parsed.snapshot.posts[0]?.postId).toBe('0');
     expect(parsed.snapshot.posts.at(-1)?.postId).toBe('59');
     expect(parsed.snapshot.nextOffset).toBeUndefined();
     expect(parsed.snapshot.nextBeforeBlockHeight).toBe(1000 - 59);
     expect(parsed.snapshot.nextBeforeEventKey).toBe('a.near/post/59');
+  });
+
+  it('keeps a parent past the persisted head and snaps the keyset to that head', () => {
+    stubSessionStorage();
+    const posts = Array.from({ length: 80 }, (_, index) => ({
+      ...row('a.near', String(index)),
+      blockHeight: 1000 - index,
+      groupId: '',
+    }));
+    posts[3] = {
+      ...posts[3]!,
+      parentPath: 'a.near/post/65',
+      parentAuthor: 'a.near',
+    };
+    writeHomeFeedSession({
+      sessionKey: HOME_FEED_SSR_SESSION_KEY,
+      posts,
+      nextOffset: undefined,
+      nextBeforeBlockHeight: 100,
+      nextBeforeEventKey: 'deep/post/x',
+      standingNetworkIds: null,
+      offsetShiftApplied: 0,
+      scrollTop: 0,
+    });
+    const snapped = peekHomeFeedSession();
+    expect(snapped?.posts).toHaveLength(61);
+    expect(snapped?.posts[3]?.postId).toBe('3');
+    expect(snapped?.posts.at(-1)?.postId).toBe('65');
+    expect(snapped?.nextBeforeBlockHeight).toBe(1000 - 59);
+    expect(snapped?.nextBeforeEventKey).toBe('a.near/post/59');
   });
 });
 
@@ -917,8 +948,14 @@ describe('home feed session wiring', () => {
     expect(pageSrc).toContain('restoredSession?.posts ?? initialPage?.items');
     expect(pageSrc).toContain('writeHomeFeedSession');
     expect(pageSrc).toContain('homeFeedSessionProbeDelayMs');
+    expect(pageSrc).toContain('sessionRestoredRef');
+    expect(pageSrc).toContain('restoredSessionRef.current = null');
+    expect(pageSrc).toContain('Keep the restored paint, then refresh the head');
+    expect(pageSrc).toContain('feedSessionKeyRef.current !== sessionKey');
     expect(pageSrc).toContain('pagehide');
     expect(sessionSrc).toContain('sessionStorage');
+    expect(sessionSrc).toContain("name: 'home-feed-session'");
+    expect(sessionSrc).toContain('idleMs: HOME_FEED_SESSION_TTL_MS');
     expect(sessionSrc).not.toContain('localStorage');
     expect(pageSrc).not.toContain('localStorage');
     expect(hostSrc).toContain('<HomePagePanel />');

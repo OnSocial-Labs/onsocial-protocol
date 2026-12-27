@@ -1,12 +1,14 @@
 'use client';
 
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import Link from 'next/link';
@@ -48,7 +50,6 @@ import {
   canStartHomeFeedAppend,
 } from '@/features/home/home-feed-load-gate';
 import { FeedWindowSizeCache } from '@/features/home/feed-window';
-import type { FeedWindowRangeChange } from '@/features/home/use-feed-window';
 import {
   homeFeedHasMore,
   isHomeFeedSocialLens,
@@ -143,6 +144,7 @@ import type { ProtocolDaoMemberships } from '@/lib/protocol-dao-memberships';
 import {
   EMPTY_UNSEEN_FEED_SUMMARY,
   feedPostKeySet,
+  rememberFeedPostKeys,
   HOME_FEED_NEW_POLL_MS,
   HOME_FEED_NEW_PROBE_SIZE,
   homeFeedNewPostsCountLabel,
@@ -162,6 +164,7 @@ import {
   HOME_FEED_SSR_SESSION_KEY,
   clampHomeFeedCursorAfterTrim,
   homeFeedSessionKey,
+  parseHomeFeedSessionKey,
   homeFeedSessionProbeDelayMs,
   shouldKeepPaintedHomeFeedDuringLoad,
   shouldKeepRestoredHomeFeed,
@@ -243,7 +246,7 @@ function HomeFeedLoadMoreFooter({
   );
 }
 
-export function HomePagePanel({
+export const HomePagePanel = memo(function HomePagePanel({
   initialPage = null,
   initialEngagement = null,
   initialScarceEmbeds = null,
@@ -261,9 +264,10 @@ export function HomePagePanel({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { accountId, isConnected, isLoading: walletLoading } = useAppWallet();
-  const placeDepth = usePlaceDepth();
   const { openPostThread } = usePostThreadLayer();
-  const columnSession = feedColumnSession(placeDepth);
+  // Place depth lives on the screen shell. Subscribing here re-renders every
+  // feed row on the tap that opens a post.
+  const placeDepthRef = useRef(0);
   // Memory only — a storage read here would render the list where SSR
   // rendered the shell, a hydration mismatch. Storage joins post-hydration.
   const restoredSessionRef = useRef(
@@ -274,6 +278,8 @@ export function HomePagePanel({
     })
   );
   const restoredSession = restoredSessionRef.current;
+  /** Stays true after the restore snapshot is consumed, for the first probe delay. */
+  const sessionRestoredRef = useRef(restoredSession != null);
   const sessionRestoreReloadNonceRef = useRef(0);
   const scrollMemoryRef = useRef(
     createListScrollMemory(restoredSession?.scrollTop ?? 0)
@@ -288,12 +294,6 @@ export function HomePagePanel({
   }
   /** Mirrored from PersonalFeedList — size-cache retain uses the same keys. */
   const feedBlockKeyStateRef = useRef<FeedBlockKeyState[]>([]);
-  /** Mounted block band from the feed window — drives idle memory trim. */
-  const feedWindowRangeRef = useRef<FeedWindowRangeChange>({
-    start: 0,
-    end: 0,
-    blockCount: 0,
-  });
   const memoryTrimTimerRef = useRef<number | null>(null);
   const scheduleMemoryTrimRef = useRef<() => void>(() => {});
   const isLoadingMoreRef = useRef(false);
@@ -395,6 +395,7 @@ export function HomePagePanel({
   );
   const sortInitializedRef = useRef(false);
   const sortUserChangedRef = useRef(false);
+  const sortJumpPendingRef = useRef(false);
   const [savedFeeds, setSavedFeeds] = useState<HomeSavedFeed[]>([]);
   const [savedFeedSheetOpen, setSavedFeedSheetOpen] = useState(false);
   const tagParam = searchParams.get(HOME_HASHTAG_QUERY_KEY);
@@ -673,6 +674,22 @@ export function HomePagePanel({
     }
   }, [posts, reRankAnchor]);
 
+  // Sort replace lands after the window pins the previously visible row.
+  // Jump once the new sort is the painted list so that pin cannot keep
+  // the old post on screen.
+  useLayoutEffect(() => {
+    if (!sortJumpPendingRef.current) return;
+    const painted = feedSessionKeyRef.current
+      ? parseHomeFeedSessionKey(feedSessionKeyRef.current)
+      : null;
+    if (!painted || painted.sort !== sort) return;
+    jumpFeedToNewest(scrollRootRef.current);
+    scrollMemoryRef.current = createListScrollMemory(0);
+    reRankAnchorRef.current = null;
+    setReRankAnchor(null);
+    sortJumpPendingRef.current = false;
+  }, [posts, sort]);
+
   useEffect(() => {
     reRankAnchorRef.current = reRankAnchor;
   }, [reRankAnchor]);
@@ -770,7 +787,7 @@ export function HomePagePanel({
   useEffect(() => {
     postsLengthRef.current = posts.length;
     postsRef.current = posts;
-    seenPostKeysRef.current = feedPostKeySet(posts);
+    rememberFeedPostKeys(seenPostKeysRef.current, posts);
   }, [posts]);
 
   const prevConnectedViewerRef = useRef<string | null | undefined>(undefined);
@@ -900,8 +917,15 @@ export function HomePagePanel({
 
   const handleSortChange = useCallback((next: HomeFeedSort) => {
     sortUserChangedRef.current = true;
+    sortJumpPendingRef.current = true;
     setSort(next);
     writeHomeFeedSort(next);
+    // The new sort starts at its own head. The window would otherwise pin
+    // the row that was on screen and leave that old post in view.
+    jumpFeedToNewest(scrollRootRef.current);
+    scrollMemoryRef.current = createListScrollMemory(0);
+    reRankAnchorRef.current = null;
+    setReRankAnchor(null);
   }, []);
 
   useEffect(() => {
@@ -989,8 +1013,13 @@ export function HomePagePanel({
       paintedViewerAccountIdRef.current = restored.viewerAccountId ?? accountId;
       setSsrBootstrapDone(true);
       ssrBootstrapDoneRef.current = true;
-      releaseColdLoad(postsRef.current);
-      return;
+      // One restore only. Leaving this snapshot armed makes a later return
+      // to the same sort skip the fetch and keep the previous list.
+      restoredSessionRef.current = null;
+      // Keep the restored paint, then refresh the head in the background.
+      ssrHotGlobalSkipRef.current = false;
+    } else {
+      restoredSessionRef.current = null;
     }
 
     // Speculative cold-start page — same adoption as the SSR hot seed below.
@@ -1048,7 +1077,12 @@ export function HomePagePanel({
       ssrHotGlobalSkipRef.current = false;
     }
 
-    if (focus || sort !== 'hot' || activeLens !== 'global') {
+    if (
+      focus ||
+      sort !== 'hot' ||
+      activeLens !== 'global' ||
+      feedSessionKeyRef.current !== sessionKey
+    ) {
       ssrHotGlobalSkipRef.current = false;
     }
 
@@ -1215,11 +1249,9 @@ export function HomePagePanel({
             () => {}
           );
         }
-      } catch (cause) {
+      } catch {
         if (!isCurrentLoadingRequest(loadIdRef.current, loadId)) return;
-        const message =
-          cause instanceof Error ? cause.message : 'Could not load feed.';
-        setLoadError(message);
+        setLoadError('Could not load feed.');
         if (keepPrevious) {
           standingSourcesRef.current = previousStandingSources;
           setStandingNetworkIds(previousStandingSources);
@@ -1391,7 +1423,7 @@ export function HomePagePanel({
           },
           () => {}
         );
-      } catch (cause) {
+      } catch {
         // Keep the current list; restore the keyset so Retry can append again.
         if (isCurrentLoadingRequest(loadIdRef.current, loadId)) {
           nextBeforeBlockHeightRef.current = beforeHeight;
@@ -1412,11 +1444,7 @@ export function HomePagePanel({
           if (painted === 0) {
             setLoadError('Could not load feed.');
           } else {
-            setLoadError(
-              cause instanceof Error
-                ? cause.message
-                : 'Could not load more posts.'
-            );
+            setLoadError('Could not load more posts.');
           }
         }
       } finally {
@@ -1597,14 +1625,9 @@ export function HomePagePanel({
     }
     const current = postsRef.current;
     if (current.length <= HOME_FEED_WORKING_SET_POSTS) return;
-    const range = feedWindowRangeRef.current;
     const trimmed = planHomeFeedMemoryTrim({
       posts: current,
       scrollTop: feedScrollTop(),
-      windowStart: range.start,
-      windowEnd: range.end,
-      includeForeignReplies: includeForeignRepliesRef.current,
-      stoodWithAccountIds: stoodWithAccountIdsRef.current,
     });
     if (trimmed.droppedHead.length === 0 && trimmed.droppedTail.length === 0) {
       return;
@@ -1633,10 +1656,6 @@ export function HomePagePanel({
   }, [maybeTrimFeedMemory]);
   scheduleMemoryTrimRef.current = scheduleMemoryTrim;
 
-  const onWindowRangeChange = useCallback((range: FeedWindowRangeChange) => {
-    feedWindowRangeRef.current = range;
-  }, []);
-
   const onBlockKeyState = useCallback((state: FeedBlockKeyState[]) => {
     feedBlockKeyStateRef.current = state;
   }, []);
@@ -1662,8 +1681,11 @@ export function HomePagePanel({
 
   const applyNewPosts = useCallback(() => {
     clearUnseenPosts();
+    // Hold load-more before the jump so an append cannot cancel the head reload.
+    isRefreshingRef.current = true;
+    setIsRefreshing(true);
     jumpFeedToNewest(scrollRootRef.current);
-    // Reload replaces the list; trim far-below first so the underlay sheds
+    // Reload merges the live head; trim far-below first so the underlay sheds
     // weight before the soft refresh paints.
     trimFarBelowAfterJump();
     setReloadNonce((value) => value + 1);
@@ -1797,7 +1819,7 @@ export function HomePagePanel({
 
     const warmupId = window.setTimeout(
       tick,
-      homeFeedSessionProbeDelayMs(Boolean(restoredSessionRef.current))
+      homeFeedSessionProbeDelayMs(sessionRestoredRef.current)
     );
     const intervalId = window.setInterval(tick, HOME_FEED_NEW_POLL_MS);
     const onVisibility = () => {
@@ -1827,7 +1849,7 @@ export function HomePagePanel({
           parent,
           post,
           null,
-          placeDepth
+          placeDepthRef.current
         );
         return;
       }
@@ -1847,7 +1869,7 @@ export function HomePagePanel({
       if (root?.closest('[data-feed-session="covered"]')) return;
       jumpFeedToNewest(root);
     },
-    [clearUnseenPosts, growFeedWindow, openPostThread, placeDepth]
+    [clearUnseenPosts, growFeedWindow, openPostThread]
   );
 
   const onUnreposted = useCallback(
@@ -1872,6 +1894,48 @@ export function HomePagePanel({
   // global reply event (that would re-open when an already-open thread replies).
   useEffect(() => subscribePersonalPostConfirmed(onConfirmed), [onConfirmed]);
 
+  // Composer owns the path subscription. HomeFeed must not: opening a post
+  // changes the URL, and a redraw here remeasures every mounted fold.
+  const composerApiRef = useRef<HomeFeedComposerApi | null>(null);
+  const replyHandler = useCallback((post: PostRow) => {
+    composerApiRef.current?.openReply(post);
+  }, []);
+  const openFullReply = useCallback(
+    (
+      post: PostRow,
+      draft?: Parameters<HomeFeedComposerApi['openFullReply']>[1]
+    ) => {
+      composerApiRef.current?.openFullReply(post, draft);
+    },
+    []
+  );
+  const quoteHandler = useMemo(
+    () =>
+      isConnected
+        ? (post: PostRow) => {
+            composerApiRef.current?.openQuote(post);
+          }
+        : undefined,
+    [isConnected]
+  );
+  const repostHandler = useMemo(
+    () =>
+      isConnected
+        ? (post: PostRow) => composerApiRef.current?.openRepost(post)
+        : undefined,
+    [isConnected]
+  );
+  const undoRepostHandler = useMemo(
+    () =>
+      isConnected
+        ? (
+            post: PostRow,
+            viewerRepost: { postId: string; groupId?: string | null }
+          ) => composerApiRef.current?.openUndoRepost(post, viewerRepost)
+        : undefined,
+    [isConnected]
+  );
+
   // A stand confirmed anywhere in the tab re-resolves social-lens sources.
   useEffect(() => {
     if (!isHomeFeedSocialLens(activeLens)) return;
@@ -1887,27 +1951,6 @@ export function HomePagePanel({
       setReloadNonce((value) => value + 1);
     });
   }, [sort]);
-
-  const pathname = usePathname();
-  const {
-    openReply,
-    openFullReply,
-    openQuote,
-    openRepost,
-    openUndoRepost,
-    sheet,
-  } = usePersonalComposer({
-    registerPen: Boolean(isConnected && accountId),
-    replyDockEnabled: pathname === APP_HOME_PATH,
-    destinationLabel,
-    onConfirmed,
-    onUnreposted,
-  });
-
-  const replyHandler = openReply;
-  const quoteHandler = isConnected ? openQuote : undefined;
-  const repostHandler = isConnected ? openRepost : undefined;
-  const undoRepostHandler = isConnected ? openUndoRepost : undefined;
 
   const hasPaintedRows = visibleCardCount > 0;
   const loadingPresentation = isLoadingMore
@@ -1946,12 +1989,12 @@ export function HomePagePanel({
   const toolbarHidden = useDockAutoHide(false, scrollRootRef);
   return (
     <HomeActiveFocusProvider focus={activeFocus}>
-      <OsAppScreen
+      <HomeFeedPlaceScreen
+        placeDepthRef={placeDepthRef}
         title="Home"
         compactChrome
         glassChrome
         scrollRootRef={scrollRootRef}
-        feedSession={columnSession}
         leading={null}
         toolbar={
           <OsAppChromeToolbarRail
@@ -2021,7 +2064,7 @@ export function HomePagePanel({
                   includeForeignReplies={includeForeignReplies}
                   stoodWithAccountIds={stoodWithAccountIds}
                   showGuildAttribution
-                  className={`home-feed-list${isRefreshing ? ' is-refreshing' : ''}`}
+                  className={`home-feed-list${isRefreshing ? ' is-refreshing' : ''}${showNewPostsPill ? ' has-new-posts-chip' : ''}`}
                   initialEngagement={engagementSeed}
                   initialScarceEmbeds={initialScarceEmbeds}
                   quotedSeed={quotedSeed}
@@ -2029,14 +2072,13 @@ export function HomePagePanel({
                   daoMemberships={daoSeed}
                   windowSizeCache={feedWindowCacheRef.current}
                   pinnedFeedKey={reRankAnchor?.key ?? null}
-                  onWindowRangeChange={onWindowRangeChange}
                   onBlockKeyState={onBlockKeyState}
                   onReply={replyHandler}
                   onExpandReply={openFullReply}
                   onQuote={quoteHandler}
                   onRepost={repostHandler}
                   onUndoRepost={undoRepostHandler}
-                  onEngagementError={(message) => setEngagementError(message)}
+                  onEngagementError={setEngagementError}
                 />
                 <HomeFeedLoadMoreFooter
                   loadMoreSentinelRef={loadMoreRef}
@@ -2047,7 +2089,13 @@ export function HomePagePanel({
             ) : null}
           </HomeFeedReveal>
 
-          {sheet}
+          <HomeFeedComposerHost
+            apiRef={composerApiRef}
+            registerPen={Boolean(isConnected && accountId)}
+            destinationLabel={destinationLabel}
+            onConfirmed={onConfirmed}
+            onUnreposted={onUnreposted}
+          />
         </OsAppChromePage>
 
         <HomeFeedPullIndicator subscribe={pullRefresh.subscribe} />
@@ -2055,7 +2103,7 @@ export function HomePagePanel({
         {showNewPostsPill ? (
           <HomeFeedNewPostsChip summary={unseenPosts} onClick={applyNewPosts} />
         ) : null}
-      </OsAppScreen>
+      </HomeFeedPlaceScreen>
 
       <HomeSavedFeedSheet
         open={savedFeedSheetOpen}
@@ -2065,4 +2113,69 @@ export function HomePagePanel({
       />
     </HomeActiveFocusProvider>
   );
+});
+
+type HomeFeedComposerApi = Pick<
+  ReturnType<typeof usePersonalComposer>,
+  'openReply' | 'openFullReply' | 'openQuote' | 'openRepost' | 'openUndoRepost'
+>;
+
+/** Path and composer state stay here so a post open does not redraw Home. */
+function HomeFeedComposerHost({
+  apiRef,
+  registerPen,
+  destinationLabel,
+  onConfirmed,
+  onUnreposted,
+}: {
+  apiRef: RefObject<HomeFeedComposerApi | null>;
+  registerPen: boolean;
+  destinationLabel: string;
+  onConfirmed: (post: PostRow, parent?: PostRow | null) => void;
+  onUnreposted: (target: PostRow) => void;
+}) {
+  const pathname = usePathname();
+  const api = usePersonalComposer({
+    registerPen,
+    replyDockEnabled: pathname === APP_HOME_PATH,
+    destinationLabel,
+    onConfirmed,
+    onUnreposted,
+  });
+  apiRef.current = api;
+  return api.sheet;
 }
+
+/** Owns cover depth so HomeFeed does not redraw the list when a post opens. */
+function HomeFeedPlaceScreen({
+  placeDepthRef,
+  children,
+  ...screen
+}: {
+  placeDepthRef: RefObject<number>;
+  children: ReactNode;
+  title: string;
+  compactChrome?: boolean;
+  glassChrome?: boolean;
+  scrollRootRef?: RefObject<HTMLElement | null>;
+  leading?: ReactNode | null;
+  toolbar?: ReactNode;
+}) {
+  const placeDepth = usePlaceDepth();
+  placeDepthRef.current = placeDepth;
+  const columnSession = feedColumnSession(placeDepth);
+  return (
+    <OsAppScreen {...screen} feedSession={columnSession}>
+      <HomeFeedStableBody>{children}</HomeFeedStableBody>
+    </OsAppScreen>
+  );
+}
+
+/** Covering the column must not redraw the feed that is already painted. */
+const HomeFeedStableBody = memo(function HomeFeedStableBody({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  return children;
+});

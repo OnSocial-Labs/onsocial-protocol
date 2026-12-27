@@ -31,6 +31,7 @@ export function createGuildFeedHeightSlots(): AppCache<GuildFeedHeightSlot> {
   return createAppCache<GuildFeedHeightSlot>({
     name: 'guild-feed-height-slots',
     max: GUILD_FEED_HEIGHT_CACHE_MAX,
+    idleMs: null,
   });
 }
 

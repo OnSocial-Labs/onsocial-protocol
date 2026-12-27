@@ -46,7 +46,6 @@ import {
   usePlaceDepth,
   usePostThreadLayer,
 } from '@/features/home/post-thread-layer';
-import type { FeedWindowRangeChange } from '@/features/home/use-feed-window';
 import { usePersonalComposer } from '@/features/home/use-personal-composer';
 import {
   listBufferedPersonalPostsConfirmed,
@@ -291,15 +290,7 @@ export function ProfileFeedClient({
     hasMore: false,
     started: false,
   });
-  const feedWindowRangeRef = useRef<FeedWindowRangeChange>({
-    start: 0,
-    end: 0,
-    blockCount: 0,
-  });
   const [trimAnchor, setTrimAnchor] = useState<FeedScrollAnchor | null>(null);
-  const onWindowRangeChange = useCallback((range: FeedWindowRangeChange) => {
-    feedWindowRangeRef.current = range;
-  }, []);
   const [mediaPaging, setMediaPaging] = useState(false);
   const [mediaFailed, setMediaFailed] = useState(false);
   const mediaPagingRef = useRef(false);
@@ -319,7 +310,9 @@ export function ProfileFeedClient({
   }, [posts]);
 
   /** Durable for the drawer lifetime — survives tab switches within a visit. */
-  const windowSizeCache = useMemo(() => new FeedWindowSizeCache(), [accountId]);
+  const windowSizeCache = useMemo(() => new FeedWindowSizeCache(), []);
+  /** Media rows measure cover pairs; keep them off the text-section retain. */
+  const mediaWindowSizeCache = useMemo(() => new FeedWindowSizeCache(), []);
   const blockKeyStatesRef = useRef<Record<ProfileTextTab, FeedBlockKeyState[]>>(
     {
       posts: [],
@@ -711,18 +704,15 @@ export function ProfileFeedClient({
     fetchMediaPage,
   ]);
 
-  // Keyset load-more — around-window trim like home on the active tab.
+  // Keyset load-more — near-top tail trim like home on the active tab.
   const memoryTrimTimerRef = useRef<number | null>(null);
   const maybeTrimFeedMemory = useCallback(() => {
     if (sectionPaging || mediaPaging) return;
     if (visiblePosts.length <= HOME_FEED_WORKING_SET_POSTS) return;
     if (!(scrollNode instanceof HTMLElement)) return;
-    const range = feedWindowRangeRef.current;
     const trimmed = planHomeFeedMemoryTrim({
       posts: visiblePosts,
       scrollTop: readAppScrollTop(scrollNode),
-      windowStart: range.start,
-      windowEnd: range.end,
     });
     if (trimmed.droppedHead.length === 0 && trimmed.droppedTail.length === 0) {
       return;
@@ -951,7 +941,10 @@ export function ProfileFeedClient({
     <>
       {tab === 'media' ? (
         <>
-          <PageDrawerMediaGrid posts={visiblePosts} />
+          <PageDrawerMediaGrid
+            posts={visiblePosts}
+            sizeCache={mediaWindowSizeCache}
+          />
           {mediaFailed ? (
             <OsLoadMore onClick={loadOlderMedia} pending={mediaPaging}>
               Show earlier
@@ -977,7 +970,6 @@ export function ProfileFeedClient({
             className="home-feed-list"
             windowSizeCache={windowSizeCache}
             pinnedFeedKey={trimAnchor?.key ?? null}
-            onWindowRangeChange={onWindowRangeChange}
             onBlockKeyState={onBlockKeyState}
           />
           {activeSection ? (

@@ -1,5 +1,7 @@
+import { clearHiddenOwnedTokens } from '@/features/market/owned-token-hide';
 import { clearActivityInboxSession } from '@/lib/activity-inbox-session';
 import { clearViewerAppCaches } from '@/lib/app-cache';
+import { clearDiscoverListSession } from '@/lib/discover-list-session';
 import { clearHomeFeedSession } from '@/lib/home-feed-session';
 import { rebindUnscopedComposerThreadDrafts } from '@/lib/composer-thread-draft';
 import { bindWriteDockDraftViewer } from '@/lib/os-write-dock';
@@ -33,6 +35,8 @@ export function resetViewerScopedClientState(input: {
   }
   clearViewerAppCaches();
   clearHomeFeedSession();
+  clearDiscoverListSession();
+  clearHiddenOwnedTokens();
   clearActivityInboxSession();
   clearGlobalPostEngagement();
   clearGlobalViewerMuteState();

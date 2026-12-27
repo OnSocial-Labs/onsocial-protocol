@@ -48,7 +48,6 @@ import { ListLoadError } from '@/components/panels/list-load-error';
 import { CatalogStatusLine } from '@/lib/catalog-status-line';
 import { emptyCopy } from '@/lib/empty-copy';
 import { OsEmptyAction } from '@/lib/os-empty-action';
-import { OsLoadMore } from '@/lib/os-load-more';
 import { OsRowAction } from '@/lib/os-row-action';
 import { resolveAppLoadingPresentation } from '@/lib/app-loading-contract';
 import { marketBrowseColdPending } from '@/features/market/market-browse-settle';
@@ -204,6 +203,8 @@ const CATALOG_CACHE_MAX_ENTRIES = 12;
 const marketCatalogPages = createAppCache<MarketCatalogCacheEntry>({
   name: 'market-catalog-pages',
   max: CATALOG_CACHE_MAX_ENTRIES,
+  ttlMs: CATALOG_CACHE_TTL_MS,
+  idleMs: CATALOG_CACHE_TTL_MS,
 });
 
 function marketCatalogEntries(): Array<[string, MarketCatalogCacheEntry]> {
@@ -528,7 +529,10 @@ function MarketPagePanelInner({
     debounceMs: SEARCH_DRAFT_DEBOUNCE_MS,
     adoptExternal: false,
   });
-  const [salesExpanded, setSalesExpanded] = useState(false);
+  const [salesVisibleCount, setSalesVisibleCount] = useState(
+    RECENT_SALES_PREVIEW
+  );
+  const salesSentinelRef = useRef<HTMLDivElement | null>(null);
   // Prefetch drop place chunk so listing taps are not blank.
   useEffect(() => {
     warmDropPanel();
@@ -1205,7 +1209,7 @@ function MarketPagePanelInner({
 
   useEffect(() => {
     let cancelled = false;
-    setSalesExpanded(false);
+    setSalesVisibleCount(RECENT_SALES_PREVIEW);
 
     const applySales = (rows: MarketSaleItem[]) => {
       if (!cancelled) setSales(rows);
@@ -2164,11 +2168,8 @@ function MarketPagePanelInner({
   const facetOrFormatActive =
     facetMedium != null &&
     (selectedFacets.length > 0 || Boolean(audioFormatFilter));
-  const visibleSales =
-    salesExpanded || salesRows.length <= RECENT_SALES_PREVIEW
-      ? salesRows
-      : salesRows.slice(0, RECENT_SALES_PREVIEW);
-  const hiddenSalesCount = Math.max(0, salesRows.length - visibleSales.length);
+  const visibleSales = salesRows.slice(0, salesVisibleCount);
+  const hasMoreSales = salesRows.length > visibleSales.length;
   const salePartyIds = useMemo(() => {
     const ids: string[] = [];
     for (const sale of visibleSales) {
@@ -2368,6 +2369,18 @@ function MarketPagePanelInner({
 
   const marketLeaveHref = shopMode ? marketCreatorBackHref() : APP_HOME_PATH;
   const onDockBack = useCatalogDockBack(marketLeaveHref);
+  const loadMoreSales = useCallback(() => {
+    setSalesVisibleCount((count) =>
+      Math.min(count + RECENT_SALES_PREVIEW, salesRows.length)
+    );
+  }, [salesRows.length]);
+  useInfiniteScrollSentinel({
+    scrollRootRef,
+    sentinelRef: salesSentinelRef,
+    enabled: showSalesSection && hasMoreSales,
+    onIntersect: loadMoreSales,
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
+  });
 
   return (
     <OsAppScreen
@@ -2880,17 +2893,12 @@ function MarketPagePanelInner({
                       variant="drops"
                     />
                   )}
-                  {showSalesSection && hiddenSalesCount > 0 ? (
-                    <OsLoadMore onClick={() => setSalesExpanded(true)}>
-                      Show {hiddenSalesCount} more
-                    </OsLoadMore>
-                  ) : null}
-                  {showSalesSection &&
-                  salesExpanded &&
-                  salesRows.length > RECENT_SALES_PREVIEW ? (
-                    <OsLoadMore onClick={() => setSalesExpanded(false)}>
-                      Show less
-                    </OsLoadMore>
+                  {showSalesSection && hasMoreSales ? (
+                    <div
+                      ref={salesSentinelRef}
+                      className="standing-panel-sentinel"
+                      aria-hidden
+                    />
                   ) : null}
                 </section>
               ) : null}
