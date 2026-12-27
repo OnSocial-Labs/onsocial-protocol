@@ -127,7 +127,7 @@ fn normalize_value(schema: &Schema, table: &str, column: &str, value: &str) -> S
             .and_then(|v| v.strip_suffix('\''))
             .unwrap_or(value)
             .to_string()
-    } else if matches!(schema.column_type(table, column), Some("bigint")) {
+    } else if table == "permission_updates" && column == "expires_at" {
         crate::permissions_current::clamp_bigint_decimal(value)
     } else {
         value.to_string()
@@ -384,8 +384,7 @@ async fn apply_permissions_current(
     change: &TableChange,
 ) -> Result<()> {
     if schema.column_type("permissions_current", "owner").is_none() {
-        warn!("permissions_current missing from live schema, skipped");
-        return Ok(());
+        bail!("permissions_current missing from live schema");
     }
     let op = Operation::try_from(change.operation).unwrap_or(Operation::Unspecified);
     if op == Operation::Delete {
@@ -415,10 +414,9 @@ async fn apply_permissions_current(
     let receipt_index = {
         let raw = change_field(change, "receipt_index");
         if raw.is_empty() {
-            0
-        } else {
-            parse_u32_field(raw)
+            bail!("permission_updates row {id} is missing receipt_index");
         }
+        parse_u32_field(raw)
     };
     let log_index = {
         let raw = change_field(change, "log_index");
@@ -446,12 +444,7 @@ async fn apply_permissions_current(
         if raw.is_empty() { "0" } else { raw }
     };
     let permission_nonce = change_field(change, "permission_nonce");
-    let ordinal = crate::permissions_current::exec_ordinal(
-        block_height,
-        receipt_index,
-        log_index,
-        data_index,
-    );
+    let ordinal = crate::permissions_current::exec_ordinal(receipt_index, log_index, data_index);
     let revoke = crate::permissions_current::is_revoke_event(operation, deleted, level);
 
     if revoke {
@@ -558,7 +551,12 @@ async fn upsert_permissions_current_row(
                 data_index = EXCLUDED.data_index,
                 exec_ordinal = EXCLUDED.exec_ordinal,
                 permission_nonce = EXCLUDED.permission_nonce
-             WHERE permissions_current.exec_ordinal < EXCLUDED.exec_ordinal",
+             WHERE permissions_event_is_newer(
+                permissions_current.block_height,
+                permissions_current.exec_ordinal,
+                EXCLUDED.block_height,
+                EXCLUDED.exec_ordinal
+             )",
             &[
                 &owner as &(dyn tokio_postgres::types::ToSql + Sync),
                 &grantee as &(dyn tokio_postgres::types::ToSql + Sync),

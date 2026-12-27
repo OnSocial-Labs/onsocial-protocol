@@ -954,3 +954,308 @@ async fn writer_permissions_current_orders_twins_replay_and_u64_expiry() {
         .await
         .ok();
 }
+
+#[tokio::test]
+async fn writer_permissions_current_requires_receipt_index_and_table() {
+    let Ok(url) = std::env::var("INDEXER_TEST_DATABASE_URL") else {
+        eprintln!("skipping writer postgres test: INDEXER_TEST_DATABASE_URL is unset");
+        return;
+    };
+    let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .expect("connect writer test database");
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let schema = Schema::load(&client).await.expect("load schema");
+
+    let mut missing_index = permission_change(PermissionChange {
+        id: "wpc-missing-receipt-permission",
+        operation: "grant",
+        path: "wpc.near/missing/",
+        target_id: "bob.near",
+        public_key: "",
+        level: "1",
+        expires_at: "0",
+        deleted: "false",
+        block_height: "90",
+        receipt_index: "0",
+        log_index: "0",
+        data_index: "0",
+    });
+    missing_index.table_changes[0]
+        .fields
+        .retain(|field| field.name != "receipt_index");
+    let missing_index_err = apply_block(
+        &mut client,
+        &schema,
+        &missing_index,
+        90,
+        "hash-missing-receipt",
+        "writer_permissions_missing",
+        "suite",
+    )
+    .await
+    .expect_err("missing receipt_index must fail the write");
+    assert!(
+        format!("{missing_index_err:#}").contains("missing receipt_index"),
+        "{missing_index_err:#}"
+    );
+
+    client
+        .batch_execute("ALTER TABLE permissions_current RENAME TO permissions_current_bak")
+        .await
+        .expect("hide permissions_current");
+    let schema_without_table = Schema::load(&client).await.expect("reload schema");
+    let missing_table_err = apply_block(
+        &mut client,
+        &schema_without_table,
+        &permission_change(PermissionChange {
+            id: "wpc-missing-table-permission",
+            operation: "grant",
+            path: "wpc.near/missing-table/",
+            target_id: "bob.near",
+            public_key: "",
+            level: "1",
+            expires_at: "0",
+            deleted: "false",
+            block_height: "91",
+            receipt_index: "0",
+            log_index: "0",
+            data_index: "0",
+        }),
+        91,
+        "hash-missing-table",
+        "writer_permissions_missing",
+        "suite",
+    )
+    .await
+    .expect_err("missing permissions_current must fail the block");
+    client
+        .batch_execute("ALTER TABLE permissions_current_bak RENAME TO permissions_current")
+        .await
+        .expect("restore permissions_current");
+    assert!(
+        format!("{missing_table_err:#}").contains("permissions_current missing"),
+        "{missing_table_err:#}"
+    );
+}
+
+#[tokio::test]
+async fn writer_clamps_only_permission_expires_at() {
+    let Ok(url) = std::env::var("INDEXER_TEST_DATABASE_URL") else {
+        eprintln!("skipping writer postgres test: INDEXER_TEST_DATABASE_URL is unset");
+        return;
+    };
+    let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .expect("connect writer test database");
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let schema = Schema::load(&client).await.expect("load schema");
+
+    apply_block(
+        &mut client,
+        &schema,
+        &permission_change(PermissionChange {
+            id: "wpc-clamp-exp-permission",
+            operation: "grant",
+            path: "wpc.near/clamp/",
+            target_id: "gina.near",
+            public_key: "",
+            level: "1",
+            expires_at: "18446744073709551615",
+            deleted: "false",
+            block_height: "92",
+            receipt_index: "0",
+            log_index: "0",
+            data_index: "0",
+        }),
+        92,
+        "hash-clamp-exp",
+        "writer_permissions_clamp",
+        "suite",
+    )
+    .await
+    .expect("permission_updates.expires_at u64::MAX must clamp");
+
+    let overflow = permission_change(PermissionChange {
+        id: "wpc-clamp-height-permission",
+        operation: "grant",
+        path: "wpc.near/clamp-height/",
+        target_id: "gina.near",
+        public_key: "",
+        level: "1",
+        expires_at: "0",
+        deleted: "false",
+        block_height: "18446744073709551615",
+        receipt_index: "0",
+        log_index: "0",
+        data_index: "0",
+    });
+    let overflow_err = apply_block(
+        &mut client,
+        &schema,
+        &overflow,
+        93,
+        "hash-clamp-height",
+        "writer_permissions_clamp",
+        "suite",
+    )
+    .await
+    .expect_err("other BIGINT columns must still reject overflow");
+    let overflow_text = format!("{overflow_err:#}");
+    assert!(
+        overflow_text.contains("bigint")
+            || overflow_text.contains("out of range")
+            || overflow_text.contains("permission_updates"),
+        "{overflow_text}"
+    );
+
+    client
+        .execute(
+            "DELETE FROM permissions_current WHERE owner = 'wpc.near'",
+            &[],
+        )
+        .await
+        .ok();
+    client
+        .execute(
+            "DELETE FROM permission_updates WHERE id LIKE 'wpc-clamp-%'",
+            &[],
+        )
+        .await
+        .ok();
+}
+
+#[tokio::test]
+async fn writer_historical_same_block_revoke_wins_then_live_replay_supersedes() {
+    let Ok(url) = std::env::var("INDEXER_TEST_DATABASE_URL") else {
+        eprintln!("skipping writer postgres test: INDEXER_TEST_DATABASE_URL is unset");
+        return;
+    };
+    let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .expect("connect writer test database");
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let schema = Schema::load(&client).await.expect("load schema");
+
+    client
+        .batch_execute(
+            "DELETE FROM permissions_current WHERE owner = 'wpchist.near';
+             DELETE FROM permission_updates WHERE author = 'wpchist.near';
+             INSERT INTO permission_updates (
+               id, block_height, block_timestamp, receipt_id, operation, author,
+               path, target_id, public_key, level, expires_at, deleted, permission_nonce
+             ) VALUES
+               ('zzz-hist-grant-0-0-permission', 70, 1, 'zzz-hist-grant', 'grant',
+                'wpchist.near', 'wpchist.near/post/', 'bob.near', '', 1, 0, false, 1),
+               ('aaa-hist-revoke-0-0-permission', 70, 1, 'aaa-hist-revoke', 'revoke',
+                'wpchist.near', 'wpchist.near/post/', 'bob.near', '', 0, 0, true, 1),
+               ('hist-log-grant-5-0-permission', 71, 1, 'hist-log-grant', 'grant',
+                'wpchist.near', 'wpchist.near/profile/', 'carol.near', '', 1, 0, false, 1),
+               ('hist-log-revoke-1-0-permission', 71, 1, 'hist-log-revoke', 'revoke',
+                'wpchist.near', 'wpchist.near/profile/', 'carol.near', '', 0, 0, true, 1);
+             UPDATE permission_updates
+               SET log_index = 5
+               WHERE id = 'hist-log-grant-5-0-permission';
+             UPDATE permission_updates
+               SET log_index = 1
+               WHERE id = 'hist-log-revoke-1-0-permission';
+             SELECT backfill_permissions_current();",
+        )
+        .await
+        .expect("historical backfill");
+
+    let hank_active: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM permissions_current
+             WHERE owner = 'wpchist.near' AND grantee = 'bob.near'
+               AND deleted = false AND level > 0",
+            &[],
+        )
+        .await
+        .expect("hist a")
+        .get(0);
+    assert_eq!(hank_active, 0, "historical grant id order must not beat revoke");
+
+    let ivy_active: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM permissions_current
+             WHERE owner = 'wpchist.near' AND grantee = 'carol.near'
+               AND deleted = false AND level > 0",
+            &[],
+        )
+        .await
+        .expect("hist b")
+        .get(0);
+    assert_eq!(ivy_active, 0, "historical revoke must win over higher grant log_index");
+
+    apply_block(
+        &mut client,
+        &schema,
+        &permission_change(PermissionChange {
+            id: "live-hist-revoke-permission",
+            operation: "revoke",
+            path: "wpchist.near/post/",
+            target_id: "bob.near",
+            public_key: "",
+            level: "0",
+            expires_at: "0",
+            deleted: "true",
+            block_height: "70",
+            receipt_index: "0",
+            log_index: "0",
+            data_index: "0",
+        }),
+        70,
+        "hash-live-hist-revoke",
+        "writer_permissions_hist",
+        "suite",
+    )
+    .await
+    .expect("live revoke replay");
+    apply_block(
+        &mut client,
+        &schema,
+        &permission_change(PermissionChange {
+            id: "live-hist-grant-permission",
+            operation: "grant",
+            path: "wpchist.near/post/",
+            target_id: "bob.near",
+            public_key: "",
+            level: "2",
+            expires_at: "0",
+            deleted: "false",
+            block_height: "70",
+            receipt_index: "1",
+            log_index: "0",
+            data_index: "0",
+        }),
+        70,
+        "hash-live-hist-grant",
+        "writer_permissions_hist",
+        "suite",
+    )
+    .await
+    .expect("live grant replay");
+
+    let replayed = current_row(&client, "wpchist.near", "bob.near", "wpchist.near/post/")
+        .await
+        .expect("replayed row");
+    assert_eq!(replayed.0, 2);
+    assert!(!replayed.1, "live receipt order must supersede historical revoke");
+    assert_eq!(replayed.3, "0000000001-0000000000-0000000000");
+
+    client
+        .batch_execute(
+            "DELETE FROM permissions_current WHERE owner = 'wpchist.near';
+             DELETE FROM permission_updates WHERE author = 'wpchist.near'
+               OR id LIKE 'live-hist-%';",
+        )
+        .await
+        .ok();
+}

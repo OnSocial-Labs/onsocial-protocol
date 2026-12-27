@@ -433,17 +433,26 @@ profile|actor-id-fixture.near|delegate.near"
       apply_sql "$db" /work/tests/fixtures/permissions_current_check.sql
       current_rows="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/permissions_current_assert.sql)"
       apply_sql "$db" /work/tests/fixtures/permissions_current_cleanup.sql
-      expected_current_rows="pcfix-alice.near|pcfix-bob.near|pcfix-alice.near/post|0|true|0|00000000000000000050-0000000000-0000000001-0000000000
-pcfix-alice.near|pcfix-bob.near|pcfix-alice.near/post/|0|true|0|00000000000000000050-0000000000-0000000001-0000000000
-pcfix-alice.near|pcfix-carol.near|pcfix-alice.near/profile|0|true|0|00000000000000000052-0000000000-0000000000-0000000000
-pcfix-alice.near|pcfix-carol.near|pcfix-alice.near/profile/|0|true|0|00000000000000000052-0000000000-0000000000-0000000000
-pcfix-alice.near|pcfix-dave.near|pcfix-alice.near/post/|4|false|0|00000000000000000053-0000000002-0000000000-0000000000
-pcfix-alice.near|pcfix-frank.near|pcfix-alice.near/widget|1|false|0|00000000000000000057-0000000000-0000000003-0000000001
-pcfix-alice.near|pcfix-gina.near|pcfix-alice.near/expires|1|false|18446744073709551615|00000000000000000058-0000000000-0000000000-0000000000
+      expected_current_rows="pcfix-alice.near|pcfix-bob.near|pcfix-alice.near/post|0|true|0|0000000000-0000000001-0000000000
+pcfix-alice.near|pcfix-bob.near|pcfix-alice.near/post/|0|true|0|0000000000-0000000001-0000000000
+pcfix-alice.near|pcfix-carol.near|pcfix-alice.near/profile|0|true|0|0000000000-0000000000-0000000000
+pcfix-alice.near|pcfix-carol.near|pcfix-alice.near/profile/|0|true|0|0000000000-0000000000-0000000000
+pcfix-alice.near|pcfix-dave.near|pcfix-alice.near/post/|4|false|0|0000000002-0000000000-0000000000
+pcfix-alice.near|pcfix-frank.near|pcfix-alice.near/widget|1|false|0|-2
+pcfix-alice.near|pcfix-gina.near|pcfix-alice.near/expires|1|false|18446744073709551615|0000000000-0000000000-0000000000
+pcfix-alice.near|pcfix-hank.near|pcfix-alice.near/hist-a|0|true|0|-1
+pcfix-alice.near|pcfix-hank.near|pcfix-alice.near/hist-a/|0|true|0|-1
+pcfix-alice.near|pcfix-ivy.near|pcfix-alice.near/hist-b|0|true|0|-1
+pcfix-alice.near|pcfix-ivy.near|pcfix-alice.near/hist-b/|0|true|0|-1
+pcfix-alice.near|pcfix-jane.near|pcfix-alice.near/hist-c|0|true|0|0000000000-0000000000-0000000000
+pcfix-alice.near|pcfix-jane.near|pcfix-alice.near/hist-c/|3|false|0|0000000001-0000000000-0000000000
 active-dave|1
 twin-carol-active|0
 excluded|0
-bigint-cast-u64-max|ok"
+bigint-cast-u64-max|ok
+hist-a-active|0
+hist-b-active|0
+live-c|3|false|0000000001-0000000000-0000000000"
       if [ "$current_rows" != "$expected_current_rows" ]; then
         echo "error: unexpected permissions_current rows in $db" >&2
         echo "  expected: $expected_current_rows" >&2

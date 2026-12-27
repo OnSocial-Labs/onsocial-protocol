@@ -4838,6 +4838,9 @@ describe('QueryModule', () => {
       expect(body.query).toMatch(/\$nowNs: numeric!/);
       expect(body.query).toMatch(/permissionsCurrent\(/);
       expect(body.query).toMatch(/grantee: \{_eq: \$grantee\}/);
+      expect(body.query).toMatch(
+        /orderBy: \[\{blockHeight: DESC\}, \{owner: ASC\}, \{path: ASC\}\]/
+      );
       expect(body.query).not.toMatch(/byteCap|bytesUsed|byte_cap|bytes_used/);
       nowSpy.mockRestore();
     });
@@ -4861,6 +4864,18 @@ describe('QueryModule', () => {
       );
       expect(body.query).toMatch(/permissionsCurrent/);
       expect(body.query).not.toMatch(/permissionUpdates/);
+    });
+
+    it('grantsByDelegate rethrows unrelated GraphQL errors', async () => {
+      const { os } = makeOsWithGraph(() => ({
+        errors: [
+          { message: 'permission denied for table permissions_current' },
+        ],
+        data: null,
+      }));
+      await expect(
+        os.query.permissions.grantsByDelegate('b.near')
+      ).rejects.toThrow(/permission denied for table permissions_current/);
     });
   });
 

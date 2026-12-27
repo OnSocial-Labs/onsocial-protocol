@@ -556,13 +556,16 @@ CREATE TABLE IF NOT EXISTS permissions_current (
   block_height BIGINT NOT NULL DEFAULT 0,
   block_timestamp BIGINT NOT NULL DEFAULT 0,
   receipt_id TEXT,
-  receipt_index INTEGER NOT NULL DEFAULT 0,
+  receipt_index INTEGER,
   log_index INTEGER NOT NULL DEFAULT 0,
   data_index INTEGER NOT NULL DEFAULT 0,
   exec_ordinal TEXT NOT NULL,
   permission_nonce BIGINT,
   PRIMARY KEY (owner, grantee, path)
 );
+
+ALTER TABLE permissions_current ALTER COLUMN receipt_index DROP NOT NULL;
+ALTER TABLE permissions_current ALTER COLUMN receipt_index DROP DEFAULT;
 
 CREATE INDEX IF NOT EXISTS idx_permissions_current_grantee_active
   ON permissions_current (grantee)
@@ -601,8 +604,8 @@ AS $$
      AND path !~ '(^|/)groups/[^/]';
 $$;
 
+-- Live / replayed rows keep a non-negative receipt/log/data ordinal.
 CREATE OR REPLACE FUNCTION permissions_exec_ordinal(
-  block_height BIGINT,
   receipt_index INTEGER,
   log_index INTEGER,
   data_index INTEGER
@@ -611,10 +614,55 @@ RETURNS TEXT
 LANGUAGE sql
 IMMUTABLE
 AS $$
-  SELECT lpad(GREATEST(COALESCE(block_height, 0), 0)::text, 20, '0')
-      || '-' || lpad(GREATEST(COALESCE(receipt_index, 0), 0)::text, 10, '0')
+  SELECT lpad(GREATEST(COALESCE(receipt_index, 0), 0)::text, 10, '0')
       || '-' || lpad(GREATEST(COALESCE(log_index, 0), 0)::text, 10, '0')
       || '-' || lpad(GREATEST(COALESCE(data_index, 0), 0)::text, 10, '0');
+$$;
+
+-- Historical rows have no receipt_index. Revoke (-1) always beats grant (-2).
+CREATE OR REPLACE FUNCTION permissions_historical_exec_ordinal(operation TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE WHEN operation = 'grant' THEN '-2' ELSE '-1' END;
+$$;
+
+CREATE OR REPLACE FUNCTION permissions_row_exec_ordinal(
+  receipt_index INTEGER,
+  log_index INTEGER,
+  data_index INTEGER,
+  operation TEXT
+)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN receipt_index IS NULL THEN permissions_historical_exec_ordinal(operation)
+    ELSE permissions_exec_ordinal(receipt_index, log_index, data_index)
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION permissions_event_is_newer(
+  old_height BIGINT,
+  old_ordinal TEXT,
+  new_height BIGINT,
+  new_ordinal TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN COALESCE(new_height, 0) > COALESCE(old_height, 0) THEN true
+    WHEN COALESCE(new_height, 0) < COALESCE(old_height, 0) THEN false
+    WHEN old_ordinal IN ('-2', '-1') AND new_ordinal NOT IN ('-2', '-1') THEN true
+    WHEN new_ordinal IN ('-2', '-1') AND old_ordinal NOT IN ('-2', '-1') THEN false
+    WHEN old_ordinal IN ('-2', '-1') AND new_ordinal IN ('-2', '-1')
+      THEN new_ordinal::integer > old_ordinal::integer
+    ELSE COALESCE(new_ordinal, '') > COALESCE(old_ordinal, '')
+  END;
 $$;
 
 CREATE OR REPLACE FUNCTION permission_updates_parsed_log_index(event_id TEXT)
@@ -645,9 +693,9 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
   IF TG_OP = 'UPDATE'
-     AND OLD.exec_ordinal IS NOT NULL
-     AND NEW.exec_ordinal IS NOT NULL
-     AND NEW.exec_ordinal <= OLD.exec_ordinal THEN
+     AND NOT permissions_event_is_newer(
+       OLD.block_height, OLD.exec_ordinal, NEW.block_height, NEW.exec_ordinal
+     ) THEN
     RETURN OLD;
   END IF;
   RETURN NEW;
@@ -701,7 +749,12 @@ BEGIN
     data_index = EXCLUDED.data_index,
     exec_ordinal = EXCLUDED.exec_ordinal,
     permission_nonce = EXCLUDED.permission_nonce
-  WHERE permissions_current.exec_ordinal < EXCLUDED.exec_ordinal;
+  WHERE permissions_event_is_newer(
+    permissions_current.block_height,
+    permissions_current.exec_ordinal,
+    EXCLUDED.block_height,
+    EXCLUDED.exec_ordinal
+  );
 END;
 $$;
 
@@ -714,7 +767,6 @@ DECLARE
   twin TEXT;
   is_revoke BOOLEAN;
   owner_id TEXT;
-  receipt_i INTEGER;
   log_i INTEGER;
   data_i INTEGER;
   ordinal TEXT;
@@ -744,23 +796,27 @@ BEGIN
     FROM permission_updates
     WHERE permissions_is_personal_account_event(operation, target_id, public_key, path)
     ORDER BY
-      permissions_exec_ordinal(
-        block_height,
-        COALESCE(receipt_index, 0),
-        COALESCE(log_index, permission_updates_parsed_log_index(id)),
-        COALESCE(data_index, permission_updates_parsed_data_index(id))
-      ),
-      id
+      block_height ASC,
+      (receipt_index IS NOT NULL) ASC,
+      CASE
+        WHEN receipt_index IS NULL THEN (CASE WHEN operation = 'grant' THEN 0 ELSE 1 END)
+        ELSE 0
+      END ASC,
+      receipt_index ASC NULLS FIRST,
+      COALESCE(log_index, permission_updates_parsed_log_index(id)) ASC,
+      COALESCE(data_index, permission_updates_parsed_data_index(id)) ASC,
+      id ASC
   LOOP
     owner_id := split_part(rec.path, '/', 1);
     IF owner_id IS NULL OR owner_id = '' THEN
       CONTINUE;
     END IF;
 
-    receipt_i := COALESCE(rec.receipt_index, 0);
     log_i := COALESCE(rec.log_index, permission_updates_parsed_log_index(rec.id));
     data_i := COALESCE(rec.data_index, permission_updates_parsed_data_index(rec.id));
-    ordinal := permissions_exec_ordinal(rec.block_height, receipt_i, log_i, data_i);
+    ordinal := permissions_row_exec_ordinal(
+      rec.receipt_index, log_i, data_i, rec.operation
+    );
     is_revoke := rec.operation = 'revoke'
       OR COALESCE(rec.deleted, false)
       OR COALESCE(rec.level, 0) = 0;
@@ -769,14 +825,14 @@ BEGIN
       PERFORM permissions_current_upsert_row(
         owner_id, rec.target_id, rec.path, 0, 0, true,
         rec.block_height, rec.block_timestamp, rec.receipt_id,
-        receipt_i, log_i, data_i, ordinal, rec.permission_nonce
+        rec.receipt_index, log_i, data_i, ordinal, rec.permission_nonce
       );
       twin := permissions_path_twin(rec.path);
       IF twin IS NOT NULL AND twin <> rec.path THEN
         PERFORM permissions_current_upsert_row(
           owner_id, rec.target_id, twin, 0, 0, true,
           rec.block_height, rec.block_timestamp, rec.receipt_id,
-          receipt_i, log_i, data_i, ordinal, rec.permission_nonce
+          rec.receipt_index, log_i, data_i, ordinal, rec.permission_nonce
         );
       END IF;
     ELSE
@@ -784,7 +840,7 @@ BEGIN
         owner_id, rec.target_id, rec.path, COALESCE(rec.level, 0),
         COALESCE(rec.expires_at, 0)::numeric, false,
         rec.block_height, rec.block_timestamp, rec.receipt_id,
-        receipt_i, log_i, data_i, ordinal, rec.permission_nonce
+        rec.receipt_index, log_i, data_i, ordinal, rec.permission_nonce
       );
     END IF;
   END LOOP;

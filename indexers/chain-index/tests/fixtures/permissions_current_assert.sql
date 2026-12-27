@@ -58,3 +58,21 @@ SELECT concat_ws(
     ELSE 'fail'
   END
 );
+
+SELECT concat_ws('|', 'hist-a-active', COUNT(*)::text)
+FROM permissions_current
+WHERE grantee = 'pcfix-hank.near' AND deleted = false AND level > 0;
+
+SELECT concat_ws('|', 'hist-b-active', COUNT(*)::text)
+FROM permissions_current
+WHERE grantee = 'pcfix-ivy.near' AND deleted = false AND level > 0;
+
+SELECT concat_ws(
+  '|',
+  'live-c',
+  level::text,
+  deleted::text,
+  exec_ordinal
+)
+FROM permissions_current
+WHERE grantee = 'pcfix-jane.near' AND path = 'pcfix-alice.near/hist-c/';

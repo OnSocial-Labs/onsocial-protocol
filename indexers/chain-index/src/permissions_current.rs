@@ -5,14 +5,15 @@
 //! raw path (no `rtrim`); `path` and `path/` are twins for active/revoke
 //! evaluation.
 
-/// Zero-padded composite ordinal: block, receipt-outcome index, log, data.
-pub fn exec_ordinal(
-    block_height: u64,
-    receipt_index: u32,
-    log_index: u32,
-    data_index: u32,
-) -> String {
-    format!("{block_height:020}-{receipt_index:010}-{log_index:010}-{data_index:010}")
+/// Zero-padded live ordinal: receipt-outcome index, log, data. Always `>= 0`.
+pub fn exec_ordinal(receipt_index: u32, log_index: u32, data_index: u32) -> String {
+    format!("{receipt_index:010}-{log_index:010}-{data_index:010}")
+}
+
+/// Historical rows have no receipt_index. Revoke (`-1`) beats grant (`-2`).
+#[cfg(test)]
+pub fn historical_exec_ordinal(operation: &str) -> &'static str {
+    if operation == "grant" { "-2" } else { "-1" }
 }
 
 /// Twin path with the trailing slash toggled. Empty stays empty.
@@ -97,13 +98,17 @@ mod tests {
 
     #[test]
     fn ordinal_orders_same_block_grant_then_revoke() {
-        let grant = exec_ordinal(50, 0, 0, 0);
-        let revoke = exec_ordinal(50, 0, 1, 0);
+        let grant = exec_ordinal(0, 0, 0);
+        let revoke = exec_ordinal(0, 1, 0);
         assert!(grant < revoke);
-        let later_receipt = exec_ordinal(50, 1, 0, 0);
+        let later_receipt = exec_ordinal(1, 0, 0);
         assert!(revoke < later_receipt);
-        let later_block = exec_ordinal(51, 0, 0, 0);
-        assert!(later_receipt < later_block);
+        assert_eq!(historical_exec_ordinal("grant"), "-2");
+        assert_eq!(historical_exec_ordinal("revoke"), "-1");
+        assert!(
+            historical_exec_ordinal("grant").parse::<i32>().unwrap()
+                < historical_exec_ordinal("revoke").parse::<i32>().unwrap()
+        );
     }
 
     #[test]

@@ -244,7 +244,7 @@ export class PermissionsQuery {
             ]
           },
           limit: $limit,
-          orderBy: [{blockHeight: DESC}]
+          orderBy: [{blockHeight: DESC}, {owner: ASC}, {path: ASC}]
         ) { ${PERMISSION_CURRENT_FIELDS} }
       }`,
         variables: {

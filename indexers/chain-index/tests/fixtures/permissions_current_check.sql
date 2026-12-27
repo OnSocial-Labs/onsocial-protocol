@@ -6,6 +6,11 @@ WHERE owner LIKE 'pcfix-%'
    OR grantee LIKE 'pcfix-%';
 DELETE FROM permission_updates
 WHERE id LIKE 'pcfix-%'
+   OR id LIKE 'zzz-grant-%'
+   OR id LIKE 'aaa-revoke-%'
+   OR id LIKE 'hist-%'
+   OR id LIKE 'live-c-%'
+   OR id LIKE 'RcptTwinParse-%'
    OR author LIKE 'pcfix-%'
    OR target_id LIKE 'pcfix-%';
 
@@ -78,7 +83,7 @@ INSERT INTO permission_updates (
     5, 0, 0
   );
 
--- Historical row without stored ordinal columns: parse log/data from id.
+-- Historical row without stored ordinal columns: grant uses exec_ordinal -2.
 INSERT INTO permission_updates (
   id, block_height, block_timestamp, receipt_id, operation, author,
   path, target_id, public_key, level, expires_at, deleted, permission_nonce
@@ -88,11 +93,71 @@ INSERT INTO permission_updates (
     'pcfix-alice.near/widget', 'pcfix-frank.near', '', 1, 0, false, 1
   );
 
+-- (a) Historical same-block rows, matching log/data, grant id sorts after revoke.
+INSERT INTO permission_updates (
+  id, block_height, block_timestamp, receipt_id, operation, author,
+  path, target_id, public_key, level, expires_at, deleted, permission_nonce
+) VALUES
+  (
+    'zzz-grant-0-0-permission', 60, 1, 'zzz-grant', 'grant', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-a/', 'pcfix-hank.near', '', 1, 0, false, 1
+  ),
+  (
+    'aaa-revoke-0-0-permission', 60, 1, 'aaa-revoke', 'revoke', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-a/', 'pcfix-hank.near', '', 0, 0, true, 1
+  );
+
+-- (b) Historical grant at log_index 5 and revoke in another receipt at log_index 1.
+INSERT INTO permission_updates (
+  id, block_height, block_timestamp, receipt_id, operation, author,
+  path, target_id, public_key, level, expires_at, deleted, permission_nonce,
+  log_index, data_index
+) VALUES
+  (
+    'hist-b-grant-5-0-permission', 61, 1, 'hist-b-grant', 'grant', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-b/', 'pcfix-ivy.near', '', 1, 0, false, 1,
+    5, 0
+  ),
+  (
+    'hist-b-revoke-1-0-permission', 61, 1, 'hist-b-revoke', 'revoke', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-b/', 'pcfix-ivy.near', '', 0, 0, true, 1,
+    1, 0
+  );
+
+-- Historical grant that a later live replay will supersede in receipt order.
+INSERT INTO permission_updates (
+  id, block_height, block_timestamp, receipt_id, operation, author,
+  path, target_id, public_key, level, expires_at, deleted, permission_nonce
+) VALUES
+  (
+    'hist-c-revoke-0-0-permission', 62, 1, 'hist-c-revoke', 'revoke', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-c/', 'pcfix-jane.near', '', 0, 0, true, 1
+  );
+
 SELECT backfill_permissions_current();
 -- Idempotent replay of the same backfill must not change current state.
 SELECT backfill_permissions_current();
 
--- Older-cursor replay: a lower ordinal must not overwrite newer state.
+-- (c) Replay the same block with real receipt_index: later grant supersedes
+-- the historical revoke.
+INSERT INTO permission_updates (
+  id, block_height, block_timestamp, receipt_id, operation, author,
+  path, target_id, public_key, level, expires_at, deleted, permission_nonce,
+  receipt_index, log_index, data_index
+) VALUES
+  (
+    'live-c-revoke-0-0-permission', 62, 1, 'live-c-revoke', 'revoke', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-c/', 'pcfix-jane.near', '', 0, 0, true, 1,
+    0, 0, 0
+  ),
+  (
+    'live-c-grant-1-0-permission', 62, 1, 'live-c-grant', 'grant', 'pcfix-alice.near',
+    'pcfix-alice.near/hist-c/', 'pcfix-jane.near', '', 3, 0, false, 1,
+    1, 0, 0
+  );
+SELECT backfill_permissions_current();
+
+-- Older-cursor replay: a lower block must not overwrite newer state.
 SELECT permissions_current_upsert_row(
   'pcfix-alice.near',
   'pcfix-dave.near',
@@ -106,7 +171,7 @@ SELECT permissions_current_upsert_row(
   0,
   0,
   0,
-  permissions_exec_ordinal(10, 0, 0, 0),
+  permissions_exec_ordinal(0, 0, 0),
   1
 );
 
@@ -128,6 +193,6 @@ INSERT INTO permissions_current (
   0,
   0,
   0,
-  permissions_exec_ordinal(58, 0, 0, 0),
+  permissions_exec_ordinal(0, 0, 0),
   1
 );

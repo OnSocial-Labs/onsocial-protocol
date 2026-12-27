@@ -400,13 +400,11 @@ fn core_permission_same_block_grant_revoke_keeps_execution_ordinal() {
     assert_eq!(output.permission_updates[0].receipt_index, 0);
     assert_eq!(output.permission_updates[1].receipt_index, 1);
     let grant_ordinal = crate::permissions_current::exec_ordinal(
-        output.permission_updates[0].block_height,
         output.permission_updates[0].receipt_index,
         output.permission_updates[0].log_index,
         output.permission_updates[0].data_index,
     );
     let revoke_ordinal = crate::permissions_current::exec_ordinal(
-        output.permission_updates[1].block_height,
         output.permission_updates[1].receipt_index,
         output.permission_updates[1].log_index,
         output.permission_updates[1].data_index,
