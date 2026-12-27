@@ -47,7 +47,7 @@ export const DM_DEVICE_SIG_HEADER = 'x-onsocial-dm-sig';
 export const DM_DEVICE_TS_HEADER = 'x-onsocial-dm-ts';
 
 /** Platform onboarding allowance the first sponsored write draws from. */
-export const PLATFORM_ONBOARDING_ALLOWANCE_BYTES = 6000;
+export const PLATFORM_ONBOARDING_ALLOWANCE_BYTES = 8000;
 /** Inner `core.execute` deposit for a FullAccess NEP-366 device registration. */
 export const DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO = 1n;
 

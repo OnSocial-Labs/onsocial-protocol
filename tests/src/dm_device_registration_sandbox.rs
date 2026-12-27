@@ -23,19 +23,30 @@ const BYTE_COST: u128 = 10_000_000_000_000_000_000;
 const MARGIN_BYTES: u64 = 768;
 const TEN_NEAR: NearToken = NearToken::from_near(10);
 
-fn load_wasm() -> Result<Vec<u8>> {
-    let raw = std::env::var("CORE_ONSOCIAL_WASM")
-        .context("CORE_ONSOCIAL_WASM must name the core wasm to deploy")?;
-    let given = std::path::PathBuf::from(&raw);
+fn resolve_wasm_path(raw: &str) -> std::path::PathBuf {
+    let given = std::path::PathBuf::from(raw);
     // Cargo runs the test with the package directory as cwd, so a repo-root
     // relative path would miss `target/`. Resolve those from the workspace root.
-    let path = if given.is_absolute() {
+    if given.is_absolute() {
         given
     } else {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join(given)
-    };
+    }
+}
+
+fn load_wasm() -> Result<Vec<u8>> {
+    let raw = std::env::var("CORE_ONSOCIAL_WASM")
+        .context("CORE_ONSOCIAL_WASM must name the core wasm to deploy")?;
+    let path = resolve_wasm_path(&raw);
+    std::fs::read(&path).with_context(|| format!("reading {}", path.display()))
+}
+
+fn load_old_wasm() -> Result<Vec<u8>> {
+    let raw = std::env::var("CORE_ONSOCIAL_OLD_WASM")
+        .context("CORE_ONSOCIAL_OLD_WASM must name the pre-upgrade 6,000B core wasm")?;
+    let path = resolve_wasm_path(&raw);
     std::fs::read(&path).with_context(|| format!("reading {}", path.display()))
 }
 
@@ -72,10 +83,6 @@ fn sdk_pq_record(account_id: &str, seed_hex: &str, contract_id: &str) -> Result<
     sdk_record_kind(account_id, seed_hex, contract_id, false, true, false)
 }
 
-fn sdk_pq_ed25519_record(account_id: &str, seed_hex: &str, contract_id: &str) -> Result<Value> {
-    sdk_record_kind(account_id, seed_hex, contract_id, false, true, true)
-}
-
 fn sdk_record_kind(
     account_id: &str,
     seed_hex: &str,
@@ -84,10 +91,47 @@ fn sdk_record_kind(
     pq: bool,
     ed25519_wallet: bool,
 ) -> Result<Value> {
+    sdk_record_kind_callback(
+        account_id,
+        seed_hex,
+        contract_id,
+        backup,
+        pq,
+        ed25519_wallet,
+        None,
+    )
+}
+
+fn sdk_pq_ed25519_record_with_callback(
+    account_id: &str,
+    seed_hex: &str,
+    contract_id: &str,
+    callback_url: &str,
+) -> Result<Value> {
+    sdk_record_kind_callback(
+        account_id,
+        seed_hex,
+        contract_id,
+        false,
+        true,
+        true,
+        Some(callback_url),
+    )
+}
+
+fn sdk_record_kind_callback(
+    account_id: &str,
+    seed_hex: &str,
+    contract_id: &str,
+    backup: bool,
+    pq: bool,
+    ed25519_wallet: bool,
+    callback_url: Option<&str>,
+) -> Result<Value> {
     let script = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures")
         .join("dm-device-record.mjs");
-    let payload = json!({
+    let mut payload = json!({
         "accountId": account_id,
         "seedHex": seed_hex,
         "network": "testnet",
@@ -96,6 +140,9 @@ fn sdk_record_kind(
         "pq": pq,
         "ed25519Wallet": ed25519_wallet,
     });
+    if let Some(callback_url) = callback_url {
+        payload["callbackUrl"] = json!(callback_url);
+    }
     let mut child = Command::new("node")
         .arg(&script)
         .stdin(Stdio::piped())
@@ -425,8 +472,8 @@ async fn dm_device_registers_by_delegate_and_by_paid_wallet() -> Result<()> {
     eprintln!("DM_DEVICE_RECORD_BYTES={storage_bytes}");
     assert!(storage_bytes < 3200, "record is {storage_bytes} bytes");
     assert!(
-        storage_bytes * 2 < 6000,
-        "two records must fit in 6000 bytes"
+        storage_bytes * 2 < 8000,
+        "two records must fit in 8000 bytes"
     );
     assert!(record["acct_sig"].get("message").is_none());
 
@@ -457,8 +504,8 @@ async fn dm_device_registers_by_delegate_and_by_paid_wallet() -> Result<()> {
     assert!(stored["value"]["acct_sig"].get("message").is_none());
     assert_eq!(storage_balance_of(&contract, &alice).await?, 0);
     let remaining = allowance_of(&contract, &alice).await?;
-    assert!(remaining < 6000);
-    assert!(remaining + storage_bytes <= 6000);
+    assert!(remaining < 8000);
+    assert!(remaining + storage_bytes <= 8000);
 
     for index in 0..40 {
         let left = allowance_of(&contract, &alice).await?;
@@ -887,12 +934,11 @@ async fn dm_device_pq_registers_and_revokes_both_keys() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn dm_device_pq_ed25519_fits_the_onboarding_grant() -> Result<()> {
-    let worker = setup_sandbox().await?;
-    let root = worker.root_account()?;
-    let wasm = load_wasm()?;
-    let contract = worker.dev_deploy(&wasm).await?;
+async fn deploy_live_core(
+    worker: &near_workspaces::Worker<near_workspaces::network::Sandbox>,
+    wasm: &[u8],
+) -> Result<near_workspaces::Contract> {
+    let contract = worker.dev_deploy(wasm).await?;
     let initialized = contract.call("new").args_json(json!({})).transact().await?;
     assert!(
         initialized.is_success(),
@@ -909,18 +955,10 @@ async fn dm_device_pq_ed25519_fits_the_onboarding_grant() -> Result<()> {
         "activate: {:?}",
         activated.failures()
     );
-    let alice = root
-        .create_subaccount("grant")
-        .initial_balance(TEN_NEAR)
-        .transact()
-        .await?
-        .into_result()?;
-    let relayer = root
-        .create_subaccount("relayer")
-        .initial_balance(TEN_NEAR)
-        .transact()
-        .await?
-        .into_result()?;
+    Ok(contract)
+}
+
+async fn fund_platform_pool(root: &Account, contract: &near_workspaces::Contract) -> Result<()> {
     let funded = root
         .call(contract.id(), "execute_admin")
         .args_json(json!({
@@ -945,18 +983,72 @@ async fn dm_device_pq_ed25519_fits_the_onboarding_grant() -> Result<()> {
         "platform pool deposit failed: {:?}",
         funded.failures()
     );
-    let built = sdk_pq_ed25519_record(
+    Ok(())
+}
+
+async fn config_bytes(contract: &near_workspaces::Contract) -> Result<(u64, u64, u64)> {
+    let config: Value = contract
+        .view("get_config")
+        .args_json(json!({}))
+        .await?
+        .json()?;
+    Ok((
+        config["platform_onboarding_bytes"]
+            .as_u64()
+            .context("platform_onboarding_bytes")?,
+        config["platform_allowance_max_bytes"]
+            .as_u64()
+            .context("platform_allowance_max_bytes")?,
+        config["platform_daily_refill_bytes"]
+            .as_u64()
+            .context("platform_daily_refill_bytes")?,
+    ))
+}
+
+async fn pq_one_yocto_onboarding(
+    worker: &near_workspaces::Worker<near_workspaces::network::Sandbox>,
+    root: &Account,
+    contract: &near_workspaces::Contract,
+    seed: &str,
+) -> Result<u64> {
+    let long_id: near_workspaces::AccountId = format!("{}z", "a".repeat(63)).parse()?;
+    assert_eq!(long_id.as_str().len(), 64);
+    let alice = worker
+        .create_tla(long_id, SecretKey::from_seed(KeyType::ED25519, seed))
+        .await?
+        .into_result()?;
+    let topped = root.transfer_near(alice.id(), TEN_NEAR).await?;
+    assert!(
+        topped.is_success(),
+        "fund 64-char account: {:?}",
+        topped.failures()
+    );
+    let relayer = root
+        .create_subaccount("relayer")
+        .initial_balance(TEN_NEAR)
+        .transact()
+        .await?
+        .into_result()?;
+    fund_platform_pool(root, contract).await?;
+    let callback_url = "https://onsocial.test/callback/x";
+    assert_eq!(callback_url.len(), 32);
+    let built = sdk_pq_ed25519_record_with_callback(
         alice.id().as_str(),
         &account_seed_hex(&alice)?,
         contract.id().as_str(),
+        callback_url,
     )?;
     let record = built["record"].clone();
     let companion = built["companion"].clone();
     let device_id = built["deviceId"].as_str().context("device id")?.to_string();
     let storage_bytes = built["storageBytes"].as_u64().context("storage bytes")?;
-    assert!(
-        storage_bytes <= 6000,
-        "ed25519 PQ registration is {storage_bytes} bytes"
+    eprintln!(
+        "DM_PQ_ONBOARDING_BYTES storage_bytes={storage_bytes} account_len={}",
+        alice.id().as_str().len()
+    );
+    assert_eq!(
+        record["acct_sig"]["callback_url"].as_str(),
+        Some(callback_url)
     );
     assert!(record["acct_sig"]["public_key"]
         .as_str()
@@ -966,7 +1058,7 @@ async fn dm_device_pq_ed25519_fits_the_onboarding_grant() -> Result<()> {
     let device_path = format!("dm_device/{device_id}");
     let pq_path = format!("dm_device_pq/{device_id}");
     let delegated = submit_delegate(
-        &worker,
+        worker,
         &alice,
         &relayer,
         contract.id(),
@@ -977,11 +1069,7 @@ async fn dm_device_pq_ed25519_fits_the_onboarding_grant() -> Result<()> {
             }),
             true,
         ))?,
-        // Paid overflow: fully metered 2-key PQ registration is 6205B
-        // (dm_device 3124B + dm_device_pq 3081B) vs the 6000B onboarding grant
-        // (205B shortfall). A follow-up PR raises the onboarding grant and SDK
-        // margin before the testnet upgrade.
-        deposit_for(storage_bytes.saturating_add(4096), 6000),
+        1,
     )
     .await?;
     assert!(
@@ -1003,12 +1091,108 @@ async fn dm_device_pq_ed25519_fits_the_onboarding_grant() -> Result<()> {
         .json()?;
     assert_eq!(stored["value"]["mldsa_sha256"], record["mldsa_sha256"]);
     assert_eq!(stored_pq["value"]["device_id"], companion["device_id"]);
-    let remaining = allowance_of(&contract, &alice).await?;
+    let used = used_bytes_of(contract, alice.id().as_str()).await?;
+    eprintln!("DM_PQ_ONBOARDING_USED_BYTES={used}");
     assert!(
-        remaining < 6000,
+        used <= 8000,
+        "fully metered 1-yocto PQ onboarding used_bytes={used} exceeds the 8000B grant"
+    );
+    let remaining = allowance_of(contract, &alice).await?;
+    assert!(
+        remaining < 8000,
         "onboarding grant should be partly consumed, remaining={remaining}"
     );
+    Ok(used)
+}
+
+#[tokio::test]
+async fn dm_device_pq_ed25519_fits_the_onboarding_grant() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let root = worker.root_account()?;
+    let wasm = load_wasm()?;
+    let contract = deploy_live_core(&worker, &wasm).await?;
+    let (onboarding, max, refill) = config_bytes(&contract).await?;
+    assert_eq!(onboarding, 8000);
+    assert_eq!(max, 8000);
+    assert_eq!(refill, 3000);
+    pq_one_yocto_onboarding(&worker, &root, &contract, "dm-pq-grant-64").await?;
     Ok(())
+}
+
+#[tokio::test]
+async fn dm_device_pq_ed25519_fits_after_upgrade_from_six_thousand() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let root = worker.root_account()?;
+    let old_wasm = load_old_wasm()?;
+    let new_wasm = load_wasm()?;
+    let contract = deploy_live_core(&worker, &old_wasm).await?;
+    let (onboarding, max, refill) = config_bytes(&contract).await?;
+    assert_eq!(onboarding, 6000, "pre-upgrade onboarding must be 6000");
+    assert_eq!(max, 6000, "pre-upgrade allowance max must be 6000");
+    assert_eq!(refill, 3000);
+
+    let upgraded = contract
+        .as_account()
+        .call(contract.id(), "update_contract")
+        .args(new_wasm)
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(Gas::from_tgas(300))
+        .transact()
+        .await?;
+    assert!(
+        upgraded.is_success(),
+        "upgrade from 6000B wasm failed: {:?}",
+        upgraded.failures()
+    );
+    let (onboarding_after, max_after, refill_after) = config_bytes(&contract).await?;
+    assert_eq!(
+        onboarding_after, 6000,
+        "upgrade must keep stored platform_onboarding_bytes"
+    );
+    assert_eq!(
+        max_after, 6000,
+        "upgrade must keep stored platform_allowance_max_bytes"
+    );
+    assert_eq!(refill_after, 3000);
+
+    let patched = contract
+        .as_account()
+        .call(contract.id(), "update_config")
+        .args_json(json!({
+            "update": {
+                "platform_onboarding_bytes": 8000,
+                "platform_allowance_max_bytes": 8000
+            }
+        }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?;
+    assert!(
+        patched.is_success(),
+        "dual-field update_config failed: {:?}",
+        patched.failures()
+    );
+    let (onboarding_raised, max_raised, refill_raised) = config_bytes(&contract).await?;
+    assert_eq!(onboarding_raised, 8000);
+    assert_eq!(max_raised, 8000);
+    assert_eq!(refill_raised, 3000);
+
+    pq_one_yocto_onboarding(&worker, &root, &contract, "dm-pq-upgrade-64").await?;
+    Ok(())
+}
+
+async fn used_bytes_of(contract: &near_workspaces::Contract, account_id: &str) -> Result<u64> {
+    let storage: Option<Value> = contract
+        .view("get_storage_balance")
+        .args_json(json!({ "account_id": account_id }))
+        .await?
+        .json()?;
+    Ok(storage
+        .as_ref()
+        .and_then(|s| s.get("used_bytes"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0))
 }
 
 #[tokio::test]

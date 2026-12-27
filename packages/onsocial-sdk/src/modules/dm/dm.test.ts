@@ -407,8 +407,9 @@ describe('DM v1 device registration', () => {
     resetDmAccessPermissionCache();
   });
 
-  it('draws the 6,000 B onboarding allowance before a later balance', () => {
-    expect(PLATFORM_ONBOARDING_ALLOWANCE_BYTES).toBe(6000);
+  it('draws the 8,000 B onboarding allowance before a later balance', () => {
+    expect(PLATFORM_ONBOARDING_ALLOWANCE_BYTES).toBe(8000);
+    expect(DM_STORAGE_DEPOSIT_MARGIN_BYTES).toBe(512);
     expect(DM_DEVICE_REGISTRATION_DEPOSIT_YOCTO).toBe(1n);
     expect(
       walletStorageDepositYocto({
@@ -432,7 +433,7 @@ describe('DM v1 device registration', () => {
       (2800n + BigInt(DM_STORAGE_DEPOSIT_MARGIN_BYTES)) *
         NEAR_STORAGE_BYTE_COST_YOCTO
     );
-    expect(allowanceBytesForDeviceRecord(null)).toBe(6000);
+    expect(allowanceBytesForDeviceRecord(null)).toBe(8000);
     expect(
       allowanceBytesForDeviceRecord({
         current_allowance: 0,
