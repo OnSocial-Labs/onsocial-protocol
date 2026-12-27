@@ -707,6 +707,7 @@ export class SocialModule {
   ): Promise<RelayResponse> {
     const existing = await this.getEndorsement(targetAccount, {
       topic: input?.topic,
+      ...(opts?.targetAccount ? { accountId: opts.targetAccount } : {}),
     });
     const resolved = await resolveEndorsementBuildInput(
       input ?? {},

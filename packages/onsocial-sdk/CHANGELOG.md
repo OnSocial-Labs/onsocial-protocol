@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-High-level social writes (`os.social.*`, `os.posts.create` / `reply` / `quote`) and `composeAndSign` accept optional `targetAccount`, the delegated namespace owner written to `request.target_account`. The core contract stays the FunctionCall receiver. Omitting `targetAccount` keeps the previous session-namespace default.
+High-level social writes (`os.social.*`, `os.posts.create` / `reply` / `quote`) and `composeAndSign` accept optional `targetAccount`, the delegated namespace owner written to `request.target_account`. The core contract stays the FunctionCall receiver. Omitting `targetAccount` keeps the previous session-namespace default. `social.endorse` reads the existing endorsement from `opts.targetAccount` when that namespace owner is set.
 
 Removed the `PAGE_MOOD_PICKER_STORE_SECTION` export. Use `PAGE_MOOD_PICKER_STORE_SECTIONS`.
 

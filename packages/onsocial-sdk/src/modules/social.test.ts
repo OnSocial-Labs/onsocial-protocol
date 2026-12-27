@@ -495,6 +495,78 @@ describe('SocialModule delegated namespace owner (targetAccount)', () => {
       expect(call.namespaceOwner).toBeUndefined();
     }
   });
+
+  it('reads endorse existing state from opts.targetAccount and writes that namespace', async () => {
+    const ownerMedia = { cid: 'bafy-owner', mime: 'image/png', size: 12 };
+    const get = vi.fn(async (path: string) => {
+      if (path === '/relay/latest-block') return { block_height: 100 };
+      if (path.startsWith('/data/get-one?')) {
+        const params = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+        const accountId = params.get('accountId');
+        if (accountId === owner) {
+          return {
+            requested_key: 'endorsement/bob.testnet',
+            full_key: `${owner}/endorsement/bob.testnet`,
+            value: JSON.stringify({
+              v: 1,
+              since: 1,
+              id: 'owner-endorsement',
+              media: ownerMedia,
+            }),
+            deleted: false,
+            corrupted: false,
+          };
+        }
+        return {
+          requested_key: 'endorsement/bob.testnet',
+          full_key: 'delegate.testnet/endorsement/bob.testnet',
+          value: JSON.stringify({
+            v: 1,
+            since: 1,
+            id: 'delegate-endorsement',
+            media: { cid: 'bafy-delegate', mime: 'image/png', size: 8 },
+          }),
+          deleted: false,
+          corrupted: false,
+        };
+      }
+      throw new Error(`unexpected GET ${path}`);
+    });
+    const { social, post, signed, target } = makeHarness({
+      network: 'testnet',
+      get,
+    });
+
+    await social.endorse(
+      'bob.testnet',
+      { note: 'updated' },
+      { targetAccount: owner }
+    );
+
+    expect(get).toHaveBeenCalledWith(
+      '/data/get-one?key=endorsement%2Fbob.testnet&accountId=dao.testnet'
+    );
+    expect(
+      get.mock.calls.some(
+        ([path]) =>
+          typeof path === 'string' &&
+          path.startsWith('/data/get-one?') &&
+          !path.includes('accountId=')
+      )
+    ).toBe(false);
+
+    const body = findPrepBody(post);
+    expect(body.path).toBe('endorsement/bob.testnet');
+    expect(body.targetAccount).toBe(target);
+    const stored = JSON.parse(body.value as string);
+    expect(stored.id).toBe('owner-endorsement');
+    expect(stored.media).toEqual(ownerMedia);
+    expect(stored.note).toBe('updated');
+
+    expect(signed).toHaveLength(1);
+    expect(signed[0]?.targetAccount).toBe(target);
+    expect(signed[0]?.namespaceOwner).toBe(owner);
+  });
 });
 
 describe('SocialModule typed reads', () => {
