@@ -39,6 +39,31 @@ describe('byte_cap grant serialization', () => {
     ).toThrow(/u64 range/);
   });
 
+  it('rejects unsafe numeric byteCap values and accepts MAX_SAFE_INTEGER', () => {
+    expect(() =>
+      buildSetPermissionAction({
+        ...grant,
+        byteCap: Number.MAX_SAFE_INTEGER + 1,
+      })
+    ).toThrow('byteCap above Number.MAX_SAFE_INTEGER must be a decimal string');
+    expect(() =>
+      buildSetPermissionAction({
+        ...grant,
+        byteCap: 2 ** 53 + 2,
+      })
+    ).toThrow('byteCap above Number.MAX_SAFE_INTEGER must be a decimal string');
+    expect(
+      buildSetPermissionAction({
+        ...grant,
+        byteCap: Number.MAX_SAFE_INTEGER,
+      }).byte_cap
+    ).toBe(String(Number.MAX_SAFE_INTEGER));
+    expect(
+      buildSetPermissionAction({ ...grant, byteCap: '18446744073709551615' })
+        .byte_cap
+    ).toBe('18446744073709551615');
+  });
+
   it('rejects negative, float, and NaN byteCap values', () => {
     expect(() => buildSetPermissionAction({ ...grant, byteCap: -1 })).toThrow(
       'byteCap must be a non-negative integer'

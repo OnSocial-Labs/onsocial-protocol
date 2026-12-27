@@ -908,7 +908,12 @@ function isGroupGrantPath(path: string): boolean {
 
 function parseByteCap(value: string | number): string {
   if (typeof value === 'number') {
-    if (!Number.isInteger(value) || value < 0) {
+    if (value > Number.MAX_SAFE_INTEGER) {
+      throw new Error(
+        'byteCap above Number.MAX_SAFE_INTEGER must be a decimal string'
+      );
+    }
+    if (!Number.isSafeInteger(value) || value < 0) {
       throw new Error('byteCap must be a non-negative integer');
     }
     const n = BigInt(value);
