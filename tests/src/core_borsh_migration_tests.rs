@@ -12,15 +12,32 @@ use crate::utils::{get_wasm_path, setup_sandbox};
 
 const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
 
+fn workspace_root() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn first_existing(candidates: &[std::path::PathBuf]) -> Option<String> {
+    candidates.iter().find(|path| path.exists()).map(|path| {
+        path.to_string_lossy().into_owned()
+    })
+}
+
 fn old_wasm_path() -> Result<String> {
     if let Ok(path) = std::env::var("CORE_ONSOCIAL_OLD_WASM") {
         if !path.is_empty() {
             return Ok(path);
         }
     }
-    Err(anyhow!(
-        "CORE_ONSOCIAL_OLD_WASM must point at the pre-Step-1 core-onsocial wasm"
-    ))
+    let root = workspace_root();
+    first_existing(&[
+        root.join("target/core-onsocial-pre-step1/core_onsocial.wasm"),
+        root.join("target/wasm32-unknown-unknown/release/core_onsocial_pre_step1.wasm"),
+    ])
+    .ok_or_else(|| {
+        anyhow!(
+            "pre-Step-1 core-onsocial wasm not found; set CORE_ONSOCIAL_OLD_WASM or build into target/core-onsocial-pre-step1/"
+        )
+    })
 }
 
 fn new_wasm_path() -> String {
@@ -30,6 +47,24 @@ fn new_wasm_path() -> String {
         }
     }
     get_wasm_path("core-onsocial")
+}
+
+fn near_wasm_path() -> String {
+    if let Ok(path) = std::env::var("CORE_ONSOCIAL_NEAR_WASM") {
+        if !path.is_empty() {
+            return path;
+        }
+    }
+    let root = workspace_root();
+    first_existing(&[
+        root.join("target/near/core_onsocial/core_onsocial.wasm"),
+        root.join("contracts/core-onsocial/target/near/core_onsocial/core_onsocial.wasm"),
+    ])
+    .unwrap_or_else(|| {
+        root.join("target/near/core_onsocial/core_onsocial.wasm")
+            .to_string_lossy()
+            .into_owned()
+    })
 }
 
 fn mock_wnear_wasm_path() -> Result<Vec<u8>> {
@@ -162,9 +197,88 @@ async fn run_step1_proof(new_wasm: Vec<u8>) -> Result<()> {
     }
     eprintln!("set wnear");
 
+    let pool_amount = NearToken::from_near(1).as_yoctonear().to_string();
+    alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/shared_pool_deposit": {
+                        "pool_id": alice.id(),
+                        "amount": pool_amount
+                    }
+                }}
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+    alice
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "create_group", "group_id": "g1", "config": { "is_private": false } }
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+    alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/group_pool_deposit": {
+                        "group_id": "g1",
+                        "amount": pool_amount
+                    },
+                    "storage/group_sponsor_default_set": {
+                        "group_id": "g1",
+                        "enabled": true,
+                        "daily_refill_bytes": 0,
+                        "allowance_max_bytes": 10_000
+                    },
+                    "storage/group_sponsor_quota_set": {
+                        "group_id": "g1",
+                        "target_id": alice.id(),
+                        "enabled": true,
+                        "daily_refill_bytes": 0,
+                        "allowance_max_bytes": 10_000
+                    }
+                }}
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?
+        .into_result()?;
+    alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/platform_pool_deposit": { "amount": pool_amount }
+                }}
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+    eprintln!("seeded pool and group sponsor records");
+
     let before = view_keys(&contract).await?;
     eprintln!("legacy keys={}", before.len());
+    assert!(has_prefix(&before, 0x00), "legacy shared_storage_pools prefix 0x00");
     assert!(has_prefix(&before, 0x01), "legacy user_storage prefix 0x01");
+    assert!(has_prefix(&before, 0x03), "legacy group_sponsor_quotas prefix 0x03");
+    assert!(has_prefix(&before, 0x04), "legacy group_sponsor_defaults prefix 0x04");
     assert!(
         before.iter().any(|key| key == b"w"),
         "wNEAR account key must be present"
@@ -217,6 +331,45 @@ async fn run_step1_proof(new_wasm: Vec<u8>) -> Result<()> {
         name.to_string().contains("Alice"),
         "dual-read must keep DataEntry readable after migrate(), got {name}"
     );
+
+    wrap.as_account()
+        .transfer_near(wrap.id(), NearToken::from_near(5))
+        .await?
+        .into_result()?;
+    let pool_before: serde_json::Value = contract
+        .view("get_platform_pool")
+        .await?
+        .json()?;
+    let wnear_pool = wrap
+        .call("ft_transfer_call")
+        .args_json(json!({
+            "receiver_id": contract.id(),
+            "amount": NearToken::from_near(1).as_yoctonear().to_string(),
+            "msg": "platform_pool",
+            "sender_id": alice.id()
+        }))
+        .gas(Gas::from_tgas(250))
+        .transact()
+        .await?;
+    if wnear_pool.is_failure() {
+        return Err(anyhow!(
+            "wNEAR platform_pool deposit into legacy pool failed: {wnear_pool:?}"
+        ));
+    }
+    let logs: Vec<String> = wnear_pool.logs().iter().map(|s| s.to_string()).collect();
+    assert!(
+        logs.iter().any(|log| log.contains("platform_pool_deposit")),
+        "wNEAR platform_pool deposit must emit platform_pool_deposit, logs={logs:?}"
+    );
+    let pool_after: serde_json::Value = contract
+        .view("get_platform_pool")
+        .await?
+        .json()?;
+    assert_ne!(
+        pool_before, pool_after,
+        "wNEAR platform_pool deposit must credit the legacy platform pool"
+    );
+    eprintln!("wnear platform_pool deposit into legacy pool completed");
 
     let pause = contract
         .as_account()
@@ -321,7 +474,10 @@ async fn run_step1_proof(new_wasm: Vec<u8>) -> Result<()> {
         leftover.is_empty(),
         "0 legacy source keys must remain, leftover={leftover:?}"
     );
+    assert!(has_prefix(&final_keys, 0x10), "V1 shared_storage_pools prefix 0x10");
     assert!(has_prefix(&final_keys, 0x11), "V1 user_storage prefix 0x11");
+    assert!(has_prefix(&final_keys, 0x13), "V1 group_sponsor_quotas prefix 0x13");
+    assert!(has_prefix(&final_keys, 0x14), "V1 group_sponsor_defaults prefix 0x14");
     assert!(has_prefix(&final_keys, 0x20), "V1 DataEntry prefix 0x20");
     assert!(
         final_keys.iter().any(|key| key == b"w"),
@@ -357,6 +513,11 @@ async fn run_step1_proof(new_wasm: Vec<u8>) -> Result<()> {
     if refund.is_failure() {
         return Err(anyhow!("ReadOnly ft_on_transfer path failed: {refund:?}"));
     }
+    let refund_return: String = refund.json()?;
+    assert_eq!(
+        refund_return, "1000",
+        "ReadOnly ft_on_transfer must return the unused amount, not 0"
+    );
     eprintln!("readonly wnear refund path completed");
     let storage_after_refund: Option<serde_json::Value> = contract
         .view("get_storage_balance")
@@ -368,6 +529,104 @@ async fn run_step1_proof(new_wasm: Vec<u8>) -> Result<()> {
         "ReadOnly ft_on_transfer must not credit storage"
     );
 
+    Ok(())
+}
+
+async fn run_legacy_callback_refund_proof(new_wasm: Vec<u8>) -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let wasm = std::fs::read(old_wasm_path()?)?;
+    let contract = worker.dev_deploy(&wasm).await?;
+    contract
+        .call("new")
+        .args_json(json!({}))
+        .transact()
+        .await?
+        .into_result()?;
+    contract
+        .call("activate_contract")
+        .deposit(ONE_YOCTO)
+        .transact()
+        .await?
+        .into_result()?;
+    contract
+        .as_account()
+        .call(contract.id(), "update_contract")
+        .args(new_wasm.clone())
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(300))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let wrap_wasm = mock_wnear_wasm_path()?;
+    let wrap = worker.dev_deploy(&wrap_wasm).await?;
+    wrap.call("new")
+        .args_json(json!({}))
+        .transact()
+        .await?
+        .into_result()?;
+    wrap.as_account()
+        .transfer_near(wrap.id(), NearToken::from_near(5))
+        .await?
+        .into_result()?;
+    contract
+        .as_account()
+        .call(contract.id(), "set_wnear_account")
+        .args_json(json!({ "wnear_account_id": wrap.id() }))
+        .deposit(ONE_YOCTO)
+        .transact()
+        .await?
+        .into_result()?;
+    let paused = contract
+        .as_account()
+        .call(contract.id(), "enter_read_only")
+        .deposit(ONE_YOCTO)
+        .transact()
+        .await?;
+    if paused.is_failure() {
+        return Err(anyhow!("legacy callback pause failed: {paused:?}"));
+    }
+
+    let alice = worker.dev_create_account().await?;
+    let amount = NearToken::from_millinear(50);
+    let decoded = contract
+        .as_account()
+        .call(contract.id(), "on_wnear_unwrapped")
+        .args_json(json!({
+            "target": format!("user:{}", alice.id()),
+            "amount": amount.as_yoctonear().to_string()
+        }))
+        .gas(Gas::from_tgas(40))
+        .transact()
+        .await?;
+    if decoded.is_failure() {
+        return Err(anyhow!(
+            "pre-upgrade callback JSON without refund_account failed to deserialize: {decoded:?}"
+        ));
+    }
+    let returned: String = decoded.json()?;
+    assert_eq!(
+        returned,
+        amount.as_yoctonear().to_string(),
+        "callback without promise success returns the unused amount"
+    );
+
+    let decoded_some = contract
+        .as_account()
+        .call(contract.id(), "on_wnear_unwrapped")
+        .args_json(json!({
+            "target": format!("user:{}", alice.id()),
+            "amount": amount.as_yoctonear().to_string(),
+            "refund_account": alice.id()
+        }))
+        .gas(Gas::from_tgas(40))
+        .transact()
+        .await?;
+    if decoded_some.is_failure() {
+        return Err(anyhow!(
+            "callback JSON with refund_account failed to deserialize: {decoded_some:?}"
+        ));
+    }
     Ok(())
 }
 
@@ -450,9 +709,11 @@ async fn run_wnear_midflight_proof(new_wasm: Vec<u8>) -> Result<()> {
     let status: String = contract.view("get_contract_status").await?.json()?;
     assert_eq!(status, "ReadOnly");
     let after = alice.view_account().await?.balance;
-    assert!(
-        after.as_yoctonear() > before.as_yoctonear(),
-        "mid-flight ReadOnly unwrap must refund native NEAR to the sender"
+    let amount = NearToken::from_millinear(100).as_yoctonear();
+    assert_eq!(
+        after.as_yoctonear().saturating_sub(before.as_yoctonear()),
+        amount,
+        "mid-flight ReadOnly unwrap must refund the exact native NEAR amount"
     );
     let storage: Option<serde_json::Value> = contract
         .view("get_storage_balance")
@@ -470,18 +731,15 @@ async fn run_wnear_midflight_proof(new_wasm: Vec<u8>) -> Result<()> {
 async fn g_sandbox_step1_cargo_wasm() -> Result<()> {
     let wasm = std::fs::read(new_wasm_path())?;
     run_step1_proof(wasm.clone()).await?;
-    run_wnear_midflight_proof(wasm).await
+    run_wnear_midflight_proof(wasm.clone()).await?;
+    run_legacy_callback_refund_proof(wasm).await
 }
 
 #[tokio::test]
 async fn g_sandbox_step1_near_wasm() -> Result<()> {
-    let path = std::env::var("CORE_ONSOCIAL_NEAR_WASM").unwrap_or_else(|_| {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../target/near/core_onsocial/core_onsocial.wasm")
-            .to_string_lossy()
-            .into_owned()
-    });
+    let path = near_wasm_path();
     let wasm = std::fs::read(&path)?;
     run_step1_proof(wasm.clone()).await?;
-    run_wnear_midflight_proof(wasm).await
+    run_wnear_midflight_proof(wasm.clone()).await?;
+    run_legacy_callback_refund_proof(wasm).await
 }

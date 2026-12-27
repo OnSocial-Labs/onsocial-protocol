@@ -115,7 +115,7 @@ mod wnear_tests {
         testing_env!(ctx.build());
 
         let refund =
-            contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount), user_a());
+            contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount), Some(user_a()));
         assert_eq!(refund.0, amount);
     }
 
@@ -128,7 +128,7 @@ mod wnear_tests {
         let ctx = get_context(current);
         testing_env!(ctx.build());
 
-        contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount), user_a());
+        contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount), Some(user_a()));
 
         let storage = contract.platform.user_storage_get(&user_a());
         assert!(storage.is_none() || storage.unwrap().balance.0 == 0);
@@ -163,9 +163,56 @@ mod wnear_tests {
         let refund = contract.on_wnear_unwrapped(
             format!("platform_pool:{}", user_a()),
             U128(amount),
-            user_a(),
+            Some(user_a()),
         );
         assert_eq!(refund.0, amount);
+    }
+
+    #[test]
+    fn on_wnear_unwrapped_accepts_pre_upgrade_callback_without_refund_account() {
+        let mut contract = setup_with_wnear();
+        let amount = 5_000_000_000_000_000_000_000_000u128;
+
+        let current = near_sdk::env::current_account_id();
+        let ctx = get_context(current);
+        testing_env!(ctx.build());
+
+        let refund = contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount), None);
+        assert_eq!(refund.0, amount);
+    }
+
+    fn readonly_unwrap_refund(refund_account: Option<AccountId>) {
+        let mut contract = setup_with_wnear();
+        contract.platform.status = crate::state::models::ContractStatus::ReadOnly;
+        let amount = 5_000_000_000_000_000_000_000_000u128;
+        let current = near_sdk::env::current_account_id();
+        let ctx = get_context(current).build();
+        testing_env!(
+            ctx,
+            near_sdk::test_vm_config(),
+            near_sdk::RuntimeFeesConfig::test(),
+            Default::default(),
+            vec![near_sdk::PromiseResult::Successful(vec![])]
+        );
+
+        let refund = contract.on_wnear_unwrapped(
+            format!("user:{}", user_a()),
+            U128(amount),
+            refund_account,
+        );
+        assert_eq!(refund.0, 0, "ReadOnly unwrap must return 0 after native refund");
+        let storage = contract.platform.user_storage_get(&user_a());
+        assert!(storage.is_none() || storage.unwrap().balance.0 == 0);
+    }
+
+    #[test]
+    fn on_wnear_unwrapped_readonly_refunds_without_refund_account() {
+        readonly_unwrap_refund(None);
+    }
+
+    #[test]
+    fn on_wnear_unwrapped_readonly_refunds_with_refund_account() {
+        readonly_unwrap_refund(Some(user_a()));
     }
 
     // ══════════════════════════════════════════════════════════════════════

@@ -67,8 +67,9 @@ where
     let had_legacy = env::storage_has_key(legacy_key);
     map.insert(key, value);
     if had_legacy {
-        // Flush so StorageTracker sees the V1 write together with the legacy remove.
-        map.flush();
+        // Do not flush here. Pool deposits and atomic share/return measure
+        // storage inside a tracker window; persist_user_storage already
+        // flushes user_storage. LookupMap Drop writes the V1 record later.
         env::storage_remove(legacy_key);
     }
 }

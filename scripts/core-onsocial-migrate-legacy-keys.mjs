@@ -2,27 +2,29 @@
 /**
  * Step 1 helper: batch-migrate legacy core-onsocial storage keys.
  *
- * Dry-run is the default. Pass --execute to send transactions.
- * Never hardcodes private keys. Signing material is read from env:
- *   NEAR_ACCOUNT_ID, NEAR_SIGNER_KEY (or NEAR_CREDENTIALS_FILE)
+ * Dry-run is the default. Pass --execute to print `near call` commands.
+ * This helper never signs or sends transactions. Resume files are written
+ * only by an explicit later operator step, never while printing commands.
  *
  * Node defaults to Green's testnet host 65.108.107.52 (override with
  * NEAR_RPC_URL or --rpc / --host). After enter_read_only(), wait 2–3
  * blocks before running this script so the pause is final.
  *
  * Usage:
- *   node scripts/core-onsocial-migrate-legacy-keys.mjs --keys-file dump.json
+ *   node scripts/core-onsocial-migrate-legacy-keys.mjs --keys-file dump.json --contract core.near
  *   node scripts/core-onsocial-migrate-legacy-keys.mjs --view-state --contract core.near
- *   node scripts/core-onsocial-migrate-legacy-keys.mjs --keys-file dump.json --execute
+ *   node scripts/core-onsocial-migrate-legacy-keys.mjs --keys-file dump.json --contract core.near --execute
+ *   node scripts/core-onsocial-migrate-legacy-keys.mjs --verify --contract core.near
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const DEFAULT_NODE_HOST = '65.108.107.52';
 export const DEFAULT_RPC_PORT = 3030;
 export const BATCH_SIZE = 32;
 export const FINALITY_WAIT_BLOCKS = 3;
+export const MIGRATE_GAS = '300000000000000';
 
 export const PREFIX = {
   LEGACY_POOLS: 0x00,
@@ -55,16 +57,20 @@ export function defaultRpcUrl(env = process.env) {
   return `http://${host}:${port}`;
 }
 
+export function decodeViewStateKey(value) {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error('view_state key must be a non-empty base64 string');
+  }
+  return Uint8Array.from(Buffer.from(value, 'base64'));
+}
+
 export function decodeKeyBytes(value) {
   if (value instanceof Uint8Array) return value;
   if (Array.isArray(value)) return Uint8Array.from(value);
   if (typeof value !== 'string') {
-    throw new Error('key must be base64, hex, or a byte array');
+    throw new Error('key must be base64 or a byte array');
   }
-  if (/^[0-9a-fA-F]+$/.test(value) && value.length % 2 === 0 && value.length > 2) {
-    return Uint8Array.from(Buffer.from(value, 'hex'));
-  }
-  return Uint8Array.from(Buffer.from(value, 'base64'));
+  return decodeViewStateKey(value);
 }
 
 export function classifyLegacyKey(bytes) {
@@ -130,18 +136,29 @@ export function loadResume(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-export function saveResume(path, completed) {
-  writeFileSync(path, JSON.stringify({ completed }, null, 2));
-}
-
 export function remainingKeys(keys, completedB64) {
   const done = new Set(completedB64);
   return keys.filter((key) => !done.has(encodeKeyB64(key)));
 }
 
+export function formatMigrateCall({ contract, accountId, keys }) {
+  const payload = { keys: keys.map((key) => encodeKeyB64(key)) };
+  return `near call ${contract} migrate_legacy_keys '${JSON.stringify({ args: payload })}' --accountId ${accountId} --depositYocto 1 --gas ${MIGRATE_GAS}`;
+}
+
+export function assertSpareContractBalance(account) {
+  const amount = BigInt(account.amount || '0');
+  const storageUsage = BigInt(account.storage_usage || 0);
+  if (amount <= 0n) {
+    throw new Error('contract has no spare NEAR balance');
+  }
+  return { amount, storageUsage };
+}
+
 function parseArgs(argv) {
   const out = {
     execute: false,
+    verify: false,
     keysFile: null,
     viewState: false,
     contract: null,
@@ -152,6 +169,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--execute') out.execute = true;
+    else if (arg === '--verify') out.verify = true;
     else if (arg === '--view-state') out.viewState = true;
     else if (arg === '--keys-file') out.keysFile = argv[++i];
     else if (arg === '--contract') out.contract = argv[++i];
@@ -178,20 +196,37 @@ async function rpc(url, method, params) {
   return body.result;
 }
 
-async function loadKeysFromViewState(rpcUrl, contractId) {
-  const result = await rpc(rpcUrl, 'query', {
+export async function viewAccount(rpcUrl, contractId, rpcFn = rpc) {
+  return rpcFn(rpcUrl, 'query', {
+    request_type: 'view_account',
+    finality: 'final',
+    account_id: contractId,
+  });
+}
+
+export async function loadKeysFromViewState(rpcUrl, contractId, rpcFn = rpc) {
+  const result = await rpcFn(rpcUrl, 'query', {
     request_type: 'view_state',
     finality: 'final',
     account_id: contractId,
     prefix_base64: '',
   });
-  return (result.values || []).map((row) => decodeKeyBytes(row.key));
+  return (result.values || []).map((row) => decodeViewStateKey(row.key));
 }
 
 function loadKeysFromFile(path) {
   const parsed = JSON.parse(readFileSync(path, 'utf8'));
   const rows = Array.isArray(parsed) ? parsed : parsed.keys || parsed.values || [];
   return rows.map((row) => decodeKeyBytes(row.key ?? row));
+}
+
+export async function verifyNoLegacyKeys(rpcUrl, contractId, rpcFn = rpc) {
+  const keys = await loadKeysFromViewState(rpcUrl, contractId, rpcFn);
+  const leftover = filterMigratableKeys(keys).migratable;
+  if (leftover.length !== 0) {
+    throw new Error(`verification failed: ${leftover.length} legacy source keys remain`);
+  }
+  return leftover.length;
 }
 
 async function main() {
@@ -202,10 +237,23 @@ async function main() {
     return;
   }
 
+  if (args.verify) {
+    if (!args.contract) throw new Error('--contract is required with --verify');
+    await verifyNoLegacyKeys(args.rpc, args.contract);
+    console.log('verified: 0 legacy source keys remain');
+    return;
+  }
+
+  if (!args.contract) throw new Error('--contract is required');
+  const account = await viewAccount(args.rpc, args.contract);
+  assertSpareContractBalance(account);
+  console.log(
+    `contract_balance=${account.amount} storage_usage=${account.storage_usage}`
+  );
+
   let keys;
   if (args.keysFile) keys = loadKeysFromFile(args.keysFile);
   else if (args.viewState) {
-    if (!args.contract) throw new Error('--contract is required with --view-state');
     keys = await loadKeysFromViewState(args.rpc, args.contract);
   } else {
     throw new Error('provide --keys-file or --view-state');
@@ -220,36 +268,23 @@ async function main() {
   console.log(`wait ${FINALITY_WAIT_BLOCKS} blocks after enter_read_only() before executing`);
   console.log(`keys=${keys.length} migratable=${migratable.length} rejected=${rejected.length} pending=${pending.length} batches=${batches.length}`);
   if (!args.execute) {
-    console.log('dry-run: no transactions sent. Re-run with --execute to migrate.');
+    console.log('dry-run: no transactions sent. Re-run with --execute to print migrate calls.');
     return;
   }
 
   const accountId = process.env.NEAR_ACCOUNT_ID;
-  const signerKey = process.env.NEAR_SIGNER_KEY;
-  if (!accountId || !signerKey) {
-    throw new Error(' --execute requires NEAR_ACCOUNT_ID and NEAR_SIGNER_KEY (never pass secrets on argv)');
+  if (!accountId) {
+    throw new Error('--execute requires NEAR_ACCOUNT_ID for the printed --accountId');
   }
-  if (!args.contract) throw new Error('--contract is required with --execute');
 
-  console.log('execute mode is intentionally a thin RPC stub in this helper.');
-  console.log('Sign migrate_legacy_keys with your existing NEAR CLI using:');
+  console.log('print-only: sign each printed near call with your existing NEAR CLI.');
   for (const [index, batch] of batches.entries()) {
-    const payload = {
-      keys: batch.map((key) => encodeKeyB64(key)),
-    };
-    console.log(`batch ${index + 1}/${batches.length}: near call ${args.contract} migrate_legacy_keys '${JSON.stringify({ args: payload })}' --accountId ${accountId} --depositYocto 1`);
-    resume.completed = [...(resume.completed || []), ...batch.map(encodeKeyB64)];
-    saveResume(args.resume, resume.completed);
+    console.log(`batch ${index + 1}/${batches.length}: ${formatMigrateCall({
+      contract: args.contract,
+      accountId,
+      keys: batch,
+    })}`);
   }
-
-  const after = args.viewState
-    ? await loadKeysFromViewState(args.rpc, args.contract)
-    : keys;
-  const leftover = filterMigratableKeys(after).migratable;
-  if (leftover.length !== 0) {
-    throw new Error(`verification failed: ${leftover.length} legacy source keys remain`);
-  }
-  console.log('verified: 0 legacy source keys remain');
 }
 
 const isDirectRun = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;

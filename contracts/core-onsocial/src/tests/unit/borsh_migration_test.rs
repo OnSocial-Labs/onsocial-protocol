@@ -133,6 +133,15 @@ mod borsh_migration_tests {
         assert!(json.get("used_bytes").is_some());
     }
 
+    fn seed_legacy_pool(pool_id: &AccountId, pool: &SharedStoragePool) {
+        let key = map_storage_key(PREFIX_LEGACY_SHARED_STORAGE_POOLS, pool_id);
+        near_sdk::env::storage_write(&key, &borsh::to_vec(pool).unwrap());
+    }
+
+    fn pool_deposit_amount() -> u128 {
+        near_sdk::NearToken::from_near(1).as_yoctonear()
+    }
+
     #[test]
     fn data_entry_v1_write_uses_prefix_and_drops_legacy() {
         let (mut contract, alice) = live();
@@ -148,17 +157,37 @@ mod borsh_migration_tests {
                 "storage/deposit": { "amount": near_sdk::NearToken::from_near(2).as_yoctonear().to_string() }
             })))
             .unwrap();
-        testing_env!(get_context(alice.clone()).build());
-        contract
-            .execute(set_request(
-                near_sdk::serde_json::json!({ "profile/name": "Alice" }),
-            ))
-            .unwrap();
 
-        let raw = format!("{}/profile/name", alice);
+        let path = format!("{}/profile/name", alice);
         let resolved =
             crate::storage::partitioning::make_key("accounts", alice.as_str(), "profile/name");
-        let _ = raw;
+        let legacy = DataEntry {
+            value: DataValue::Value(b"\"Alice\"".to_vec()),
+            block_height: 1,
+        };
+        near_sdk::env::storage_write(resolved.as_bytes(), &borsh::to_vec(&legacy).unwrap());
+        contract
+            .platform
+            .key_index_insert(&path, 1);
+
+        let before = contract
+            .get_storage_balance(alice.clone())
+            .expect("alice storage")
+            .used_bytes;
+
+        testing_env!(get_context(alice.clone()).build());
+        contract
+            .platform
+            .insert_entry_with_fallback(
+                &path,
+                DataEntry {
+                    value: DataValue::Value(b"\"Alice\"".to_vec()),
+                    block_height: 1,
+                },
+                None,
+            )
+            .unwrap();
+
         assert!(
             near_sdk::env::storage_read(resolved.as_bytes()).is_none(),
             "legacy DataEntry key must be removed after a V1 write"
@@ -166,10 +195,23 @@ mod borsh_migration_tests {
         let v1_key = data_entry_v1_key(resolved.as_bytes());
         let bytes = near_sdk::env::storage_read(&v1_key).expect("V1 DataEntry");
         assert_eq!(bytes[0], V1_DISCRIMINANT);
-        let entry = contract
-            .platform
-            .get_entry(&format!("{}/profile/name", alice));
-        assert!(entry.is_some());
+        let after = contract
+            .get_storage_balance(alice.clone())
+            .expect("alice storage")
+            .used_bytes;
+        assert_eq!(
+            after,
+            before + 2,
+            "legacy DataEntry rewrite must charge exactly +2B, before={before} after={after}"
+        );
+
+        let entry = contract.platform.get_entry(&path).expect("rewritten entry");
+        crate::storage::soft_delete_entry(&mut contract.platform, &path, entry).unwrap();
+        assert!(
+            near_sdk::env::storage_read(resolved.as_bytes()).is_none(),
+            "soft-delete must keep the legacy DataEntry key removed"
+        );
+        assert!(near_sdk::env::storage_read(&v1_key).is_some());
     }
 
     #[test]
@@ -333,5 +375,189 @@ mod borsh_migration_tests {
             borsh::from_slice(&near_sdk::env::storage_read(&dest).unwrap()).unwrap();
         assert_eq!(decoded.into_inner().block_height, 4);
         assert!(migrate_one_legacy_key(raw) || near_sdk::env::storage_has_key(&dest));
+    }
+
+    #[test]
+    fn platform_pool_deposit_into_legacy_pool_succeeds_with_zero_personal_balance() {
+        let (mut contract, donor) = live();
+        let platform = crate::state::models::SocialPlatform::platform_pool_account();
+        seed_legacy_pool(
+            &platform,
+            &SharedStoragePool {
+                storage_balance: pool_deposit_amount(),
+                used_bytes: 0,
+                shared_bytes: 0,
+            },
+        );
+        assert!(contract.get_storage_balance(platform.clone()).is_none());
+
+        let amount = pool_deposit_amount();
+        testing_env!(get_context_with_deposit(donor.clone(), amount).build());
+        contract
+            .execute_admin(set_request(near_sdk::serde_json::json!({
+                "storage/platform_pool_deposit": { "amount": amount.to_string() }
+            })))
+            .expect("legacy platform pool deposit must succeed");
+
+        let logs = near_sdk::test_utils::get_logs();
+        assert!(
+            logs.iter().any(|log| log.contains("platform_pool_deposit")),
+            "platform_pool_deposit event must emit, logs={logs:?}"
+        );
+        let pool = contract
+            .platform
+            .shared_pool_get(&platform)
+            .expect("platform pool");
+        assert_eq!(pool.storage_balance, pool_deposit_amount() + amount);
+    }
+
+    #[test]
+    fn shared_pool_deposit_into_legacy_pool_succeeds_with_zero_personal_balance() {
+        let (mut contract, owner) = live();
+        seed_legacy_pool(
+            &owner,
+            &SharedStoragePool {
+                storage_balance: pool_deposit_amount(),
+                used_bytes: 0,
+                shared_bytes: 0,
+            },
+        );
+        assert!(contract.get_storage_balance(owner.clone()).is_none());
+
+        let amount = pool_deposit_amount();
+        testing_env!(get_context_with_deposit(owner.clone(), amount).build());
+        contract
+            .execute_admin(set_request(near_sdk::serde_json::json!({
+                "storage/shared_pool_deposit": {
+                    "pool_id": owner.to_string(),
+                    "amount": amount.to_string()
+                }
+            })))
+            .expect("legacy shared pool deposit must succeed");
+
+        let logs = near_sdk::test_utils::get_logs();
+        assert!(
+            logs.iter().any(|log| log.contains("pool_deposit")),
+            "pool_deposit event must emit, logs={logs:?}"
+        );
+        let pool = contract
+            .platform
+            .shared_pool_get(&owner)
+            .expect("shared pool");
+        assert_eq!(pool.storage_balance, pool_deposit_amount() + amount);
+    }
+
+    #[test]
+    fn wnear_platform_pool_ft_on_transfer_starts_unwrap_for_legacy_pool() {
+        let (mut contract, _) = live();
+        let platform = crate::state::models::SocialPlatform::platform_pool_account();
+        seed_legacy_pool(
+            &platform,
+            &SharedStoragePool {
+                storage_balance: pool_deposit_amount(),
+                used_bytes: 0,
+                shared_bytes: 0,
+            },
+        );
+        testing_env!(get_context_with_deposit(test_account(0), 1).build());
+        contract
+            .set_wnear_account(Some("wrap.near".parse().unwrap()))
+            .unwrap();
+
+        testing_env!(get_context("wrap.near".parse().unwrap()).build());
+        let result = contract.ft_on_transfer(
+            test_account(1),
+            U128(pool_deposit_amount()),
+            "platform_pool".to_string(),
+        );
+        match result {
+            near_sdk::PromiseOrValue::Promise(_) => {}
+            near_sdk::PromiseOrValue::Value(_) => {
+                panic!("Live platform_pool ft_on_transfer must start unwrap")
+            }
+        }
+    }
+
+    fn assert_share_return_exact(contract: &mut Contract, owner: &AccountId, beneficiary: &AccountId) {
+        let before = contract
+            .platform
+            .shared_pool_get(owner)
+            .expect("pool")
+            .used_bytes;
+        testing_env!(get_context(owner.clone()).build());
+        contract
+            .execute_admin(set_request(near_sdk::serde_json::json!({
+                "storage/share_storage": {
+                    "target_id": beneficiary.to_string(),
+                    "max_bytes": 10_000u64
+                }
+            })))
+            .expect("share_storage");
+        let shared = contract
+            .platform
+            .shared_pool_get(owner)
+            .expect("pool after share");
+        assert_eq!(shared.shared_bytes, 10_000);
+        let charged = shared.used_bytes;
+
+        testing_env!(get_context(beneficiary.clone()).build());
+        contract
+            .execute_admin(set_request(near_sdk::serde_json::json!({
+                "storage/return_shared_storage": {}
+            })))
+            .expect("return_storage");
+        let after = contract
+            .platform
+            .shared_pool_get(owner)
+            .expect("pool after return");
+        assert_eq!(
+            after.used_bytes, before,
+            "return must restore exact pool.used_bytes with zero stranded overhead, charged={charged}"
+        );
+        assert_eq!(after.shared_bytes, 0);
+    }
+
+    #[test]
+    fn share_and_return_across_v1_records_restore_exact_pool_used_bytes() {
+        let (mut contract, owner) = live();
+        let beneficiary = test_account(1);
+        let amount = pool_deposit_amount();
+        testing_env!(get_context_with_deposit(owner.clone(), amount).build());
+        contract
+            .execute_admin(set_request(near_sdk::serde_json::json!({
+                "storage/shared_pool_deposit": {
+                    "pool_id": owner.to_string(),
+                    "amount": amount.to_string()
+                }
+            })))
+            .unwrap();
+        assert_share_return_exact(&mut contract, &owner, &beneficiary);
+    }
+
+    #[test]
+    fn share_and_return_across_legacy_records_restore_exact_pool_used_bytes() {
+        let (mut contract, owner) = live();
+        let beneficiary = test_account(1);
+        seed_legacy_pool(
+            &owner,
+            &SharedStoragePool {
+                storage_balance: pool_deposit_amount() * 2,
+                used_bytes: 0,
+                shared_bytes: 0,
+            },
+        );
+        let legacy_owner = Storage {
+            balance: U128(0),
+            ..Default::default()
+        };
+        near_sdk::env::storage_write(
+            &map_storage_key(PREFIX_LEGACY_USER_STORAGE, &owner),
+            &borsh::to_vec(&legacy_owner).unwrap(),
+        );
+        assert_share_return_exact(&mut contract, &owner, &beneficiary);
+        assert!(
+            near_sdk::env::storage_read(&map_storage_key(PREFIX_LEGACY_SHARED_STORAGE_POOLS, &owner))
+                .is_none()
+        );
     }
 }

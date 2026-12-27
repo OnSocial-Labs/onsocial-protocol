@@ -94,7 +94,7 @@ impl Contract {
             .then(
                 Self::ext(env::current_account_id())
                     .with_static_gas(Gas::from_tgas(GAS_UNWRAP_CALLBACK_TGAS))
-                    .on_wnear_unwrapped(target, amount, sender_id),
+                    .on_wnear_unwrapped(target, amount, Some(sender_id)),
             )
             .into()
     }
@@ -104,16 +104,19 @@ impl Contract {
         &mut self,
         target: String,
         amount: U128,
-        refund_account: AccountId,
+        refund_account: Option<AccountId>,
     ) -> U128 {
         let (kind, id) = target.split_once(':').unwrap_or(("user", target.as_str()));
         let account_id: AccountId = id.parse().unwrap_or_else(|_| env::panic_str("Bad target"));
+        // Pre-upgrade in-flight callbacks omit refund_account. Fall back to the
+        // credited account so those receipts still deserialize.
+        let refund_to = refund_account.unwrap_or_else(|| account_id.clone());
 
         if env::promise_results_count() == 1 && env::promise_result_checked(0, 64).is_ok() {
             if self.platform.status != crate::state::models::ContractStatus::Live {
                 // Unwrap already converted wNEAR to native NEAR. Refund native NEAR
                 // and return 0 so the FT contract does not attempt a wNEAR refund.
-                near_sdk::Promise::new(refund_account)
+                near_sdk::Promise::new(refund_to)
                     .transfer(near_sdk::NearToken::from_yoctonear(amount.0))
                     .detach();
                 return U128(0);

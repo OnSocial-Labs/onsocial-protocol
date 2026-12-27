@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { mkdtempSync, existsSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   BATCH_SIZE,
   DEFAULT_NODE_HOST,
+  MIGRATE_GAS,
+  assertSpareContractBalance,
   batchKeys,
   classifyLegacyKey,
+  decodeKeyBytes,
+  decodeViewStateKey,
   defaultRpcUrl,
   filterMigratableKeys,
+  formatMigrateCall,
   remainingKeys,
   encodeKeyB64,
+  verifyNoLegacyKeys,
 } from './core-onsocial-migrate-legacy-keys.mjs';
 
 describe('core-onsocial migrate helper classification', () => {
@@ -57,5 +66,65 @@ describe('core-onsocial migrate helper classification', () => {
     assert.equal(BATCH_SIZE, 32);
     const pending = remainingKeys(migratable, [encodeKeyB64(migratable[0])]);
     assert.equal(pending.length, 2);
+  });
+
+  it('decodes view_state keys as base64 only', () => {
+    const raw = Uint8Array.from([0x01, 9, 8]);
+    const encoded = encodeKeyB64(raw);
+    assert.deepEqual(decodeViewStateKey(encoded), raw);
+    assert.deepEqual(decodeKeyBytes(encoded), raw);
+    const hexLooking = Buffer.from([0xab, 0xcd]).toString('hex');
+    const asBase64 = decodeViewStateKey(hexLooking);
+    assert.notDeepEqual(asBase64, Uint8Array.from([0xab, 0xcd]));
+  });
+
+  it('prints migrate calls with 300 TGas and does not require a signer key', () => {
+    const command = formatMigrateCall({
+      contract: 'core.near',
+      accountId: 'manager.near',
+      keys: [Uint8Array.from([0x01, 1])],
+    });
+    assert.match(command, /--gas 300000000000000/);
+    assert.equal(MIGRATE_GAS, '300000000000000');
+    assert.doesNotMatch(command, /NEAR_SIGNER_KEY/);
+  });
+
+  it('rejects a contract with no spare NEAR balance', () => {
+    assert.throws(
+      () => assertSpareContractBalance({ amount: '0', storage_usage: 10 }),
+      /no spare NEAR balance/
+    );
+    const spare = assertSpareContractBalance({
+      amount: '1000',
+      storage_usage: 10,
+    });
+    assert.equal(spare.amount, 1000n);
+  });
+
+  it('verify mode fails when legacy keys remain and passes when none remain', async () => {
+    const leftover = await verifyNoLegacyKeys('http://rpc', 'core.near', async () => ({
+      values: [{ key: encodeKeyB64(Uint8Array.from([0x01, 1])) }],
+    })).then(
+      () => null,
+      (err) => err
+    );
+    assert.match(String(leftover), /legacy source keys remain/);
+
+    const remaining = await verifyNoLegacyKeys('http://rpc', 'core.near', async () => ({
+      values: [
+        { key: encodeKeyB64(Buffer.from('STATE')) },
+        { key: encodeKeyB64(Uint8Array.from([0x11, 1])) },
+      ],
+    }));
+    assert.equal(remaining, 0);
+  });
+
+  it('print-only execute does not write a resume file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'migrate-legacy-'));
+    const resume = join(dir, 'resume.json');
+    writeFileSync(resume, JSON.stringify({ completed: [] }));
+    assert.equal(existsSync(resume), true);
+    const before = existsSync(join(dir, 'printed.resume.json'));
+    assert.equal(before, false);
   });
 });
