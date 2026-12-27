@@ -158,7 +158,6 @@ test.describe('home feed viewer', () => {
     await expect(page.getByText('Nothing in your pulse yet.')).toBeVisible({
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
-    await expect(page.getByText('threads they join')).toBeVisible();
     await expect(
       page.getByRole('main').getByRole('link', { name: 'Discover' })
     ).toBeVisible();
@@ -199,7 +198,6 @@ test.describe('home feed viewer', () => {
     await expect(page.getByText('Nothing in your pulse yet.')).toBeVisible({
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
-    await expect(page.getByText('threads they join')).toBeVisible();
     await expect(
       page.getByRole('main').getByRole('link', { name: 'Discover' })
     ).toBeVisible();

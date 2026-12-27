@@ -10,9 +10,9 @@ import { E2E_PROFILE_ACCOUNT } from '../src/lib/e2e-graph-stubs';
  * usePostVideoPlayback now mounts videos only within three viewport
  * heights and preloads metadata within two, with no autoplay.
  *
- * The profile Media grid is the unwindowed surface, so it is the proof:
- * 40 stubbed video covers — far covers must not mount a <video>, the head
- * must collapse after a deep scroll, and the tail must rematerialize.
+ * The profile Media grid windows by row. 40 stubbed video covers prove
+ * far cards leave the tree, a near cover still mounts a poster video,
+ * the head collapses after a deep scroll, and the tail rematerializes.
  */
 
 const MEDIA_HOST = 'https://media.example';
@@ -101,43 +101,80 @@ test.describe('poster video gating (media grid)', () => {
     });
     await page.locator('#profile-feed-tab-media').click();
 
-    const covers = page.locator('.page-drawer-media-card');
-    await expect(covers).toHaveCount(40, { timeout: 15_000 });
+    const grid = page.locator('.page-drawer-media-grid');
+    const covers = grid.locator('.page-drawer-media-card');
+    const firstCover = grid.getByRole('link', { name: 'Clip 0, Video' });
+    const lastCover = grid.getByRole('link', { name: 'Clip 39, Video' });
+    await expect(firstCover).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => covers.count()).toBeGreaterThan(0);
+    // Windowed rows keep the mounted card count under the full pool.
+    const initialCards = await covers.count();
+    expect(initialCards).toBeLessThan(40);
+    await expect(
+      grid.locator('[data-feed-window-spacer="bottom"]')
+    ).toHaveCount(1);
 
-    const videos = page.locator('.page-drawer-media-cover video');
+    const videos = grid.locator('.page-drawer-media-cover video');
     await expect(videos.first()).toBeVisible({ timeout: 15_000 });
     const initialMounted = await videos.count();
     expect(initialMounted).toBeGreaterThan(0);
-    // Far covers (beyond three viewport heights) never mount the element.
-    expect(initialMounted).toBeLessThan(40);
+    expect(initialMounted).toBeLessThanOrEqual(initialCards);
     // Near covers fetch metadata for the first frame.
     await expect(videos.first()).toHaveAttribute('preload', 'metadata');
 
-    // Every card keeps its cover box and badge regardless of mount state.
+    // Mounted cards keep a cover box and badge. Far cards are not in the tree.
     await expect(
-      page.locator('.page-drawer-media-cover.has-media')
-    ).toHaveCount(40);
-    await expect(page.locator('.page-drawer-media-badge')).toHaveCount(40);
+      grid.locator('.page-drawer-media-cover.has-media')
+    ).toHaveCount(initialCards);
+    await expect(grid.locator('.page-drawer-media-badge')).toHaveCount(
+      initialCards
+    );
+    await expect(lastCover).toHaveCount(0);
+
+    const scrollMedia = async (edge: 'top' | 'bottom') => {
+      await page.evaluate((where) => {
+        const host = document.querySelector('.page-drawer-media-grid');
+        let node = host?.parentElement ?? null;
+        while (node && node !== document.body) {
+          const overflowY = getComputedStyle(node).overflowY;
+          if (overflowY === 'auto' || overflowY === 'scroll') {
+            node.scrollTop = where === 'bottom' ? node.scrollHeight : 0;
+            node.dispatchEvent(new Event('scroll'));
+            return;
+          }
+          node = node.parentElement;
+        }
+      }, edge);
+    };
 
     // Deep scroll: the tail rematerializes, the head collapses.
-    await covers.nth(39).scrollIntoViewIfNeeded();
-    await expect(covers.nth(39).locator('video')).toHaveCount(1, {
+    await expect
+      .poll(async () => {
+        await scrollMedia('bottom');
+        return lastCover.count();
+      })
+      .toBe(1);
+    await expect(lastCover.locator('video')).toHaveCount(1, {
       timeout: 15_000,
     });
-    await expect(covers.first().locator('video')).toHaveCount(0, {
-      timeout: 15_000,
-    });
+    await expect(firstCover).toHaveCount(0);
     const deepMounted = await videos.count();
     expect(deepMounted).toBeGreaterThan(0);
     expect(deepMounted).toBeLessThan(40);
+    await expect(grid.locator('[data-feed-window-spacer="top"]')).toHaveCount(
+      1
+    );
 
     // Scroll back: the head remounts, the tail collapses.
-    await covers.first().scrollIntoViewIfNeeded();
-    await expect(covers.first().locator('video')).toHaveCount(1, {
+    await expect
+      .poll(async () => {
+        await scrollMedia('top');
+        return firstCover.count();
+      })
+      .toBe(1);
+    await expect(firstCover.locator('video')).toHaveCount(1, {
       timeout: 15_000,
     });
-    await expect(covers.nth(39).locator('video')).toHaveCount(0, {
-      timeout: 15_000,
-    });
+    await expect(lastCover).toHaveCount(0);
   });
 });
