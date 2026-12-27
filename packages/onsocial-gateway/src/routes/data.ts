@@ -8,6 +8,7 @@
  *
  * Groups / Governance / Permissions / Storage / Contract-info views —
  * each route proxies a single contract view method.
+ * GET /data/grants?owner=...&fromKey=...&limit=... — live grants for an owner
  */
 
 import { Router } from 'express';
@@ -479,6 +480,20 @@ coreView('/has-group-moderate', 'has_group_moderate_permission', (q) => {
   if (!groupId) return 'Missing required query param: groupId';
   if (!userId) return 'Missing required query param: userId';
   return { group_id: groupId, user_id: userId };
+});
+
+coreView('/grants', 'list_grants', (q) => {
+  const owner = requireStr(q, 'owner');
+  if (!owner) return 'Missing required query param: owner';
+  const args: Record<string, unknown> = { owner };
+  const fromKey = optStr(q, 'fromKey');
+  if (fromKey !== undefined) args.from_key = fromKey;
+  if (typeof q.limit === 'string') {
+    const n = parseInt(q.limit, 10);
+    if (Number.isNaN(n)) return 'limit must be a number';
+    args.limit = Math.min(Math.max(n, 1), 50);
+  }
+  return args;
 });
 
 // ===========================================================================

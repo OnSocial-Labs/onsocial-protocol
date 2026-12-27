@@ -22,6 +22,8 @@ import {
   requirePulseKeyset,
   stripFeedAmplifyCountField,
   stripFeedPaintFields,
+  graphqlWithPostActorIdFallback,
+  SchemaFallback as SharedSchemaFallback,
   type FeedSection,
   type FeedSort,
 } from './_shared.js';
@@ -373,6 +375,9 @@ export class FeedQuery {
 
   /** Set when topic index views reject `heat` ordering (column not tracked yet). */
   private topicHeatFallback = new SchemaFallback();
+
+  /** Set when GraphQL rejects `posts_current.actorId` (column not tracked yet). */
+  private postActorIdFallback = new SharedSchemaFallback();
 
   constructor(private _q: QueryModule) {}
 
@@ -802,10 +807,15 @@ export class FeedQuery {
         'feed schema lag: composite keyset requires feed_recent / postsFeed'
       );
     }
-    const res = await this._q.graphql<{ postsCurrent: PostRow[] }>({
-      query: args.postsCurrentQuery,
-      variables: args.variables,
-    });
+    const res = await graphqlWithPostActorIdFallback(
+      (req) =>
+        this._q.graphql<{ postsCurrent: PostRow[] }>({
+          query: req.query,
+          variables: req.variables,
+        }),
+      { query: args.postsCurrentQuery, variables: args.variables },
+      this.postActorIdFallback
+    );
     return this.enrichFeedPosts(res.data?.postsCurrent ?? []);
   }
 

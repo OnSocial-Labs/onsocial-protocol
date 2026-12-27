@@ -110,6 +110,8 @@ export type CoreAction =
       path: string;
       level: number;
       expires_at?: string;
+      /** Decimal u64 string. Omit to clear a prior `#quota` on re-grant. */
+      byte_cap?: string;
     }
   | {
       type: 'set_key_permission';
@@ -117,6 +119,8 @@ export type CoreAction =
       path: string;
       level: number;
       expires_at?: string;
+      /** Decimal u64 string. Omit to clear a prior `#quota` on re-grant. */
+      byte_cap?: string;
     };
 
 // ── Scarces Actions (scarces-onsocial) ──────────────────────────────────────
@@ -875,6 +879,7 @@ export const PERMISSION_LEVEL = {
   WRITE: 1,
   MODERATE: 2,
   MANAGE: 3,
+  CREATE: 4,
 } as const;
 
 export interface SetPermissionOptions {
@@ -887,6 +892,54 @@ export interface SetPermissionOptions {
    * `0` and `"0"` stay the no-expiry sentinel. Omit the field for no expiry.
    */
   expiresAtMs?: number | string;
+  /**
+   * Byte quota for delegated writes. Serialized as a decimal u64 string.
+   * Omit to leave `byte_cap` off the action so a re-grant clears a stale quota.
+   */
+  byteCap?: string | number;
+}
+
+/** `u64::MAX` — largest `byte_cap` the contract accepts. */
+const U64_MAX = 18446744073709551615n;
+
+function isGroupGrantPath(path: string): boolean {
+  return /^groups\//.test(path) || /^[^/]+\/groups\//.test(path);
+}
+
+function parseByteCap(value: string | number): string {
+  if (typeof value === 'number') {
+    if (!Number.isInteger(value) || value < 0) {
+      throw new Error('byteCap must be a non-negative integer');
+    }
+    const n = BigInt(value);
+    if (n > U64_MAX) {
+      throw new Error('byteCap exceeds the u64 range');
+    }
+    return n.toString();
+  }
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) {
+    throw new Error('byteCap must be a non-negative integer');
+  }
+  const n = BigInt(value);
+  if (n > U64_MAX) {
+    throw new Error('byteCap exceeds the u64 range');
+  }
+  return n.toString();
+}
+
+function applyGrantGuards(
+  path: string,
+  level: number,
+  byteCap: string | number | undefined
+): string | undefined {
+  if (isGroupGrantPath(path) && level === PERMISSION_LEVEL.CREATE) {
+    throw new Error('CREATE_ONLY is not supported on groups/ paths');
+  }
+  if (byteCap === undefined) return undefined;
+  if (isGroupGrantPath(path)) {
+    throw new Error('byte_cap is not supported on groups/ paths');
+  }
+  return parseByteCap(byteCap);
 }
 
 export function buildSetPermissionAction(
@@ -900,6 +953,10 @@ export function buildSetPermissionAction(
   };
   if (opts.expiresAtMs !== undefined) {
     action.expires_at = keyPermissionExpiresAtNs(opts.expiresAtMs);
+  }
+  const byteCap = applyGrantGuards(opts.path, opts.level, opts.byteCap);
+  if (byteCap !== undefined) {
+    action.byte_cap = byteCap;
   }
   return action;
 }
@@ -949,6 +1006,11 @@ export interface SetKeyPermissionOptions {
    * nanoseconds, because core compares it with `block_timestamp`.
    */
   expiresAtMs?: number | string;
+  /**
+   * Byte quota for delegated writes. Serialized as a decimal u64 string.
+   * Omit to leave `byte_cap` off the action so a re-grant clears a stale quota.
+   */
+  byteCap?: string | number;
 }
 
 /**
@@ -990,6 +1052,10 @@ export function buildSetKeyPermissionAction(
   };
   if (opts.expiresAtMs !== undefined) {
     action.expires_at = keyPermissionExpiresAtNs(opts.expiresAtMs);
+  }
+  const byteCap = applyGrantGuards(opts.path, opts.level, opts.byteCap);
+  if (byteCap !== undefined) {
+    action.byte_cap = byteCap;
   }
   return action;
 }

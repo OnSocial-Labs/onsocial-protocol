@@ -941,6 +941,24 @@ export interface TransferOwnershipProposalOptions
 
 export type PermissionLevel = 0 | 1 | 2 | 3 | 4;
 
+/**
+ * Live grant row from `list_grants` / `GET /data/grants`.
+ *
+ * `key` is the exact `fromKey` pagination cursor for the next page.
+ * U64 fields (`expires_at`, `byte_cap`, `bytes_used`) are decimal strings
+ * (or null), never JS numbers.
+ */
+export interface GrantView {
+  key: string;
+  grantee: string | null;
+  public_key: string | null;
+  path: string;
+  level: PermissionLevel;
+  expires_at: string;
+  byte_cap?: string | null;
+  bytes_used?: string | null;
+}
+
 // ── On-chain Storage ────────────────────────────────────────────────────────
 
 export interface AccountSharedStorage {

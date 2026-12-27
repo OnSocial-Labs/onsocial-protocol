@@ -71,12 +71,17 @@ export interface PostRow {
   /** Present when client enrich hydrates quoted-author shells. */
   refAuthorName?: string | null;
   refAuthorAvatar?: string | null;
+  /**
+   * Delegated writer from `posts_current.actor_id`.
+   * Absent until Hasura tracks the column — callers soft-fill then.
+   */
+  actorId?: string | null;
 }
 
 export const POST_ROW_FIELDS = `
   accountId postId value blockHeight blockTimestamp receiptId
   parentPath parentAuthor parentType refPath refAuthor refType channel kind audiences
-  groupId isGroupContent
+  groupId isGroupContent actorId
 `;
 
 export const FEED_POST_ROW_FIELDS = `
@@ -98,6 +103,67 @@ export function stripFeedPaintFields(query: string): string {
 /** Amplify count column — own soft-fallback so paint counts stay when only this lags. */
 export function stripFeedAmplifyCountField(query: string): string {
   return query.replace(/\s*amplifyCount\s*/g, ' ');
+}
+
+/** `posts_current.actorId` — own soft-fallback until Hasura tracks the column. */
+export function stripPostActorIdField(query: string): string {
+  return query.replace(/\s*actorId\s*/g, ' ');
+}
+
+export function isActorIdUnavailableError(err: unknown): boolean {
+  if (!(err instanceof GraphQLValidationError)) return false;
+  const hay =
+    `${err.message} ${err.errors.map((e) => e.message ?? '').join(' ')}`.toLowerCase();
+  return hay.includes('actorid') || hay.includes('actor_id');
+}
+
+/**
+ * Downgrade window after a schema miss before retrying the full query.
+ * Keeps one transient Hasura metadata gap from degrading a long-lived
+ * client (or SSR process) forever.
+ */
+const SCHEMA_FALLBACK_TTL_MS = 5 * 60 * 1000;
+
+/** Per-client "schema feature missing" latch with expiry. */
+export class SchemaFallback {
+  private until = 0;
+
+  get active(): boolean {
+    return Date.now() < this.until;
+  }
+
+  trip(): void {
+    this.until = Date.now() + SCHEMA_FALLBACK_TTL_MS;
+  }
+
+  clear(): void {
+    this.until = 0;
+  }
+}
+
+export async function graphqlWithPostActorIdFallback<T>(
+  graphql: (req: {
+    query: string;
+    variables?: Record<string, unknown>;
+  }) => Promise<T>,
+  req: { query: string; variables?: Record<string, unknown> },
+  fallback: SchemaFallback
+): Promise<T> {
+  const query = fallback.active ? stripPostActorIdField(req.query) : req.query;
+  try {
+    const res = await graphql({ ...req, query });
+    if (query.includes('actorId')) fallback.clear();
+    return res;
+  } catch (err) {
+    if (query.includes('actorId') && isActorIdUnavailableError(err)) {
+      fallback.trip();
+      return graphql({
+        ...req,
+        query: stripPostActorIdField(req.query),
+      });
+    }
+    throw err;
+  }
 }
 
 /** Home / list feed ranking. `hot` needs `posts_feed.amplify_heat`. */

@@ -4,7 +4,7 @@
 
 import type { HttpClient } from '../internal/http.js';
 import { resolveContractId } from '../internal/contracts.js';
-import type { PermissionLevel, RelayResponse } from '../types.js';
+import type { GrantView, PermissionLevel, RelayResponse } from '../types.js';
 import {
   signAndRelay,
   type SessionGetter,
@@ -25,6 +25,7 @@ import { NeedsWalletConfirmationError } from '../advanced/session.js';
  * - `WRITE` (1) — read + write (a.k.a. "post" or basic content).
  * - `MODERATE` (2) — write + remove others' content.
  * - `MANAGE` (3) — moderate + delegate lower levels (cannot delegate MANAGE).
+ * - `CREATE` (4) — create-only writes. Not valid on `groups/` paths.
  *
  * Use these instead of magic numbers:
  *
@@ -38,6 +39,7 @@ export const PERMISSION = {
   WRITE: 1,
   MODERATE: 2,
   MANAGE: 3,
+  CREATE: 4,
 } as const satisfies Record<string, PermissionLevel>;
 
 export type PermissionName = keyof typeof PERMISSION;
@@ -119,12 +121,15 @@ export class PermissionsModule {
    * @param expiresAt Unix milliseconds. A positive value is written on-chain
    * as nanoseconds. Omit it to leave `expires_at` off the action. `0` is
    * written unchanged as the no-expiry sentinel.
+   * @param byteCap Optional byte quota. Serialized as a decimal u64 string.
+   * Omit to leave `byte_cap` off the action so a re-grant clears a stale quota.
    */
   async grant(
     grantee: string,
     path: string,
     level: PermissionLevel,
-    expiresAt?: number
+    expiresAt?: number,
+    byteCap?: string | number
   ): Promise<RelayResponse> {
     return this.execute(
       buildSetPermissionAction({
@@ -132,6 +137,7 @@ export class PermissionsModule {
         path,
         level,
         ...(expiresAt !== undefined && { expiresAtMs: expiresAt }),
+        ...(byteCap !== undefined && { byteCap }),
       })
     );
   }
@@ -140,12 +146,15 @@ export class PermissionsModule {
    * @param expiresAt Unix milliseconds. A positive value is written on-chain
    * as nanoseconds. Omit it to leave `expires_at` off the action. `0` is
    * written unchanged as the no-expiry sentinel.
+   * @param byteCap Optional byte quota. Serialized as a decimal u64 string.
+   * Omit to leave `byte_cap` off the action so a re-grant clears a stale quota.
    */
   async grantKey(
     publicKey: string,
     path: string,
     level: PermissionLevel,
-    expiresAt?: number
+    expiresAt?: number,
+    byteCap?: string | number
   ): Promise<RelayResponse> {
     return this.execute(
       buildSetKeyPermissionAction({
@@ -153,6 +162,7 @@ export class PermissionsModule {
         path,
         level,
         ...(expiresAt !== undefined && { expiresAtMs: expiresAt }),
+        ...(byteCap !== undefined && { byteCap }),
       })
     );
   }
@@ -201,6 +211,9 @@ export class PermissionsModule {
     level: PermissionLevel,
     opts: { reason?: string; expiresAt?: number } = {}
   ): Promise<RelayResponse> {
+    if (isGroupGrantPath(path) && level === PERMISSION.CREATE) {
+      throw new Error('CREATE_ONLY is not supported on groups/ paths');
+    }
     const groupId = extractGroupId(path);
     if (!groupId) {
       return this.grant(grantee, path, level, opts.expiresAt);
@@ -310,6 +323,20 @@ export class PermissionsModule {
     const p = new URLSearchParams({ groupId, userId });
     return this._http.get<boolean>(`/data/has-group-moderate?${p}`);
   }
+
+  /**
+   * Live grants for `owner`. `GrantView.key` is the exact `fromKey` cursor
+   * for the next page.
+   */
+  async listGrants(
+    owner: string,
+    opts: { fromKey?: string; limit?: number } = {}
+  ): Promise<GrantView[]> {
+    const p = new URLSearchParams({ owner });
+    if (opts.fromKey) p.set('fromKey', opts.fromKey);
+    if (opts.limit !== undefined) p.set('limit', String(opts.limit));
+    return this._http.get<GrantView[]>(`/data/grants?${p}`);
+  }
 }
 
 /**
@@ -319,4 +346,8 @@ export class PermissionsModule {
 function extractGroupId(path: string): string | null {
   const match = /^groups\/([^/]+)\//.exec(path);
   return match ? match[1] : null;
+}
+
+function isGroupGrantPath(path: string): boolean {
+  return /^groups\//.test(path) || /^[^/]+\/groups\//.test(path);
 }

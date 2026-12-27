@@ -491,3 +491,102 @@ describe('Boost views', () => {
     );
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// GET /data/grants
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('GET /data/grants', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('lists grants for a required owner with finality final', async () => {
+    const grants = [
+      {
+        key: 'alice.testnet/permissions/bob.testnet/profile/',
+        grantee: 'bob.testnet',
+        public_key: null,
+        path: 'alice.testnet/profile/',
+        level: 1,
+        expires_at: '0',
+      },
+    ];
+    mockRpcQuery.mockResolvedValue(rpcResult(grants));
+
+    const res = await request(createApp()).get(
+      '/data/grants?owner=alice.testnet'
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(grants);
+
+    const call = mockRpcQuery.mock.calls[0][0];
+    expect(call.account_id).toBe('core.onsocial.testnet');
+    expect(call.method_name).toBe('list_grants');
+    expect(call.finality).toBe('final');
+    const args = JSON.parse(Buffer.from(call.args_base64, 'base64').toString());
+    expect(args).toEqual({ owner: 'alice.testnet' });
+  });
+
+  it('maps fromKey to from_key and clamps limit to 1..50', async () => {
+    mockRpcQuery.mockResolvedValue(rpcResult([]));
+
+    await request(createApp()).get(
+      '/data/grants?owner=alice.testnet&fromKey=cursor-1&limit=10'
+    );
+    let args = JSON.parse(
+      Buffer.from(
+        mockRpcQuery.mock.calls[0][0].args_base64,
+        'base64'
+      ).toString()
+    );
+    expect(args.from_key).toBe('cursor-1');
+    expect(args.limit).toBe(10);
+
+    mockRpcQuery.mockClear();
+    mockRpcQuery.mockResolvedValue(rpcResult([]));
+    await request(createApp()).get(
+      '/data/grants?owner=alice.testnet&limit=500'
+    );
+    args = JSON.parse(
+      Buffer.from(
+        mockRpcQuery.mock.calls[0][0].args_base64,
+        'base64'
+      ).toString()
+    );
+    expect(args.limit).toBe(50);
+
+    mockRpcQuery.mockClear();
+    mockRpcQuery.mockResolvedValue(rpcResult([]));
+    await request(createApp()).get('/data/grants?owner=alice.testnet&limit=0');
+    args = JSON.parse(
+      Buffer.from(
+        mockRpcQuery.mock.calls[0][0].args_base64,
+        'base64'
+      ).toString()
+    );
+    expect(args.limit).toBe(1);
+  });
+
+  it('returns 400 when owner is missing', async () => {
+    const res = await request(createApp()).get('/data/grants');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/owner/i);
+    expect(mockRpcQuery).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 when limit is NaN', async () => {
+    const res = await request(createApp()).get(
+      '/data/grants?owner=alice.testnet&limit=abc'
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/limit/i);
+    expect(mockRpcQuery).not.toHaveBeenCalled();
+  });
+
+  it('returns 502 on RPC failure', async () => {
+    mockRpcQuery.mockRejectedValue(new Error('RPC down'));
+    const res = await request(createApp()).get(
+      '/data/grants?owner=alice.testnet'
+    );
+    expect(res.status).toBe(502);
+  });
+});
