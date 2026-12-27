@@ -6,6 +6,7 @@ import {
   AccountActionList,
   AccountShortcutDock,
 } from '@/components/wallet/account-card-parts';
+import { AccountDelegatesSheet } from '@/components/wallet/account-delegates-sheet';
 import { DmDevicesSheet } from '@/features/messages/dm-devices-sheet';
 import { usePortfolioDockRevealAfterSheetClosed } from '@/hooks/use-portfolio-dock-reveal-after-sheet';
 import { SHEET_Z } from '@/lib/sheet-z';
@@ -51,6 +52,7 @@ export function AppAccountMenuSheet({
   onDisconnect,
 }: AppAccountMenuSheetProps) {
   const [devicesOpen, setDevicesOpen] = useState(false);
+  const [delegatesOpen, setDelegatesOpen] = useState(false);
   const revealDockAfterSheet = usePortfolioDockRevealAfterSheetClosed();
 
   return (
@@ -83,6 +85,7 @@ export function AppAccountMenuSheet({
             onClose={onWalletClose}
             onOpenAccess={onOpenAccess}
             onOpenDevices={() => setDevicesOpen(true)}
+            onOpenDelegates={() => setDelegatesOpen(true)}
             accessNeeded={accessNeeded}
             onSwitchWallet={onSwitchWallet}
             onDisconnect={onDisconnect}
@@ -93,6 +96,12 @@ export function AppAccountMenuSheet({
       <DmDevicesSheet
         open={devicesOpen && open}
         onClose={() => setDevicesOpen(false)}
+      />
+
+      <AccountDelegatesSheet
+        open={delegatesOpen && open}
+        onClose={() => setDelegatesOpen(false)}
+        accountId={accountId}
       />
     </>
   );

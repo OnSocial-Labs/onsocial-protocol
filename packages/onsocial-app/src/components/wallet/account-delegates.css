@@ -1,0 +1,26 @@
+.account-delegates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--os-gutter);
+  min-width: 0;
+}
+
+.account-delegates .account-delegates-revoke {
+  color: var(--protocol-red-ink);
+}
+
+.account-delegates .os-surface-row-description {
+  overflow: visible;
+  text-overflow: unset;
+  white-space: normal;
+}
+
+.account-delegates-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.account-delegates-form .os-choice-chip-row {
+  display: flex;
+}
