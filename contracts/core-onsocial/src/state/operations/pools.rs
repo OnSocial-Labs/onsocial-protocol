@@ -110,8 +110,8 @@ impl SocialPlatform {
             if let Some(q) = quota.as_mut() {
                 let now = near_sdk::env::block_timestamp();
                 q.refill(now);
-                if !q.can_spend(bytes) {
-                    // Quota exhausted; fall through.
+                if !q.enabled || !q.can_spend(bytes) {
+                    // Disabled or exhausted quota; fall through to personal payment.
                     self.group_sponsor_quotas.insert(quota_key, q.clone());
                 } else if self.try_allocate_from_group_pool(&group_id, bytes) {
                     storage.group_pool_used_bytes =
@@ -135,19 +135,8 @@ impl SocialPlatform {
                     // Pool exhausted; persist refill.
                     self.group_sponsor_quotas.insert(quota_key, q.clone());
                 }
-            } else if self.try_allocate_from_group_pool(&group_id, bytes) {
-                storage.group_pool_used_bytes = storage.group_pool_used_bytes.saturating_add(bytes);
-
-                let k = Self::group_usage_key(payer, &group_id);
-                let prev = self.group_pool_usage.get(&k).copied().unwrap_or(0);
-                self.group_pool_usage.insert(k, prev.saturating_add(bytes));
-                return Some(SponsorOutcome::GroupSpend {
-                    group_id,
-                    payer: payer.clone(),
-                    bytes,
-                    remaining_allowance: None,
-                });
             }
+            // No active quota or enabled default: skip unmetered group-pool payment.
         }
 
         // Priority 3: Personal sponsor allocation

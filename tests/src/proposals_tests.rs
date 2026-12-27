@@ -5,7 +5,7 @@
 
 use near_workspaces::types::NearToken;
 use near_workspaces::{Account, Contract};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::path::PathBuf;
 
 use crate::core_onsocial_tests::find_events_by_operation;
@@ -10039,7 +10039,7 @@ async fn test_path_permission_invalid_format_rejected() -> anyhow::Result<()> {
 /// dispatch.rs lines 19-24 must catch this and return "Group is no longer member-driven".
 #[tokio::test]
 async fn test_dispatch_toctou_group_becomes_non_member_driven() -> anyhow::Result<()> {
-    println!("\n=== Test: TOCTOU - Group Becomes Non-Member-Driven Before Execution ===");
+    println!("\n=== Test: TOCTOU - group_update cannot flip member_driven before execution ===");
 
     let worker = near_workspaces::sandbox().await?;
     let root = worker.root_account()?;
@@ -10049,7 +10049,6 @@ async fn test_dispatch_toctou_group_becomes_non_member_driven() -> anyhow::Resul
     let bob = create_user(&root, "bob", TEN_NEAR).await?;
     let charlie = create_user(&root, "charlie", TEN_NEAR).await?;
 
-    // Create member-driven group (Alice is founder)
     alice
         .call(contract.id(), "execute")
         .args_json(json!({
@@ -10062,9 +10061,7 @@ async fn test_dispatch_toctou_group_becomes_non_member_driven() -> anyhow::Resul
         .transact()
         .await?
         .into_result()?;
-    println!("   ✓ Member-driven group created");
 
-    // Add Bob as member (auto-executes)
     alice
         .call(contract.id(), "execute")
         .args_json(json!({
@@ -10077,9 +10074,7 @@ async fn test_dispatch_toctou_group_becomes_non_member_driven() -> anyhow::Resul
         .transact()
         .await?
         .into_result()?;
-    println!("   ✓ Bob added as member");
 
-    // Step 1: Create proposal to invite Charlie (don't execute yet - needs 2 votes)
     let invite_charlie = alice
         .call(contract.id(), "execute")
         .args_json(json!({
@@ -10092,9 +10087,7 @@ async fn test_dispatch_toctou_group_becomes_non_member_driven() -> anyhow::Resul
         .transact()
         .await?;
     let invite_proposal_id: String = invite_charlie.json()?;
-    println!("   ✓ Invite proposal created: {}", invite_proposal_id);
 
-    // Alice votes YES on invite (1/2 votes - not executed yet)
     alice
         .call(contract.id(), "execute")
         .args_json(json!({
@@ -10107,10 +10100,8 @@ async fn test_dispatch_toctou_group_becomes_non_member_driven() -> anyhow::Resul
         .transact()
         .await?
         .into_result()?;
-    println!("   ✓ Alice voted YES on invite (1/2)");
 
-    // Step 2: BEFORE Bob votes on invite, change group to non-member-driven via governance
-    // This requires a group_update proposal with update_type=metadata
+    // A metadata proposal must not be able to flip member_driven while the invite is pending.
     let config_change = alice
         .call(contract.id(), "execute")
         .args_json(json!({
@@ -10133,41 +10124,19 @@ async fn test_dispatch_toctou_group_becomes_non_member_driven() -> anyhow::Resul
         .gas(near_workspaces::types::Gas::from_tgas(150))
         .transact()
         .await?;
-    let config_proposal_id: String = config_change.json()?;
-    println!(
-        "   ✓ Config change proposal created: {}",
-        config_proposal_id
+    assert!(
+        !config_change.is_success(),
+        "group_update metadata must reject member_driven: {:?}",
+        config_change.failures()
+    );
+    let failure_str = format!("{:?}", config_change.failures());
+    assert!(
+        failure_str.contains("member_driven")
+            || failure_str.contains("reserved")
+            || failure_str.contains("unreachable"),
+        "rejection should name member_driven or reserved metadata: {failure_str}"
     );
 
-    // Vote to execute the config change (Alice + Bob vote YES)
-    alice
-        .call(contract.id(), "execute")
-        .args_json(json!({
-            "request": {
-                "action": { "type": "vote_on_proposal", "group_id": "toctou-test", "proposal_id": config_proposal_id, "approve": true }
-            }
-        }))
-        .deposit(ONE_NEAR)
-        .gas(near_workspaces::types::Gas::from_tgas(150))
-        .transact()
-        .await?
-        .into_result()?;
-
-    bob
-        .call(contract.id(), "execute")
-        .args_json(json!({
-            "request": {
-                "action": { "type": "vote_on_proposal", "group_id": "toctou-test", "proposal_id": config_proposal_id, "approve": true }
-            }
-        }))
-        .deposit(ONE_NEAR)
-        .gas(near_workspaces::types::Gas::from_tgas(150))
-        .transact()
-        .await?
-        .into_result()?;
-    println!("   ✓ Config change proposal executed (member_driven=false)");
-
-    // Verify group is now non-member-driven
     let config: Value = contract
         .view("get_group_config")
         .args_json(json!({ "group_id": "toctou-test" }))
@@ -10175,15 +10144,11 @@ async fn test_dispatch_toctou_group_becomes_non_member_driven() -> anyhow::Resul
         .json()?;
     assert_eq!(
         config.get("member_driven").and_then(|v| v.as_bool()),
-        Some(false),
-        "Group should now be non-member-driven"
+        Some(true),
+        "Group must remain member-driven after the rejected flip"
     );
-    println!("   ✓ Verified: group is now non-member-driven");
 
-    // Step 3: Bob tries to vote on the ORIGINAL invite proposal → triggers execution
-    // dispatch.rs should catch this and fail with "Group is no longer member-driven"
-    let bob_vote = bob
-        .call(contract.id(), "execute")
+    bob.call(contract.id(), "execute")
         .args_json(json!({
             "request": {
                 "action": { "type": "vote_on_proposal", "group_id": "toctou-test", "proposal_id": invite_proposal_id, "approve": true }
@@ -10192,78 +10157,208 @@ async fn test_dispatch_toctou_group_becomes_non_member_driven() -> anyhow::Resul
         .deposit(ONE_NEAR)
         .gas(near_workspaces::types::Gas::from_tgas(150))
         .transact()
-        .await?;
+        .await?
+        .into_result()?;
 
-    // Vote should either fail OR succeed but execution should be skipped
-    // Let's check the outcome
-    if bob_vote.is_success() {
-        // Vote succeeded - check if proposal was marked as failed/rejected
-        let proposal_key = format!("groups/toctou-test/proposals/{}", invite_proposal_id);
-        let result: Vec<Value> = contract
-            .view("get")
-            .args_json(json!({ "keys": [proposal_key.clone()] }))
-            .await?
-            .json()?;
-        let proposal = entry_value(&result, &proposal_key)
-            .cloned()
-            .unwrap_or(Value::Null);
-        let status = proposal
-            .get("status")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown");
+    let is_charlie_member: bool = contract
+        .view("is_group_member")
+        .args_json(json!({
+            "group_id": "toctou-test",
+            "member_id": charlie.id().to_string()
+        }))
+        .await?
+        .json()?;
+    assert!(
+        is_charlie_member,
+        "Invite must still execute because the group stayed member-driven"
+    );
 
-        // Verify Charlie is NOT a member (execution was prevented)
-        let is_charlie_member: bool = contract
-            .view("is_group_member")
+    Ok(())
+}
+
+async fn create_member_driven_group_with_member(
+    contract: &Contract,
+    owner: &Account,
+    member: &Account,
+    group_id: &str,
+) -> anyhow::Result<()> {
+    owner
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "create_group", "group_id": group_id, "config": { "member_driven": true, "is_private": true } }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(100))
+        .transact()
+        .await?
+        .into_result()?;
+
+    owner
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "create_proposal", "group_id": group_id, "proposal_type": "member_invite", "changes": { "target_user": member.id().to_string() }, "auto_vote": null }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(150))
+        .transact()
+        .await?
+        .into_result()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_group_update_rejects_member_driven_and_voting_config() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_core_onsocial(&worker).await?;
+
+    let alice = create_user(&root, "alice", TEN_NEAR).await?;
+    let bob = create_user(&root, "bob", TEN_NEAR).await?;
+    create_member_driven_group_with_member(&contract, &alice, &bob, "f2-reject").await?;
+
+    let cases = [
+        (
+            "metadata",
+            json!({"update_type": "metadata", "changes": {"member_driven": false}}),
+        ),
+        (
+            "metadata",
+            json!({"update_type": "metadata", "changes": {"member_driven": true}}),
+        ),
+        (
+            "metadata",
+            json!({"update_type": "metadata", "changes": {"member_driven": null}}),
+        ),
+        (
+            "metadata",
+            json!({"update_type": "metadata", "changes": {"member_driven": "true"}}),
+        ),
+        (
+            "permissions",
+            json!({"update_type": "permissions", "changes": {"member_driven": false}}),
+        ),
+        (
+            "metadata",
+            json!({"update_type": "metadata", "changes": {"voting_config": {"participation_quorum_bps": 1000}}}),
+        ),
+        (
+            "permissions",
+            json!({"update_type": "permissions", "changes": {"voting_config": {"participation_quorum_bps": 1000}}}),
+        ),
+        (
+            "metadata",
+            json!({"update_type": "metadata", "member_driven": false, "changes": {"description": "x"}}),
+        ),
+    ];
+
+    for (label, changes) in cases {
+        let res = alice
+            .call(contract.id(), "execute")
             .args_json(json!({
-                "group_id": "toctou-test",
-                "member_id": charlie.id().to_string()
+                "request": {
+                    "action": {
+                        "type": "create_proposal",
+                        "group_id": "f2-reject",
+                        "proposal_type": "group_update",
+                        "changes": changes,
+                        "auto_vote": false
+                    }
+                }
             }))
-            .await?
-            .json()?;
-
-        // The key invariant: Charlie should NOT be added because dispatch.rs rejected
+            .deposit(ONE_NEAR)
+            .gas(near_workspaces::types::Gas::from_tgas(150))
+            .transact()
+            .await?;
         assert!(
-            !is_charlie_member,
-            "Charlie should NOT be a member even if vote succeeded (execution prevented by dispatch.rs)"
+            !res.is_success(),
+            "group_update {label} must reject governance keys: {:?}",
+            res.failures()
         );
-        println!("   ✓ Vote succeeded but Charlie NOT added - execution was blocked");
-        println!("   ✓ Proposal status: {}", status);
-
-        // The proposal should be in a terminal failed state (not executed, not stuck in active)
-        assert!(
-            status != "executed",
-            "Proposal should NOT be 'executed' - dispatch.rs should have blocked it"
-        );
-        println!("   ✓ Proposal correctly not executed");
-    } else {
-        // Vote failed directly - that's also acceptable
-        let failure_str = format!("{:?}", bob_vote.failures());
-        assert!(
-            failure_str.contains("no longer member-driven")
-                || failure_str.contains("member-driven"),
-            "Error should mention member-driven flag change: {}",
-            failure_str
-        );
-        println!("   ✓ Execution correctly failed: group is no longer member-driven");
-
-        // Verify Charlie is NOT a member
-        let is_charlie_member: bool = contract
-            .view("is_group_member")
-            .args_json(json!({
-                "group_id": "toctou-test",
-                "member_id": charlie.id().to_string()
-            }))
-            .await?
-            .json()?;
-        assert!(
-            !is_charlie_member,
-            "Charlie should NOT be a member (execution was prevented)"
-        );
-        println!("   ✓ Charlie correctly not added as member");
     }
 
-    println!("✅ TOCTOU scenario handled: dispatch.rs lines 19-24 correctly reject execution");
+    let config: Value = contract
+        .view("get_group_config")
+        .args_json(json!({ "group_id": "f2-reject" }))
+        .await?
+        .json()?;
+    assert_eq!(
+        config.get("member_driven").and_then(|v| v.as_bool()),
+        Some(true)
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_voting_config_change_still_works_after_group_update_governance_lock(
+) -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_core_onsocial(&worker).await?;
+
+    let alice = create_user(&root, "alice", TEN_NEAR).await?;
+
+    alice
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "create_group", "group_id": "f2-voting-ok", "config": { "member_driven": true, "is_private": true } }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(100))
+        .transact()
+        .await?
+        .into_result()?;
+
+    alice
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "create_proposal",
+                    "group_id": "f2-voting-ok",
+                    "proposal_type": "voting_config_change",
+                    "changes": {
+                        "participation_quorum_bps": 4000,
+                        "majority_threshold_bps": 7500,
+                        "voting_period": "259200000000000"
+                    },
+                    "auto_vote": null
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(150))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let config: Value = contract
+        .view("get_group_config")
+        .args_json(json!({ "group_id": "f2-voting-ok" }))
+        .await?
+        .json()?;
+    let voting_config = config
+        .get("voting_config")
+        .expect("voting_config must exist after VotingConfigChange");
+    assert_eq!(
+        voting_config
+            .get("participation_quorum_bps")
+            .and_then(|v| v.as_u64()),
+        Some(4000)
+    );
+    assert_eq!(
+        voting_config
+            .get("majority_threshold_bps")
+            .and_then(|v| v.as_u64()),
+        Some(7500)
+    );
+
     Ok(())
 }
 
@@ -11114,8 +11209,7 @@ async fn has_level(
 /// Unit tests still require the string. Sandbox accepts that string when the
 /// host kept it, and the abort trap when this profile stripped it.
 fn release_host_has_rejection(text: &str, guest_fragment: &str) -> bool {
-    text.contains(guest_fragment)
-        || text.contains("An `unreachable` opcode was executed")
+    text.contains(guest_fragment) || text.contains("An `unreachable` opcode was executed")
 }
 
 /// Path permission grant proposals carry an optional nanosecond expiry.

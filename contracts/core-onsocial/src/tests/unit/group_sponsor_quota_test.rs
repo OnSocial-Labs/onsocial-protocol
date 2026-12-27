@@ -436,7 +436,7 @@ mod group_sponsor_quota_tests {
     }
 
     #[test]
-    fn test_group_sponsor_quota_disabled_is_not_gated_and_refill_is_noop() {
+    fn test_group_sponsor_quota_disabled_cannot_spend_and_refill_is_noop() {
         let mut q = GroupSponsorAccount {
             is_override: false,
             applied_default_version: 0,
@@ -447,9 +447,9 @@ mod group_sponsor_quota_tests {
             last_refill_ns: 1,
         };
 
-        // Disabled quotas are treated as "no quota gating".
-        assert!(q.can_spend(1));
-        assert!(q.can_spend(u64::MAX));
+        // Disabled quotas must not authorize group-pool spend.
+        assert!(!q.can_spend(1));
+        assert!(!q.can_spend(u64::MAX));
 
         // spend() should be a no-op when disabled.
         q.spend(10);
@@ -459,6 +459,314 @@ mod group_sponsor_quota_tests {
         q.refill(1 + crate::constants::NANOS_PER_DAY);
         assert_eq!(q.last_refill_ns, 1);
         assert_eq!(q.allowance_bytes, 0);
+    }
+
+    fn setup_group_pool(
+        contract: &mut crate::Contract,
+        owner: &near_sdk::AccountId,
+        group_id: &str,
+        extra: near_sdk::serde_json::Value,
+    ) {
+        let deposit_attached = NearToken::from_near(3).as_yoctonear();
+        testing_env!(get_context_with_deposit(owner.clone(), deposit_attached).build());
+
+        let owner_deposit = NearToken::from_near(2).as_yoctonear();
+        contract
+            .execute_admin(set_request(json!({
+                "storage/deposit": { "amount": owner_deposit.to_string() }
+            })))
+            .expect("deposit should succeed");
+
+        contract
+            .platform
+            .storage_set(
+                &format!("groups/{group_id}/config"),
+                &json!({"owner": owner.to_string()}),
+            )
+            .expect("writing group config should succeed");
+
+        let pool_deposit = NearToken::from_near(1).as_yoctonear();
+        testing_env!(get_context_with_deposit(owner.clone(), pool_deposit).build());
+        let mut setup = json!({
+            "storage/group_pool_deposit": { "group_id": group_id, "amount": pool_deposit.to_string() }
+        });
+        if let Some(extra_obj) = extra.as_object() {
+            for (k, v) in extra_obj {
+                setup.as_object_mut().unwrap().insert(k.clone(), v.clone());
+            }
+        }
+        contract
+            .execute_admin(set_request(setup))
+            .expect("setup should succeed");
+    }
+
+    fn pool_used_bytes(contract: &crate::Contract, group_id: &str) -> u64 {
+        let pool_key = crate::state::models::SharedStoragePool::group_pool_key(group_id).unwrap();
+        contract
+            .platform
+            .shared_storage_pools
+            .get(&pool_key)
+            .map(|pool| pool.used_bytes)
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn test_disabled_quota_does_not_spend_group_pool() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let target = test_account(1);
+        let group_id = "g-disabled";
+
+        setup_group_pool(
+            &mut contract,
+            &owner,
+            group_id,
+            json!({
+                "storage/group_sponsor_quota_set": {
+                    "group_id": group_id,
+                    "target_id": target.to_string(),
+                    "enabled": false,
+                    "daily_refill_bytes": 0,
+                    "allowance_max_bytes": 10_000
+                }
+            }),
+        );
+
+        let used_before = pool_used_bytes(&contract, group_id);
+        testing_env!(get_context(target.clone()).build());
+        let res = contract
+            .platform
+            .storage_write_string("groups/g-disabled/test_key", "x", None);
+        assert!(
+            res.is_err(),
+            "disabled quota must not sponsor a write without personal storage"
+        );
+        match res.unwrap_err() {
+            crate::errors::SocialError::InsufficientStorage(_) => {}
+            other => panic!("expected InsufficientStorage, got: {:?}", other),
+        }
+        assert_eq!(
+            pool_used_bytes(&contract, group_id),
+            used_before,
+            "disabled quota must not drain the group pool"
+        );
+        let group_used = contract
+            .get_storage_balance(target.clone())
+            .map(|storage| storage.group_pool_used_bytes)
+            .unwrap_or(0);
+        assert_eq!(group_used, 0);
+    }
+
+    #[test]
+    fn test_disabled_override_does_not_fall_back_to_enabled_default() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let target = test_account(1);
+        let group_id = "g-override";
+
+        setup_group_pool(
+            &mut contract,
+            &owner,
+            group_id,
+            json!({
+                "storage/group_sponsor_default_set": {
+                    "group_id": group_id,
+                    "enabled": true,
+                    "daily_refill_bytes": 0,
+                    "allowance_max_bytes": 10_000
+                },
+                "storage/group_sponsor_quota_set": {
+                    "group_id": group_id,
+                    "target_id": target.to_string(),
+                    "enabled": false,
+                    "daily_refill_bytes": 0,
+                    "allowance_max_bytes": 10_000
+                }
+            }),
+        );
+
+        let used_before = pool_used_bytes(&contract, group_id);
+        testing_env!(get_context(target.clone()).build());
+        let res = contract
+            .platform
+            .storage_write_string("groups/g-override/test_key", "x", None);
+        assert!(
+            res.is_err(),
+            "disabled per-user override must not fall back to an enabled default"
+        );
+        match res.unwrap_err() {
+            crate::errors::SocialError::InsufficientStorage(_) => {}
+            other => panic!("expected InsufficientStorage, got: {:?}", other),
+        }
+        assert_eq!(pool_used_bytes(&contract, group_id), used_before);
+    }
+
+    #[test]
+    fn test_disabled_default_does_not_spend_group_pool() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let target = test_account(1);
+        let group_id = "g-default-off";
+
+        setup_group_pool(
+            &mut contract,
+            &owner,
+            group_id,
+            json!({
+                "storage/group_sponsor_default_set": {
+                    "group_id": group_id,
+                    "enabled": false,
+                    "daily_refill_bytes": 0,
+                    "allowance_max_bytes": 10_000
+                }
+            }),
+        );
+
+        let used_before = pool_used_bytes(&contract, group_id);
+        testing_env!(get_context(target.clone()).build());
+        let res =
+            contract
+                .platform
+                .storage_write_string("groups/g-default-off/test_key", "x", None);
+        assert!(
+            res.is_err(),
+            "disabled default must not sponsor a write without personal storage"
+        );
+        match res.unwrap_err() {
+            crate::errors::SocialError::InsufficientStorage(_) => {}
+            other => panic!("expected InsufficientStorage, got: {:?}", other),
+        }
+        assert_eq!(pool_used_bytes(&contract, group_id), used_before);
+    }
+
+    #[test]
+    fn test_absent_quota_and_default_does_not_spend_group_pool() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let target = test_account(1);
+        let group_id = "g-absent";
+
+        setup_group_pool(&mut contract, &owner, group_id, json!({}));
+
+        let used_before = pool_used_bytes(&contract, group_id);
+        testing_env!(get_context(target.clone()).build());
+        let res = contract
+            .platform
+            .storage_write_string("groups/g-absent/test_key", "x", None);
+        assert!(
+            res.is_err(),
+            "absent quota with no enabled default must not pay unmetered from the group pool"
+        );
+        match res.unwrap_err() {
+            crate::errors::SocialError::InsufficientStorage(_) => {}
+            other => panic!("expected InsufficientStorage, got: {:?}", other),
+        }
+        assert_eq!(
+            pool_used_bytes(&contract, group_id),
+            used_before,
+            "funded group pool must stay unused when no quota/default is active"
+        );
+    }
+
+    #[test]
+    fn test_absent_quota_falls_through_to_personal_balance() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let target = test_account(1);
+        let group_id = "g-absent-personal";
+
+        setup_group_pool(&mut contract, &owner, group_id, json!({}));
+
+        testing_env!(
+            get_context_with_deposit(target.clone(), NearToken::from_near(1).as_yoctonear())
+                .build()
+        );
+        contract
+            .execute_admin(set_request(json!({
+                "storage/deposit": { "amount": NearToken::from_near(1).as_yoctonear().to_string() }
+            })))
+            .expect("personal deposit should succeed");
+
+        let used_before = pool_used_bytes(&contract, group_id);
+        testing_env!(get_context(target.clone()).build());
+        contract
+            .platform
+            .storage_write_string("groups/g-absent-personal/test_key", "x", None)
+            .expect("write should succeed from personal balance");
+
+        assert_eq!(
+            pool_used_bytes(&contract, group_id),
+            used_before,
+            "personal-balance fallback must not drain the group pool"
+        );
+        let storage = contract.get_storage_balance(target.clone()).unwrap();
+        assert_eq!(storage.group_pool_used_bytes, 0);
+        assert!(storage.used_bytes > 0);
+    }
+
+    #[test]
+    fn test_disabled_default_propagates_to_non_override_quota() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let target = test_account(1);
+        let group_id = "g-default-sync";
+
+        setup_group_pool(
+            &mut contract,
+            &owner,
+            group_id,
+            json!({
+                "storage/group_sponsor_default_set": {
+                    "group_id": group_id,
+                    "enabled": true,
+                    "daily_refill_bytes": 0,
+                    "allowance_max_bytes": 10_000
+                }
+            }),
+        );
+
+        testing_env!(get_context(target.clone()).build());
+        contract
+            .platform
+            .storage_write_string("groups/g-default-sync/first", "x", None)
+            .expect("enabled default should sponsor the first write");
+
+        testing_env!(get_context_with_deposit(owner.clone(), 1).build());
+        contract
+            .execute_admin(set_request(json!({
+                "storage/group_sponsor_default_set": {
+                    "group_id": group_id,
+                    "enabled": false,
+                    "daily_refill_bytes": 0,
+                    "allowance_max_bytes": 10_000
+                }
+            })))
+            .expect("disabling default should succeed");
+
+        let used_before = pool_used_bytes(&contract, group_id);
+        testing_env!(get_context(target.clone()).build());
+        let res = contract
+            .platform
+            .storage_write_string("groups/g-default-sync/second", "y", None);
+        assert!(
+            res.is_err(),
+            "disabled default must propagate to a non-override quota"
+        );
+        match res.unwrap_err() {
+            crate::errors::SocialError::InsufficientStorage(_) => {}
+            other => panic!("expected InsufficientStorage, got: {:?}", other),
+        }
+        assert_eq!(pool_used_bytes(&contract, group_id), used_before);
+
+        let quota_key =
+            crate::state::models::SocialPlatform::group_sponsor_quota_key(&target, group_id);
+        let quota = contract
+            .platform
+            .group_sponsor_quotas
+            .get(&quota_key)
+            .expect("non-override quota should still exist");
+        assert!(!quota.enabled, "lazy sync must copy disabled default");
+        assert!(!quota.is_override);
     }
 
     #[test]

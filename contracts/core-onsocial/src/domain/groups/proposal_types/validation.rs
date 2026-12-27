@@ -73,6 +73,9 @@ impl ProposalType {
                         {
                             return Err(invalid_input!("Changes cannot be empty"));
                         }
+                        crate::domain::groups::operations::metadata::reject_group_update_governance_keys(
+                            changes,
+                        )?;
                     }
                     GroupUpdateType::TransferOwnership => {
                         let new_owner_str = changes

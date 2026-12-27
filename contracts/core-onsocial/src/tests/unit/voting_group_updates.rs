@@ -1947,4 +1947,309 @@ mod voting_group_updates_tests {
         println!("   - Old owner (Alice) loses owner-level permissions");
         println!("   - Permission storage using group_id (not owner account) enables this!");
     }
+
+    // ============================================================================
+    // F2: group_update must not mutate member_driven or voting_config
+    // ============================================================================
+
+    fn setup_two_member_dao(
+        group_id: &str,
+    ) -> (crate::Contract, near_sdk::AccountId, near_sdk::AccountId) {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+
+        testing_env!(
+            get_context_with_deposit(alice.clone(), test_deposits::proposal_creation()).build()
+        );
+        contract
+            .execute(create_group_request(
+                group_id.to_string(),
+                json!({"member_driven": true, "is_private": true}),
+            ))
+            .unwrap();
+        test_add_member_bypass_proposals(&mut contract, group_id, &bob, WRITE, &alice);
+        (contract, alice, bob)
+    }
+
+    fn assert_create_rejects_governance_key(
+        group_id: &str,
+        update_type: &str,
+        nested: bool,
+        key: &str,
+        value: near_sdk::serde_json::Value,
+    ) {
+        let (mut contract, alice, _bob) = setup_two_member_dao(group_id);
+
+        let mut payload = json!({ "description": "keep" });
+        payload
+            .as_object_mut()
+            .unwrap()
+            .insert(key.to_string(), value);
+
+        let changes = if nested {
+            json!({
+                "update_type": update_type,
+                "changes": payload
+            })
+        } else {
+            let mut top = json!({ "update_type": update_type });
+            for (k, v) in payload.as_object().unwrap() {
+                top.as_object_mut().unwrap().insert(k.clone(), v.clone());
+            }
+            top
+        };
+
+        testing_env!(get_context_for_proposal(alice.clone()).build());
+        let result = contract.execute(create_proposal_request(
+            group_id.to_string(),
+            "group_update".to_string(),
+            changes,
+            Some(false),
+        ));
+        assert!(
+            result.is_err(),
+            "create_proposal must reject {update_type} {key} (nested={nested})"
+        );
+        let err = result.unwrap_err().to_string();
+        assert!(
+            err.contains(key) || err.contains("reserved"),
+            "rejection should name the reserved key, got: {err}"
+        );
+
+        let config = contract.get_group_config(group_id.to_string()).unwrap();
+        assert_eq!(
+            config.get("member_driven").and_then(|v| v.as_bool()),
+            Some(true),
+            "rejected proposal must not flip member_driven"
+        );
+    }
+
+    #[test]
+    fn test_group_update_creation_rejects_member_driven_value_types() {
+        let values = [
+            json!(false),
+            json!(true),
+            json!(null),
+            json!("true"),
+            json!({"nested": true}),
+        ];
+        let mut n = 0u32;
+        for update_type in ["metadata", "permissions"] {
+            for nested in [true, false] {
+                for value in &values {
+                    n += 1;
+                    let group_id = format!("f2_create_md_{n}");
+                    assert_create_rejects_governance_key(
+                        &group_id,
+                        update_type,
+                        nested,
+                        "member_driven",
+                        value.clone(),
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_group_update_creation_rejects_voting_config_value_types() {
+        let values = [
+            json!(false),
+            json!(true),
+            json!(null),
+            json!("true"),
+            json!({"participation_quorum_bps": 1000}),
+        ];
+        let mut n = 0u32;
+        for update_type in ["metadata", "permissions"] {
+            for nested in [true, false] {
+                for value in &values {
+                    n += 1;
+                    let group_id = format!("f2_create_vc_{n}");
+                    assert_create_rejects_governance_key(
+                        &group_id,
+                        update_type,
+                        nested,
+                        "voting_config",
+                        value.clone(),
+                    );
+                }
+            }
+        }
+    }
+
+    fn rewrite_inflight_group_update(
+        contract: &mut crate::Contract,
+        group_id: &str,
+        proposal_id: &str,
+        update_type: &str,
+        key: &str,
+        value: near_sdk::serde_json::Value,
+    ) {
+        let path = format!("groups/{group_id}/proposals/{proposal_id}");
+        let mut stored = contract.platform.storage_get(&path).unwrap();
+        let mut payload = json!({ "description": "rewritten" });
+        payload
+            .as_object_mut()
+            .unwrap()
+            .insert(key.to_string(), value);
+        stored["data"] = json!({
+            "GroupUpdate": {
+                "update_type": update_type,
+                "changes": {
+                    "update_type": update_type,
+                    "changes": payload
+                }
+            }
+        });
+        contract.platform.storage_set(&path, &stored).unwrap();
+    }
+
+    fn assert_inflight_execution_rejects(
+        group_id: &str,
+        update_type: &str,
+        key: &str,
+        value: near_sdk::serde_json::Value,
+    ) {
+        let (mut contract, alice, bob) = setup_two_member_dao(group_id);
+
+        testing_env!(get_context_for_proposal(alice.clone()).build());
+        let proposal_id = contract
+            .execute(create_proposal_request(
+                group_id.to_string(),
+                "group_update".to_string(),
+                json!({
+                    "update_type": update_type,
+                    "changes": { "description": "benign" }
+                }),
+                Some(false),
+            ))
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        testing_env!(
+            get_context_with_deposit(alice.clone(), test_deposits::proposal_creation()).build()
+        );
+        contract
+            .execute(vote_proposal_request(
+                group_id.to_string(),
+                proposal_id.clone(),
+                true,
+            ))
+            .unwrap();
+
+        rewrite_inflight_group_update(
+            &mut contract,
+            group_id,
+            &proposal_id,
+            update_type,
+            key,
+            value,
+        );
+
+        testing_env!(
+            get_context_with_deposit(bob.clone(), test_deposits::proposal_creation()).build()
+        );
+        let exec = contract.execute(vote_proposal_request(
+            group_id.to_string(),
+            proposal_id,
+            true,
+        ));
+        assert!(
+            exec.is_err(),
+            "in-flight {update_type} proposal must reject {key} at execution"
+        );
+
+        let config = contract.get_group_config(group_id.to_string()).unwrap();
+        assert_eq!(
+            config.get("member_driven").and_then(|v| v.as_bool()),
+            Some(true),
+            "in-flight rejection must leave member_driven unchanged"
+        );
+        assert!(
+            config.get("description").and_then(|v| v.as_str()) != Some("rewritten"),
+            "in-flight rejection must not apply rewritten metadata"
+        );
+    }
+
+    #[test]
+    fn test_group_update_execution_rejects_member_driven_value_types() {
+        let values = [json!(false), json!(true), json!(null), json!("true")];
+        let mut n = 0u32;
+        for update_type in ["metadata", "permissions"] {
+            for value in &values {
+                n += 1;
+                let group_id = format!("f2_exec_md_{n}");
+                assert_inflight_execution_rejects(
+                    &group_id,
+                    update_type,
+                    "member_driven",
+                    value.clone(),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_group_update_execution_rejects_voting_config() {
+        for (n, update_type) in ["metadata", "permissions"].into_iter().enumerate() {
+            let group_id = format!("f2_exec_vc_{n}");
+            assert_inflight_execution_rejects(
+                &group_id,
+                update_type,
+                "voting_config",
+                json!({"participation_quorum_bps": 1000}),
+            );
+        }
+    }
+
+    #[test]
+    fn test_voting_config_change_still_updates_voting_config() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+
+        testing_env!(
+            get_context_with_deposit(alice.clone(), test_deposits::proposal_creation()).build()
+        );
+        contract
+            .execute(create_group_request(
+                "f2_voting_ok".to_string(),
+                json!({"member_driven": true, "is_private": true}),
+            ))
+            .unwrap();
+
+        testing_env!(get_context_for_proposal(alice.clone()).build());
+        contract
+            .execute(create_proposal_request(
+                "f2_voting_ok".to_string(),
+                "voting_config_change".to_string(),
+                json!({
+                    "participation_quorum_bps": 4000,
+                    "majority_threshold_bps": 7500,
+                    "voting_period": "259200000000000"
+                }),
+                None,
+            ))
+            .unwrap();
+
+        let config = contract
+            .get_group_config("f2_voting_ok".to_string())
+            .unwrap();
+        let voting_config = config.get("voting_config").unwrap();
+        assert_eq!(
+            voting_config
+                .get("participation_quorum_bps")
+                .and_then(|v| v.as_u64()),
+            Some(4000)
+        );
+        assert_eq!(
+            voting_config
+                .get("majority_threshold_bps")
+                .and_then(|v| v.as_u64()),
+            Some(7500)
+        );
+    }
 }

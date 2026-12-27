@@ -174,7 +174,7 @@ impl GroupSponsorAccount {
 
     #[inline(always)]
     pub fn can_spend(&self, bytes: u64) -> bool {
-        !self.enabled || self.allowance_bytes >= bytes
+        self.enabled && self.allowance_bytes >= bytes
     }
 
     #[inline(always)]

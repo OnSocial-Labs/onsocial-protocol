@@ -4407,12 +4407,7 @@ mod voting_edge_cases_tests {
         let permission_proposal = json!({
             "update_type": "permissions",
             "changes": {
-                "moderation_enabled": true,
-                "voting_config": {
-                    "participation_quorum_bps": 6000,
-                    "majority_threshold_bps": 5500,
-                    "voting_period": 86400000000000i64  // 1 day in nanoseconds
-                }
+                "moderation_enabled": true
             }
         });
 
@@ -4488,6 +4483,58 @@ mod voting_edge_cases_tests {
             "Moderation should be enabled"
         );
 
+        // voting_config is reserved on group_update; change it through VotingConfigChange.
+        testing_env!(
+            get_context_with_deposit(alice.clone(), test_deposits::proposal_creation())
+                .block_timestamp(TEST_BASE_TIMESTAMP + 8000)
+                .build()
+        );
+        let voting_config_proposal_id = contract
+            .execute(create_proposal_request(
+                "gas_limit_test".to_string(),
+                "voting_config_change".to_string(),
+                json!({
+                    "participation_quorum_bps": 6000,
+                    "majority_threshold_bps": 5500,
+                    "voting_period": "86400000000000"
+                }),
+                None,
+            ))
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        testing_env!(
+            get_context_with_deposit(charlie.clone(), test_deposits::proposal_creation())
+                .block_timestamp(TEST_BASE_TIMESTAMP + 8500)
+                .build()
+        );
+        contract
+            .execute(vote_proposal_request(
+                "gas_limit_test".to_string(),
+                voting_config_proposal_id.clone(),
+                true,
+            ))
+            .unwrap();
+
+        testing_env!(
+            get_context_with_deposit(dave.clone(), test_deposits::proposal_creation())
+                .block_timestamp(TEST_BASE_TIMESTAMP + 8700)
+                .build()
+        );
+        contract
+            .execute(vote_proposal_request(
+                "gas_limit_test".to_string(),
+                voting_config_proposal_id,
+                true,
+            ))
+            .unwrap();
+
+        let group_config = contract
+            .platform
+            .storage_get("groups/gas_limit_test/config")
+            .unwrap();
         let voting_config = group_config
             .get("voting_config")
             .and_then(|v| v.as_object())
