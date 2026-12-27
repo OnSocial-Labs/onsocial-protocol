@@ -243,3 +243,171 @@ async fn fh_sandbox_update_contract_accepts_one_yocto() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn fh_sandbox_grant_bills_and_refunds_key_index() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let contract = deploy_live_core(&worker).await?;
+    let alice = worker.dev_create_account().await?;
+    let bob = worker.dev_create_account().await?;
+
+    alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/deposit": { "amount": NearToken::from_near(2).as_yoctonear().to_string() }
+                }}
+            }
+        }))
+        .deposit(NearToken::from_near(2))
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let before = used_bytes(&contract, alice.id().as_str()).await?;
+    alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set_permission",
+                    "grantee": bob.id().to_string(),
+                    "path": format!("{}/notes/", alice.id()),
+                    "level": 1
+                }
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?
+        .into_result()?;
+    let after_grant = used_bytes(&contract, alice.id().as_str()).await?;
+    assert!(
+        after_grant.saturating_sub(before) >= 180,
+        "sandbox grant under-charged key_index: before={before} after={after_grant}"
+    );
+
+    alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set_permission",
+                    "grantee": bob.id().to_string(),
+                    "path": format!("{}/notes/", alice.id()),
+                    "level": 0
+                }
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?
+        .into_result()?;
+    let after_revoke = used_bytes(&contract, alice.id().as_str()).await?;
+    assert!(
+        after_revoke < after_grant,
+        "sandbox grant revoke must refund key_index: after_grant={after_grant} after_revoke={after_revoke}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn fh_sandbox_delete_refunds_key_index() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let contract = deploy_live_core(&worker).await?;
+    let alice = worker.dev_create_account().await?;
+
+    alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/deposit": { "amount": NearToken::from_near(2).as_yoctonear().to_string() }
+                }}
+            }
+        }))
+        .deposit(NearToken::from_near(2))
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?
+        .into_result()?;
+
+    alice
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": { "action": { "type": "set", "data": { "profile/name": "Alice" } } }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?
+        .into_result()?;
+    let after_write = used_bytes(&contract, alice.id().as_str()).await?;
+
+    alice
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": { "action": { "type": "set", "data": { "profile/name": null } } }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?
+        .into_result()?;
+    let after_delete = used_bytes(&contract, alice.id().as_str()).await?;
+    assert!(
+        after_delete < after_write,
+        "sandbox delete must refund key_index: after_write={after_write} after_delete={after_delete}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn fh_sandbox_update_contract_rejects_non_manager_one_yocto() -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let wasm_path = get_wasm_path("core-onsocial");
+    let wasm = std::fs::read(&wasm_path)?;
+    let contract = deploy_live_core(&worker).await?;
+    let stranger = worker.dev_create_account().await?;
+
+    let result = stranger
+        .call(contract.id(), "update_contract")
+        .args(wasm)
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(300))
+        .transact()
+        .await?;
+    assert!(
+        result.is_failure(),
+        "non-manager 1 yocto update_contract must fail"
+    );
+    let err = failure_text(&result);
+    assert!(
+        err.contains("manager") || err.contains("Unauthorized") || err.contains("manager_operation"),
+        "non-manager update_contract should fail manager check, got: {err}"
+    );
+
+    let hash_result = stranger
+        .call(contract.id(), "update_contract_from_hash")
+        .args_json(json!({ "code_hash": "11111111111111111111111111111111" }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(300))
+        .transact()
+        .await?;
+    assert!(
+        hash_result.is_failure(),
+        "non-manager 1 yocto update_contract_from_hash must fail"
+    );
+    let hash_err = failure_text(&hash_result);
+    assert!(
+        hash_err.contains("manager")
+            || hash_err.contains("Unauthorized")
+            || hash_err.contains("manager_operation"),
+        "non-manager update_contract_from_hash should fail manager check, got: {hash_err}"
+    );
+    Ok(())
+}

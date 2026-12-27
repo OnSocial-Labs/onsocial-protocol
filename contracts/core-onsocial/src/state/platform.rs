@@ -98,6 +98,24 @@ impl SocialPlatform {
         self.insert_entry_with_fallback(key, entry, attached_balance)?;
         Ok(())
     }
+
+    /// Write a string value and index the key inside the storage-tracker window.
+    pub fn storage_write_string_indexed(
+        &mut self,
+        key: &str,
+        value: &str,
+        attached_balance: Option<&mut u128>,
+    ) -> Result<(), SocialError> {
+        let data = value.as_bytes().to_vec();
+
+        let entry = DataEntry {
+            value: crate::state::models::DataValue::Value(data),
+            block_height: near_sdk::env::block_height(),
+        };
+
+        self.insert_indexed_entry_with_fallback(key, entry, attached_balance)?;
+        Ok(())
+    }
 }
 
 impl SocialPlatform {

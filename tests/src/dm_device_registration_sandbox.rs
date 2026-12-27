@@ -977,6 +977,10 @@ async fn dm_device_pq_ed25519_fits_the_onboarding_grant() -> Result<()> {
             }),
             true,
         ))?,
+        // Paid overflow: fully metered 2-key PQ registration is 6205B
+        // (dm_device 3124B + dm_device_pq 3081B) vs the 6000B onboarding grant
+        // (205B shortfall). A follow-up PR raises the onboarding grant and SDK
+        // margin before the testnet upgrade.
         deposit_for(storage_bytes.saturating_add(4096), 6000),
     )
     .await?;

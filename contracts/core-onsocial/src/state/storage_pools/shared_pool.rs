@@ -79,6 +79,10 @@ impl SocialPlatform {
             std::cmp::Ordering::Equal => {}
         }
 
+        // Bounded subsidy: a first shared-pool deposit does not require a personal
+        // storage balance on `pool_id`, and `assert_storage_covered` would reject
+        // billing that account's user_storage record. Persist the 1 record per
+        // pool after the tracker window.
         self.persist_user_storage(pool_id.clone(), &storage);
 
         EventBuilder::new(

@@ -75,6 +75,9 @@ impl SocialPlatform {
             }
             std::cmp::Ordering::Equal => {}
         }
+        // Bounded subsidy: the platform account has no personal storage balance,
+        // and `assert_storage_covered` would reject billing its own user_storage
+        // record. Persist that 1 record per platform pool after the tracker window.
         self.persist_user_storage(platform_account.clone(), &storage);
 
         EventBuilder::new(

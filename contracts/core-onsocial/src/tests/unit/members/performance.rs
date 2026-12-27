@@ -733,10 +733,10 @@ mod member_performance_tests {
             max_members_with_1_near >= 100,
             "Should be able to add at least 100 members with 1 NEAR"
         );
-        // Updated threshold to account for permission key storage costs
+        // 5x buffer over fully metered member + grant key_index bytes.
         assert!(
-            recommended_bulk_deposit < 100_000_000_000_000_000_000_000,
-            "Bulk deposit should be under 0.1 NEAR"
+            recommended_bulk_deposit < 200_000_000_000_000_000_000_000,
+            "Bulk deposit should be under 0.2 NEAR"
         );
     }
 

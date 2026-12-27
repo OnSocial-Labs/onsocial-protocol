@@ -107,7 +107,7 @@ mod storage_flow_tests {
 
         // Reasonable range check (member record + permission keys)
         assert!(
-            (200..=600).contains(&moderator_paid),
+            (200..=800).contains(&moderator_paid),
             "Storage cost should be reasonable: {} bytes",
             moderator_paid
         );
@@ -176,7 +176,7 @@ mod storage_flow_tests {
 
         // Reasonable range check
         assert!(
-            joiner_balance_after.used_bytes >= 200 && joiner_balance_after.used_bytes <= 600,
+            joiner_balance_after.used_bytes >= 200 && joiner_balance_after.used_bytes <= 800,
             "Storage cost should be reasonable: {} bytes",
             joiner_balance_after.used_bytes
         );
@@ -293,7 +293,7 @@ mod storage_flow_tests {
             request_cost
         );
         assert!(
-            (200..=600).contains(&approval_cost),
+            (200..=800).contains(&approval_cost),
             "Approval storage should be reasonable: {} bytes",
             approval_cost
         );
@@ -496,7 +496,7 @@ mod storage_flow_tests {
 
         // Member addition includes member record + permission keys
         assert!(
-            (200..=600).contains(&permission_cost),
+            (200..=800).contains(&permission_cost),
             "Storage cost should be reasonable: {} bytes",
             permission_cost
         );
@@ -594,7 +594,7 @@ mod storage_flow_tests {
         println!("   Expected: ~300-400 bytes (member record + permissions)");
 
         assert!(
-            (200..=600).contains(&approval_cost),
+            (200..=800).contains(&approval_cost),
             "Approval storage should be reasonable: {} bytes",
             approval_cost
         );

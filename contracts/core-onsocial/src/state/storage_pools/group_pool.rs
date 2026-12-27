@@ -55,6 +55,9 @@ impl SocialPlatform {
         pool.storage_balance = pool.storage_balance.saturating_add(amount);
         let new_pool_balance = pool.storage_balance;
         self.shared_storage_pools.insert(pool_key.clone(), pool);
+        // Group pool keys have no personal NEAR balance requirement here, so the
+        // pool's own user_storage record can be metered inside the tracker window.
+        self.persist_user_storage(pool_key.clone(), &storage);
 
         storage.storage_tracker.stop_tracking();
         let delta = storage.storage_tracker.delta();
