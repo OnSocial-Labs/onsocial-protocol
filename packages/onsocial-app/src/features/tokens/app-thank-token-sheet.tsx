@@ -50,6 +50,11 @@ import {
   fetchProfileSocialStandings,
   type StandingAccountSummary,
 } from '@/lib/profile-social-standings';
+import {
+  seedProfileEntityRows,
+  withProfileEntityRow,
+  withProfileEntityRows,
+} from '@/lib/profile-row-entity';
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
   txToastConfirming,
@@ -120,7 +125,8 @@ export function AppThankTokenSheet({
     ])
       .then(([page, balance]) => {
         if (cancelled) return;
-        setStanders(page.accounts);
+        seedProfileEntityRows(page.accounts);
+        setStanders(withProfileEntityRows(page.accounts, withProfileEntityRow));
         if (balance != null) {
           setBalanceSmallest(normalizeFtBalanceYocto(balance));
         }
@@ -324,34 +330,36 @@ export function AppThankTokenSheet({
             className="token-thank-list"
             aria-label="People who stand with you"
           >
-            {standers.map((stander) => {
-              const active = recipients.includes(
-                normalizeThankRecipientId(stander.accountId)
-              );
-              return (
-                <OsSurfaceRow
-                  key={stander.accountId}
-                  label={displayName(stander.accountId, stander.name)}
-                  description={stander.accountId}
-                  leading={
-                    <AccountAvatar
-                      accountId={stander.accountId}
-                      kind={stander.kind}
-                      src={stander.avatarUrl}
-                      fallbackInitial={displayName(
-                        stander.accountId,
-                        stander.name
-                      ).slice(0, 1)}
-                      size="sm"
-                    />
-                  }
-                  trailing="none"
-                  active={active}
-                  disabled={pending}
-                  onClick={() => handleToggle(stander.accountId)}
-                />
-              );
-            })}
+            {withProfileEntityRows(standers, withProfileEntityRow).map(
+              (stander) => {
+                const active = recipients.includes(
+                  normalizeThankRecipientId(stander.accountId)
+                );
+                return (
+                  <OsSurfaceRow
+                    key={stander.accountId}
+                    label={displayName(stander.accountId, stander.name)}
+                    description={stander.accountId}
+                    leading={
+                      <AccountAvatar
+                        accountId={stander.accountId}
+                        kind={stander.kind}
+                        src={stander.avatarUrl}
+                        fallbackInitial={displayName(
+                          stander.accountId,
+                          stander.name
+                        ).slice(0, 1)}
+                        size="sm"
+                      />
+                    }
+                    trailing="none"
+                    active={active}
+                    disabled={pending}
+                    onClick={() => handleToggle(stander.accountId)}
+                  />
+                );
+              }
+            )}
           </OsSurfaceRowList>
         )}
 

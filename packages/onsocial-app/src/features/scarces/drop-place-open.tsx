@@ -73,11 +73,11 @@ export function warmDropPlaceOpen(opts: {
     initial: opts.initial,
   });
   if (seed) rememberCollectionView(seed);
-  if (opts.initialCreator) {
-    rememberCollectionCreatorFace(id, opts.initialCreator);
-  }
   const creatorId =
     seed?.creatorId?.trim() || opts.initial?.creatorId?.trim() || '';
+  if (opts.initialCreator) {
+    rememberCollectionCreatorFace(id, opts.initialCreator, creatorId);
+  }
   if (creatorId && opts.fanCount != null && opts.fanCount > 0) {
     seedDropLoveFaceFromList({
       creatorId,
@@ -131,8 +131,7 @@ export function navigateDropPlace(
   if (!parsed) return false;
   const placeMemoryKey = input.placeMemoryKey?.trim() || '';
   if (placeMemoryKey) {
-    const rowKey =
-      input.placeMemoryRowKey?.trim() || parsed.collectionId;
+    const rowKey = input.placeMemoryRowKey?.trim() || parsed.collectionId;
     // Tap-time offset — remount leave lands here. Do not restore here.
     notePlaceRow(placeMemoryKey, rowKey, {
       anchorTop: readFeedRowAnchorTop(rowKey),
