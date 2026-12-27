@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 
 import type { QueryModule } from './index.js';
+import { GraphQLValidationError } from './_shared.js';
 
 /** A single permission event as recorded by the indexer. */
 export interface PermissionEventRow {
@@ -28,6 +29,29 @@ const PERMISSION_EVENT_FIELDS = `
   targetId
   path
   level
+  deleted
+  blockHeight
+  blockTimestamp
+`;
+
+/** Current personal grant as stored in `permissions_current`. */
+export interface PermissionCurrentRow {
+  owner: string;
+  grantee: string;
+  path: string;
+  level: number;
+  expiresAt: string | number;
+  deleted: boolean;
+  blockHeight: number;
+  blockTimestamp: string | number;
+}
+
+const PERMISSION_CURRENT_FIELDS = `
+  owner
+  grantee
+  path
+  level
+  expiresAt
   deleted
   blockHeight
   blockTimestamp
@@ -187,6 +211,74 @@ export class PermissionsQuery {
     });
     return res.data?.permissionUpdates ?? [];
   }
+
+  /**
+   * Current personal grants received **by** a delegate (`grantee`).
+   *
+   * Reads `permissionsCurrent` (personal account grants only). Missing
+   * Hasura metadata returns `[]` so callers can paint before the table is
+   * tracked. `$nowNs` is a decimal nanosecond string.
+   *
+   * ```ts
+   * const current = await os.query.permissions.grantsByDelegate('bob.near');
+   * ```
+   */
+  async grantsByDelegate(
+    grantee: string,
+    opts: { limit?: number; nowNs?: string } = {}
+  ): Promise<PermissionCurrentRow[]> {
+    const nowNs = opts.nowNs ?? (BigInt(Date.now()) * 1_000_000n).toString();
+    try {
+      const res = await this._q.graphql<{
+        permissionsCurrent: PermissionCurrentRow[];
+      }>({
+        query: `query GrantsByDelegate($grantee: String!, $nowNs: numeric!, $limit: Int!) {
+        permissionsCurrent(
+          where: {
+            grantee: {_eq: $grantee},
+            deleted: {_eq: false},
+            level: {_gt: 0},
+            _or: [
+              { expiresAt: {_eq: "0"} },
+              { expiresAt: {_gt: $nowNs} }
+            ]
+          },
+          limit: $limit,
+          orderBy: [{blockHeight: DESC}, {owner: ASC}, {path: ASC}]
+        ) { ${PERMISSION_CURRENT_FIELDS} }
+      }`,
+        variables: {
+          grantee,
+          nowNs,
+          limit: opts.limit ?? 50,
+        },
+      });
+      return res.data?.permissionsCurrent ?? [];
+    } catch (error) {
+      if (isPermissionsCurrentUnavailableError(error)) {
+        return [];
+      }
+      throw error;
+    }
+  }
+}
+
+/** Dedicated schema-miss check for the `permissionsCurrent` root field. */
+export function isPermissionsCurrentUnavailableError(error: unknown): boolean {
+  if (!(error instanceof GraphQLValidationError)) return false;
+  const hay =
+    `${error.message} ${error.errors.map((e) => e.message ?? '').join(' ')}`.toLowerCase();
+  if (
+    !hay.includes('permissionscurrent') &&
+    !hay.includes('permissions_current')
+  ) {
+    return false;
+  }
+  return (
+    hay.includes('not found') ||
+    hay.includes('cannot query field') ||
+    hay.includes('unknown field')
+  );
 }
 
 // Re-exported for tests/consumers that want to filter manually.

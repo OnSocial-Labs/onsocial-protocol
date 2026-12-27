@@ -214,6 +214,9 @@ pub(crate) fn core_db_out_impl(output: Output) -> DatabaseChanges {
         row.set("derived_id", &update.derived_id);
         row.set("derived_type", &update.derived_type);
         row.set("permission_nonce", update.permission_nonce);
+        row.set("receipt_index", update.receipt_index);
+        row.set("log_index", update.log_index);
+        row.set("data_index", update.data_index);
     }
 
     tables.to_database_changes()
@@ -226,15 +229,17 @@ pub(crate) fn bare_save_content_path(path: &str) -> String {
     //   SUBSTRING(path FROM '^saved/(.+)$'),
     //   path
     // )
-    if let Some((prefix, rest)) = path.split_once("/saved/") {
-        if !prefix.is_empty() && !prefix.contains('/') && !rest.is_empty() {
-            return rest.to_string();
-        }
+    if let Some((prefix, rest)) = path.split_once("/saved/")
+        && !prefix.is_empty()
+        && !prefix.contains('/')
+        && !rest.is_empty()
+    {
+        return rest.to_string();
     }
-    if let Some(rest) = path.strip_prefix("saved/") {
-        if !rest.is_empty() {
-            return rest.to_string();
-        }
+    if let Some(rest) = path.strip_prefix("saved/")
+        && !rest.is_empty()
+    {
+        return rest.to_string();
     }
     path.to_string()
 }

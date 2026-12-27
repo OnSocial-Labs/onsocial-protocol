@@ -57,6 +57,7 @@ fn run_combined_pipeline(
                 log.json_data,
                 &log.receipt_id,
                 log.log_index,
+                log.receipt_index,
                 ctx.block_height,
                 ctx.block_timestamp,
                 &mut data_updates,

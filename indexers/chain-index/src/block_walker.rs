@@ -14,6 +14,8 @@ pub struct EventLog<'a> {
     pub receipt_id: String,
     pub json_data: &'a str,
     pub log_index: usize,
+    /// Position of this receipt in block execution order, across shards.
+    pub receipt_index: usize,
 }
 
 /// Extracts the `contract_id` filter from params.
@@ -60,8 +62,12 @@ pub fn for_each_event_log<F>(block: &Block, contract_filter: Option<&str>, mut c
 where
     F: FnMut(EventLog<'_>),
 {
+    let mut receipt_index = 0usize;
     for shard in &block.shards {
         for receipt_execution in &shard.receipt_execution_outcomes {
+            let this_receipt_index = receipt_index;
+            receipt_index += 1;
+
             let receipt = match &receipt_execution.receipt {
                 Some(r) => r,
                 None => continue,
@@ -98,6 +104,7 @@ where
                     receipt_id: receipt_id.clone(),
                     json_data,
                     log_index,
+                    receipt_index: this_receipt_index,
                 });
             }
         }
@@ -109,6 +116,8 @@ pub struct LabeledEventLog<'a> {
     pub receipt_id: String,
     pub json_data: &'a str,
     pub log_index: usize,
+    /// Position of this receipt in block execution order, across shards.
+    pub receipt_index: usize,
 }
 
 /// Iterates EVENT_JSON logs matched against multiple contracts.
@@ -124,8 +133,12 @@ pub fn for_each_event_log_multi<'a, F>(
         .map(|(label, id)| (id.as_str(), label.as_str()))
         .collect();
 
+    let mut receipt_index = 0usize;
     for shard in &block.shards {
         for receipt_execution in &shard.receipt_execution_outcomes {
+            let this_receipt_index = receipt_index;
+            receipt_index += 1;
+
             let receipt = match &receipt_execution.receipt {
                 Some(r) => r,
                 None => continue,
@@ -164,6 +177,7 @@ pub fn for_each_event_log_multi<'a, F>(
                     receipt_id: receipt_id.clone(),
                     json_data,
                     log_index,
+                    receipt_index: this_receipt_index,
                 });
             }
         }

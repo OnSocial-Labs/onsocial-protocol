@@ -71,7 +71,7 @@ SQL
 
 export INDEXER_TEST_DATABASE_URL="postgres://postgres:writer@127.0.0.1:${PORT}/postgres"
 cd "${CRATE_DIR}"
-output="$(cargo test --lib writer:: -- --nocapture)"
+output="$(cargo test --lib writer:: -- --nocapture --test-threads=1)"
 printf '%s\n' "$output"
 
 if printf '%s\n' "$output" | grep -F "skipping writer postgres test" >/dev/null; then
@@ -92,6 +92,50 @@ require_ok "writer::tests::field_upsert_updates_non_key_columns"
 require_ok "writer::tests::pk_only_quick_mint_upsert_survives_replay"
 require_ok "writer::postgres_tests::writer_table_catalog_matches_pk_mapping"
 require_ok "writer::postgres_tests::writer_postgres_covers_every_supported_table"
+require_ok "writer::postgres_tests::writer_permissions_current_orders_twins_replay_and_u64_expiry"
+require_ok "writer::postgres_tests::writer_permissions_current_requires_receipt_index_and_table"
+require_ok "writer::postgres_tests::writer_clamps_only_permission_expires_at"
+require_ok "writer::postgres_tests::writer_historical_same_block_revoke_wins_then_live_replay_supersedes"
+
+# Historical same-block fixtures: revoke wins without receipt_index, then a
+# live replay with receipt_index >= 0 supersedes in receipt order.
+"${DOCKER_BIN}" exec -i "${CONTAINER}" psql -U postgres -v ON_ERROR_STOP=1 >/dev/null \
+  < "${CRATE_DIR}/tests/fixtures/permissions_current_check.sql"
+hist_rows="$("${DOCKER_BIN}" exec -i "${CONTAINER}" psql -U postgres -v ON_ERROR_STOP=1 -At \
+  < "${CRATE_DIR}/tests/fixtures/permissions_current_assert.sql")"
+"${DOCKER_BIN}" exec -i "${CONTAINER}" psql -U postgres -v ON_ERROR_STOP=1 >/dev/null \
+  < "${CRATE_DIR}/tests/fixtures/permissions_current_cleanup.sql"
+expected_hist_rows="pcfix-alice.near|pcfix-bob.near|pcfix-alice.near/post|0|true|0|0000000000-0000000001-0000000000
+pcfix-alice.near|pcfix-bob.near|pcfix-alice.near/post/|0|true|0|0000000000-0000000001-0000000000
+pcfix-alice.near|pcfix-carol.near|pcfix-alice.near/profile|0|true|0|0000000000-0000000000-0000000000
+pcfix-alice.near|pcfix-carol.near|pcfix-alice.near/profile/|0|true|0|0000000000-0000000000-0000000000
+pcfix-alice.near|pcfix-dave.near|pcfix-alice.near/post/|4|false|0|0000000002-0000000000-0000000000
+pcfix-alice.near|pcfix-frank.near|pcfix-alice.near/widget|1|false|0|-2
+pcfix-alice.near|pcfix-gina.near|pcfix-alice.near/expires|1|false|18446744073709551615|0000000000-0000000000-0000000000
+pcfix-alice.near|pcfix-hank.near|pcfix-alice.near/hist-a|0|true|0|-1
+pcfix-alice.near|pcfix-hank.near|pcfix-alice.near/hist-a/|0|true|0|-1
+pcfix-alice.near|pcfix-ivy.near|pcfix-alice.near/hist-b|0|true|0|-1
+pcfix-alice.near|pcfix-ivy.near|pcfix-alice.near/hist-b/|0|true|0|-1
+pcfix-alice.near|pcfix-jane.near|pcfix-alice.near/hist-c|0|true|0|0000000000-0000000000-0000000000
+pcfix-alice.near|pcfix-jane.near|pcfix-alice.near/hist-c/|3|false|0|0000000001-0000000000-0000000000
+pcfix-alice.near|pcfix-kate.near|pcfix-alice.near/hist-d/|4|false|1700000000000000000|-2
+pcfix-alice.near|pcfix-liam.near|pcfix-alice.near/hist-e|0|true|0|-1
+pcfix-alice.near|pcfix-liam.near|pcfix-alice.near/hist-e/|2|false|0|-2
+active-dave|1
+twin-carol-active|0
+excluded|0
+bigint-cast-u64-max|ok
+hist-a-active|0
+hist-b-active|0
+live-c|3|false|0000000001-0000000000-0000000000
+hist-d|4|false|1700000000000000000
+hist-e|2|false"
+if [ "$hist_rows" != "$expected_hist_rows" ]; then
+  echo "error: unexpected permissions_current historical fixture rows" >&2
+  echo "  expected: $expected_hist_rows" >&2
+  echo "  actual:   ${hist_rows:-missing}" >&2
+  exit 1
+fi
 
 if ! printf '%s\n' "$output" | grep -E "test result: ok\." >/dev/null; then
   echo "error: writer tests did not finish successfully" >&2

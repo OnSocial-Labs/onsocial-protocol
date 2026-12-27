@@ -353,6 +353,7 @@ export type {
   GroupSponsorDefaultEventRow,
   GroupSponsorSpendEventRow,
   PermissionEventRow,
+  PermissionCurrentRow,
   GovernanceEventRow,
   RewardsEventRow,
   UserRewardStateRow,

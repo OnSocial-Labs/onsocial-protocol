@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use substreams_database_change::pb::database::table_change::{Operation, PrimaryKey};
 use substreams_database_change::pb::database::{DatabaseChanges, TableChange};
 use tokio_postgres::Client;
@@ -27,7 +27,9 @@ pub async fn read_sink_cursor(client: &Client) -> Result<Option<u64>> {
         .query_opt("SELECT MAX(block_num) AS h FROM cursors", &[])
         .await
         .context("read cursors")?;
-    Ok(row.and_then(|r| r.get::<_, Option<i64>>("h")).map(|h| h as u64))
+    Ok(row
+        .and_then(|r| r.get::<_, Option<i64>>("h"))
+        .map(|h| h as u64))
 }
 
 /// One source's own cursor row, if it has run before.
@@ -125,6 +127,8 @@ fn normalize_value(schema: &Schema, table: &str, column: &str, value: &str) -> S
             .and_then(|v| v.strip_suffix('\''))
             .unwrap_or(value)
             .to_string()
+    } else if table == "permission_updates" && column == "expires_at" {
+        crate::permissions_current::clamp_bigint_decimal(value)
     } else {
         value.to_string()
     }
@@ -141,16 +145,20 @@ fn single_pk_column(table: &str) -> Result<&'static str> {
         "scarces_apps" => "app_id",
         "scarces_collections_current" => "collection_id",
         "scarces_tokens_current" => "token_id",
-        "data_updates" | "storage_updates" | "group_updates" | "contract_updates"
-        | "permission_updates" | "boost_events" | "boost_credit_purchases" | "rewards_events"
+        "data_updates"
+        | "storage_updates"
+        | "group_updates"
+        | "contract_updates"
+        | "permission_updates"
+        | "boost_events"
+        | "boost_credit_purchases"
+        | "rewards_events"
         | "token_events"
         | "scarces_events"
         | "scarces_app_creators"
         | "scarces_allowlist"
         | "scarces_publish_requests"
-        | "social_spend_events" => {
-            "id"
-        }
+        | "social_spend_events" => "id",
         other => bail!("no single-pk mapping for table {other}"),
     })
 }
@@ -158,7 +166,10 @@ fn single_pk_column(table: &str) -> Result<&'static str> {
 /// Resolve a TableChange's primary key to concrete (column, value) pairs.
 fn pk_pairs(change: &TableChange) -> Result<Vec<(String, String)>> {
     match &change.primary_key {
-        Some(PrimaryKey::Pk(s)) => Ok(vec![(single_pk_column(&change.table)?.to_string(), s.clone())]),
+        Some(PrimaryKey::Pk(s)) => Ok(vec![(
+            single_pk_column(&change.table)?.to_string(),
+            s.clone(),
+        )]),
         Some(PrimaryKey::CompositePk(c)) => {
             let mut pairs: Vec<(String, String)> =
                 c.keys.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -223,7 +234,12 @@ async fn apply_change(
         }
         cols.push(ident(&f.name)?);
         col_names.push(f.name.clone());
-        values.push(normalize_value(schema, &change.table, &f.name, &f.new_value));
+        values.push(normalize_value(
+            schema,
+            &change.table,
+            &f.name,
+            &f.new_value,
+        ));
     }
     for (pk_col, pk_val) in &pk {
         if !col_names.contains(pk_col) {
@@ -303,6 +319,11 @@ pub async fn apply_block(
         apply_change(&tx, schema, change)
             .await
             .with_context(|| format!("table {}", change.table))?;
+        if change.table == "permission_updates" {
+            apply_permissions_current(&tx, schema, change)
+                .await
+                .context("permissions_current")?;
+        }
         applied += 1;
     }
 
@@ -327,6 +348,235 @@ pub async fn apply_block(
     .context("write cursor")?;
     tx.commit().await.context("commit block")?;
     Ok(applied)
+}
+
+fn change_field<'a>(change: &'a TableChange, name: &str) -> &'a str {
+    change
+        .fields
+        .iter()
+        .find(|field| field.name == name)
+        .map(|field| field.new_value.as_str())
+        .unwrap_or("")
+}
+
+fn parse_u32_field(raw: &str) -> u32 {
+    raw.parse().unwrap_or(0)
+}
+
+fn parse_i32_field(raw: &str) -> i32 {
+    raw.parse().unwrap_or(0)
+}
+
+fn parse_u64_field(raw: &str) -> u64 {
+    raw.parse().unwrap_or(0)
+}
+
+fn parse_bool_field(raw: &str) -> bool {
+    matches!(raw, "true" | "t" | "1")
+}
+
+/// Materialize personal current grants from a permission_updates row.
+/// Grant upserts the raw path. Revoke tombstones the raw path and its twin.
+#[allow(clippy::too_many_arguments)]
+async fn apply_permissions_current(
+    client: &impl tokio_postgres::GenericClient,
+    schema: &Schema,
+    change: &TableChange,
+) -> Result<()> {
+    if schema.column_type("permissions_current", "owner").is_none() {
+        bail!("permissions_current missing from live schema");
+    }
+    let op = Operation::try_from(change.operation).unwrap_or(Operation::Unspecified);
+    if op == Operation::Delete {
+        return Ok(());
+    }
+
+    let operation = change_field(change, "operation");
+    let target_id = change_field(change, "target_id");
+    let public_key = change_field(change, "public_key");
+    let path = change_field(change, "path");
+    if !crate::permissions_current::is_personal_account_event(
+        operation, target_id, public_key, path,
+    ) {
+        return Ok(());
+    }
+
+    let owner = crate::permissions_current::owner_from_path(path);
+    if owner.is_empty() {
+        return Ok(());
+    }
+
+    let id = match &change.primary_key {
+        Some(PrimaryKey::Pk(id)) => id.as_str(),
+        _ => change_field(change, "id"),
+    };
+    let (parsed_log, parsed_data) = crate::permissions_current::parse_permission_id_indexes(id);
+    let receipt_index = {
+        let raw = change_field(change, "receipt_index");
+        if raw.is_empty() {
+            bail!("permission_updates row {id} is missing receipt_index");
+        }
+        parse_u32_field(raw)
+    };
+    let log_index = {
+        let raw = change_field(change, "log_index");
+        if raw.is_empty() {
+            parsed_log
+        } else {
+            parse_u32_field(raw)
+        }
+    };
+    let data_index = {
+        let raw = change_field(change, "data_index");
+        if raw.is_empty() {
+            parsed_data
+        } else {
+            parse_u32_field(raw)
+        }
+    };
+    let block_height = parse_u64_field(change_field(change, "block_height"));
+    let block_timestamp = parse_u64_field(change_field(change, "block_timestamp"));
+    let receipt_id = change_field(change, "receipt_id");
+    let level = parse_i32_field(change_field(change, "level"));
+    let deleted = parse_bool_field(change_field(change, "deleted"));
+    let expires_at = {
+        let raw = change_field(change, "expires_at");
+        if raw.is_empty() { "0" } else { raw }
+    };
+    let permission_nonce = change_field(change, "permission_nonce");
+    let ordinal = crate::permissions_current::exec_ordinal(receipt_index, log_index, data_index);
+    let revoke = crate::permissions_current::is_revoke_event(operation, deleted, level);
+
+    if revoke {
+        upsert_permissions_current_row(
+            client,
+            owner,
+            target_id,
+            path,
+            0,
+            "0",
+            true,
+            block_height,
+            block_timestamp,
+            receipt_id,
+            receipt_index,
+            log_index,
+            data_index,
+            &ordinal,
+            permission_nonce,
+        )
+        .await?;
+        let twin = crate::permissions_current::path_twin(path);
+        if twin != path {
+            upsert_permissions_current_row(
+                client,
+                owner,
+                target_id,
+                &twin,
+                0,
+                "0",
+                true,
+                block_height,
+                block_timestamp,
+                receipt_id,
+                receipt_index,
+                log_index,
+                data_index,
+                &ordinal,
+                permission_nonce,
+            )
+            .await?;
+        }
+    } else {
+        upsert_permissions_current_row(
+            client,
+            owner,
+            target_id,
+            path,
+            level,
+            expires_at,
+            false,
+            block_height,
+            block_timestamp,
+            receipt_id,
+            receipt_index,
+            log_index,
+            data_index,
+            &ordinal,
+            permission_nonce,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn upsert_permissions_current_row(
+    client: &impl tokio_postgres::GenericClient,
+    owner: &str,
+    grantee: &str,
+    path: &str,
+    level: i32,
+    expires_at: &str,
+    deleted: bool,
+    block_height: u64,
+    block_timestamp: u64,
+    receipt_id: &str,
+    receipt_index: u32,
+    log_index: u32,
+    data_index: u32,
+    exec_ordinal: &str,
+    permission_nonce: &str,
+) -> Result<()> {
+    client
+        .execute(
+            "INSERT INTO permissions_current (
+                owner, grantee, path, level, expires_at, deleted,
+                block_height, block_timestamp, receipt_id,
+                receipt_index, log_index, data_index, exec_ordinal, permission_nonce
+             ) VALUES (
+                $1, $2, $3, $4, NULLIF($5, '')::numeric, $6,
+                $7, $8, $9,
+                $10, $11, $12, $13, NULLIF($14, '')::bigint
+             )
+             ON CONFLICT (owner, grantee, path) DO UPDATE SET
+                level = EXCLUDED.level,
+                expires_at = EXCLUDED.expires_at,
+                deleted = EXCLUDED.deleted,
+                block_height = EXCLUDED.block_height,
+                block_timestamp = EXCLUDED.block_timestamp,
+                receipt_id = EXCLUDED.receipt_id,
+                receipt_index = EXCLUDED.receipt_index,
+                log_index = EXCLUDED.log_index,
+                data_index = EXCLUDED.data_index,
+                exec_ordinal = EXCLUDED.exec_ordinal,
+                permission_nonce = EXCLUDED.permission_nonce
+             WHERE permissions_event_is_newer(
+                permissions_current.block_height,
+                permissions_current.exec_ordinal,
+                EXCLUDED.block_height,
+                EXCLUDED.exec_ordinal
+             )",
+            &[
+                &owner as &(dyn tokio_postgres::types::ToSql + Sync),
+                &grantee as &(dyn tokio_postgres::types::ToSql + Sync),
+                &path as &(dyn tokio_postgres::types::ToSql + Sync),
+                &level as &(dyn tokio_postgres::types::ToSql + Sync),
+                &expires_at as &(dyn tokio_postgres::types::ToSql + Sync),
+                &deleted as &(dyn tokio_postgres::types::ToSql + Sync),
+                &(block_height as i64) as &(dyn tokio_postgres::types::ToSql + Sync),
+                &(block_timestamp as i64) as &(dyn tokio_postgres::types::ToSql + Sync),
+                &receipt_id as &(dyn tokio_postgres::types::ToSql + Sync),
+                &(receipt_index as i32) as &(dyn tokio_postgres::types::ToSql + Sync),
+                &(log_index as i32) as &(dyn tokio_postgres::types::ToSql + Sync),
+                &(data_index as i32) as &(dyn tokio_postgres::types::ToSql + Sync),
+                &exec_ordinal as &(dyn tokio_postgres::types::ToSql + Sync),
+                &permission_nonce as &(dyn tokio_postgres::types::ToSql + Sync),
+            ],
+        )
+        .await
+        .context("upsert permissions_current")?;
+    Ok(())
 }
 
 /// Conflict clause for an upsert. Primary-key columns are never updated.
