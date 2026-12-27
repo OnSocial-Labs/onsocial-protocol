@@ -492,6 +492,29 @@ describe('PermissionsModule transport (signed actions)', () => {
       });
     });
 
+    it('rejects CREATE on both relative and owner-prefixed group paths', async () => {
+      const { permissions, signed, get } = makeHarness({
+        walletBroadcast: true,
+      });
+
+      await expect(
+        permissions.grantOrPropose('bob.near', 'groups/dao/content/', 4)
+      ).rejects.toThrow('CREATE_ONLY is not supported on groups/ paths');
+      await expect(
+        permissions.grantOrPropose(
+          'bob.near',
+          'alice.near/groups/dao/content/',
+          4
+        )
+      ).rejects.toThrow('CREATE_ONLY is not supported on groups/ paths');
+      expect(signed).toHaveLength(0);
+      expect(
+        get.mock.calls.filter(
+          ([p]) => typeof p === 'string' && p.includes('group-config')
+        )
+      ).toHaveLength(0);
+    });
+
     it('files a path_permission_revoke proposal when level=0 in member-driven groups', async () => {
       const { permissions, signed, get } = makeHarness();
       get.mockImplementation(async (path: string) => {
@@ -519,5 +542,108 @@ describe('PermissionsModule transport (signed actions)', () => {
         targetContract: CORE_MAINNET,
       });
     });
+  });
+
+  it('serializes byteCap as a decimal string and omits it when undefined', async () => {
+    const { permissions, walletSigner } = makeHarness({
+      walletBroadcast: true,
+    });
+
+    await permissions.grant('bob.near', 'profile/', 1, undefined, '80');
+    expect(walletSigner.mock.calls[0][0].actions[0].args).toEqual({
+      request: {
+        action: {
+          type: 'set_permission',
+          grantee: 'bob.near',
+          path: 'profile/',
+          level: 1,
+          byte_cap: '80',
+        },
+      },
+    });
+    expect(
+      JSON.stringify(walletSigner.mock.calls[0][0].actions[0].args)
+    ).toContain('"byte_cap":"80"');
+
+    await permissions.grant('bob.near', 'profile/', 1, 123);
+    expect(walletSigner.mock.calls[1][0].actions[0].args).toEqual({
+      request: {
+        action: {
+          type: 'set_permission',
+          grantee: 'bob.near',
+          path: 'profile/',
+          level: 1,
+          expires_at: '123000000',
+        },
+      },
+    });
+    const omitted = walletSigner.mock.calls[1][0].actions[0].args as {
+      request: { action: Record<string, unknown> };
+    };
+    expect(omitted.request.action).not.toHaveProperty('byte_cap');
+  });
+
+  it('rejects CREATE and byteCap on relative and owner-prefixed group paths', async () => {
+    const { permissions } = makeHarness({ walletBroadcast: true });
+
+    await expect(
+      permissions.grant('bob.near', 'groups/dao/content/', 4)
+    ).rejects.toThrow('CREATE_ONLY is not supported on groups/ paths');
+    await expect(
+      permissions.grant('bob.near', 'alice.near/groups/dao/content/', 4)
+    ).rejects.toThrow('CREATE_ONLY is not supported on groups/ paths');
+    await expect(
+      permissions.grant('bob.near', 'groups/dao/content/', 1, undefined, '80')
+    ).rejects.toThrow('byte_cap is not supported on groups/ paths');
+    await expect(
+      permissions.grant(
+        'bob.near',
+        'alice.near/groups/dao/content/',
+        1,
+        undefined,
+        '80'
+      )
+    ).rejects.toThrow('byte_cap is not supported on groups/ paths');
+    await expect(
+      permissions.grantKey('ed25519:abc', 'groups/dao/content/', 4)
+    ).rejects.toThrow('CREATE_ONLY is not supported on groups/ paths');
+    await expect(
+      permissions.grantKey(
+        'ed25519:abc',
+        'alice.near/groups/dao/content/',
+        1,
+        undefined,
+        '40'
+      )
+    ).rejects.toThrow('byte_cap is not supported on groups/ paths');
+  });
+
+  it('lists grants through GET /data/grants with pagination params', async () => {
+    const { permissions, get } = makeHarness();
+    const page = [
+      {
+        key: 'alice.near/permissions/bob.near/profile/',
+        grantee: 'bob.near',
+        public_key: null,
+        path: 'alice.near/profile/',
+        level: 1,
+        expires_at: '0',
+        byte_cap: '80',
+        bytes_used: '3',
+      },
+    ];
+    get.mockResolvedValue(page);
+
+    const listed = await permissions.listGrants('alice.near', {
+      fromKey: 'alice.near/permissions/bob.near/profile/',
+      limit: 10,
+    });
+    expect(listed).toEqual(page);
+    expect(get).toHaveBeenCalledWith(
+      '/data/grants?owner=alice.near&fromKey=alice.near%2Fpermissions%2Fbob.near%2Fprofile%2F&limit=10'
+    );
+
+    await permissions.listGrants('alice.near');
+    expect(get).toHaveBeenCalledWith('/data/grants?owner=alice.near');
   });
 });

@@ -15,9 +15,11 @@ import type { ThreadTree, ThreadTreeOptions } from './threads.js';
 import {
   GraphQLValidationError,
   POST_ROW_FIELDS,
+  SchemaFallback,
   audienceLikeValue,
   chronoDescPage,
   chronoGroupRowKeysetAnd,
+  graphqlWithPostActorIdFallback,
   groupPostPathValue,
   parseGroupPostContentPath,
   requireChronoKeyset,
@@ -207,7 +209,22 @@ export function groupTopicsFromRow(
 }
 
 export class GroupsQuery {
+  /** Set when GraphQL rejects `posts_current.actorId` (column not tracked yet). */
+  private postActorIdFallback = new SchemaFallback();
+
   constructor(private _q: QueryModule) {}
+
+  private queryPostsCurrent(query: string, variables: Record<string, unknown>) {
+    return graphqlWithPostActorIdFallback(
+      (req) =>
+        this._q.graphql<{ postsCurrent: PostRow[] }>({
+          query: req.query,
+          variables: req.variables,
+        }),
+      { query, variables },
+      this.postActorIdFallback
+    );
+  }
 
   /**
    * Current guild/group memberships for an account, backed by
@@ -658,8 +675,8 @@ export class GroupsQuery {
     const limit = opts.limit ?? 20;
     const keyset = groupChronoKeyset(opts);
     const offset = keyset.usedKeyset ? 0 : (opts.offset ?? 0);
-    const res = await this._q.graphql<{ postsCurrent: PostRow[] }>({
-      query: `query GroupFeed($groupId: String!, $limit: Int!, $offset: Int!${keyset.beforeParam}) {
+    const res = await this.queryPostsCurrent(
+      `query GroupFeed($groupId: String!, $limit: Int!, $offset: Int!${keyset.beforeParam}) {
         postsCurrent(
           where: {_and: [
             {groupId: {_eq: $groupId}},
@@ -672,13 +689,13 @@ export class GroupsQuery {
           ${POST_ROW_FIELDS}
         }
       }`,
-      variables: {
+      {
         groupId: opts.groupId,
         limit,
         offset,
         ...keyset.variables,
-      },
-    });
+      }
+    );
     return chronoDescPage(res.data?.postsCurrent ?? [], limit, {
       usedKeyset: keyset.usedKeyset,
     });
@@ -711,8 +728,8 @@ export class GroupsQuery {
     if (groupIds.length === 0) {
       return { items: [] };
     }
-    const res = await this._q.graphql<{ postsCurrent: PostRow[] }>({
-      query: `query GroupsFeed($groupIds: [String!]!, $limit: Int!, $offset: Int!${keyset.beforeParam}) {
+    const res = await this.queryPostsCurrent(
+      `query GroupsFeed($groupIds: [String!]!, $limit: Int!, $offset: Int!${keyset.beforeParam}) {
         postsCurrent(
           where: {_and: [
             {groupId: {_in: $groupIds}},
@@ -725,13 +742,13 @@ export class GroupsQuery {
           ${POST_ROW_FIELDS}
         }
       }`,
-      variables: {
+      {
         groupIds,
         limit,
         offset,
         ...keyset.variables,
-      },
-    });
+      }
+    );
     return chronoDescPage(res.data?.postsCurrent ?? [], limit, {
       usedKeyset: keyset.usedKeyset,
     });
@@ -753,8 +770,8 @@ export class GroupsQuery {
     const keyset = groupChronoKeyset(opts);
     const offset = keyset.usedKeyset ? 0 : (opts.offset ?? 0);
 
-    const res = await this._q.graphql<{ postsCurrent: PostRow[] }>({
-      query: `query FilteredGroupFeed($groupId: String!, $limit: Int!, $offset: Int!${keyset.beforeParam}${opts.channel !== undefined ? ', $channel: String!' : ''}${opts.kind !== undefined ? ', $kind: String!' : ''}${opts.audience !== undefined ? ', $audienceLike: String!' : ''}) {
+    const res = await this.queryPostsCurrent(
+      `query FilteredGroupFeed($groupId: String!, $limit: Int!, $offset: Int!${keyset.beforeParam}${opts.channel !== undefined ? ', $channel: String!' : ''}${opts.kind !== undefined ? ', $kind: String!' : ''}${opts.audience !== undefined ? ', $audienceLike: String!' : ''}) {
         postsCurrent(
           where: {_and: [
             {groupId: {_eq: $groupId}},
@@ -767,7 +784,7 @@ export class GroupsQuery {
           ${POST_ROW_FIELDS}
         }
       }`,
-      variables: {
+      {
         groupId: opts.groupId,
         limit,
         offset,
@@ -777,8 +794,8 @@ export class GroupsQuery {
         ...(opts.audience !== undefined
           ? { audienceLike: audienceLikeValue(opts.audience) }
           : {}),
-      },
-    });
+      }
+    );
 
     return chronoDescPage(res.data?.postsCurrent ?? [], limit, {
       usedKeyset: keyset.usedKeyset,
@@ -795,8 +812,8 @@ export class GroupsQuery {
    * ```
    */
   async post(post: GroupPostRef): Promise<PostRow | null> {
-    const res = await this._q.graphql<{ postsCurrent: PostRow[] }>({
-      query: `query GroupPost($accountId: String!, $groupId: String!, $postId: String!) {
+    const res = await this.queryPostsCurrent(
+      `query GroupPost($accountId: String!, $groupId: String!, $postId: String!) {
         postsCurrent(
           where: {
             accountId: {_eq: $accountId},
@@ -810,12 +827,12 @@ export class GroupsQuery {
           ${POST_ROW_FIELDS}
         }
       }`,
-      variables: {
+      {
         accountId: post.author,
         groupId: post.groupId,
         postId: post.postId,
-      },
-    });
+      }
+    );
 
     return res.data?.postsCurrent?.[0] ?? null;
   }

@@ -952,6 +952,7 @@ export type {
   CustomProposalInput,
   TransferOwnershipProposalOptions,
   PermissionLevel,
+  GrantView,
   AccountSharedStorage,
   OnChainStorageBalance,
   PlatformPoolInfo,
