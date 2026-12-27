@@ -290,9 +290,12 @@ test.describe('delegated permalink attribution', () => {
     await expect(
       page.locator('.post-card--detail .post-card-detail-actor')
     ).toHaveText(SIGNED_BY);
-    await expect(
-      page.getByText('A reply that must not show Signed by.')
-    ).toBeVisible();
+    const reply = page
+      .locator('.post-card')
+      .filter({ hasText: 'A reply that must not show Signed by.' })
+      .first();
+    await expect(reply).toBeVisible();
+    await expect(reply.getByText(SIGNED_BY)).toHaveCount(0);
     await expect(page.locator('.post-card-detail-actor')).toHaveCount(1);
   });
 });
