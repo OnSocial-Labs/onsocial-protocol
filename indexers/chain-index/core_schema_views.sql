@@ -115,7 +115,8 @@ SELECT DISTINCT ON (account_id, data_id)
   value,
   block_height,
   block_timestamp,
-  operation
+  operation,
+  actor_id
 FROM data_updates
 WHERE data_type = 'profile'
 ORDER BY account_id, data_id, block_height DESC, block_timestamp DESC, receipt_id DESC, id DESC;
@@ -131,7 +132,8 @@ SELECT DISTINCT ON (account_id, data_id)
   value,
   block_height,
   block_timestamp,
-  operation
+  operation,
+  actor_id
 FROM data_updates
 WHERE data_type = 'page'
 ORDER BY account_id, data_id, block_height DESC, block_timestamp DESC, receipt_id DESC, id DESC;

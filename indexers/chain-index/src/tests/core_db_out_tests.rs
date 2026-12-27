@@ -93,6 +93,74 @@ fn post_set_upserts_posts_current() {
 }
 
 #[test]
+fn post_set_writes_actor_id_when_equal_to_author() {
+    let mut tables = Tables::new();
+    let mut update = make_update("post", "set");
+    update.author = "alice.near".into();
+    update.account_id = "alice.near".into();
+    update.actor_id = "alice.near".into();
+
+    apply_posts_current(&mut tables, &update);
+    let changes = tables.to_database_changes();
+
+    assert_eq!(
+        find_field(&changes, "posts_current", "account_id"),
+        Some("alice.near")
+    );
+    assert_eq!(
+        find_field(&changes, "posts_current", "actor_id"),
+        Some("alice.near")
+    );
+}
+
+#[test]
+fn post_set_writes_actor_id_when_delegated() {
+    let mut tables = Tables::new();
+    let mut update = make_update("post", "set");
+    update.author = "relayer.near".into();
+    update.account_id = "alice.near".into();
+    update.actor_id = "delegate.near".into();
+
+    apply_posts_current(&mut tables, &update);
+    let changes = tables.to_database_changes();
+
+    assert_eq!(
+        find_field(&changes, "posts_current", "account_id"),
+        Some("alice.near")
+    );
+    assert_eq!(
+        find_field(&changes, "posts_current", "actor_id"),
+        Some("delegate.near")
+    );
+}
+
+#[test]
+fn core_db_out_impl_writes_delegated_post_actor_id() {
+    let mut update = make_update("post", "set");
+    update.author = "relayer.near".into();
+    update.account_id = "alice.near".into();
+    update.actor_id = "delegate.near".into();
+
+    let changes = core_db_out_impl(Output {
+        data_updates: vec![update],
+        ..Default::default()
+    });
+
+    assert_eq!(
+        find_field(&changes, "data_updates", "actor_id"),
+        Some("delegate.near")
+    );
+    assert_eq!(
+        find_field(&changes, "posts_current", "account_id"),
+        Some("alice.near")
+    );
+    assert_eq!(
+        find_field(&changes, "posts_current", "actor_id"),
+        Some("delegate.near")
+    );
+}
+
+#[test]
 fn post_remove_deletes_posts_current() {
     let mut tables = Tables::new();
     let update = make_update("post", "remove");
