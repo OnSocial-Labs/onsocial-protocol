@@ -42,6 +42,10 @@ crypto.getRandomValues(nonce);
 const network = input.network;
 const contractId = input.contractId;
 const backup = input.backup === true;
+const callbackUrl =
+  typeof input.callbackUrl === 'string' && input.callbackUrl.length > 0
+    ? input.callbackUrl
+    : undefined;
 const deviceId = backup ? 'backup' : device.id;
 const message = canonicalAcctMessage({
   accountId: input.accountId,
@@ -55,12 +59,16 @@ const message = canonicalAcctMessage({
 });
 const recipient = dmAcctRecipient(network, contractId);
 const signature = walletPq
-  ? signMlDsa65(nep413Hash(message, nonce, recipient), walletPq.secretKey)
+  ? signMlDsa65(
+      nep413Hash(message, nonce, recipient, callbackUrl),
+      walletPq.secretKey
+    )
   : signNep413({
       secretKey: secret,
       message,
       nonce,
       recipient,
+      callbackUrl,
     });
 const acct = {
   nonce,
@@ -77,6 +85,7 @@ const record = backup
       device,
       kdf: DM_BACKUP_KDF,
       acct,
+      callbackUrl,
     })
   : buildDmDeviceRecord({
       accountId: input.accountId,
@@ -85,6 +94,7 @@ const record = backup
       device,
       ...(mldsaSha256 ? { mldsaSha256 } : {}),
       acct,
+      callbackUrl,
     });
 const companion =
   pq && device.mldsaPublicKey

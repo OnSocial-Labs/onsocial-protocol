@@ -163,6 +163,19 @@ mod contract_lifecycle_tests {
             config.max_batch_size <= 200,
             "Batch size should be reasonable"
         );
+
+        assert_eq!(
+            config.platform_onboarding_bytes, 8_000,
+            "Default onboarding grant should be 8,000 bytes"
+        );
+        assert_eq!(
+            config.platform_daily_refill_bytes, 3_000,
+            "Default daily refill should stay 3,000 bytes"
+        );
+        assert_eq!(
+            config.platform_allowance_max_bytes, 8_000,
+            "Default allowance max should be 8,000 bytes"
+        );
     }
 
     #[test]

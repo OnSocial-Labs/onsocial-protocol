@@ -521,7 +521,7 @@ export function assertDmDeviceCompanionWrite(input: {
 
 /**
  * Bytes the registration may draw before a user-paid write.
- * A first write (no `first_write_ns`) uses the 6,000 B onboarding grant.
+ * A first write (no `first_write_ns`) uses the 8,000 B onboarding grant.
  */
 export function allowanceBytesForDeviceRecord(
   info: DmAllowanceView | null | undefined

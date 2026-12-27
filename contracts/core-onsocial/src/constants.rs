@@ -11,12 +11,12 @@ pub const NANOS_PER_DAY: u64 = 86_400_000_000_000;
 pub const MIN_SHARED_STORAGE_BYTES: u64 = 2_000;
 /// Minimum deposit for any storage pool (group, shared, platform) (10 KB ≈ 0.01 NEAR).
 pub const MIN_POOL_DEPOSIT_BYTES: u64 = 10_000;
-/// Minimum platform onboarding bytes (6 KB).
-pub const MIN_PLATFORM_ONBOARDING_BYTES: u64 = 6_000;
+/// Minimum platform onboarding bytes (8 KB).
+pub const MIN_PLATFORM_ONBOARDING_BYTES: u64 = 8_000;
 /// Minimum platform daily refill bytes (3 KB).
 pub const MIN_PLATFORM_DAILY_REFILL_BYTES: u64 = 3_000;
-/// Minimum platform allowance max bytes (6 KB).
-pub const MIN_PLATFORM_ALLOWANCE_MAX_BYTES: u64 = 6_000;
+/// Minimum platform allowance max bytes (8 KB).
+pub const MIN_PLATFORM_ALLOWANCE_MAX_BYTES: u64 = 8_000;
 
 // --- Key Formats ---
 

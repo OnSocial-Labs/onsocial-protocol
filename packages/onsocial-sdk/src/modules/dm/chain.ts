@@ -131,13 +131,14 @@ export function dmCoreContractId(network: Network): string {
  * Core applies the onboarding allowance only when the whole write fits.
  * A remainder smaller than the record does not reduce the cost, so the
  * attached amount is `storageBytes * storage_byte_cost` once the allowance
- * is exhausted. 256 extra bytes cover key and trie overhead the byte
- * estimate can miss. `refund_unused_deposit` returns anything the contract
- * does not keep, including that margin and any prepaid balance.
+ * is exhausted. 512 extra bytes cover key_index, user_storage, and trie
+ * overhead the byte estimate can miss. `refund_unused_deposit` returns
+ * anything the contract does not keep, including that margin and any
+ * prepaid balance.
  */
 
 /** Extra bytes attached on the user-paid path and refunded if unused. */
-export const DM_STORAGE_DEPOSIT_MARGIN_BYTES = 256;
+export const DM_STORAGE_DEPOSIT_MARGIN_BYTES = 512;
 export function walletStorageDepositYocto(input: {
   storageBytes: number;
   remainingAllowanceBytes: number;

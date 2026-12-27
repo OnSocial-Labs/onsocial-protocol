@@ -85,6 +85,12 @@ jobs:
       - name: Build core wasm
         run: cargo build -p core-onsocial --release --target wasm32-unknown-unknown
 
+      - name: Build pre-upgrade 6,000B core wasm
+        run: |
+          git fetch --no-tags --depth=1 origin 69a5007d1cafea3a0646b8f56ac849e35b6698a1
+          git worktree add /tmp/core-onsocial-6000 69a5007d1cafea3a0646b8f56ac849e35b6698a1
+          cargo build --manifest-path /tmp/core-onsocial-6000/Cargo.toml -p core-onsocial --release --target wasm32-unknown-unknown --target-dir /tmp/core-onsocial-6000-target
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
 
@@ -107,4 +113,4 @@ jobs:
           cargo test -p onsocial-integration-tests key_permissions -- --test-threads=1
           cargo test -p onsocial-integration-tests relayer_delegate_e2e -- --test-threads=1
           cargo test -p onsocial-integration-tests test_path_permission_grant_expiry -- --test-threads=1
-          CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests dm_ -- --test-threads=1
+          CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" CORE_ONSOCIAL_OLD_WASM="/tmp/core-onsocial-6000-target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests dm_ -- --test-threads=1
