@@ -14,6 +14,7 @@ use serde_json::json;
 
 const ONE_NEAR: NearToken = NearToken::from_near(1);
 const TEN_NEAR: NearToken = NearToken::from_near(10);
+const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
 
 fn user_key(user: &Account, relative: &str) -> String {
     format!("{}/{}", user.id(), relative)
@@ -32,19 +33,26 @@ fn parse_u64_field(v: &serde_json::Value, key: &str) -> u64 {
 }
 
 fn load_core_onsocial_wasm() -> anyhow::Result<Vec<u8>> {
+    let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let paths = [
-        "../target/near/core_onsocial/core_onsocial.wasm",
-        "target/near/core_onsocial/core_onsocial.wasm",
-        "/code/target/near/core_onsocial/core_onsocial.wasm",
+        manifest.join("../target/near/core_onsocial/core_onsocial.wasm"),
+        manifest.join("../target/wasm32-unknown-unknown/release/core_onsocial.wasm"),
+        std::path::PathBuf::from("../target/near/core_onsocial/core_onsocial.wasm"),
+        std::path::PathBuf::from("target/near/core_onsocial/core_onsocial.wasm"),
+        std::path::PathBuf::from("/code/target/near/core_onsocial/core_onsocial.wasm"),
+        std::path::PathBuf::from("../target/wasm32-unknown-unknown/release/core_onsocial.wasm"),
+        std::path::PathBuf::from("target/wasm32-unknown-unknown/release/core_onsocial.wasm"),
     ];
 
     for path in paths {
-        if let Ok(wasm) = std::fs::read(std::path::Path::new(path)) {
+        if let Ok(wasm) = std::fs::read(&path) {
             return Ok(wasm);
         }
     }
 
-    Err(anyhow::anyhow!("Could not find core_onsocial.wasm"))
+    Err(anyhow::anyhow!(
+        "Could not find core_onsocial.wasm. Build it first with: make build-contract-core-onsocial"
+    ))
 }
 
 async fn deploy_and_init(
@@ -503,8 +511,8 @@ async fn test_group_default_quota_sponsors_group_write_and_emits_spend_event() -
 }
 
 #[tokio::test]
-async fn test_group_default_quota_blocks_without_deposit_but_allows_attached_deposit_fallback()
--> anyhow::Result<()> {
+async fn test_group_default_quota_blocks_without_deposit_but_allows_attached_deposit_fallback(
+) -> anyhow::Result<()> {
     let worker = near_workspaces::sandbox().await?;
     let root = worker.root_account()?;
     let contract = deploy_and_init(&worker).await?;
@@ -793,8 +801,8 @@ async fn test_group_write_uses_platform_pool_before_group_pool_when_available() 
 }
 
 #[tokio::test]
-async fn test_group_pool_exhausted_falls_back_to_personal_balance_with_zero_attached_deposit()
--> anyhow::Result<()> {
+async fn test_group_pool_exhausted_falls_back_to_personal_balance_with_zero_attached_deposit(
+) -> anyhow::Result<()> {
     let worker = near_workspaces::sandbox().await?;
     let root = worker.root_account()?;
     let contract = deploy_and_init(&worker).await?;
@@ -1086,8 +1094,8 @@ async fn test_group_pool_refund_is_isolated_per_payer_for_same_group() -> anyhow
 }
 
 #[tokio::test]
-async fn test_group_default_update_applies_without_clamping_existing_member_allowance()
--> anyhow::Result<()> {
+async fn test_group_default_update_applies_without_clamping_existing_member_allowance(
+) -> anyhow::Result<()> {
     let worker = near_workspaces::sandbox().await?;
     let root = worker.root_account()?;
     let contract = deploy_and_init(&worker).await?;
@@ -1485,8 +1493,8 @@ async fn test_quota_exhaustion_mid_batch_falls_back_to_attached_deposit() -> any
 }
 
 #[tokio::test]
-async fn test_single_set_can_use_author_prefixed_group_sponsorship_and_personal_balance()
--> anyhow::Result<()> {
+async fn test_single_set_can_use_author_prefixed_group_sponsorship_and_personal_balance(
+) -> anyhow::Result<()> {
     let worker = near_workspaces::sandbox().await?;
     let root = worker.root_account()?;
     let contract = deploy_and_init(&worker).await?;
@@ -1560,5 +1568,362 @@ async fn test_single_set_can_use_author_prefixed_group_sponsorship_and_personal_
         "Expected personal value to be written"
     );
 
+    Ok(())
+}
+
+async fn fund_group_pool_only(
+    contract: &Contract,
+    owner: &Account,
+    group_id: &str,
+    pool_deposit: NearToken,
+) -> anyhow::Result<()> {
+    let res = owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "target_account": null,
+                "action": { "type": "set", "data": {
+                    "storage/group_pool_deposit": {
+                        "group_id": group_id,
+                        "amount": pool_deposit.as_yoctonear().to_string()
+                    }
+                } },
+                "options": null
+            }
+        }))
+        .deposit(pool_deposit)
+        .gas(Gas::from_tgas(180))
+        .transact()
+        .await?;
+    assert!(
+        res.is_success(),
+        "group pool deposit should succeed: {:?}",
+        res.failures()
+    );
+    Ok(())
+}
+
+async fn set_group_default_quota(
+    contract: &Contract,
+    owner: &Account,
+    group_id: &str,
+    enabled: bool,
+    allowance_max_bytes: u64,
+) -> anyhow::Result<()> {
+    let res = owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "target_account": null,
+                "action": { "type": "set", "data": {
+                    "storage/group_sponsor_default_set": {
+                        "group_id": group_id,
+                        "enabled": enabled,
+                        "daily_refill_bytes": 0,
+                        "allowance_max_bytes": allowance_max_bytes
+                    }
+                } },
+                "options": null
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(180))
+        .transact()
+        .await?;
+    assert!(
+        res.is_success(),
+        "group_sponsor_default_set should succeed: {:?}",
+        res.failures()
+    );
+    Ok(())
+}
+
+async fn set_member_quota(
+    contract: &Contract,
+    owner: &Account,
+    group_id: &str,
+    target: &Account,
+    enabled: bool,
+    allowance_max_bytes: u64,
+) -> anyhow::Result<()> {
+    let res = owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "target_account": null,
+                "action": { "type": "set", "data": {
+                    "storage/group_sponsor_quota_set": {
+                        "group_id": group_id,
+                        "target_id": target.id(),
+                        "enabled": enabled,
+                        "daily_refill_bytes": 0,
+                        "allowance_max_bytes": allowance_max_bytes
+                    }
+                } },
+                "options": null
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(180))
+        .transact()
+        .await?;
+    assert!(
+        res.is_success(),
+        "group_sponsor_quota_set should succeed: {:?}",
+        res.failures()
+    );
+    Ok(())
+}
+
+async fn pool_used_bytes(contract: &Contract, group_id: &str) -> anyhow::Result<u64> {
+    let pool_info: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({"group_id": group_id}))
+        .await?
+        .json()?;
+    Ok(parse_u64_field(&pool_info, "used_bytes"))
+}
+
+async fn member_group_write(
+    member: &Account,
+    contract: &Contract,
+    key: &str,
+) -> anyhow::Result<near_workspaces::result::ExecutionFinalResult> {
+    Ok(member
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "target_account": null,
+                "action": { "type": "set", "data": {
+                    key: {"text": "hello"}
+                } },
+                "options": null
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(220))
+        .transact()
+        .await?)
+}
+
+async fn member_group_pool_used(contract: &Contract, member: &Account) -> anyhow::Result<u64> {
+    let storage: serde_json::Value = contract
+        .view("get_storage_balance")
+        .args_json(json!({"account_id": member.id()}))
+        .await?
+        .json()?;
+    Ok(parse_u64_field(&storage, "group_pool_used_bytes"))
+}
+
+#[tokio::test]
+async fn test_disabled_quota_does_not_drain_group_pool() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_and_init(&worker).await?;
+
+    let owner = create_user(&root, "owner", TEN_NEAR).await?;
+    let member = create_user(&root, "member", TEN_NEAR).await?;
+    let group_id = "f3-disabled-quota";
+    create_group(&contract, &owner, group_id).await?;
+    add_member(&contract, &owner, group_id, &member).await?;
+    fund_group_pool_only(&contract, &owner, group_id, NearToken::from_near(2)).await?;
+    set_member_quota(&contract, &owner, group_id, &member, false, 10_000).await?;
+
+    let used_before = pool_used_bytes(&contract, group_id).await?;
+    let key = author_group_key(&member, group_id, "content/posts/disabled_quota");
+    let res = member_group_write(&member, &contract, &key).await?;
+    assert!(
+        !res.is_success(),
+        "disabled quota must not sponsor a write without personal storage: {:?}",
+        res.failures()
+    );
+    let failure = format!("{:?}", res.failures());
+    assert!(
+        failure.contains("InsufficientStorage")
+            || failure.contains("insufficient")
+            || failure.contains("Required:")
+            || failure.contains("unreachable"),
+        "expected storage payment failure, got: {failure}"
+    );
+    assert_eq!(pool_used_bytes(&contract, group_id).await?, used_before);
+    assert_eq!(member_group_pool_used(&contract, &member).await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_disabled_default_does_not_drain_group_pool() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_and_init(&worker).await?;
+
+    let owner = create_user(&root, "owner", TEN_NEAR).await?;
+    let member = create_user(&root, "member", TEN_NEAR).await?;
+    let group_id = "f3-disabled-default";
+    create_group(&contract, &owner, group_id).await?;
+    add_member(&contract, &owner, group_id, &member).await?;
+    fund_group_pool_only(&contract, &owner, group_id, NearToken::from_near(2)).await?;
+    set_group_default_quota(&contract, &owner, group_id, false, 10_000).await?;
+
+    let used_before = pool_used_bytes(&contract, group_id).await?;
+    let key = author_group_key(&member, group_id, "content/posts/disabled_default");
+    let res = member_group_write(&member, &contract, &key).await?;
+    assert!(
+        !res.is_success(),
+        "disabled default must not sponsor a write without personal storage: {:?}",
+        res.failures()
+    );
+    assert_eq!(pool_used_bytes(&contract, group_id).await?, used_before);
+    assert_eq!(member_group_pool_used(&contract, &member).await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_disabled_override_does_not_fall_back_to_enabled_default() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_and_init(&worker).await?;
+
+    let owner = create_user(&root, "owner", TEN_NEAR).await?;
+    let member = create_user(&root, "member", TEN_NEAR).await?;
+    let group_id = "f3-disabled-override";
+    create_group(&contract, &owner, group_id).await?;
+    add_member(&contract, &owner, group_id, &member).await?;
+    fund_group_pool_only(&contract, &owner, group_id, NearToken::from_near(2)).await?;
+    set_group_default_quota(&contract, &owner, group_id, true, 10_000).await?;
+    set_member_quota(&contract, &owner, group_id, &member, false, 10_000).await?;
+
+    let used_before = pool_used_bytes(&contract, group_id).await?;
+    let key = author_group_key(&member, group_id, "content/posts/disabled_override");
+    let res = member_group_write(&member, &contract, &key).await?;
+    assert!(
+        !res.is_success(),
+        "disabled override must not fall back to enabled default: {:?}",
+        res.failures()
+    );
+    assert_eq!(pool_used_bytes(&contract, group_id).await?, used_before);
+    assert_eq!(member_group_pool_used(&contract, &member).await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_funded_pool_without_quota_or_default_does_not_drain() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_and_init(&worker).await?;
+
+    let owner = create_user(&root, "owner", TEN_NEAR).await?;
+    let member = create_user(&root, "member", TEN_NEAR).await?;
+    let group_id = "f3-absent-quota";
+    create_group(&contract, &owner, group_id).await?;
+    add_member(&contract, &owner, group_id, &member).await?;
+    fund_group_pool_only(&contract, &owner, group_id, NearToken::from_near(2)).await?;
+
+    let used_before = pool_used_bytes(&contract, group_id).await?;
+    let key = author_group_key(&member, group_id, "content/posts/absent_quota");
+    let res = member_group_write(&member, &contract, &key).await?;
+    assert!(
+        !res.is_success(),
+        "funded pool with no quota/default must not pay unmetered: {:?}",
+        res.failures()
+    );
+    let failure = format!("{:?}", res.failures());
+    assert!(
+        failure.contains("InsufficientStorage")
+            || failure.contains("insufficient")
+            || failure.contains("Required:")
+            || failure.contains("unreachable"),
+        "expected storage payment failure, got: {failure}"
+    );
+    assert_eq!(
+        pool_used_bytes(&contract, group_id).await?,
+        used_before,
+        "group pool used_bytes must stay unchanged"
+    );
+    assert_eq!(member_group_pool_used(&contract, &member).await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_absent_quota_falls_through_to_personal_balance() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_and_init(&worker).await?;
+
+    let owner = create_user(&root, "owner", TEN_NEAR).await?;
+    let member = create_user(&root, "member", TEN_NEAR).await?;
+    let group_id = "f3-absent-personal";
+    create_group(&contract, &owner, group_id).await?;
+    add_member(&contract, &owner, group_id, &member).await?;
+    fund_group_pool_only(&contract, &owner, group_id, NearToken::from_near(2)).await?;
+    deposit_personal_storage(&contract, &member, ONE_NEAR).await?;
+
+    let used_before = pool_used_bytes(&contract, group_id).await?;
+    let key = author_group_key(&member, group_id, "content/posts/absent_personal");
+    let res = member_group_write(&member, &contract, &key).await?;
+    assert!(
+        res.is_success(),
+        "write should fall through to personal balance: {:?}",
+        res.failures()
+    );
+    let logs = res.logs();
+    assert!(
+        !logs.iter().any(|l| l.contains("group_sponsor_spend")),
+        "absent quota must not emit group_sponsor_spend. Logs: {:?}",
+        logs
+    );
+    assert_eq!(pool_used_bytes(&contract, group_id).await?, used_before);
+    assert_eq!(member_group_pool_used(&contract, &member).await?, 0);
+    assert!(
+        view_get_key(&contract, &key, None).await?.is_some(),
+        "personal-balance write must persist"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_enabled_quota_and_default_still_sponsor() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_and_init(&worker).await?;
+
+    let owner = create_user(&root, "owner", TEN_NEAR).await?;
+    let member = create_user(&root, "member", TEN_NEAR).await?;
+    let group_id = "f3-enabled";
+    create_group(&contract, &owner, group_id).await?;
+    add_member(&contract, &owner, group_id, &member).await?;
+    fund_group_pool_and_set_default_quota(
+        &contract,
+        &owner,
+        group_id,
+        NearToken::from_near(2),
+        50_000,
+    )
+    .await?;
+
+    let used_before = pool_used_bytes(&contract, group_id).await?;
+    let key = author_group_key(&member, group_id, "content/posts/enabled_default");
+    let res = member_group_write(&member, &contract, &key).await?;
+    assert!(
+        res.is_success(),
+        "enabled default must still sponsor: {:?}",
+        res.failures()
+    );
+    assert!(
+        pool_used_bytes(&contract, group_id).await? > used_before,
+        "enabled default must consume group pool bytes"
+    );
+    assert!(member_group_pool_used(&contract, &member).await? > 0);
+
+    let member2 = create_user(&root, "member2", TEN_NEAR).await?;
+    add_member(&contract, &owner, group_id, &member2).await?;
+    set_member_quota(&contract, &owner, group_id, &member2, true, 50_000).await?;
+    let key2 = author_group_key(&member2, group_id, "content/posts/enabled_quota");
+    let res2 = member_group_write(&member2, &contract, &key2).await?;
+    assert!(
+        res2.is_success(),
+        "enabled per-user quota must still sponsor: {:?}",
+        res2.failures()
+    );
+    assert!(member_group_pool_used(&contract, &member2).await? > 0);
     Ok(())
 }

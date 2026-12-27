@@ -35,6 +35,9 @@ impl ProposalType {
 
         match update_type {
             GroupUpdateType::Permissions | GroupUpdateType::Metadata => {
+                crate::domain::groups::operations::metadata::reject_group_update_governance_keys(
+                    changes,
+                )?;
                 if let Some(config_obj) = config.as_object_mut() {
                     let actual_changes = changes.get("changes").unwrap_or(changes);
 

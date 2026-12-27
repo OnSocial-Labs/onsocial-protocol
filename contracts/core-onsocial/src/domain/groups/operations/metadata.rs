@@ -8,7 +8,44 @@ use crate::events::{EventBatch, EventBuilder};
 use crate::state::models::SocialPlatform;
 use crate::{SocialError, invalid_input, permission_denied};
 
-const RESERVED_METADATA_KEYS: &[&str] = &["owner", "update_type", "changes", "member_driven"];
+pub(crate) const RESERVED_METADATA_KEYS: &[&str] = &[
+    "owner",
+    "update_type",
+    "changes",
+    "member_driven",
+    "voting_config",
+];
+
+/// Governance keys that `group_update` Metadata/Permissions proposals must not carry.
+const GROUP_UPDATE_GOVERNANCE_KEYS: &[&str] = &["member_driven", "voting_config"];
+
+fn object_contains_governance_key(value: &Value) -> Option<&'static str> {
+    let obj = value.as_object()?;
+    GROUP_UPDATE_GOVERNANCE_KEYS
+        .iter()
+        .copied()
+        .find(|key| obj.contains_key(*key))
+}
+
+/// Returns the reserved governance key if it appears on the proposal payload
+/// or nested `changes`, regardless of the JSON value type.
+pub(crate) fn group_update_governance_key(changes: &Value) -> Option<&'static str> {
+    if let Some(key) = object_contains_governance_key(changes) {
+        return Some(key);
+    }
+    changes
+        .get("changes")
+        .and_then(object_contains_governance_key)
+}
+
+pub(crate) fn reject_group_update_governance_keys(changes: &Value) -> Result<(), SocialError> {
+    if let Some(key) = group_update_governance_key(changes) {
+        return Err(invalid_input!(format!(
+            "Cannot update reserved metadata field `{key}`"
+        )));
+    }
+    Ok(())
+}
 
 /// Deep-merge object patches into existing JSON.
 /// Nested objects merge; other values replace. `null` clears a key to null.
