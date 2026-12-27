@@ -303,6 +303,7 @@ CREATE TABLE IF NOT EXISTS posts_current (
   is_group_content BOOLEAN,
   root_path TEXT NOT NULL DEFAULT '',
   root_author TEXT NOT NULL DEFAULT '',
+  actor_id TEXT,
   PRIMARY KEY (account_id, post_id)
 );
 CREATE INDEX IF NOT EXISTS idx_posts_current_block ON posts_current(block_height DESC);
@@ -317,6 +318,7 @@ CREATE INDEX IF NOT EXISTS idx_posts_current_parent ON posts_current(parent_path
 CREATE INDEX IF NOT EXISTS idx_posts_current_ref ON posts_current(ref_path) WHERE ref_path IS NOT NULL AND ref_path != '';
 ALTER TABLE posts_current ADD COLUMN IF NOT EXISTS root_path TEXT NOT NULL DEFAULT '';
 ALTER TABLE posts_current ADD COLUMN IF NOT EXISTS root_author TEXT NOT NULL DEFAULT '';
+ALTER TABLE posts_current ADD COLUMN IF NOT EXISTS actor_id TEXT;
 CREATE INDEX IF NOT EXISTS idx_posts_current_root
   ON posts_current(root_path)
   WHERE root_path IS NOT NULL AND root_path != '';

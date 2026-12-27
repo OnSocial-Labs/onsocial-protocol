@@ -283,6 +283,7 @@ note-drop:4|||"
       validate_guild_view_columns "$db"
       validate_profile_search_jobs_columns "$db"
       validate_posts_current_root "$db"
+      validate_current_actor_id "$db"
       validate_apps_relpath "$db"
     }
 
@@ -348,6 +349,38 @@ apps-relpath-fixture-5=lottery/x"
       ")"
       if [ "$prefix_count" != "1" ]; then
         echo "error: expected apps_current prefix 'lot' to match 1 row in $db, found ${prefix_count:-missing}" >&2
+        exit 1
+      fi
+    }
+
+    validate_current_actor_id() {
+      db="$1"
+      for relation_name in posts_current profiles_current pages_current; do
+        exists="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
+          SELECT EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = '"'"'public'"'"'
+              AND table_name = '"'"'${relation_name}'"'"'
+              AND column_name = '"'"'actor_id'"'"'
+          );
+        ")"
+        if [ "$exists" != "t" ]; then
+          echo "error: expected ${relation_name}.actor_id in $db" >&2
+          exit 1
+        fi
+      done
+
+      apply_sql "$db" /work/tests/fixtures/current_actor_id_check.sql
+      actor_rows="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/current_actor_id_assert.sql)"
+      apply_sql "$db" /work/tests/fixtures/current_actor_id_cleanup.sql
+      expected_actor_rows="page|actor-id-fixture.near|delegate.near
+post|actor-id-fixture.near|delegate.near
+profile|actor-id-fixture.near|delegate.near"
+      if [ "$actor_rows" != "$expected_actor_rows" ]; then
+        echo "error: unexpected current-state actor_id rows in $db" >&2
+        echo "  expected: $expected_actor_rows" >&2
+        echo "  actual:   ${actor_rows:-missing}" >&2
         exit 1
       fi
     }

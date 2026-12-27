@@ -269,6 +269,7 @@ pub(crate) fn apply_posts_current(tables: &mut Tables, update: &DataUpdate) {
     row.set("audiences", &update.audiences);
     row.set("group_id", &update.group_id);
     row.set("is_group_content", update.is_group_content);
+    row.set("actor_id", &update.actor_id);
 }
 
 pub(crate) fn apply_reactions_current(tables: &mut Tables, update: &DataUpdate) {
