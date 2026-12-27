@@ -7,6 +7,10 @@ import { listBufferedPersonalPostsConfirmed } from '@/features/scarces/drop-comp
 import { accountIdsEqual } from '@/lib/account-match';
 import { postKey } from '@/lib/post-display';
 import { isRepostRefType } from '@/lib/post-relation';
+import {
+  filterDeletedPersonalPosts,
+  isPersonalPostDeleted,
+} from '@/features/home/personal-post-delete';
 
 /** Author root or quote for this profile Posts tab — not a reply, repost, or guild row. */
 export function isProfilePostsTabConfirmedPost(
@@ -24,6 +28,7 @@ export function applyConfirmedPersonalPostToProfileFeed(
   post: PostRow,
   accountId: string
 ): PostRow[] {
+  if (isPersonalPostDeleted(post)) return filterDeletedPersonalPosts(posts);
   if (!isProfilePostsTabConfirmedPost(post, accountId)) return [...posts];
   return insertOptimisticFeedPost(posts, post);
 }
@@ -60,9 +65,7 @@ export function mergeProfileFeedReadySeed(
     ...extras,
     ...buffered.filter((post) => !seen.has(postKey(post))),
   ];
-  return replayBufferedPersonalPostsOnProfileFeed(
-    seedPosts,
-    pending,
-    accountId
+  return filterDeletedPersonalPosts(
+    replayBufferedPersonalPostsOnProfileFeed(seedPosts, pending, accountId)
   );
 }

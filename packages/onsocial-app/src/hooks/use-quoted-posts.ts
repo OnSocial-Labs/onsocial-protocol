@@ -30,6 +30,20 @@ export function hasQuotedPostCacheEntry(refPath: string): boolean {
   return quotedPostCache.has(refPath);
 }
 
+/** After a local delete, quote/ancestor lookups should settle as missing. */
+export function rememberQuotedPostMissing(refPath: string): void {
+  const path = refPath.trim();
+  if (!path) return;
+  quotedPostCache.set(path, null);
+}
+
+/** Undo a local missing mark when the delete write fails. */
+export function forgetQuotedPostLookup(refPath: string): void {
+  const path = refPath.trim();
+  if (!path) return;
+  quotedPostCache.delete(path);
+}
+
 /** Parse an indexed group content path into a typed post reference. */
 export function parseGroupPostPath(path: string): GroupPostRef | null {
   const match = GROUP_POST_PATH_PATTERN.exec(path);
@@ -222,6 +236,8 @@ const NO_ANCESTORS: PostRow[] = [];
 export type AncestorChainState = {
   ancestors: PostRow[];
   ready: boolean;
+  /** A parent hop settled missing — paint the quiet deleted placeholder. */
+  missingAncestor: boolean;
 };
 
 /** Normalize hook result (and a stale HMR array) into a stable chain state. */
@@ -229,12 +245,16 @@ export function asAncestorChainState(
   value: AncestorChainState | PostRow[] | null | undefined
 ): AncestorChainState {
   if (Array.isArray(value)) {
-    return { ancestors: value, ready: true };
+    return { ancestors: value, ready: true, missingAncestor: false };
   }
   if (value && Array.isArray(value.ancestors)) {
-    return { ancestors: value.ancestors, ready: Boolean(value.ready) };
+    return {
+      ancestors: value.ancestors,
+      ready: Boolean(value.ready),
+      missingAncestor: Boolean(value.missingAncestor),
+    };
   }
-  return { ancestors: NO_ANCESTORS, ready: false };
+  return { ancestors: NO_ANCESTORS, ready: false, missingAncestor: false };
 }
 
 /**
@@ -250,6 +270,7 @@ export function useAncestorChain(
     path: string;
     posts: PostRow[];
     ready: boolean;
+    missingAncestor: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -260,17 +281,30 @@ export function useAncestorChain(
     void (async () => {
       const ancestors: PostRow[] = [];
       let cursor: string | undefined = parentPath;
-      let ready = false;
+      let missingAncestor = false;
       while (cursor && ancestors.length < ANCESTOR_CHAIN_CAP) {
         const post: PostRow | null = await fetchQuotedPost(cursor);
-        if (!post || cancelled) break;
+        if (cancelled) break;
+        if (!post) {
+          missingAncestor = true;
+          break;
+        }
         ancestors.unshift(post);
-        ready = true;
-        setResolved({ path: parentPath, posts: [...ancestors], ready: true });
+        setResolved({
+          path: parentPath,
+          posts: [...ancestors],
+          ready: true,
+          missingAncestor: false,
+        });
         cursor = post.parentPath;
       }
-      if (!cancelled && !ready) {
-        setResolved({ path: parentPath, posts: [], ready: true });
+      if (!cancelled) {
+        setResolved({
+          path: parentPath,
+          posts: [...ancestors],
+          ready: true,
+          missingAncestor,
+        });
       }
     })();
 
@@ -279,12 +313,15 @@ export function useAncestorChain(
     };
   }, [parentPath]);
 
-  if (!parentPath) return { ancestors: NO_ANCESTORS, ready: true };
+  if (!parentPath) {
+    return { ancestors: NO_ANCESTORS, ready: true, missingAncestor: false };
+  }
   if (resolved?.path !== parentPath) {
-    return { ancestors: NO_ANCESTORS, ready: false };
+    return { ancestors: NO_ANCESTORS, ready: false, missingAncestor: false };
   }
   return {
     ancestors: Array.isArray(resolved.posts) ? resolved.posts : NO_ANCESTORS,
     ready: resolved.ready,
+    missingAncestor: Boolean(resolved.missingAncestor),
   };
 }

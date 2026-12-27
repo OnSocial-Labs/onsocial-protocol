@@ -742,3 +742,25 @@ export async function submitPersonalUnrepost(params: {
 
   return { confirmed, optimisticPost: null };
 }
+
+/** Delete the author's own personal post or reply (`post/{id}` → null). */
+export async function submitPersonalPostDelete(params: {
+  client: OnSocial;
+  post: PostRow;
+  trackTransaction: TrackTransaction;
+}): Promise<PersonalPostSubmitResult> {
+  const { client, post, trackTransaction } = params;
+  if (post.groupId?.trim()) {
+    throw new Error('Guild posts cannot be deleted here.');
+  }
+  const path = `post/${post.postId}`;
+  const response = await client.social.set(path, null, { wait: true });
+  const confirmed = await trackTransaction({
+    txHashes: collectRelayTxHashes(response),
+    submittedMessage: txToastConfirming.deletingPost,
+    successMessage: txToastSuccess.postDeleted,
+    failureMessage: txToastError.deletePostFailed,
+  });
+
+  return { confirmed, optimisticPost: null };
+}

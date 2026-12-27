@@ -1,0 +1,170 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { PostRow } from '@onsocial/sdk';
+import {
+  clearDeletedPersonalPosts,
+  DELETE_POST_CONFIRM_BODY,
+  dispatchPersonalPostDeleted,
+  dispatchPersonalPostDeleteFailed,
+  filterDeletedPersonalPosts,
+  isPersonalPostDeleted,
+  personalPostDeleteEligible,
+  THIS_POST_WAS_DELETED,
+} from '@/features/home/personal-post-delete';
+import {
+  clearPersonalPostConfirmedBuffer,
+  dispatchPersonalPostConfirmed,
+  forgetBufferedPersonalPostConfirmed,
+  listBufferedPersonalPostsConfirmed,
+} from '@/features/scarces/drop-compose-host';
+
+function row(extra: Partial<PostRow> = {}): PostRow {
+  return {
+    accountId: 'alice.near',
+    postId: 'root',
+    value: JSON.stringify({ v: 1, text: 'hello' }),
+    blockHeight: 1,
+    blockTimestamp: 1,
+    ...extra,
+  };
+}
+
+afterEach(() => {
+  clearDeletedPersonalPosts();
+  clearPersonalPostConfirmedBuffer();
+});
+
+describe('personalPostDeleteEligible', () => {
+  const base = {
+    isSelf: true,
+    isConnected: true,
+    post: row(),
+    scarceStatus: 'ready' as const,
+    scarceEmbedStatus: 'none' as const,
+  };
+
+  it('allows the author on a settled plain personal post', () => {
+    expect(personalPostDeleteEligible(base)).toBe(true);
+  });
+
+  it('hides Delete for visitors and other authors', () => {
+    expect(personalPostDeleteEligible({ ...base, isSelf: false })).toBe(false);
+  });
+
+  it('fail-closes while scarce lookup is idle, loading, or error', () => {
+    expect(personalPostDeleteEligible({ ...base, scarceStatus: 'idle' })).toBe(
+      false
+    );
+    expect(
+      personalPostDeleteEligible({ ...base, scarceStatus: 'loading' })
+    ).toBe(false);
+    expect(personalPostDeleteEligible({ ...base, scarceStatus: 'error' })).toBe(
+      false
+    );
+  });
+
+  it('hides Delete for collection, token, minted, listed, auction, drop, and sold Scarce', () => {
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        post: row({
+          value: JSON.stringify({
+            v: 1,
+            text: 'drop',
+            embeds: [
+              {
+                kind: 'collection',
+                chain: 'near',
+                contract: 'scarces.near',
+                collectionId: 'night',
+              },
+            ],
+          }),
+        }),
+      })
+    ).toBe(false);
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        post: row({
+          value: JSON.stringify({
+            v: 1,
+            text: 'token',
+            embeds: [
+              {
+                kind: 'token',
+                chain: 'near',
+                contract: 'scarces.near',
+                tokenId: 's:1',
+              },
+            ],
+          }),
+        }),
+      })
+    ).toBe(false);
+    for (const status of [
+      'minted',
+      'sold',
+      'listed',
+      'auction',
+      'drop',
+      'lazy_listing',
+    ] as const) {
+      expect(
+        personalPostDeleteEligible({ ...base, scarceEmbedStatus: status })
+      ).toBe(false);
+    }
+  });
+
+  it('hides Delete on guild posts and writing articles', () => {
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        post: row({ groupId: 'builders' }),
+      })
+    ).toBe(false);
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        post: row({
+          value: JSON.stringify({
+            v: 1,
+            text: 'essay',
+            x: { onsocial: { article: { title: 'Night' } } },
+          }),
+        }),
+      })
+    ).toBe(false);
+  });
+});
+
+describe('deleted personal post buffer', () => {
+  it('drops a deleted row from feeds and the confirmed buffer so replay cannot restore it', () => {
+    const post = row();
+    dispatchPersonalPostConfirmed(post);
+    dispatchPersonalPostDeleted(post);
+    forgetBufferedPersonalPostConfirmed(post);
+
+    expect(isPersonalPostDeleted(post)).toBe(true);
+    expect(filterDeletedPersonalPosts([post, row({ postId: 'keep' })])).toEqual(
+      [row({ postId: 'keep' })]
+    );
+    expect(listBufferedPersonalPostsConfirmed()).toEqual([]);
+  });
+
+  it('restores the deleted mark on write failure', () => {
+    const post = row();
+    dispatchPersonalPostDeleted(post);
+    dispatchPersonalPostDeleteFailed(post);
+    expect(isPersonalPostDeleted(post)).toBe(false);
+    expect(filterDeletedPersonalPosts([post])).toEqual([post]);
+  });
+
+  it('keeps the quiet deleted copy and confirm body free of a wallet refund promise', () => {
+    expect(THIS_POST_WAS_DELETED).toBe('This post was deleted');
+    expect(DELETE_POST_CONFIRM_BODY).toContain('frees storage allowance');
+    expect(DELETE_POST_CONFIRM_BODY).not.toMatch(
+      /refund|payout|wallet payout/i
+    );
+    expect(DELETE_POST_CONFIRM_BODY).toContain('does not send NEAR');
+  });
+});

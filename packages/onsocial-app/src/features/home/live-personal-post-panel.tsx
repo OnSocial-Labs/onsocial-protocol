@@ -103,9 +103,16 @@ import { useThreadLandAppear } from '@/hooks/use-land-opened-post';
 import { useThreadFocusReply } from '@/hooks/use-thread-focus-reply';
 import {
   asAncestorChainState,
+  hasQuotedPostCacheEntry,
   useAncestorChain,
   useQuotedPosts,
 } from '@/hooks/use-quoted-posts';
+import { DeletedPostPlaceholder } from '@/features/home/deleted-post-placeholder';
+import {
+  isPersonalPostDeleted,
+  subscribePersonalPostDeleted,
+  subscribePersonalPostDeleteFailed,
+} from '@/features/home/personal-post-delete';
 import {
   directRepliesToTree,
   enrichPaintedReplyTree,
@@ -139,7 +146,10 @@ import {
   threadRootRevisionLabel,
   type ThreadRootRevision,
 } from '@/lib/row-seed-root';
-import { collectRelationTargetAccountIds } from '@/lib/post-relation';
+import {
+  collectRelationTargetAccountIds,
+  postNeedsQuoteSeat,
+} from '@/lib/post-relation';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { fetchIndexedPost, fetchPersonalPost } from '@/lib/fetch-personal-post';
 import {
@@ -395,6 +405,7 @@ export function LivePersonalPostPanel({
     }
     return Boolean(searchParams.get(THREAD_FOCUS_REPLY_QUERY));
   });
+  const [deleteEpoch, setDeleteEpoch] = useState(0);
   const replyRows = useMemo(() => {
     const rows = buildReplyRows(replyTree, conversation.root?.accountId);
     // Index against painted rows only — nested locals stay until the fold
@@ -404,8 +415,8 @@ export function LivePersonalPostPanel({
       localReplies,
       paintedReplyPosts(rows),
       rootPath
-    );
-  }, [replyTree, conversation.root, localReplies, rootPath]);
+    ).filter((row) => row.kind !== 'post' || !isPersonalPostDeleted(row.post));
+  }, [replyTree, conversation.root, localReplies, rootPath, deleteEpoch]);
   const replyFocusKey = useMemo(
     () =>
       replyRows
@@ -438,10 +449,14 @@ export function LivePersonalPostPanel({
     [conversation.root, replyPosts, quotes]
   );
   const parentPath = conversation.root?.parentPath;
-  const { ancestors: ancestorChain, ready: ancestorsReady } =
-    asAncestorChainState(useAncestorChain(parentPath));
+  const {
+    ancestors: ancestorChain,
+    ready: ancestorsReady,
+    missingAncestor,
+  } = asAncestorChainState(useAncestorChain(parentPath));
   const hasParent = Boolean(parentPath);
-  const hasAncestorRows = ancestorChain.length > 0;
+  const showMissingAncestor = hasParent && ancestorsReady && missingAncestor;
+  const hasAncestorRows = ancestorChain.length > 0 || showMissingAncestor;
   // Trending needs every reply score; Relevant / Recent only the mounted band.
   const replyEngagementBandRef = useRef<ReadonlySet<string> | null>(null);
   const [replyEngagementBandEpoch, setReplyEngagementBandEpoch] = useState(0);
@@ -468,6 +483,14 @@ export function LivePersonalPostPanel({
     [threadPosts, ancestorChain]
   );
   const quotedPosts = useQuotedPosts(quotedPostSources);
+  const quoteSettled = useCallback(
+    (post: PostRow) => {
+      const path = post.refPath?.trim();
+      if (!path || !postNeedsQuoteSeat(post)) return true;
+      return Boolean(quotedPosts[path]) || hasQuotedPostCacheEntry(path);
+    },
+    [quotedPosts]
+  );
   const postAuthorIds = useMemo(() => {
     const ids = new Set<string>();
     for (const post of threadPosts) ids.add(post.accountId);
@@ -1328,6 +1351,16 @@ export function LivePersonalPostPanel({
     });
   }, [conversation.root]);
 
+  useEffect(() => {
+    const bump = () => setDeleteEpoch((value) => value + 1);
+    const stopDeleted = subscribePersonalPostDeleted(bump);
+    const stopFailed = subscribePersonalPostDeleteFailed(bump);
+    return () => {
+      stopDeleted();
+      stopFailed();
+    };
+  }, []);
+
   const insertConfirmedRootChild = (
     mode: ComposerMode,
     optimisticPost: PostRow
@@ -1638,6 +1671,7 @@ export function LivePersonalPostPanel({
           <ResolvedFeedPostCard
             post={row.post}
             quotedPosts={quotedPosts}
+            quoteSettled={quoteSettled}
             postAuthorProfiles={postAuthorProfiles}
             hrefForPost={hrefForPost}
             videoSoundControl
@@ -1841,17 +1875,27 @@ export function LivePersonalPostPanel({
           <div className="guild-thread-context">
             {hasAncestorRows ? (
               <div className="guild-thread-ancestors">
+                {showMissingAncestor ? (
+                  <div
+                    className="guild-thread-ancestor post-thread-item post-thread-item--down"
+                    data-thread-deleted-ancestor=""
+                  >
+                    <ThreadRail down />
+                    <DeletedPostPlaceholder />
+                  </div>
+                ) : null}
                 {ancestorChain.map((ancestor, index) => (
                   <div
-                    className={`guild-thread-ancestor post-thread-item post-thread-item--down${index > 0 ? ' post-thread-item--up' : ''}`}
+                    className={`guild-thread-ancestor post-thread-item post-thread-item--down${index > 0 || showMissingAncestor ? ' post-thread-item--up' : ''}`}
                     key={postKey(ancestor)}
                     data-thread-focus-reply={ancestor.postId}
                     data-thread-focus-key={postKey(ancestor)}
                   >
-                    <ThreadRail up={index > 0} down />
+                    <ThreadRail up={index > 0 || showMissingAncestor} down />
                     <ResolvedFeedPostCard
                       post={ancestor}
                       quotedPosts={quotedPosts}
+                      quoteSettled={quoteSettled}
                       postAuthorProfiles={postAuthorProfiles}
                       hrefForPost={hrefForPost}
                       videoSoundControl
@@ -1898,38 +1942,43 @@ export function LivePersonalPostPanel({
                 .join(' ')}
             >
               <ThreadRail up={hasAncestorRows} down={rootContinued} />
-              <ResolvedFeedPostCard
-                post={conversation.root}
-                quotedPosts={quotedPosts}
-                postAuthorProfiles={postAuthorProfiles}
-                hrefForPost={hrefForPost}
-                mediaFocused
-                videoSoundControl
-                hideMedia={hideRootMedia}
-                menuZIndex={nestMenuZ}
-                mediaUnmuted={mediaUnmuted}
-                mediaResumeIndex={mediaResumeIndex}
-                detailLayout
-                showActorAttribution={!embedded}
-                rootRevisionLabel={threadRootRevisionLabel(rootRevision)}
-                showRelationBadge={!hasParent}
-                authorProfiles={postAuthorProfiles}
-                engagement={engagement}
-                isReactionPending={isReactionPending}
-                isSavePending={isSavePending}
-                isSharePending={isSharePending}
-                onToggleReaction={toggleReaction}
-                onToggleSave={toggleSave}
-                onAmplifyConfirmed={confirmAmplify}
-                onReply={replyHandler}
-                onExpandReply={expandReply}
-                onQuote={quoteHandler}
-                onRepost={repostHandler}
-                onUndoRepost={undoRepostHandler}
-                pollTallyFor={pollTallyFor}
-                isPollVotePending={isPollVotePending}
-                onPollVote={handlePollVote}
-              />
+              {isPersonalPostDeleted(conversation.root) ? (
+                <DeletedPostPlaceholder />
+              ) : (
+                <ResolvedFeedPostCard
+                  post={conversation.root}
+                  quotedPosts={quotedPosts}
+                  quoteSettled={quoteSettled}
+                  postAuthorProfiles={postAuthorProfiles}
+                  hrefForPost={hrefForPost}
+                  mediaFocused
+                  videoSoundControl
+                  hideMedia={hideRootMedia}
+                  menuZIndex={nestMenuZ}
+                  mediaUnmuted={mediaUnmuted}
+                  mediaResumeIndex={mediaResumeIndex}
+                  detailLayout
+                  showActorAttribution={!embedded}
+                  rootRevisionLabel={threadRootRevisionLabel(rootRevision)}
+                  showRelationBadge={!hasParent}
+                  authorProfiles={postAuthorProfiles}
+                  engagement={engagement}
+                  isReactionPending={isReactionPending}
+                  isSavePending={isSavePending}
+                  isSharePending={isSharePending}
+                  onToggleReaction={toggleReaction}
+                  onToggleSave={toggleSave}
+                  onAmplifyConfirmed={confirmAmplify}
+                  onReply={replyHandler}
+                  onExpandReply={expandReply}
+                  onQuote={quoteHandler}
+                  onRepost={repostHandler}
+                  onUndoRepost={undoRepostHandler}
+                  pollTallyFor={pollTallyFor}
+                  isPollVotePending={isPollVotePending}
+                  onPollVote={handlePollVote}
+                />
+              )}
             </div>
           </div>
 

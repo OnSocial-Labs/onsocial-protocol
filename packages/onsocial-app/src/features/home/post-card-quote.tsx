@@ -51,6 +51,7 @@ import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import type { ScarcePlayableMedia } from '@/features/market/market-listings';
 import { ScarceFeedMediumSheet } from '@/features/scarces/scarce-feed-medium-sheet';
 import { postScarceAudio } from '@/features/scarces/scarce-post-preview';
+import { DeletedPostPlaceholder } from '@/features/home/deleted-post-placeholder';
 
 /**
  * Structure seat for a quote inset while `refPath` soft-fills. Matches the
@@ -94,6 +95,18 @@ export function QuotedPostInsetPending(props: { post?: PostRow } = {}) {
             <span className="standing-row-shimmer post-row-skeleton-line-body" />
           </p>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Settled-missing quote — quiet inset, same rail as a live quote. */
+export function QuotedPostInsetDeleted() {
+  return (
+    <div className="post-card-quote-inset post-card-quote-inset--deleted">
+      <Divider orientation="vertical" variant="detail" />
+      <div className="post-card-quote-inset-content">
+        <DeletedPostPlaceholder variant="quote" />
       </div>
     </div>
   );

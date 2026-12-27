@@ -54,6 +54,11 @@ import {
   listBufferedPersonalPostsConfirmed,
   subscribePersonalPostConfirmed,
 } from '@/features/scarces/drop-compose-host';
+import {
+  filterDeletedPersonalPosts,
+  subscribePersonalPostDeleted,
+  subscribePersonalPostDeleteFailed,
+} from '@/features/home/personal-post-delete';
 import { accountIdsEqual } from '@/lib/account-match';
 import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import { PROFILE_FEED_PAGE_SIZE } from '@/lib/profile-feed-page';
@@ -291,10 +296,12 @@ export function ProfileFeedClient({
   const { openPostThread } = usePostThreadLayer();
   const { scrollNode } = usePageContentDrawer();
   const [posts, setPosts] = useState(() =>
-    replayBufferedPersonalPostsOnProfileFeed(
-      initialPosts,
-      listBufferedPersonalPostsConfirmed(),
-      accountId
+    filterDeletedPersonalPosts(
+      replayBufferedPersonalPostsOnProfileFeed(
+        initialPosts,
+        listBufferedPersonalPostsConfirmed(),
+        accountId
+      )
     )
   );
   const postsRef = useRef(posts);
@@ -373,7 +380,11 @@ export function ProfileFeedClient({
     if (!pinnedTouched) {
       setPinnedPostId(readySeed.pinnedPost ?? null);
     }
-    setPosts(mergeProfileFeedReadySeed(posts, readySeed.posts, accountId));
+    setPosts(
+      filterDeletedPersonalPosts(
+        mergeProfileFeedReadySeed(posts, readySeed.posts, accountId)
+      )
+    );
     setSectionPages((current) => ({
       ...current,
       posts: {
@@ -579,6 +590,24 @@ export function ProfileFeedClient({
       );
     });
   }, [accountId]);
+
+  useEffect(() => {
+    const stopDeleted = subscribePersonalPostDeleted((post) => {
+      setPosts((current) =>
+        current.filter(
+          (row) =>
+            !(row.accountId === post.accountId && row.postId === post.postId)
+        )
+      );
+    });
+    const stopFailed = subscribePersonalPostDeleteFailed((post) => {
+      setPosts((current) => insertOptimisticFeedPost(current, post));
+    });
+    return () => {
+      stopDeleted();
+      stopFailed();
+    };
+  }, []);
 
   const isOwner =
     isConnected && Boolean(viewerId) && accountIdsEqual(viewerId!, accountId);
@@ -820,10 +849,11 @@ export function ProfileFeedClient({
   const undoRepostHandler = isConnected ? openUndoRepost : undefined;
 
   const visiblePosts = useMemo(() => {
-    if (!tab) return posts;
+    const live = filterDeletedPersonalPosts(posts);
+    if (!tab) return live;
     if (tab === 'posts') {
       return promotePinnedProfilePost(
-        posts.filter(
+        live.filter(
           (post) => !post.parentPath && !isRepostRefType(post.refType)
         ),
         pinnedPostId,
@@ -832,12 +862,12 @@ export function ProfileFeedClient({
       );
     }
     if (tab === 'replies') {
-      return posts.filter((post) => Boolean(post.parentPath));
+      return live.filter((post) => Boolean(post.parentPath));
     }
     if (tab === 'reposts') {
-      return posts.filter((post) => isRepostRefType(post.refType));
+      return live.filter((post) => isRepostRefType(post.refType));
     }
-    return posts.filter(
+    return live.filter(
       (post) => postVisualMedia(parsePostMedia(post.value)).length > 0
     );
   }, [

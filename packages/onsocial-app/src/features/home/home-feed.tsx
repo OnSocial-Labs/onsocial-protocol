@@ -126,6 +126,11 @@ import {
 import { usePersonalComposer } from '@/features/home/use-personal-composer';
 import { subscribePersonalPostConfirmed } from '@/features/scarces/drop-compose-host';
 import {
+  filterDeletedPersonalPosts,
+  subscribePersonalPostDeleted,
+  subscribePersonalPostDeleteFailed,
+} from '@/features/home/personal-post-delete';
+import {
   INFINITE_SCROLL_LEAD_MARGIN,
   useInfiniteScrollSentinel,
 } from '@/hooks/use-infinite-scroll-sentinel';
@@ -329,8 +334,10 @@ export const HomePagePanel = memo(function HomePagePanel({
         restoredSession.tallies != null)
   );
   const clientRevealFlight = useRef(0);
-  const [posts, setPosts] = useState<PostRow[]>(
-    () => restoredSession?.posts ?? initialPage?.items ?? []
+  const [posts, setPosts] = useState<PostRow[]>(() =>
+    filterDeletedPersonalPosts(
+      restoredSession?.posts ?? initialPage?.items ?? []
+    )
   );
   const [standingNetworkIds, setStandingNetworkIds] = useState<
     readonly string[] | null
@@ -353,7 +360,7 @@ export const HomePagePanel = memo(function HomePagePanel({
     };
   }, []);
   const visiblePosts = useMemo(
-    () => filterHiddenAuthors(posts),
+    () => filterDeletedPersonalPosts(filterHiddenAuthors(posts)),
     // mute/block ledger version forces re-filter after mute/block confirms
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [posts, muteBlockSyncVersion]
@@ -624,7 +631,7 @@ export const HomePagePanel = memo(function HomePagePanel({
       setDaoSeed(snap.memberships);
       if (snap.engagement) setEngagementSeed(snap.engagement);
     }
-    setPosts(snap.posts);
+    setPosts(filterDeletedPersonalPosts(snap.posts));
     setStandingNetworkIds(
       snap.standingNetworkIds ? [...snap.standingNetworkIds] : null
     );
@@ -1893,6 +1900,23 @@ export const HomePagePanel = memo(function HomePagePanel({
   // Reply open goes through composer / feed-dock onConfirmed only — not the
   // global reply event (that would re-open when an already-open thread replies).
   useEffect(() => subscribePersonalPostConfirmed(onConfirmed), [onConfirmed]);
+  useEffect(() => {
+    const stopDeleted = subscribePersonalPostDeleted((post) => {
+      setPosts((current) =>
+        current.filter(
+          (row) =>
+            !(row.accountId === post.accountId && row.postId === post.postId)
+        )
+      );
+    });
+    const stopFailed = subscribePersonalPostDeleteFailed((post) => {
+      setPosts((current) => insertOptimisticFeedPost(current, post));
+    });
+    return () => {
+      stopDeleted();
+      stopFailed();
+    };
+  }, []);
 
   // Composer owns the path subscription. HomeFeed must not: opening a post
   // changes the URL, and a redraw here remeasures every mounted fold.

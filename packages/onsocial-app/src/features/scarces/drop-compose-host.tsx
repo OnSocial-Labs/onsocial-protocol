@@ -35,6 +35,7 @@ import {
 } from '@/features/scarces/submit-guild-drop-post';
 import { useOnSocialWriter } from '@/hooks/use-onsocial-writer';
 import { createAppCache } from '@/lib/app-cache';
+import { isPersonalPostDeleted } from '@/features/home/personal-post-delete';
 import { postKey } from '@/lib/post-display';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 import { SHEET_Z } from '@/lib/sheet-z';
@@ -263,11 +264,23 @@ export function listBufferedPersonalPostsConfirmed(): PostRow[] {
     .keys()
     .map((key) => personalPostConfirmedBuffer.peek(key))
     .filter((post): post is PostRow => Boolean(post))
+    .filter((post) => !isPersonalPostDeleted(post))
     .reverse();
 }
 
 export function clearPersonalPostConfirmedBuffer(): void {
   personalPostConfirmedBuffer.clear();
+}
+
+/** Drop a confirmed row so a later Posts-tab replay cannot resurrect a delete. */
+export function forgetBufferedPersonalPostConfirmed(
+  post: Pick<PostRow, 'accountId' | 'postId'>
+): void {
+  personalPostConfirmedBuffer.delete(postKey(post as PostRow));
+}
+
+export function restoreBufferedPersonalPostConfirmed(post: PostRow): void {
+  personalPostConfirmedBuffer.set(postKey(post), post);
 }
 
 export function dispatchPersonalPostConfirmed(post: PostRow) {
