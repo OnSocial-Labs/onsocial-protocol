@@ -219,14 +219,24 @@ impl SocialPlatform {
                 )?
                 .len() as u64
             };
-            self.debit_grant_byte_allowance(
-                &path_owner,
-                ctx.actor_id.as_str(),
-                &actor_pk,
-                data_ctx.full_path,
-                debit,
-                ctx.attached_balance.as_deref_mut(),
-            )?;
+            if ctx.app_grant_pk.is_some() {
+                self.debit_app_grant_byte_allowance(
+                    &path_owner,
+                    &actor_pk,
+                    data_ctx.full_path,
+                    debit,
+                    ctx.attached_balance.as_deref_mut(),
+                )?;
+            } else {
+                self.debit_grant_byte_allowance(
+                    &path_owner,
+                    ctx.actor_id.as_str(),
+                    &actor_pk,
+                    data_ctx.full_path,
+                    debit,
+                    ctx.attached_balance.as_deref_mut(),
+                )?;
+            }
         }
 
         Ok(())

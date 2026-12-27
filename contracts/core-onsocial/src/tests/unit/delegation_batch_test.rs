@@ -933,6 +933,159 @@ mod delegation_batch_tests {
     }
 
     #[test]
+    fn execute_app_forwarded_call_debits_app_key_quota_not_caller_grant() {
+        let mut contract = init_live_contract();
+        let alice = acct(0);
+        let bob = acct(1);
+        let charlie = acct(2);
+        let seed = 8u8;
+        let pk = app_key_from_seed(seed);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetPermission {
+                    grantee: bob.clone(),
+                    path: format!("{alice}/apps/widget/"),
+                    level: WRITE,
+                    expires_at: None,
+                    byte_cap: Some(near_sdk::json_types::U64(10_000)),
+                },
+                options: None,
+            })
+            .expect("caller account grant with a large byte_cap");
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetKeyPermission {
+                    public_key: pk.clone(),
+                    path: "apps/widget/".to_string(),
+                    level: WRITE,
+                    expires_at: Some(near_sdk::json_types::U64(
+                        TEST_BASE_TIMESTAMP + 60_000_000_000,
+                    )),
+                    byte_cap: Some(near_sdk::json_types::U64(20)),
+                },
+                options: None,
+            })
+            .expect("capped app key grant");
+
+        testing_env!(get_context_with_deposit(bob.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+
+        let app_grant_key =
+            crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                alice.as_str(),
+                &pk,
+                &format!("{alice}/apps/widget/"),
+            );
+        let caller_grant_key = format!("{alice}/permissions/{bob}/apps/widget/");
+
+        // Forwarded execute_app: predecessor is the caller, signer is a third
+        // account, and the path owner is alice.
+        testing_env!(
+            ctx_with_pk(
+                bob.clone(),
+                charlie.clone(),
+                ed25519_pk(21),
+                test_deposits::ten_near(),
+            )
+            .build()
+        );
+        assert_ne!(
+            near_sdk::env::predecessor_account_id(),
+            alice,
+            "forwarded execute_app predecessor must not be the path owner"
+        );
+        assert_ne!(
+            near_sdk::env::predecessor_account_id(),
+            near_sdk::env::signer_account_id(),
+            "forwarded execute_app predecessor must not equal signer"
+        );
+
+        let (raw, auth) = signed_app_request(
+            seed,
+            "widget",
+            1,
+            set_request_for(alice.clone(), json!({ "apps/widget/item": "ok" })),
+        );
+        contract
+            .execute_app(raw, auth)
+            .expect("forwarded execute_app write under the app key cap");
+
+        let app_quota = contract
+            .platform
+            .storage_get_string(&format!("{app_grant_key}#quota"))
+            .expect("app key quota must exist after forwarded execute_app write");
+        let app_used: u64 = app_quota
+            .split_once(':')
+            .and_then(|(_, used)| used.parse().ok())
+            .unwrap_or(0);
+        assert!(
+            app_used > 0,
+            "forwarded execute_app must debit the verified app key #quota, got {app_quota}"
+        );
+
+        let caller_quota = contract
+            .platform
+            .storage_get_string(&format!("{caller_grant_key}#quota"))
+            .expect("caller account grant quota must still exist");
+        let caller_used: u64 = caller_quota
+            .split_once(':')
+            .and_then(|(_, used)| used.parse().ok())
+            .unwrap_or(u64::MAX);
+        assert_eq!(
+            caller_used, 0,
+            "forwarded execute_app must leave the caller's account grant quota untouched, got {caller_quota}"
+        );
+
+        testing_env!(
+            ctx_with_pk(
+                bob.clone(),
+                charlie.clone(),
+                ed25519_pk(21),
+                test_deposits::ten_near(),
+            )
+            .build()
+        );
+        let (raw, auth) = signed_app_request(
+            seed,
+            "widget",
+            2,
+            set_request_for(
+                alice.clone(),
+                json!({
+                    "apps/widget/item2": "this payload exceeds the remaining app key byte cap"
+                }),
+            ),
+        );
+        let over = contract.execute_app(raw, auth);
+        assert!(
+            over.is_err(),
+            "forwarded execute_app write exceeding the app key byte_cap must fail: {over:?}"
+        );
+
+        let caller_quota_after = contract
+            .platform
+            .storage_get_string(&format!("{caller_grant_key}#quota"))
+            .expect("caller account grant quota must still exist after the capped write");
+        let caller_used_after: u64 = caller_quota_after
+            .split_once(':')
+            .and_then(|(_, used)| used.parse().ok())
+            .unwrap_or(u64::MAX);
+        assert_eq!(
+            caller_used_after, 0,
+            "app key cap enforcement must not debit the caller's account grant, got {caller_quota_after}"
+        );
+    }
+
+    #[test]
     fn key_grant_revoke_clears_slash_twin_quota_and_index() {
         let mut contract = init_live_contract();
         let alice = acct(0);

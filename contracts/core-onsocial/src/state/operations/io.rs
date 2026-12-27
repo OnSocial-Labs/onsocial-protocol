@@ -111,6 +111,25 @@ impl SocialPlatform {
         Ok(())
     }
 
+    /// Debit the verified app key quota for a `KeyGate::App` write.
+    /// The caller's account grant is never consulted.
+    pub(crate) fn debit_app_grant_byte_allowance(
+        &mut self,
+        owner: &str,
+        app_pk: &near_sdk::PublicKey,
+        path: &str,
+        bytes: u64,
+        attached_balance: Option<&mut u128>,
+    ) -> Result<(), SocialError> {
+        if bytes == 0 {
+            return Ok(());
+        }
+        if let Some(grant_key) = self.find_key_grant_quota_key(owner, app_pk, path) {
+            return self.debit_quota_key(&grant_key, bytes, attached_balance);
+        }
+        Ok(())
+    }
+
     /// Debit the most specific matching grant quota for a delegated write.
     pub(crate) fn debit_grant_byte_allowance(
         &mut self,
