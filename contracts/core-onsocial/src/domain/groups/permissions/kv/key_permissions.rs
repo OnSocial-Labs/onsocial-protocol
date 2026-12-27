@@ -116,6 +116,20 @@ pub fn revoke_permissions_for_key(
         }
     }
 
+    let slash_path = if path.ends_with('/') {
+        path.trim_end_matches('/').to_string()
+    } else {
+        format!("{path}/")
+    };
+    if !path.is_empty() && slash_path != path {
+        let slash_key = build_key_permission_key(owner.as_str(), public_key, &slash_path);
+        if let Some(entry) = platform.get_entry(&slash_key) {
+            deleted |= crate::storage::soft_delete_entry(platform, &slash_key, entry)?;
+            platform.key_index_remove(&slash_key);
+            platform.clear_grant_quota(&slash_key)?;
+        }
+    }
+
     let key_str = String::from(public_key);
     let expires_at_string = "0".to_string();
 

@@ -129,7 +129,10 @@ impl SocialPlatform {
             return self.debit_quota_key(&grant_key, bytes, attached_balance);
         }
 
-        if near_sdk::env::predecessor_account_id() == near_sdk::env::signer_account_id()
+        let key_grant_allowed = near_sdk::env::predecessor_account_id()
+            == near_sdk::env::signer_account_id()
+            || actor_id == owner;
+        if key_grant_allowed
             && let Some(grant_key) = self.find_key_grant_quota_key(owner, actor_pk, path)
         {
             return self.debit_quota_key(&grant_key, bytes, attached_balance);

@@ -218,7 +218,7 @@ pub(crate) fn exact_app_key_grant_allows_write(
     expires_at != 0
         && expires_at > env::block_timestamp()
         && level != PermissionLevel::None
-        && level.at_least(WRITE)
+        && (level.at_least(WRITE) || level == PermissionLevel::Create)
 }
 
 pub(crate) fn group_permission_level(

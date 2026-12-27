@@ -150,27 +150,51 @@ impl SocialPlatform {
         let path_owner =
             crate::domain::groups::permissions::kv::extract_path_owner(self, data_ctx.full_path)
                 .unwrap_or_else(|| data_ctx.account_id.as_str().to_string());
-        if ctx.actor_id.as_str() == path_owner.as_str() {
+        if ctx.app_grant_pk.is_none() && ctx.actor_id.as_str() == path_owner.as_str() {
             return Ok(());
         }
 
-        let actor_pk = near_sdk::env::signer_account_pk();
-        let has_write = crate::domain::groups::permissions::kv::has_permissions_or_key_for_actor(
-            self,
-            &path_owner,
-            data_ctx.full_path,
-            crate::domain::groups::permissions::kv::types::WRITE,
-            ctx.actor_id.as_str(),
-            &actor_pk,
-        );
-        let has_create = crate::domain::groups::permissions::kv::has_permissions_or_key_for_actor(
-            self,
-            &path_owner,
-            data_ctx.full_path,
-            crate::domain::groups::permissions::kv::types::CREATE,
-            ctx.actor_id.as_str(),
-            &actor_pk,
-        );
+        let actor_pk = ctx
+            .app_grant_pk
+            .clone()
+            .unwrap_or_else(near_sdk::env::signer_account_pk);
+        let (has_write, has_create) = if ctx.app_grant_pk.is_some() {
+            (
+                crate::domain::groups::permissions::kv::has_permissions_for_key(
+                    self,
+                    &path_owner,
+                    &actor_pk,
+                    data_ctx.full_path,
+                    crate::domain::groups::permissions::kv::types::WRITE,
+                ),
+                crate::domain::groups::permissions::kv::has_permissions_for_key(
+                    self,
+                    &path_owner,
+                    &actor_pk,
+                    data_ctx.full_path,
+                    crate::domain::groups::permissions::kv::types::CREATE,
+                ),
+            )
+        } else {
+            (
+                crate::domain::groups::permissions::kv::has_permissions_or_key_for_actor(
+                    self,
+                    &path_owner,
+                    data_ctx.full_path,
+                    crate::domain::groups::permissions::kv::types::WRITE,
+                    ctx.actor_id.as_str(),
+                    &actor_pk,
+                ),
+                crate::domain::groups::permissions::kv::has_permissions_or_key_for_actor(
+                    self,
+                    &path_owner,
+                    data_ctx.full_path,
+                    crate::domain::groups::permissions::kv::types::CREATE,
+                    ctx.actor_id.as_str(),
+                    &actor_pk,
+                ),
+            )
+        };
 
         if !has_write && has_create {
             if data_ctx.value.is_null() {
@@ -243,6 +267,7 @@ impl SocialPlatform {
             attached_balance: Some(ctx.attached_balance),
             actor_id: ctx.actor_id.clone(),
             payer_id: ctx.payer_id.clone(),
+            app_grant_pk: ctx.app_grant_pk.clone(),
         };
         self.process_operation(path, value, account_id, predecessor, &mut op_ctx)?;
 

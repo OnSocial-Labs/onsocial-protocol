@@ -42,6 +42,7 @@ impl SocialPlatform {
                 processed_accounts: &mut processed_accounts,
                 actor_id: verified.actor_id.clone(),
                 payer_id: verified.payer_id.clone(),
+                app_grant_pk: verified.app_grant_pk.clone(),
             };
             self.process_api_operation(key, value, op.target_account, verified, &mut ctx)?;
         }

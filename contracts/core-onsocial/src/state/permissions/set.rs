@@ -51,6 +51,7 @@ impl SocialPlatform {
         let group_path_info =
             crate::domain::groups::permissions::kv::classify_group_path(&full_path);
         let group_id_from_path = group_path_info.as_ref().map(|info| info.group_id.as_str());
+        reject_unsupported_group_grant(&full_path, perm.level, perm.byte_cap)?;
 
         let (path_identifier, group_owner, is_member_driven_group): (String, Option<String>, bool) =
             if let Some(group_id) = group_id_from_path {
@@ -310,6 +311,7 @@ impl SocialPlatform {
                 .full_path()
                 .to_string()
         };
+        reject_unsupported_group_grant(&full_path, perm.level, perm.byte_cap)?;
 
         if perm.level == 0 {
             crate::domain::groups::permissions::kv::revoke_permissions_for_key(
@@ -354,6 +356,29 @@ impl SocialPlatform {
 
         Ok(())
     }
+}
+
+fn reject_unsupported_group_grant(
+    full_path: &str,
+    level: u8,
+    byte_cap: Option<u64>,
+) -> Result<(), SocialError> {
+    let is_group = crate::domain::groups::permissions::kv::classify_group_path(full_path).is_some()
+        || full_path.starts_with("groups/");
+    if !is_group {
+        return Ok(());
+    }
+    if byte_cap.is_some() {
+        return Err(crate::invalid_input!(
+            "byte_cap is not supported on groups/ paths"
+        ));
+    }
+    if level == crate::domain::groups::permissions::kv::types::CREATE {
+        return Err(crate::invalid_input!(
+            "CREATE_ONLY is not supported on groups/ paths"
+        ));
+    }
+    Ok(())
 }
 
 fn permission_grant_storage_key(

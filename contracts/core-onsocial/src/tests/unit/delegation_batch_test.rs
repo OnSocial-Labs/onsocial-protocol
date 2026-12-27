@@ -656,4 +656,397 @@ mod delegation_batch_tests {
             "deleted cursor must not reappear"
         );
     }
+
+    fn app_key_from_seed(seed: u8) -> PublicKey {
+        use ed25519_dalek::SigningKey;
+        let signing = SigningKey::from_bytes(&[seed; 32]);
+        let encoded = bs58::encode(signing.verifying_key().to_bytes()).into_string();
+        format!("ed25519:{encoded}").parse().expect("app public key")
+    }
+
+    fn signed_app_request(
+        seed: u8,
+        app_id: &str,
+        nonce: u64,
+        request: crate::protocol::Request,
+    ) -> (String, crate::domain::authz::app_signature::AppAuth) {
+        use ed25519_dalek::Signer;
+        let raw = near_sdk::serde_json::to_string(&request).expect("request json");
+        let signing = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
+        let hash = near_sdk::env::sha256(raw.as_bytes());
+        let expires_at = TEST_BASE_TIMESTAMP + 60_000_000_000;
+        let message = crate::domain::authz::app_signature::execute_app_message(
+            near_sdk::env::current_account_id().as_str(),
+            near_sdk::env::predecessor_account_id().as_str(),
+            app_id,
+            &hash,
+            nonce,
+            expires_at,
+        );
+        let auth = crate::domain::authz::app_signature::AppAuth {
+            public_key: app_key_from_seed(seed),
+            signature: near_sdk::json_types::Base64VecU8(signing.sign(&message).to_bytes().to_vec()),
+            nonce,
+            app_id: app_id.to_string(),
+            expires_at: near_sdk::json_types::U64(expires_at),
+        };
+        (raw, auth)
+    }
+
+    #[test]
+    fn groups_grants_reject_byte_cap_and_allow_uncapped() {
+        let mut contract = init_live_contract();
+        let alice = acct(0);
+        let bob = acct(1);
+        let pk = ed25519_pk(11);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute(create_group_request(
+                "capgroup".to_string(),
+                json!({ "is_private": false }),
+            ))
+            .unwrap();
+        contract
+            .execute(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::AddGroupMember {
+                    group_id: "capgroup".to_string(),
+                    member_id: bob.clone(),
+                },
+                options: None,
+            })
+            .unwrap();
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        let capped_account = contract.execute_admin(set_request(json!({
+            "permission/grant": {
+                "grantee": bob.to_string(),
+                "path": "groups/capgroup/content",
+                "level": WRITE,
+                "byte_cap": 80
+            }
+        })));
+        assert!(
+            capped_account.is_err(),
+            "account groups/ grant must reject byte_cap: {capped_account:?}"
+        );
+
+        let capped_key = contract.execute_admin(crate::protocol::Request {
+            target_account: None,
+            action: crate::protocol::Action::SetKeyPermission {
+                public_key: pk.clone(),
+                path: "groups/capgroup/content".to_string(),
+                level: WRITE,
+                expires_at: None,
+                byte_cap: Some(near_sdk::json_types::U64(80)),
+            },
+            options: None,
+        });
+        assert!(
+            capped_key.is_err(),
+            "key groups/ grant must reject byte_cap: {capped_key:?}"
+        );
+
+        contract
+            .execute_admin(set_permission_request(
+                bob.clone(),
+                "groups/capgroup/content".to_string(),
+                WRITE,
+                None,
+            ))
+            .expect("uncapped account groups/ grant must succeed");
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetKeyPermission {
+                    public_key: pk,
+                    path: "groups/capgroup/content".to_string(),
+                    level: WRITE,
+                    expires_at: None,
+                    byte_cap: None,
+                },
+                options: None,
+            })
+            .expect("uncapped key groups/ grant must succeed");
+    }
+
+    #[test]
+    fn create_only_rejected_on_groups_and_permission_change() {
+        let mut contract = init_live_contract();
+        let alice = acct(0);
+        let bob = acct(1);
+        let pk = ed25519_pk(12);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+        contract
+            .execute_admin(set_permission_request(
+                bob.clone(),
+                format!("{alice}/inbox/"),
+                CREATE,
+                None,
+            ))
+            .expect("CREATE_ONLY remains valid on account-namespace paths");
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute(create_group_request(
+                "lvlgroup".to_string(),
+                json!({ "is_private": false }),
+            ))
+            .unwrap();
+        contract
+            .execute(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::AddGroupMember {
+                    group_id: "lvlgroup".to_string(),
+                    member_id: bob.clone(),
+                },
+                options: None,
+            })
+            .unwrap();
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        let account_group = contract.execute_admin(set_permission_request(
+            bob.clone(),
+            "groups/lvlgroup/content".to_string(),
+            CREATE,
+            None,
+        ));
+        assert!(
+            account_group.is_err(),
+            "CREATE_ONLY must be rejected on groups/ account grants: {account_group:?}"
+        );
+
+        let key_group = contract.execute_admin(crate::protocol::Request {
+            target_account: None,
+            action: crate::protocol::Action::SetKeyPermission {
+                public_key: pk,
+                path: "groups/lvlgroup/content".to_string(),
+                level: CREATE,
+                expires_at: None,
+                byte_cap: None,
+            },
+            options: None,
+        });
+        assert!(
+            key_group.is_err(),
+            "CREATE_ONLY must be rejected on groups/ key grants: {key_group:?}"
+        );
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute(create_group_request(
+                "lvlvote".to_string(),
+                json!({ "member_driven": true, "is_private": true }),
+            ))
+            .unwrap();
+        test_add_member_bypass_proposals(&mut contract, "lvlvote", &bob, 1, &alice);
+
+        testing_env!(get_context_for_proposal(alice.clone()).build());
+        let proposal = contract.execute(create_proposal_request(
+            "lvlvote".to_string(),
+            "permission_change".to_string(),
+            json!({
+                "target_user": bob.to_string(),
+                "level": CREATE,
+                "reason": "create only"
+            }),
+            None,
+        ));
+        assert!(
+            proposal.is_err(),
+            "permission_change must reject CREATE_ONLY: {proposal:?}"
+        );
+    }
+
+    #[test]
+    fn execute_app_capped_key_grant_debits_quota() {
+        let mut contract = init_live_contract();
+        let alice = acct(0);
+        let seed = 7u8;
+        let pk = app_key_from_seed(seed);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetKeyPermission {
+                    public_key: pk.clone(),
+                    path: "apps/widget/".to_string(),
+                    level: WRITE,
+                    expires_at: Some(near_sdk::json_types::U64(
+                        TEST_BASE_TIMESTAMP + 60_000_000_000,
+                    )),
+                    byte_cap: Some(near_sdk::json_types::U64(20)),
+                },
+                options: None,
+            })
+            .expect("capped app key grant");
+
+        let grant_key = crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+            alice.as_str(),
+            &pk,
+            &format!("{alice}/apps/widget/"),
+        );
+
+        testing_env!(get_context(alice.clone()).build());
+        let (raw, auth) = signed_app_request(
+            seed,
+            "widget",
+            1,
+            set_request(json!({ "apps/widget/item": "ok" })),
+        );
+        contract
+            .execute_app(raw, auth)
+            .expect("first execute_app write under cap");
+        let quota = contract
+            .platform
+            .storage_get_string(&format!("{grant_key}#quota"))
+            .expect("quota must exist after capped execute_app write");
+        let used: u64 = quota
+            .split_once(':')
+            .and_then(|(_, used)| used.parse().ok())
+            .unwrap_or(0);
+        assert!(used > 0, "execute_app must debit the app key #quota, got {quota}");
+
+        testing_env!(get_context(alice.clone()).build());
+        let (raw, auth) = signed_app_request(
+            seed,
+            "widget",
+            2,
+            set_request(json!({
+                "apps/widget/item2": "this payload exceeds the remaining app key byte cap"
+            })),
+        );
+        let over = contract.execute_app(raw, auth);
+        assert!(
+            over.is_err(),
+            "execute_app write exceeding byte_cap must fail: {over:?}"
+        );
+    }
+
+    #[test]
+    fn key_grant_revoke_clears_slash_twin_quota_and_index() {
+        let mut contract = init_live_contract();
+        let alice = acct(0);
+        let pk = ed25519_pk(13);
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(set_request(json!({"storage/deposit": {"amount": "1"}})))
+            .unwrap();
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetKeyPermission {
+                    public_key: pk.clone(),
+                    path: format!("{alice}/post/"),
+                    level: WRITE,
+                    expires_at: None,
+                    byte_cap: Some(near_sdk::json_types::U64(50)),
+                },
+                options: None,
+            })
+            .unwrap();
+
+        let slash_key = crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+            alice.as_str(),
+            &pk,
+            &format!("{alice}/post/"),
+        );
+        assert!(contract.platform.storage_get_string(&slash_key).is_some());
+        assert!(
+            contract
+                .platform
+                .storage_get_string(&format!("{slash_key}#quota"))
+                .is_some()
+        );
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetKeyPermission {
+                    public_key: pk.clone(),
+                    path: format!("{alice}/post"),
+                    level: 0,
+                    expires_at: None,
+                    byte_cap: None,
+                },
+                options: None,
+            })
+            .expect("revoke without trailing slash");
+
+        assert!(
+            contract.platform.storage_get_string(&slash_key).is_none(),
+            "revoke on post must clear the post/ twin"
+        );
+        assert!(
+            contract
+                .platform
+                .storage_get_string(&format!("{slash_key}#quota"))
+                .is_none(),
+            "revoke must clear the twin #quota"
+        );
+        let listed = contract.list_grants(alice.clone(), None, Some(50));
+        assert!(
+            listed.iter().all(|g| g.key != slash_key),
+            "revoked twin must leave list_grants: {listed:?}"
+        );
+        assert!(
+            !contract.has_key_permission(
+                alice.clone(),
+                pk.clone(),
+                format!("{alice}/post"),
+                WRITE
+            ),
+            "slash twin must not remain active after revoke"
+        );
+
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetKeyPermission {
+                    public_key: pk.clone(),
+                    path: format!("{alice}/post"),
+                    level: WRITE,
+                    expires_at: None,
+                    byte_cap: Some(near_sdk::json_types::U64(50)),
+                },
+                options: None,
+            })
+            .unwrap();
+        let bare_key = crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+            alice.as_str(),
+            &pk,
+            &format!("{alice}/post"),
+        );
+        testing_env!(get_context_with_deposit(alice.clone(), test_deposits::ten_near()).build());
+        contract
+            .execute_admin(crate::protocol::Request {
+                target_account: None,
+                action: crate::protocol::Action::SetKeyPermission {
+                    public_key: pk.clone(),
+                    path: format!("{alice}/post/"),
+                    level: 0,
+                    expires_at: None,
+                    byte_cap: None,
+                },
+                options: None,
+            })
+            .expect("revoke with trailing slash");
+        assert!(
+            contract.platform.storage_get_string(&bare_key).is_none(),
+            "revoke on post/ must clear the post twin"
+        );
+        assert!(!contract.has_key_permission(alice, pk, "post".into(), WRITE));
+    }
 }

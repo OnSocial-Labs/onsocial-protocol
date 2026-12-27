@@ -27,6 +27,12 @@ impl SocialPlatform {
             actor_id: ctx.actor_id.clone(),
             payer_id: ctx.payer_id.clone(),
             deposit_owner: ctx.deposit_owner.clone(),
+            app_grant_pk: match &ctx.key_gate {
+                crate::domain::authz::session_gate::KeyGate::App { public_key, .. } => {
+                    Some(public_key.clone())
+                }
+                _ => None,
+            },
         };
 
         // Key-grant fallback inside this check requires predecessor == signer.
