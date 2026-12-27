@@ -16,6 +16,16 @@ describe('OsMediaFaceShell opaque open', () => {
       /\.os-slide-over\.os-media-face:not\(\.is-closing\),\s*\.os-slide-over\.feed-article-slide:not\(\.is-closing\)\s*\{[^}]*opacity:\s*1/
     );
   });
+
+  it('seats the jacket chevron on the Post chrome grid', () => {
+    expect(shellSource).toContain('os-media-face-hero');
+    expect(globalsCss).toMatch(
+      /\.feed-photo-slide:not\(\.feed-photo-slide--thread\)\s+\.os-media-face-hero,[\s\S]*?margin-top:\s*calc\(\s*var\(--os-app-chrome-pad-y,\s*0\.3rem\)\s*\+\s*1px\s*\)/
+    );
+    expect(globalsCss).toContain(
+      'max(var(--os-gutter, 0.75rem), env(safe-area-inset-left, 0px)) + 1px'
+    );
+  });
 });
 
 describe('OsMediaFaceShell footer seat with tucked dock', () => {

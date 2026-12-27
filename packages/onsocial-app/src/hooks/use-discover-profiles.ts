@@ -138,6 +138,19 @@ function mergeDiscoverProfiles(
   return merged;
 }
 
+/** Fold a refreshed page-0 into a restored multi-page Discover list. */
+function mergeDiscoverRestoredHead(
+  current: DiscoverProfileSummary[],
+  incoming: DiscoverProfileSummary[]
+): DiscoverProfileSummary[] {
+  if (current.length === 0) return incoming;
+  if (incoming.length === 0) return current;
+
+  const incomingIds = new Set(incoming.map((profile) => profile.accountId));
+  const tail = current.filter((profile) => !incomingIds.has(profile.accountId));
+  return [...incoming, ...tail];
+}
+
 function isAbortError(cause: unknown): boolean {
   return cause instanceof DOMException && cause.name === 'AbortError';
 }
@@ -657,14 +670,12 @@ export function useDiscoverProfiles(
           hasMore: restored.hasMore,
         });
       }
+      restoredSessionRef.current = null;
       setIsLoading(false);
-      setIsListRefreshing(false);
+      setIsListRefreshing(true);
       setLoadError(null);
       setRelationshipSynced(true);
-      return;
-    }
-
-    if (cachedEntry && cacheReady) {
+    } else if (cachedEntry && cacheReady) {
       setProfiles(cachedEntry.profiles);
       setProfilesLensKey(nextLens);
       setHasMore(cachedEntry.hasMore);
@@ -691,8 +702,11 @@ export function useDiscoverProfiles(
       setRelationshipSynced(false);
     }
 
-    const fetchDelay =
-      cacheReady || canUseInitialPage ? 0 : normalizedQuery.trim() ? 220 : 250;
+    const keepPainted =
+      canUseRestoredSession ||
+      Boolean(cachedEntry && cacheReady) ||
+      canUseInitialPage;
+    const fetchDelay = keepPainted ? 0 : normalizedQuery.trim() ? 220 : 250;
 
     const handle = window.setTimeout(() => {
       void fetchDiscoverListPage(
@@ -704,6 +718,22 @@ export function useDiscoverProfiles(
       )
         .then((response) => {
           if (loadIdRef.current !== loadId) return;
+          if (canUseRestoredSession) {
+            setProfiles((current) => {
+              const merged = mergeDiscoverRestoredHead(
+                current,
+                response.profiles
+              );
+              writeDiscoverListCache(cacheKey, {
+                viewerAccountId: viewerKey,
+                profiles: merged,
+                hasMore: hasMoreRef.current,
+              });
+              return merged;
+            });
+            setProfilesLensKey(nextLens);
+            return;
+          }
           setProfiles(response.profiles);
           setProfilesLensKey(nextLens);
           setHasMore(response.hasMore);
@@ -718,7 +748,7 @@ export function useDiscoverProfiles(
           const message =
             cause instanceof Error ? cause.message : 'Could not load profiles.';
           setLoadError(message);
-          if (!cacheReady && !canUseInitialPage) {
+          if (!keepPainted) {
             setProfiles([]);
             setProfilesLensKey(nextLens);
             setHasMore(false);

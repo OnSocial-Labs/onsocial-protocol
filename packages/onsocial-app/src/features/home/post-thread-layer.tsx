@@ -127,6 +127,7 @@ import {
 import { warmGuildChannelTitles } from '@/lib/guild-channel-titles';
 import {
   ensurePostPanelChunk,
+  postPanelChunkReady,
   threadContentPath,
   warmDropPanel,
   warmFeedOpenChunks,
@@ -1535,8 +1536,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return true;
       }
 
-      // Await the panel chunk so a cold hard-refresh tap never mounts a blank sheet.
-      void ensurePostPanelChunk(panelKind).then(() => {
+      // Cold tap waits for the chunk so the sheet never mounts blank.
+      // A chunk that already loaded opens in this tap, with the seeded post.
+      const commitOpen = () => {
         const personalPage = parseInAppPostLayerHref(pathname);
         const guildPage = personalPage
           ? null
@@ -1660,7 +1662,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         }
         commitFirstPlaceLayer(canonical);
         return true;
-      });
+      };
+      if (postPanelChunkReady(panelKind)) {
+        commitOpen();
+      } else {
+        void ensurePostPanelChunk(panelKind).then(commitOpen);
+      }
       return true;
     },
     [pathname, publishClosingHistory, releaseParkedHop, stampUnderlay]
@@ -2686,6 +2693,28 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       openRead,
     ]
   );
+  // Cards subscribe to this context. A new value on every path change
+  // re-renders every visible post in the same tap that opens the sheet.
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const stableValue = useMemo<PostThreadLayerValue>(
+    () => ({
+      openPostThread: (input) => valueRef.current.openPostThread(input),
+      openPostQuotes: (input) => valueRef.current.openPostQuotes(input),
+      openDrop: (input) => valueRef.current.openDrop(input),
+      openRead: (input) => valueRef.current.openRead(input),
+      openFeedRead: (face) => valueRef.current.openFeedRead(face),
+      feedReadOpen: (key) => valueRef.current.feedReadOpen(key),
+      closeFeedRead: (key) => valueRef.current.closeFeedRead(key),
+      openDiscoverArticles: (query) =>
+        valueRef.current.openDiscoverArticles(query),
+      closeDiscoverArticles: (catalogQuery) =>
+        valueRef.current.closeDiscoverArticles(catalogQuery),
+      closePostThread: () => valueRef.current.closePostThread(),
+      leaveToProfile: (href) => valueRef.current.leaveToProfile(href),
+    }),
+    []
+  );
 
   const topPlace = stack[stack.length - 1] ?? null;
   const topOpen = topPlace != null && topPlace.id !== closingId;
@@ -2721,7 +2750,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     writePinned || topReadThreadOpen(topReadId, readThreads);
 
   return (
-    <PostThreadLayerContext.Provider value={value}>
+    <PostThreadLayerContext.Provider value={stableValue}>
       <Suspense fallback={null}>
         <RouterSearchBridge onSearch={onRouterSearch} />
       </Suspense>

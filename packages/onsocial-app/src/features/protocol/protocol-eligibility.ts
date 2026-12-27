@@ -326,6 +326,7 @@ const eligibilityCache = createAppCache<ProtocolGovernanceEligibility>({
   name: 'protocol-eligibility',
   max: ELIGIBILITY_CACHE_LIMIT,
   ttlMs: ELIGIBILITY_TTL_MS,
+  viewer: true,
 });
 
 function eligibilityCacheKey(accountId: string, daoAccountId: string): string {

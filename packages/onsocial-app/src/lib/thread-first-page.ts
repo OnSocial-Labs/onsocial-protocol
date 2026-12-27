@@ -280,14 +280,30 @@ export function startThreadFirstPage(
   return firstPages.load(path, () => fetchThreadFirstPage(path));
 }
 
+const postPanelChunkReadyBySurface = {
+  personal: false,
+  guild: false,
+};
+
+/** True after that sheet chunk has finished loading in this tab. */
+export function postPanelChunkReady(
+  surface: 'personal' | 'guild' = 'personal'
+): boolean {
+  return postPanelChunkReadyBySurface[surface];
+}
+
 /** Personal / guild post sheet chunks (dynamic, ssr: false). */
 export function ensurePostPanelChunk(
   surface: 'personal' | 'guild' = 'personal'
 ): Promise<unknown> {
-  if (surface === 'guild') {
-    return import('@/features/guilds/live-guild-post-panel');
-  }
-  return import('@/features/home/live-personal-post-panel');
+  const loaded =
+    surface === 'guild'
+      ? import('@/features/guilds/live-guild-post-panel')
+      : import('@/features/home/live-personal-post-panel');
+  return loaded.then((mod) => {
+    postPanelChunkReadyBySurface[surface] = true;
+    return mod;
+  });
 }
 
 /**

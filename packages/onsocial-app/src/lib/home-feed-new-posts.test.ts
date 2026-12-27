@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import {
-  countUnseenFeedPosts,
   EMPTY_UNSEEN_FEED_SUMMARY,
   feedPostKeySet,
   homeFeedNewPostsCountLabel,
@@ -12,9 +11,18 @@ import {
   mergeHomeFeedHead,
   mergeHotFeedHead,
   pendingFeedOffsetShift,
+  rememberFeedPostKeys,
   summarizeUnseenFeedPosts,
   unseenFeedSummariesEqual,
 } from './home-feed-new-posts';
+
+function countUnseenFeedPosts(
+  head: readonly PostRow[],
+  seen: ReadonlySet<string>,
+  options?: Parameters<typeof summarizeUnseenFeedPosts>[2]
+): number {
+  return summarizeUnseenFeedPosts(head, seen, options).count;
+}
 
 const globalsCss = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '../app/globals.css'),
@@ -145,6 +153,15 @@ describe('countUnseenFeedPosts', () => {
         stoodWithAccountIds: new Set(['alice.near']),
       })
     ).toEqual({ count: 1, authorIds: ['alice.near'] });
+  });
+});
+
+describe('rememberFeedPostKeys', () => {
+  it('keeps keys from posts that later left the live list', () => {
+    const seen = feedPostKeySet([row('a.near', '1')]);
+    rememberFeedPostKeys(seen, [row('b.near', '2')]);
+    expect(seen.has('a.near:1')).toBe(true);
+    expect(seen.has('b.near:2')).toBe(true);
   });
 });
 

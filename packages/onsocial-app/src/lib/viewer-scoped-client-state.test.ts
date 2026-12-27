@@ -10,6 +10,10 @@ import {
 } from '@/lib/activity-inbox-session';
 import { createAppCache } from '@/lib/app-cache';
 import {
+  peekDiscoverListSession,
+  writeDiscoverListSession,
+} from '@/lib/discover-list-session';
+import {
   peekHomeFeedSession,
   writeHomeFeedSession,
   HOME_FEED_SSR_SESSION_KEY,
@@ -39,6 +43,10 @@ import {
 } from '@/lib/viewer-mute-global';
 import { recordViewerStanding } from '@/lib/viewer-standing-ledger';
 import { getGlobalViewerStandingLedger } from '@/lib/viewer-standing-global';
+import {
+  hideOwnedTokens,
+  ownedTokenIsHidden,
+} from '@/features/market/owned-token-hide';
 import { resetViewerScopedClientState } from '@/lib/viewer-scoped-client-state';
 import type { Notification, PostRow } from '@onsocial/sdk';
 
@@ -101,6 +109,14 @@ describe('resetViewerScopedClientState', () => {
       nextCursor: null,
       scrollTop: 0,
     });
+    writeDiscoverListSession({
+      sessionKey: '__all__|all|__any__|__any__',
+      tab: 'profiles',
+      profiles: [],
+      hasMore: false,
+      tabScroll: { profiles: 120 },
+    });
+    hideOwnedTokens('a.near', ['night-drive:1']);
 
     resetViewerScopedClientState({
       previousAccountId: 'a.near',
@@ -108,7 +124,9 @@ describe('resetViewerScopedClientState', () => {
     });
 
     expect(peekHomeFeedSession()).toBeNull();
+    expect(peekDiscoverListSession()).toBeNull();
     expect(peekActivityInboxSession()).toBeNull();
+    expect(ownedTokenIsHidden('a.near', 'night-drive:1')).toBe(false);
     expect(getScarceCollectionSavesViewerId()).toBe('b.near');
   });
 

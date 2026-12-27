@@ -23,6 +23,7 @@ type ScrollEntry = CatalogPlaceMemory;
 const scrollByKey = createAppCache<ScrollEntry>({
   name: 'catalog-place-memory',
   max: CATALOG_PLACE_MEMORY_LIMIT,
+  idleMs: null,
 });
 
 export function clearCatalogPlaceMemory(): void {

@@ -2271,6 +2271,7 @@ const ownerTokenMetaCache = createAppCache<Map<string, ScarceTokenMeta>>({
   max: OWNER_TOKEN_META_OWNER_LIMIT,
   weigh: (records) => records.size,
   maxWeight: OWNER_TOKEN_META_RECORD_BUDGET,
+  viewer: true,
 });
 
 export function clearOwnerTokenMetaCache(owner?: string): void {

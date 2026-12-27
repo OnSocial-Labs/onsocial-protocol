@@ -48,9 +48,40 @@ describe('FeedQuery.statesByIds', () => {
     expect(fresh[0]?.value).toBe('{"text":"edited"}');
     expect(graphql).toHaveBeenCalledTimes(1);
     const req = graphql.mock.calls[0]?.[0] as GraphQLRequest;
+    expect(req.query).toContain('_or:');
+    expect(req.query).not.toContain('_in: $accounts');
     expect(req.variables).toMatchObject({
-      accounts: ['alice.near', 'bob.near'],
-      postIds: ['1', '2'],
+      account0: 'alice.near',
+      post0: '1',
+      account1: 'bob.near',
+      post1: '2',
+      limit: 2,
+    });
+  });
+
+  it('asks for each pair when two authors share the same post ids', async () => {
+    const { q, graphql } = fakeQueryModule([
+      row('alice.near', '1'),
+      row('bob.near', '1'),
+    ]);
+    const feed = new FeedQuery(q);
+
+    const fresh = await feed.statesByIds([
+      { accountId: 'alice.near', postId: '1' },
+      { accountId: 'bob.near', postId: '1' },
+    ]);
+
+    expect(fresh.map((item) => item.accountId)).toEqual([
+      'alice.near',
+      'bob.near',
+    ]);
+    const req = graphql.mock.calls[0]?.[0] as GraphQLRequest;
+    expect(req.variables).toMatchObject({
+      account0: 'alice.near',
+      post0: '1',
+      account1: 'bob.near',
+      post1: '1',
+      limit: 2,
     });
   });
 
@@ -65,9 +96,11 @@ describe('FeedQuery.statesByIds', () => {
 
     const req = graphql.mock.calls[0]?.[0] as GraphQLRequest;
     expect(req.variables).toMatchObject({
-      accounts: ['alice.near'],
-      postIds: ['1'],
+      account0: 'alice.near',
+      post0: '1',
+      limit: 1,
     });
+    expect(req.variables).not.toHaveProperty('account1');
   });
 
   it('skips the query entirely for empty or blank pairs', async () => {

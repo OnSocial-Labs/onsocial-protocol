@@ -145,6 +145,7 @@ export function useGuildThreadData({
   hasMoreReplies: boolean;
   setHasMoreReplies: Dispatch<SetStateAction<boolean>>;
   hasMoreRepliesRef: MutableRefObject<boolean>;
+  paginatedRef: MutableRefObject<boolean>;
   loadingMore: boolean;
   loadMoreError: string | null;
   rootPath: string;
@@ -814,6 +815,7 @@ export function useGuildThreadData({
     hasMoreReplies,
     setHasMoreReplies,
     hasMoreRepliesRef,
+    paginatedRef,
     loadingMore,
     loadMoreError,
     rootPath,

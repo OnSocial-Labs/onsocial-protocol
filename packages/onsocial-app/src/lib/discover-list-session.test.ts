@@ -130,7 +130,15 @@ describe('discover list session wiring', () => {
     );
     expect(hookSrc).toContain('readDiscoverListSession');
     expect(hookSrc).toContain('writeDiscoverListSession');
+    const sessionSrc = readFileSync(
+      join(libDir, 'discover-list-session.ts'),
+      'utf8'
+    );
+    expect(sessionSrc).toContain("name: 'discover-list-session'");
+    expect(sessionSrc).toContain('viewer: true');
     expect(hookSrc).toContain('skipFilterScrollResetRef');
+    expect(hookSrc).toContain('setIsListRefreshing(true)');
+    expect(hookSrc).toContain('restoredSessionRef.current = null');
     expect(hookSrc).not.toContain('localStorage');
     expect(hookSrc).not.toContain('sessionStorage.setItem');
     expect(routeSrc).toContain('DiscoverPagePanel');

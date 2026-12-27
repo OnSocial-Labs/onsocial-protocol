@@ -44,7 +44,7 @@ describe('home feed loading contract', () => {
     expect(source).toContain('holdFeedScrollAnchor');
     expect(source).toContain('feedListMutationNeedsScrollAnchor');
     expect(source).toContain('scrollAnchorKey');
-    expect(source).toContain('onWindowRangeChange');
+    expect(source).toContain('rememberFeedPostKeys');
     expect(source).toContain('scheduleMemoryTrim');
     // Lenis scroll events are untrusted — trim must still schedule.
     expect(source).not.toContain('if (!event.isTrusted) return');
@@ -61,6 +61,8 @@ describe('home feed loading contract', () => {
     expect(windowSrc).toContain('pendingMeasureAnchorRef');
     expect(windowSrc).toContain('Do not also Lenis-shift here');
     expect(windowSrc).toContain('holdAppScrollCorrection');
+    expect(windowSrc).toContain('hostTopRef');
+    expect(windowSrc).toContain('measureHostTop');
     expect(windowSrc).not.toContain('shiftAppLenisScroll');
 
     const listSrc = readFileSync(
@@ -74,6 +76,13 @@ describe('home feed loading contract', () => {
     expect(mediaSrc).not.toContain(
       "querySelector('[data-feed-window-spacer]')"
     );
+  });
+
+  it('jumps to the new head when the sort changes', () => {
+    const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
+    expect(source).toContain('sortJumpPendingRef');
+    expect(source).toContain('parseHomeFeedSessionKey');
+    expect(source).toContain('jumpFeedToNewest(scrollRootRef.current)');
   });
 
   it('holds scroll when standing peeks arrive and on every coalesce-capable append', () => {
@@ -138,7 +147,9 @@ describe('home feed loading contract', () => {
     expect(source).toContain('shouldKeepPaintedHomeFeedDuringLoad');
     expect(source).toContain('prevConnectedViewerRef');
     expect(source).toContain('paintedViewerAccountIdRef');
-    expect(source).toContain('viewerAccountId: paintedViewerAccountIdRef.current');
+    expect(source).toContain(
+      'viewerAccountId: paintedViewerAccountIdRef.current'
+    );
     expect(source).not.toContain('if (prev == null) return;');
     expect(source).toContain('setQuotedSeed({})');
     expect(source).toContain('sidePaintSavedRef.current = false');
@@ -146,5 +157,14 @@ describe('home feed loading contract', () => {
       /peekHomeFeedSession\([^)]*viewerAccountId:\s*accountId/
     );
     expect(source).toMatch(/walletLoading\) return;/);
+  });
+
+  it('walks the SSR hot page until the cards the list will paint are filled', () => {
+    const source = readFileSync(
+      join(homeSrc, '../../lib/load-home-feed-page.ts'),
+      'utf8'
+    );
+    expect(source).toContain('fillVisibleFeedPage');
+    expect(source).toContain('countVisibleHomeFeedCards');
   });
 });

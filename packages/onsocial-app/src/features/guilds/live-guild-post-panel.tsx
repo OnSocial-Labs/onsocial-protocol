@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -172,6 +173,7 @@ import {
 } from '@/lib/thread-display';
 import { threadReplyRowEstimatePx } from '@/features/home/feed-block-estimate';
 import { useFeedWindow } from '@/features/home/use-feed-window';
+import { useThreadReplyMemoryTrim } from '@/features/home/use-thread-reply-memory-trim';
 import { THREAD_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { threadWindowSizeCache } from '@/lib/thread-window-heights';
 import { resolveThreadFoldLabel } from '@/lib/thread-fold-label';
@@ -302,6 +304,7 @@ export function LiveGuildPostPanel({
     hasMoreReplies,
     setHasMoreReplies,
     hasMoreRepliesRef,
+    paginatedRef,
     loadingMore,
     loadMoreError,
     rootPath,
@@ -476,6 +479,13 @@ export function LiveGuildPostPanel({
       onError: (message) => setTxResult({ type: 'error', msg: message }),
     }
   );
+  const castVoteRef = useRef(castVote);
+  useLayoutEffect(() => {
+    castVoteRef.current = castVote;
+  }, [castVote]);
+  const handlePollVote = useCallback((post: PostRow, optionIndex: number) => {
+    void castVoteRef.current(post, optionIndex);
+  }, []);
 
   // Quote count comes from engagement. Local quotes only raise it until then.
   const rootEngagement = conversation.root
@@ -907,11 +917,14 @@ export function LiveGuildPostPanel({
     });
   }, [conversation.root]);
 
-  const openComposerModal = (mode: ComposerMode) => (target: PostRow) => {
-    setModalMode(mode);
-    setModalError(null);
-    setModalTarget(target);
-  };
+  const openComposerModal = useCallback(
+    (mode: ComposerMode) => (target: PostRow) => {
+      setModalMode(mode);
+      setModalError(null);
+      setModalTarget(target);
+    },
+    []
+  );
 
   const submitFromModal = async (payload: ComposerSubmit) => {
     const target = modalTarget;
@@ -1008,98 +1021,156 @@ export function LiveGuildPostPanel({
     },
     [focusWriteDock]
   );
-  const replyHandler = (post: PostRow) => {
-    const channel = post.channel ?? threadChannel;
-    const gate = gateGuildWrite(channel);
+  const threadDraftKey = conversation.root
+    ? writeDockDraftKey('post', postKey(conversation.root))
+    : undefined;
+  const threadWriteRef = useRef({
+    threadChannel,
+    threadDraftKey,
+    gateGuildWrite,
+    denyGuildWrite,
+    focusWriteDock,
+    openComposerModal,
+    accountId,
+    getClient,
+    trackTransaction,
+    withSharePending,
+    confirmRepost,
+    confirmUnrepost,
+  });
+  useLayoutEffect(() => {
+    threadWriteRef.current = {
+      threadChannel,
+      threadDraftKey,
+      gateGuildWrite,
+      denyGuildWrite,
+      focusWriteDock,
+      openComposerModal,
+      accountId,
+      getClient,
+      trackTransaction,
+      withSharePending,
+      confirmRepost,
+      confirmUnrepost,
+    };
+  }, [
+    accountId,
+    confirmRepost,
+    confirmUnrepost,
+    denyGuildWrite,
+    focusWriteDock,
+    gateGuildWrite,
+    getClient,
+    openComposerModal,
+    threadChannel,
+    threadDraftKey,
+    trackTransaction,
+    withSharePending,
+  ]);
+
+  const replyHandler = useCallback((post: PostRow) => {
+    const write = threadWriteRef.current;
+    const channel = post.channel ?? write.threadChannel;
+    const gate = write.gateGuildWrite(channel);
     if (gate !== 'ok') {
-      denyGuildWrite(post, gate);
+      write.denyGuildWrite(post, gate);
       return;
     }
     setDockBlockedMessage(null);
     setDockTarget(post);
-    focusWriteDock();
-  };
-  const quoteHandler = canPostInThread
-    ? (post: PostRow) => {
-        const channel = post.channel ?? threadChannel;
-        const gate = gateGuildWrite(channel);
-        if (gate !== 'ok') {
-          denyGuildWrite(post, gate);
-          return;
-        }
-        setDockBlockedMessage(null);
-        setModalSeed({ text: '', files: [] });
-        openComposerModal('quote')(post);
+    write.focusWriteDock();
+  }, []);
+  const quoteHandler = useMemo(() => {
+    if (!canPostInThread) return undefined;
+    return (post: PostRow) => {
+      const write = threadWriteRef.current;
+      const channel = post.channel ?? write.threadChannel;
+      const gate = write.gateGuildWrite(channel);
+      if (gate !== 'ok') {
+        write.denyGuildWrite(post, gate);
+        return;
       }
-    : undefined;
-  const expandReply = (post: PostRow, payload: WriteDockSubmit) => {
-    const channel = post.channel ?? threadChannel;
-    const gate = gateGuildWrite(channel);
+      setDockBlockedMessage(null);
+      setModalSeed({ text: '', files: [] });
+      write.openComposerModal('quote')(post);
+    };
+  }, [canPostInThread]);
+  const expandReply = useCallback((post: PostRow, payload: WriteDockSubmit) => {
+    const write = threadWriteRef.current;
+    const channel = post.channel ?? write.threadChannel;
+    const gate = write.gateGuildWrite(channel);
     if (gate !== 'ok') {
-      denyGuildWrite(post, gate);
+      write.denyGuildWrite(post, gate);
       return;
     }
     setDockBlockedMessage(null);
-    const draftKey = threadDraftKey ?? writeDockDraftKey('post', postKey(post));
+    const draftKey =
+      write.threadDraftKey ?? writeDockDraftKey('post', postKey(post));
     const seed = writeDockExpandSeed(draftKey, payload);
     setModalSeed({ text: seed.initialText, files: seed.initialFiles });
-    openComposerModal('reply')(post);
-  };
-  const repostHandler = canPostInThread
-    ? (post: PostRow) => {
-        const channel = post.channel ?? threadChannel;
-        const gate = gateGuildWrite(channel);
-        if (gate !== 'ok') {
-          denyGuildWrite(post, gate);
-          return;
+    write.openComposerModal('reply')(post);
+  }, []);
+  const repostHandler = useMemo(() => {
+    if (!canPostInThread) return undefined;
+    return (post: PostRow) => {
+      const write = threadWriteRef.current;
+      const channel = post.channel ?? write.threadChannel;
+      const gate = write.gateGuildWrite(channel);
+      if (gate !== 'ok') {
+        write.denyGuildWrite(post, gate);
+        return;
+      }
+      void write.withSharePending(post, async () => {
+        const accountId = write.accountId;
+        if (!accountId) return;
+        try {
+          const { client } = await write.getClient();
+          const result = await submitPersonalRepost({
+            client,
+            accountId,
+            target: post,
+            trackTransaction: write.trackTransaction,
+          });
+          if (result.confirmed && result.optimisticPost) {
+            write.confirmRepost(post, {
+              postId: result.optimisticPost.postId,
+              groupId: result.optimisticPost.groupId,
+            });
+          }
+        } catch {
+          // toast via trackTransaction
         }
-        void withSharePending(post, async () => {
-          if (!accountId) return;
-          try {
-            const { client } = await getClient();
-            const result = await submitPersonalRepost({
-              client,
-              accountId,
-              target: post,
-              trackTransaction,
-            });
-            if (result.confirmed && result.optimisticPost) {
-              confirmRepost(post, {
-                postId: result.optimisticPost.postId,
-                groupId: result.optimisticPost.groupId,
-              });
-            }
-          } catch {
-            // toast via trackTransaction
-          }
-        });
-      }
-    : undefined;
-  const undoRepostHandler = canPostInThread
-    ? (post: PostRow) => {
-        const viewer = engagement[postKey(post)];
-        const viewerRepostId = viewer?.viewerRepostId;
-        if (!accountId || !viewerRepostId) return;
-        void withSharePending(post, async () => {
-          try {
-            const { client } = await getClient();
-            const result = await submitPersonalUnrepost({
-              client,
-              accountId,
-              target: post,
-              viewerRepost: {
-                postId: viewerRepostId,
-                groupId: viewer.viewerRepostGroupId,
-              },
-              trackTransaction,
-            });
-            if (result.confirmed) confirmUnrepost(post);
-          } catch {
-            // toast via trackTransaction
-          }
-        });
-      }
-    : undefined;
+      });
+    };
+  }, [canPostInThread]);
+  const undoRepostHandler = useMemo(() => {
+    if (!canPostInThread) return undefined;
+    return (post: PostRow) => {
+      const viewer = engagementLatestRef.current?.[postKey(post)];
+      const viewerRepostId = viewer?.viewerRepostId;
+      const write = threadWriteRef.current;
+      const accountId = write.accountId;
+      if (!accountId || !viewerRepostId || !viewer) return;
+      void write.withSharePending(post, async () => {
+        try {
+          const { client } = await write.getClient();
+          const result = await submitPersonalUnrepost({
+            client,
+            accountId,
+            target: post,
+            viewerRepost: {
+              postId: viewerRepostId,
+              groupId: viewer.viewerRepostGroupId,
+            },
+            trackTransaction: write.trackTransaction,
+          });
+          if (result.confirmed) write.confirmUnrepost(post);
+        } catch {
+          // toast via trackTransaction
+        }
+      });
+    };
+  }, [canPostInThread]);
 
   const hrefForPost = (target: PostRow) =>
     guildPostPath(target.groupId ?? groupId, target.accountId, target.postId);
@@ -1116,9 +1187,6 @@ export function LiveGuildPostPanel({
         postAuthorProfiles[writeTarget.accountId]?.displayName
       )
     : '';
-  const threadDraftKey = root
-    ? writeDockDraftKey('post', postKey(root))
-    : undefined;
   const writePreview =
     nestedDockReply && writeTarget
       ? writeDockReplyPreview(writeTarget.value, 96, safeMode)
@@ -1271,9 +1339,7 @@ export function LiveGuildPostPanel({
             onUndoRepost={undoRepostHandler}
             pollTallyFor={pollTallyFor}
             isPollVotePending={isPollVotePending}
-            onPollVote={(post, optionIndex) => {
-              void castVote(post, optionIndex);
-            }}
+            onPollVote={handlePollVote}
           />
         </div>
       </div>
@@ -1297,6 +1363,25 @@ export function LiveGuildPostPanel({
       hasMoreReplies && !loadingMore && !loadMoreError && loadState === 'ready',
     onIntersect: loadMore,
     rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
+  });
+
+  useThreadReplyMemoryTrim({
+    replies: conversation.replies,
+    replyTree,
+    replySort,
+    scrollRootRef: threadScrollRef,
+    hostRef: threadHostRef,
+    busy: loadingMore || loadState !== 'ready',
+    focusPending: Boolean(threadFocus.pendingPostId),
+    paginatedRef,
+    hasMoreRepliesRef,
+    setHasMoreReplies,
+    setReplies: (next) => {
+      setConversation((current) =>
+        current.replies === next ? current : { ...current, replies: next }
+      );
+    },
+    setReplyTree,
   });
 
   const focusCitedReply = (bullet: { replyId: string; author: string }) => {
@@ -1523,9 +1608,7 @@ export function LiveGuildPostPanel({
                       onUndoRepost={undoRepostHandler}
                       pollTallyFor={pollTallyFor}
                       isPollVotePending={isPollVotePending}
-                      onPollVote={(post, optionIndex) => {
-                        void castVote(post, optionIndex);
-                      }}
+                      onPollVote={handlePollVote}
                     />
                   </div>
                 ))}
@@ -1585,9 +1668,7 @@ export function LiveGuildPostPanel({
                 onUndoRepost={undoRepostHandler}
                 pollTallyFor={pollTallyFor}
                 isPollVotePending={isPollVotePending}
-                onPollVote={(post, optionIndex) => {
-                  void castVote(post, optionIndex);
-                }}
+                onPollVote={handlePollVote}
               />
             </div>
           </div>

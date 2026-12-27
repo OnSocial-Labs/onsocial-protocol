@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import type { PostRow } from '@onsocial/sdk';
 import type { WriteDockSubmit } from '@/contexts/compose-launcher-context';
 import type { PostAmplifySuccessDetail } from '@/features/home/post-amplify-form';
@@ -10,6 +10,7 @@ import { ThreadRail } from '@/features/home/thread-rail';
 import { ThreadFoldLink } from '@/features/home/thread-fold-button';
 import type { PostAuthorProfile } from '@/hooks/use-post-author-profiles';
 import type { PostEngagement } from '@/hooks/use-post-engagement';
+import { resolveFeedRepostCard } from '@/lib/feed-repost-card';
 import type { PollTally } from '@/lib/poll-votes';
 import { resolveThreadFoldLabel } from '@/lib/thread-fold-label';
 import type { ThreadSheetContext } from '@/lib/guild-thread-card-context';
@@ -82,7 +83,7 @@ function resolveThreadHref(post: PostRow, fallbackGroupId?: string): string {
  * A connected conversation block in a feed: root on top, self-replies
  * beneath, avatars joined by one rail. Works for guild and personal feeds.
  */
-export function FeedThreadBlock({
+function FeedThreadBlockImpl({
   block,
   groupId,
   showChannel = false,
@@ -172,7 +173,10 @@ export function FeedThreadBlock({
       }
     : null;
 
-  const hrefForPost = (target: PostRow) => resolveThreadHref(target, groupId);
+  const hrefForPost = useCallback(
+    (target: PostRow) => resolveThreadHref(target, groupId),
+    [groupId]
+  );
 
   const renderRow = ({ post, up, down, first }: BlockRow) => {
     const itemClassName = [
@@ -247,3 +251,142 @@ export function FeedThreadBlock({
     </div>
   );
 }
+
+function samePosts(prev: PostRow[] | undefined, next: PostRow[] | undefined) {
+  if (prev === next) return true;
+  if (!prev || !next || prev.length !== next.length) return false;
+  return prev.every((post, index) => post === next[index]);
+}
+
+function samePoll(
+  prev: FeedThreadBlockProps,
+  next: FeedThreadBlockProps,
+  post: PostRow
+): boolean {
+  const prevTally = prev.pollTallyFor?.(post);
+  const nextTally = next.pollTallyFor?.(post);
+  if (prevTally !== nextTally) {
+    if (!prevTally || !nextTally) return false;
+    if (
+      prevTally.total !== nextTally.total ||
+      prevTally.viewerOptionIndex !== nextTally.viewerOptionIndex ||
+      prevTally.counts.length !== nextTally.counts.length ||
+      prevTally.counts.some((count, index) => count !== nextTally.counts[index])
+    ) {
+      return false;
+    }
+  }
+  return (
+    Boolean(prev.isPollVotePending?.(post)) ===
+    Boolean(next.isPollVotePending?.(post))
+  );
+}
+
+function samePaintedCard(
+  prev: FeedThreadBlockProps,
+  next: FeedThreadBlockProps,
+  post: PostRow
+): boolean {
+  const key = postKey(post);
+  return (
+    prev.engagement[key] === next.engagement[key] &&
+    prev.postAuthorProfiles[post.accountId] ===
+      next.postAuthorProfiles[post.accountId] &&
+    Boolean(prev.quoteSettled?.(post)) === Boolean(next.quoteSettled?.(post)) &&
+    Boolean(prev.isReactionPending(post)) ===
+      Boolean(next.isReactionPending(post)) &&
+    Boolean(prev.isSavePending?.(post)) ===
+      Boolean(next.isSavePending?.(post)) &&
+    Boolean(prev.isSharePending?.(post)) ===
+      Boolean(next.isSharePending?.(post)) &&
+    samePoll(prev, next, post)
+  );
+}
+
+function paintedCardsForBlock(
+  post: PostRow,
+  quotedPosts: Record<string, PostRow>
+): PostRow[] {
+  const resolved = resolveFeedRepostCard(post, quotedPosts);
+  if (resolved.pending || resolved.card === post) return [post];
+  const cards = [post, resolved.card];
+  if (resolved.quoted) cards.push(resolved.quoted);
+  return cards;
+}
+
+function sameQuotedPaint(
+  prev: FeedThreadBlockProps,
+  next: FeedThreadBlockProps,
+  post: PostRow
+): boolean {
+  for (const card of paintedCardsForBlock(post, next.quotedPosts)) {
+    const path = card.refPath?.trim();
+    if (path && prev.quotedPosts[path] !== next.quotedPosts[path]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameBlockPaint(
+  prev: FeedThreadBlockProps,
+  next: FeedThreadBlockProps,
+  post: PostRow
+): boolean {
+  return paintedCardsForBlock(post, next.quotedPosts).every((card) =>
+    samePaintedCard(prev, next, card)
+  );
+}
+
+/** Scroll rebuilds list maps. A block skips when its own rows did not change. */
+export function feedThreadBlockPropsEqual(
+  prev: FeedThreadBlockProps,
+  next: FeedThreadBlockProps
+): boolean {
+  if (
+    !samePosts(prev.block, next.block) ||
+    prev.standingPeek !== next.standingPeek ||
+    !samePosts(prev.standingHidden, next.standingHidden) ||
+    prev.groupId !== next.groupId ||
+    prev.showChannel !== next.showChannel ||
+    prev.showGuildAttribution !== next.showGuildAttribution ||
+    prev.channelTitleById !== next.channelTitleById ||
+    prev.guildNameById !== next.guildNameById ||
+    prev.onToggleReaction !== next.onToggleReaction ||
+    prev.onToggleSave !== next.onToggleSave ||
+    prev.onAmplifyConfirmed !== next.onAmplifyConfirmed ||
+    prev.onPollVote !== next.onPollVote ||
+    prev.onReply !== next.onReply ||
+    prev.onExpandReply !== next.onExpandReply ||
+    prev.onQuote !== next.onQuote ||
+    prev.onRepost !== next.onRepost ||
+    prev.onUndoRepost !== next.onUndoRepost
+  ) {
+    return false;
+  }
+  const prevSheet = prev.sheetContext ?? null;
+  const nextSheet = next.sheetContext ?? null;
+  if (
+    prevSheet?.guildId !== nextSheet?.guildId ||
+    prevSheet?.roomId !== nextSheet?.roomId
+  ) {
+    return false;
+  }
+  const posts = [
+    ...next.block,
+    ...(next.standingPeek ? [next.standingPeek] : []),
+  ];
+  if (posts.some((post) => !sameQuotedPaint(prev, next, post))) {
+    return false;
+  }
+  return posts.every((post) => sameBlockPaint(prev, next, post));
+}
+
+/**
+ * A window move re-renders the list. Blocks whose painted rows did not
+ * change keep the cards they already painted.
+ */
+export const FeedThreadBlock = memo(
+  FeedThreadBlockImpl,
+  feedThreadBlockPropsEqual
+);

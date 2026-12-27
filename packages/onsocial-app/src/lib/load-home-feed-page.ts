@@ -1,5 +1,9 @@
 import type { Paginated, PostRow } from '@onsocial/sdk';
 import type { HomeFeedSort } from '@/features/home/home-feed-sort';
+import {
+  countVisibleHomeFeedCards,
+  fillVisibleFeedPage,
+} from '@/features/home/home-feed-visible';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 import {
   hydrateScarceEmbedsForPosts,
@@ -47,10 +51,23 @@ export async function loadHomeFeedPage(opts?: {
 
   try {
     const os = createServerOnSocialClient();
-    const page = await os.query.feed.recent({
-      limit: opts?.limit ?? HOME_FEED_PAGE_SIZE,
-      offset: opts?.offset ?? 0,
-      sort: opts?.sort ?? 'hot',
+    const sort = opts?.sort ?? 'hot';
+    const limit = opts?.limit ?? HOME_FEED_PAGE_SIZE;
+    // Same visible-card walk as the client page. A raw first window can
+    // paint a self-reply, then hide it when the next page brings the parent.
+    const page = await fillVisibleFeedPage({
+      cursor: { offset: opts?.offset ?? 0 },
+      limit,
+      fetchPage: (cursor, pageLimit) =>
+        os.query.feed.recent({
+          limit: pageLimit,
+          offset: cursor.offset,
+          beforeBlockHeight: cursor.beforeBlockHeight,
+          beforeHeat: cursor.beforeEventHeat,
+          beforePostKey: cursor.beforeEventKey,
+          sort,
+        }),
+      visibleCount: (posts) => countVisibleHomeFeedCards(posts),
     });
     const items = page.items ?? [];
     const authorIds = feedAuthorIds(items, {});

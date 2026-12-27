@@ -22,6 +22,8 @@ interface PollVoteMap {
   [key: string]: PollTally;
 }
 
+const EMPTY_TALLIES: PollVoteMap = {};
+
 /**
  * Load + cast poll votes for visible posts. Votes live at
  * `pollvote/<owner>/post/<postId>` (one path per voter; overwrite = change).
@@ -73,7 +75,10 @@ export function usePollVotes(
 
   useEffect(() => {
     if (pollTargets.length === 0) {
-      setTallies({});
+      // A new empty object on every scroll would re-render every visible card.
+      setTallies((current) =>
+        Object.keys(current).length === 0 ? current : EMPTY_TALLIES
+      );
       return;
     }
 

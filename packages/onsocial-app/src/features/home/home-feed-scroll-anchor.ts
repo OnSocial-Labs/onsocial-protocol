@@ -150,16 +150,55 @@ export function feedListMutationNeedsScrollAnchor(input: {
   return false;
 }
 
+function feedAnchorRowBottom(row: HTMLElement): number {
+  return row.getBoundingClientRect().bottom;
+}
+
+/**
+ * First mounted row still inside the scroll root. Stacked lists are
+ * monotonic, so a binary search measures a log of the mounted band.
+ * A broken order falls back to the linear walk.
+ */
+function firstVisibleFeedAnchorIndex(
+  rows: ArrayLike<HTMLElement>,
+  threshold: number
+): number {
+  const count = rows.length;
+  let lo = 0;
+  let hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (feedAnchorRowBottom(rows[mid]!) > threshold) hi = mid;
+    else lo = mid + 1;
+  }
+  const prevVisible = lo > 0 && feedAnchorRowBottom(rows[lo - 1]!) > threshold;
+  const hereHidden = lo < count && feedAnchorRowBottom(rows[lo]!) <= threshold;
+  const firstVisible =
+    lo > 0 && count > 0 && feedAnchorRowBottom(rows[0]!) > threshold;
+  if (!prevVisible && !hereHidden && !firstVisible) return lo;
+  for (let i = 0; i < count; i += 1) {
+    if (feedAnchorRowBottom(rows[i]!) > threshold) return i;
+  }
+  return count;
+}
+
 /** First row whose bottom edge is still inside the scroll root. */
 export function captureVisibleFeedAnchor(
   root: HTMLElement | null,
   query: FeedAnchorQuery = FEED_ANCHOR_QUERY
 ): FeedScrollAnchor | null {
   if (!root) return null;
+  const rows = root.querySelectorAll<HTMLElement>(query.rowSelector);
   const rootTop = root.getBoundingClientRect().top;
-  for (const block of root.querySelectorAll<HTMLElement>(query.rowSelector)) {
+  const threshold = rootTop + 1;
+  for (
+    let i = firstVisibleFeedAnchorIndex(rows, threshold);
+    i < rows.length;
+    i += 1
+  ) {
+    const block = rows[i]!;
     const rect = block.getBoundingClientRect();
-    if (rect.bottom > rootTop + 1) {
+    if (rect.bottom > threshold) {
       const key = query.rowKey(block);
       if (key) {
         return { key, top: rect.top - rootTop, scrollTop: root.scrollTop };

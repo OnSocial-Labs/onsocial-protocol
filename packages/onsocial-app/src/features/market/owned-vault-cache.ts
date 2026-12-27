@@ -21,6 +21,7 @@ const pageZeroByOwner = createAppCache<CacheEntry>({
   name: 'owned-vault-page',
   max: OWNED_VAULT_PAGE_LIMIT,
   ttlMs: TTL_MS,
+  viewer: true,
 });
 
 function ownerKey(accountId: string): string {

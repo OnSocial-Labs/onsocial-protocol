@@ -148,6 +148,7 @@ const FEED_MEDIA_RATIO_CACHE_LIMIT = 200;
 const feedMediaMeasuredRatios = createAppCache<number>({
   name: 'feed-media-ratios',
   max: FEED_MEDIA_RATIO_CACHE_LIMIT,
+  idleMs: null,
 });
 
 export function rememberFeedMediaRatio(url: string, ratio: number): void {
@@ -188,6 +189,7 @@ const FEED_MEDIA_RESOLVED_SRC_LIMIT = 200;
 const feedMediaResolvedSrcs = createAppCache<true>({
   name: 'feed-media-resolved-srcs',
   max: FEED_MEDIA_RESOLVED_SRC_LIMIT,
+  idleMs: null,
 });
 
 function rememberFeedMediaResolvedSrc(src: string): void {

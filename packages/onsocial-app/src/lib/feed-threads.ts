@@ -360,3 +360,32 @@ export function coalesceFeedThreads(
 
   return blocks;
 }
+
+/**
+ * Session restore keeps a head of the list. A reply whose parent sits past
+ * that head paints alone, then vanishes when the parent arrives. Keep those
+ * parents, in the original order, so the restored list hides the same cards.
+ */
+export function homeFeedPostsForSessionPersist(
+  posts: readonly PostRow[],
+  limit: number
+): PostRow[] {
+  if (limit <= 0) return [];
+  if (posts.length <= limit) return [...posts];
+  const head = posts.slice(0, limit);
+  const { byPath, byRef } = indexFeedPosts(posts);
+  const keep = new Set<PostRow>(head);
+  for (const post of head) {
+    let cursor = post;
+    const seen = new Set<PostRow>();
+    while (cursor.parentPath && !seen.has(cursor)) {
+      seen.add(cursor);
+      const parent = parentOnPage(cursor.parentPath, byPath, byRef);
+      if (!parent) break;
+      keep.add(parent);
+      cursor = parent;
+    }
+  }
+  if (keep.size === head.length) return head;
+  return posts.filter((post) => keep.has(post));
+}

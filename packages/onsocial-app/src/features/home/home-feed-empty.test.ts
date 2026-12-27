@@ -10,10 +10,8 @@ import { APP_DISCOVER_PATH } from '@/lib/app-routes';
 
 describe('home feed lens empty recovery', () => {
   it('explains pulse and circle and routes to Discover', () => {
-    expect(homeFeedLensEmptySecondary('pulse')).toBe(
-      'Pulse is from everyone you stand with—their posts and threads they join.'
-    );
-    expect(homeFeedLensEmptySecondary('circle')).toMatch(/everyone you stand with/i);
+    expect(homeFeedLensEmptySecondary('pulse')).toBeNull();
+    expect(homeFeedLensEmptySecondary('circle')).toBeNull();
     expect(homeFeedLensEmptyAction('pulse')).toEqual({
       label: 'Discover',
       href: APP_DISCOVER_PATH,

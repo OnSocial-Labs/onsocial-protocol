@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import type { GuildPostPageData } from '@/lib/load-guild-post-page';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
@@ -9,6 +9,8 @@ import {
   invalidateThreadSession,
   readGuildThreadSession,
   readThreadSession,
+  THREAD_SESSION_STALE_MS,
+  threadSessionIsStale,
   writeGuildThreadSession,
   writeThreadSession,
 } from './thread-session-cache';
@@ -49,6 +51,18 @@ describe('thread-session-cache', () => {
     const hit = readThreadSession('alice.near/post/x');
     expect(hit?.root.postId).toBe('x');
     expect(typeof hit?.fetchedAt).toBe('number');
+    expect(threadSessionIsStale('alice.near/post/x')).toBe(false);
+  });
+
+  it('marks a snapshot stale after the freshness window and still paints it', () => {
+    writeThreadSession('alice.near/post/x', data('x'));
+    const now = Date.now();
+    const spy = vi
+      .spyOn(Date, 'now')
+      .mockReturnValue(now + THREAD_SESSION_STALE_MS + 1);
+    expect(threadSessionIsStale('alice.near/post/x')).toBe(true);
+    expect(readThreadSession('alice.near/post/x')?.root.postId).toBe('x');
+    spy.mockRestore();
   });
 
   it('overwrites an existing entry', () => {

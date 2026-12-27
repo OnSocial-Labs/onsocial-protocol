@@ -19,6 +19,7 @@ const HOLD_CACHE_MAX = 64;
 const holds = createAppCache<string | null>({
   name: 'owned-collection-holds',
   max: HOLD_CACHE_MAX,
+  viewer: true,
 });
 
 function holdKey(accountId: string, collectionId: string): string {
