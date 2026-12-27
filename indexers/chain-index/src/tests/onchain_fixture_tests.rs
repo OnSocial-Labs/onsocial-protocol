@@ -39,6 +39,7 @@ fn run_core(block: &substreams_near::pb::sf::near::r#type::v1::Block) -> Output 
             log.json_data,
             &log.receipt_id,
             log.log_index,
+            log.receipt_index,
             ctx.block_height,
             ctx.block_timestamp,
             &mut data_updates,

@@ -284,4 +284,7 @@ message PermissionUpdate {
   string derived_id = 15;         // derived from path
   string derived_type = 16;       // derived from path
   uint64 permission_nonce = 17;   // group permission nonce
+  uint32 receipt_index = 18;      // receipt-outcome index in the block
+  uint32 log_index = 19;
+  uint32 data_index = 20;
 }

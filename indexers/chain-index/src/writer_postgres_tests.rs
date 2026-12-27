@@ -509,7 +509,7 @@ async fn assert_row(
     expected: &HashMap<String, String>,
     columns: &[Column],
 ) {
-    let mut sql = format!("SELECT ");
+    let mut sql = "SELECT ".to_string();
     let readable: Vec<&Column> = writable_columns(table.name, columns).collect();
     for (index, column) in readable.iter().enumerate() {
         if index > 0 {
@@ -586,4 +586,371 @@ async fn assert_missing(client: &Client, table: &WriterTable, pk_values: &HashMa
         "{} row still present after delete",
         table.name
     );
+}
+
+struct PermissionChange<'a> {
+    id: &'a str,
+    operation: &'a str,
+    path: &'a str,
+    target_id: &'a str,
+    public_key: &'a str,
+    level: &'a str,
+    expires_at: &'a str,
+    deleted: &'a str,
+    block_height: &'a str,
+    receipt_index: &'a str,
+    log_index: &'a str,
+    data_index: &'a str,
+}
+
+fn permission_change(input: PermissionChange<'_>) -> DatabaseChanges {
+    let PermissionChange {
+        id,
+        operation,
+        path,
+        target_id,
+        public_key,
+        level,
+        expires_at,
+        deleted,
+        block_height,
+        receipt_index,
+        log_index,
+        data_index,
+    } = input;
+    let fields = [
+        ("block_height", block_height),
+        ("block_timestamp", "1"),
+        ("receipt_id", "receipt"),
+        ("operation", operation),
+        ("author", "alice.near"),
+        ("path", path),
+        ("target_id", target_id),
+        ("public_key", public_key),
+        ("level", level),
+        ("expires_at", expires_at),
+        ("deleted", deleted),
+        ("permission_nonce", "1"),
+        ("receipt_index", receipt_index),
+        ("log_index", log_index),
+        ("data_index", data_index),
+    ]
+    .into_iter()
+    .map(|(name, value)| Field {
+        name: name.into(),
+        new_value: value.into(),
+        old_value: String::new(),
+    })
+    .collect();
+    DatabaseChanges {
+        table_changes: vec![TableChange {
+            table: "permission_updates".into(),
+            ordinal: 1,
+            operation: Operation::Upsert as i32,
+            fields,
+            primary_key: Some(PrimaryKey::Pk(id.into())),
+        }],
+    }
+}
+
+async fn current_row(
+    client: &Client,
+    owner: &str,
+    grantee: &str,
+    path: &str,
+) -> Option<(i32, bool, String, String)> {
+    client
+        .query_opt(
+            "SELECT level, deleted, expires_at::text, exec_ordinal
+             FROM permissions_current
+             WHERE owner = $1 AND grantee = $2 AND path = $3",
+            &[&owner, &grantee, &path],
+        )
+        .await
+        .expect("permissions_current row")
+        .map(|row| (row.get(0), row.get(1), row.get(2), row.get(3)))
+}
+
+#[tokio::test]
+async fn writer_permissions_current_orders_twins_replay_and_u64_expiry() {
+    let Ok(url) = std::env::var("INDEXER_TEST_DATABASE_URL") else {
+        eprintln!("skipping writer postgres test: INDEXER_TEST_DATABASE_URL is unset");
+        return;
+    };
+    let (mut client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .expect("connect writer test database");
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let schema = Schema::load(&client).await.expect("load schema");
+
+    async fn apply_permission(
+        client: &mut Client,
+        schema: &Schema,
+        changes: DatabaseChanges,
+        height: u64,
+    ) {
+        apply_block(
+            client,
+            schema,
+            &changes,
+            height,
+            &format!("hash-perm-{height}"),
+            "writer_permissions_current",
+            "suite",
+        )
+        .await
+        .unwrap_or_else(|err| panic!("write permissions_current at {height}: {err:#}"));
+    }
+
+    client
+        .execute(
+            "DELETE FROM permissions_current WHERE owner = 'wpc.near'",
+            &[],
+        )
+        .await
+        .expect("cleanup current");
+    client
+        .execute("DELETE FROM permission_updates WHERE id LIKE 'wpc-%'", &[])
+        .await
+        .expect("cleanup events");
+
+    // Same-block grant then revoke: later log_index wins.
+    apply_permission(
+        &mut client,
+        &schema,
+        permission_change(PermissionChange {
+            id: "wpc-grant-permission",
+            operation: "grant",
+            path: "wpc.near/post/",
+            target_id: "bob.near",
+            public_key: "",
+            level: "2",
+            expires_at: "0",
+            deleted: "false",
+            block_height: "80",
+            receipt_index: "0",
+            log_index: "0",
+            data_index: "0",
+        }),
+        80,
+    )
+    .await;
+    apply_permission(
+        &mut client,
+        &schema,
+        permission_change(PermissionChange {
+            id: "wpc-revoke-permission",
+            operation: "revoke",
+            path: "wpc.near/post/",
+            target_id: "bob.near",
+            public_key: "",
+            level: "0",
+            expires_at: "0",
+            deleted: "true",
+            block_height: "80",
+            receipt_index: "0",
+            log_index: "1",
+            data_index: "0",
+        }),
+        80,
+    )
+    .await;
+    let revoked = current_row(&client, "wpc.near", "bob.near", "wpc.near/post/")
+        .await
+        .expect("revoked raw path");
+    assert!(revoked.1, "same-block revoke must clear the raw path");
+    let twin = current_row(&client, "wpc.near", "bob.near", "wpc.near/post")
+        .await
+        .expect("revoked twin path");
+    assert!(twin.1, "revoke must clear the path/path twin");
+
+    // Live grant keeps the raw trailing slash as PK.
+    apply_permission(
+        &mut client,
+        &schema,
+        permission_change(PermissionChange {
+            id: "wpc-raw-permission",
+            operation: "grant",
+            path: "wpc.near/profile/",
+            target_id: "carol.near",
+            public_key: "",
+            level: "1",
+            expires_at: "0",
+            deleted: "false",
+            block_height: "81",
+            receipt_index: "1",
+            log_index: "0",
+            data_index: "0",
+        }),
+        81,
+    )
+    .await;
+    let granted = current_row(&client, "wpc.near", "carol.near", "wpc.near/profile/")
+        .await
+        .expect("raw path grant");
+    assert_eq!(granted.0, 1);
+    assert!(!granted.1);
+    assert!(
+        current_row(&client, "wpc.near", "carol.near", "wpc.near/profile")
+            .await
+            .is_none(),
+        "grant PK must keep the raw path and not rtrim"
+    );
+
+    // Twin revoke of the unsashed form clears the slashed grant.
+    apply_permission(
+        &mut client,
+        &schema,
+        permission_change(PermissionChange {
+            id: "wpc-twin-revoke-permission",
+            operation: "revoke",
+            path: "wpc.near/profile",
+            target_id: "carol.near",
+            public_key: "",
+            level: "0",
+            expires_at: "0",
+            deleted: "true",
+            block_height: "82",
+            receipt_index: "2",
+            log_index: "0",
+            data_index: "0",
+        }),
+        82,
+    )
+    .await;
+    let twin_cleared = current_row(&client, "wpc.near", "carol.near", "wpc.near/profile/")
+        .await
+        .expect("twin revoke");
+    assert!(twin_cleared.1, "revoke of path must clear path/");
+
+    // Older-cursor replay must not resurrect the grant.
+    apply_permission(
+        &mut client,
+        &schema,
+        permission_change(PermissionChange {
+            id: "wpc-raw-permission",
+            operation: "grant",
+            path: "wpc.near/profile/",
+            target_id: "carol.near",
+            public_key: "",
+            level: "1",
+            expires_at: "0",
+            deleted: "false",
+            block_height: "81",
+            receipt_index: "1",
+            log_index: "0",
+            data_index: "0",
+        }),
+        81,
+    )
+    .await;
+    let after_replay = current_row(&client, "wpc.near", "carol.near", "wpc.near/profile/")
+        .await
+        .expect("row after older replay");
+    assert!(
+        after_replay.1,
+        "older-cursor replay must not overwrite newer revoke state"
+    );
+
+    // Key grants and groups/ paths stay out of permissions_current.
+    apply_permission(
+        &mut client,
+        &schema,
+        permission_change(PermissionChange {
+            id: "wpc-key-permission",
+            operation: "grant_key",
+            path: "wpc.near/post/",
+            target_id: "",
+            public_key: "ed25519:abc",
+            level: "1",
+            expires_at: "0",
+            deleted: "false",
+            block_height: "83",
+            receipt_index: "3",
+            log_index: "0",
+            data_index: "0",
+        }),
+        83,
+    )
+    .await;
+    apply_permission(
+        &mut client,
+        &schema,
+        permission_change(PermissionChange {
+            id: "wpc-group-permission",
+            operation: "grant",
+            path: "wpc.near/groups/dao/content/",
+            target_id: "erin.near",
+            public_key: "",
+            level: "1",
+            expires_at: "0",
+            deleted: "false",
+            block_height: "84",
+            receipt_index: "4",
+            log_index: "0",
+            data_index: "0",
+        }),
+        84,
+    )
+    .await;
+    let excluded: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM permissions_current
+             WHERE owner = 'wpc.near' AND (grantee = 'erin.near' OR path LIKE '%/groups/%')",
+            &[],
+        )
+        .await
+        .expect("excluded count")
+        .get(0);
+    assert_eq!(excluded, 0);
+
+    // u64::MAX expires_at must not abort the ::bigint permission_updates write
+    // and must land intact on NUMERIC permissions_current.expires_at.
+    apply_permission(
+        &mut client,
+        &schema,
+        permission_change(PermissionChange {
+            id: "wpc-exp-permission",
+            operation: "grant",
+            path: "wpc.near/expires",
+            target_id: "gina.near",
+            public_key: "",
+            level: "1",
+            expires_at: "18446744073709551615",
+            deleted: "false",
+            block_height: "85",
+            receipt_index: "5",
+            log_index: "0",
+            data_index: "0",
+        }),
+        85,
+    )
+    .await;
+    let expiry = current_row(&client, "wpc.near", "gina.near", "wpc.near/expires")
+        .await
+        .expect("u64 expiry row");
+    assert_eq!(expiry.2, "18446744073709551615");
+    let stored_event: i64 = client
+        .query_one(
+            "SELECT expires_at FROM permission_updates WHERE id = 'wpc-exp-permission'",
+            &[],
+        )
+        .await
+        .expect("permission_updates expiry")
+        .get(0);
+    assert_eq!(stored_event, i64::MAX);
+
+    client
+        .execute(
+            "DELETE FROM permissions_current WHERE owner = 'wpc.near'",
+            &[],
+        )
+        .await
+        .ok();
+    client
+        .execute("DELETE FROM permission_updates WHERE id LIKE 'wpc-%'", &[])
+        .await
+        .ok();
 }

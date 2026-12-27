@@ -27,6 +27,7 @@ fn run_core_pipeline(block: &substreams_near::pb::sf::near::r#type::v1::Block) -
             log.json_data,
             &log.receipt_id,
             log.log_index,
+            log.receipt_index,
             ctx.block_height,
             ctx.block_timestamp,
             &mut data_updates,
@@ -380,6 +381,47 @@ fn core_permission_update_grant() {
     assert_eq!(pu.level, 2);
     assert_eq!(pu.expires_at, 1_700_000_000_000_000_000);
     assert!(pu.id.ends_with("-permission"));
+    assert_eq!(pu.receipt_index, 0);
+    assert_eq!(pu.log_index, 0);
+    assert_eq!(pu.data_index, 0);
+}
+
+#[test]
+fn core_permission_same_block_grant_revoke_keeps_execution_ordinal() {
+    let grant = r#"{"standard":"onsocial","version":"1.0.0","event":"PERMISSION_UPDATE","data":[{"operation":"grant","author":"alice.near","target_id":"bob.near","path":"alice.near/post/","level":2,"expires_at":"0"}]}"#;
+    let revoke = r#"{"standard":"onsocial","version":"1.0.0","event":"PERMISSION_UPDATE","data":[{"operation":"revoke","author":"alice.near","target_id":"bob.near","path":"alice.near/post/","level":0,"deleted":true}]}"#;
+    let block = MockBlockBuilder::new(100, 1000)
+        .add_receipt(CONTRACT, &[1], vec![grant])
+        .add_receipt(CONTRACT, &[2], vec![revoke])
+        .build();
+
+    let output = run_core_pipeline(&block);
+    assert_eq!(output.permission_updates.len(), 2);
+    assert_eq!(output.permission_updates[0].receipt_index, 0);
+    assert_eq!(output.permission_updates[1].receipt_index, 1);
+    let grant_ordinal = crate::permissions_current::exec_ordinal(
+        output.permission_updates[0].block_height,
+        output.permission_updates[0].receipt_index,
+        output.permission_updates[0].log_index,
+        output.permission_updates[0].data_index,
+    );
+    let revoke_ordinal = crate::permissions_current::exec_ordinal(
+        output.permission_updates[1].block_height,
+        output.permission_updates[1].receipt_index,
+        output.permission_updates[1].log_index,
+        output.permission_updates[1].data_index,
+    );
+    assert!(grant_ordinal < revoke_ordinal);
+}
+
+#[test]
+fn core_permission_expires_at_u64_max_parses() {
+    let json = r#"{"standard":"onsocial","version":"1.0.0","event":"PERMISSION_UPDATE","data":[{"operation":"grant","author":"alice.near","target_id":"bob.near","path":"alice.near/post/","level":1,"expires_at":"18446744073709551615"}]}"#;
+    let block = MockBlockBuilder::new(100, 1000)
+        .add_receipt(CONTRACT, &[1], vec![json])
+        .build();
+    let output = run_core_pipeline(&block);
+    assert_eq!(output.permission_updates[0].expires_at, u64::MAX);
 }
 
 /// Core emits timestamps as decimal strings (`U64` / `.to_string()`), not JSON numbers.

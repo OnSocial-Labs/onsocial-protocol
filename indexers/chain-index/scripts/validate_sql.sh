@@ -284,6 +284,7 @@ note-drop:4|||"
       validate_profile_search_jobs_columns "$db"
       validate_posts_current_root "$db"
       validate_current_actor_id "$db"
+      validate_permissions_current "$db"
       validate_apps_relpath "$db"
     }
 
@@ -381,6 +382,72 @@ profile|actor-id-fixture.near|delegate.near"
         echo "error: unexpected current-state actor_id rows in $db" >&2
         echo "  expected: $expected_actor_rows" >&2
         echo "  actual:   ${actor_rows:-missing}" >&2
+        exit 1
+      fi
+    }
+
+    validate_permissions_current() {
+      db="$1"
+      is_table="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
+        SELECT EXISTS (
+          SELECT 1
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = '"'"'public'"'"'
+            AND c.relname = '"'"'permissions_current'"'"'
+            AND c.relkind = '"'"'r'"'"'
+        );
+      ")"
+      if [ "$is_table" != "t" ]; then
+        echo "error: expected base table public.permissions_current in $db" >&2
+        exit 1
+      fi
+      expires_type="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
+        SELECT data_type
+        FROM information_schema.columns
+        WHERE table_schema = '"'"'public'"'"'
+          AND table_name = '"'"'permissions_current'"'"'
+          AND column_name = '"'"'expires_at'"'"';
+      ")"
+      expires_precision="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
+        SELECT numeric_precision
+        FROM information_schema.columns
+        WHERE table_schema = '"'"'public'"'"'
+          AND table_name = '"'"'permissions_current'"'"'
+          AND column_name = '"'"'expires_at'"'"';
+      ")"
+      if [ "$expires_type" != "numeric" ] || [ "$expires_precision" != "20" ]; then
+        echo "error: expected permissions_current.expires_at NUMERIC(20,0) in $db, found ${expires_type:-missing}/${expires_precision:-missing}" >&2
+        exit 1
+      fi
+      trigger_count="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
+        SELECT COUNT(*)
+        FROM pg_trigger
+        WHERE tgname = '"'"'trg_permissions_current_monotonic'"'"';
+      ")"
+      if [ "$trigger_count" != "1" ]; then
+        echo "error: expected trg_permissions_current_monotonic in $db" >&2
+        exit 1
+      fi
+
+      apply_sql "$db" /work/tests/fixtures/permissions_current_check.sql
+      current_rows="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/permissions_current_assert.sql)"
+      apply_sql "$db" /work/tests/fixtures/permissions_current_cleanup.sql
+      expected_current_rows="pcfix-alice.near|pcfix-bob.near|pcfix-alice.near/post|0|true|0|00000000000000000050-0000000000-0000000001-0000000000
+pcfix-alice.near|pcfix-bob.near|pcfix-alice.near/post/|0|true|0|00000000000000000050-0000000000-0000000001-0000000000
+pcfix-alice.near|pcfix-carol.near|pcfix-alice.near/profile|0|true|0|00000000000000000052-0000000000-0000000000-0000000000
+pcfix-alice.near|pcfix-carol.near|pcfix-alice.near/profile/|0|true|0|00000000000000000052-0000000000-0000000000-0000000000
+pcfix-alice.near|pcfix-dave.near|pcfix-alice.near/post/|4|false|0|00000000000000000053-0000000002-0000000000-0000000000
+pcfix-alice.near|pcfix-frank.near|pcfix-alice.near/widget|1|false|0|00000000000000000057-0000000000-0000000003-0000000001
+pcfix-alice.near|pcfix-gina.near|pcfix-alice.near/expires|1|false|18446744073709551615|00000000000000000058-0000000000-0000000000-0000000000
+active-dave|1
+twin-carol-active|0
+excluded|0
+bigint-cast-u64-max|ok"
+      if [ "$current_rows" != "$expected_current_rows" ]; then
+        echo "error: unexpected permissions_current rows in $db" >&2
+        echo "  expected: $expected_current_rows" >&2
+        echo "  actual:   ${current_rows:-missing}" >&2
         exit 1
       fi
     }

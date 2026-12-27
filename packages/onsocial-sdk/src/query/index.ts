@@ -29,6 +29,7 @@
 //   os.query.stats.leaderboard()
 //   os.query.storage.tipsReceived('alice.near')
 //   os.query.permissions.grantsBy('alice.near')
+//   os.query.permissions.grantsByDelegate('bob.near')
 //   os.query.governance.proposals('dao')
 //   os.query.scarces.tokenHistory('s:42')
 //   os.query.rewards.creditsTo('alice.near')
@@ -142,8 +143,14 @@ export type {
   GroupSponsorSpendEventRow,
   StorageEventRow,
 } from './storage.js';
-export type { PermissionEventRow } from './permissions.js';
-export { PERMISSION_OPERATIONS } from './permissions.js';
+export type {
+  PermissionEventRow,
+  PermissionCurrentRow,
+} from './permissions.js';
+export {
+  PERMISSION_OPERATIONS,
+  isPermissionsCurrentUnavailableError,
+} from './permissions.js';
 export type { GovernanceEventRow } from './governance.js';
 export { GOVERNANCE_OPERATIONS } from './governance.js';
 export type {

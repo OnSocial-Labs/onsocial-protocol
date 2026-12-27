@@ -11,13 +11,12 @@ mod core_db_out;
 mod core_decoder;
 pub mod neardata;
 mod pb;
+pub(crate) mod permissions_current;
 // Shared native surface (pipeline composition + the ONE Postgres writer).
 // Native-only: tokio-postgres does not build for wasm32 — matches the
 // target-gated deps in Cargo.toml.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pipeline;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod writer;
 mod rewards_db_out;
 mod rewards_decoder;
 mod scarces_db_out;
@@ -26,6 +25,8 @@ mod social_spend_db_out;
 mod social_spend_decoder;
 mod token_db_out;
 mod token_decoder;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod writer;
 
 #[cfg(test)]
 mod tests;
@@ -58,6 +59,7 @@ fn process_core_log(
     json_data: &str,
     receipt_id: &str,
     log_index: usize,
+    receipt_index: usize,
     block_height: u64,
     block_timestamp: u64,
     data_updates: &mut Vec<DataUpdate>,
@@ -147,6 +149,7 @@ fn process_core_log(
                 if let Some(u) = extract_permission_update(
                     data,
                     receipt_id,
+                    receipt_index as u32,
                     log_index as u32,
                     i as u32,
                     block_height,
@@ -176,6 +179,7 @@ fn map_core_output(params: String, block: Block) -> Result<Output, substreams::e
             log.json_data,
             &log.receipt_id,
             log.log_index,
+            log.receipt_index,
             ctx.block_height,
             ctx.block_timestamp,
             &mut data_updates,
@@ -370,12 +374,13 @@ pub fn map_combined_output_impl(params: &str, block: &Block) -> CombinedOutput {
     let mut scarces_events = Vec::new();
     let mut social_spend_events = Vec::new();
 
-    for_each_event_log_multi(&block, &contracts, |log| match log.label {
+    for_each_event_log_multi(block, &contracts, |log| match log.label {
         "core" => {
             process_core_log(
                 log.json_data,
                 &log.receipt_id,
                 log.log_index,
+                log.receipt_index,
                 ctx.block_height,
                 ctx.block_timestamp,
                 &mut data_updates,
@@ -1016,6 +1021,7 @@ fn extract_contract_update(
 fn extract_permission_update(
     data: &core_decoder::EventData,
     receipt_id: &str,
+    receipt_index: u32,
     log_index: u32,
     data_index: u32,
     block_height: u64,
@@ -1041,6 +1047,9 @@ fn extract_permission_update(
         derived_id: get_string(&data.extra, "id").unwrap_or_default(),
         derived_type: get_string(&data.extra, "type").unwrap_or_default(),
         permission_nonce: get_u64(&data.extra, "permission_nonce").unwrap_or(0),
+        receipt_index,
+        log_index,
+        data_index,
     })
 }
 

@@ -4803,6 +4803,65 @@ describe('QueryModule', () => {
       const { os } = makeOs({ data: { permissionUpdates: [] } });
       expect(await os.query.permissions.grantsBy('nobody.near')).toEqual([]);
     });
+
+    it('grantsByDelegate queries permissionsCurrent with a decimal $nowNs string', async () => {
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+      const current = {
+        owner: 'a.near',
+        grantee: 'b.near',
+        path: 'a.near/post/',
+        level: 2,
+        expiresAt: '0',
+        deleted: false,
+        blockHeight: 9,
+        blockTimestamp: 10,
+      };
+      const { os, fetch } = makeOs({
+        data: { permissionsCurrent: [current] },
+      });
+      const rows = await os.query.permissions.grantsByDelegate('b.near', {
+        limit: 10,
+      });
+      expect(rows).toEqual([current]);
+
+      const body = JSON.parse(
+        (fetch.mock.calls[0][1] as RequestInit).body as string
+      );
+      const expectedNowNs = (BigInt(1_700_000_000_000) * 1_000_000n).toString();
+      expect(expectedNowNs).toBe('1700000000000000000');
+      expect(body.variables).toEqual({
+        grantee: 'b.near',
+        nowNs: expectedNowNs,
+        limit: 10,
+      });
+      expect(typeof body.variables.nowNs).toBe('string');
+      expect(body.query).toMatch(/\$nowNs: numeric!/);
+      expect(body.query).toMatch(/permissionsCurrent\(/);
+      expect(body.query).toMatch(/grantee: \{_eq: \$grantee\}/);
+      expect(body.query).not.toMatch(/byteCap|bytesUsed|byte_cap|bytes_used/);
+      nowSpy.mockRestore();
+    });
+
+    it('grantsByDelegate returns [] when permissionsCurrent is missing from the schema', async () => {
+      const { os, fetch } = makeOsWithGraph(() => ({
+        errors: [
+          {
+            message:
+              "field 'permissionsCurrent' not found in type: 'query_root'",
+          },
+        ],
+        data: null,
+      }));
+      await expect(
+        os.query.permissions.grantsByDelegate('b.near')
+      ).resolves.toEqual([]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(
+        (fetch.mock.calls[0][1] as RequestInit).body as string
+      );
+      expect(body.query).toMatch(/permissionsCurrent/);
+      expect(body.query).not.toMatch(/permissionUpdates/);
+    });
   });
 
   describe('governance.*', () => {
