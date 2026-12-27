@@ -85,4 +85,119 @@ impl SocialPlatform {
         self.user_storage.insert(account_id, storage);
         Ok((existing_entry, sponsor_outcome))
     }
+
+    pub(crate) fn read_grant_quota(&self, grant_key: &str) -> Option<(u64, u64)> {
+        let raw = self.storage_get_string(&Self::grant_quota_key(grant_key))?;
+        let (cap_str, used_str) = raw.split_once(':')?;
+        Some((cap_str.parse().ok()?, used_str.parse().ok()?))
+    }
+
+    pub(crate) fn write_grant_quota(
+        &mut self,
+        grant_key: &str,
+        cap: u64,
+        used: u64,
+        attached_balance: Option<&mut u128>,
+    ) -> Result<(), SocialError> {
+        let key = Self::grant_quota_key(grant_key);
+        self.storage_write_string(&key, &format!("{cap}:{used}"), attached_balance)
+    }
+
+    pub(crate) fn clear_grant_quota(&mut self, grant_key: &str) -> Result<(), SocialError> {
+        let key = Self::grant_quota_key(grant_key);
+        if let Some(entry) = self.get_entry(&key) {
+            crate::storage::soft_delete_entry(self, &key, entry)?;
+        }
+        Ok(())
+    }
+
+    /// Debit the most specific matching grant quota for a delegated write.
+    pub(crate) fn debit_grant_byte_allowance(
+        &mut self,
+        owner: &str,
+        actor_id: &str,
+        actor_pk: &near_sdk::PublicKey,
+        path: &str,
+        bytes: u64,
+        _attached_present: bool,
+    ) -> Result<(), SocialError> {
+        if bytes == 0 {
+            return Ok(());
+        }
+
+        if let Some(grant_key) = self.find_account_grant_quota_key(owner, actor_id, path) {
+            return self.debit_quota_key(&grant_key, bytes);
+        }
+
+        if near_sdk::env::predecessor_account_id() == near_sdk::env::signer_account_id()
+            && let Some(grant_key) = self.find_key_grant_quota_key(owner, actor_pk, path)
+        {
+            return self.debit_quota_key(&grant_key, bytes);
+        }
+
+        Ok(())
+    }
+
+    fn debit_quota_key(&mut self, grant_key: &str, bytes: u64) -> Result<(), SocialError> {
+        let Some((cap, used)) = self.read_grant_quota(grant_key) else {
+            return Ok(());
+        };
+        let next = used.saturating_add(bytes);
+        if next > cap {
+            return Err(crate::invalid_input!("Grant byte cap exhausted"));
+        }
+        self.write_grant_quota(grant_key, cap, next, None)
+    }
+
+    fn find_account_grant_quota_key(
+        &self,
+        owner: &str,
+        grantee: &str,
+        path: &str,
+    ) -> Option<String> {
+        let mut current = path.to_string();
+        loop {
+            let key = crate::domain::groups::permissions::kv::keys::build_permission_key(
+                owner, grantee, &current,
+            );
+            if self.read_grant_quota(&key).is_some() {
+                return Some(key);
+            }
+            let slash = format!("{}/", current.trim_end_matches('/'));
+            let slash_key = crate::domain::groups::permissions::kv::keys::build_permission_key(
+                owner, grantee, &slash,
+            );
+            if self.read_grant_quota(&slash_key).is_some() {
+                return Some(slash_key);
+            }
+            current = crate::domain::groups::permissions::kv::types::get_parent_path(&current)?;
+        }
+    }
+
+    fn find_key_grant_quota_key(
+        &self,
+        owner: &str,
+        public_key: &near_sdk::PublicKey,
+        path: &str,
+    ) -> Option<String> {
+        let mut current = path.to_string();
+        loop {
+            let key =
+                crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                    owner, public_key, &current,
+                );
+            if self.read_grant_quota(&key).is_some() {
+                return Some(key);
+            }
+            let slash = format!("{}/", current.trim_end_matches('/'));
+            let slash_key =
+                crate::domain::groups::permissions::kv::key_permissions::build_key_permission_key(
+                    owner, public_key, &slash,
+                );
+            if self.read_grant_quota(&slash_key).is_some() {
+                return Some(slash_key);
+            }
+            current = crate::domain::groups::permissions::kv::types::get_parent_path(&current)?;
+        }
+    }
 }

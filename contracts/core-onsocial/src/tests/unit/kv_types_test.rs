@@ -266,6 +266,10 @@ mod types_tests {
             Some(PermissionLevel::Manage)
         );
         assert_eq!(
+            PermissionLevel::from_stored(4),
+            Some(PermissionLevel::Create)
+        );
+        assert_eq!(
             PermissionLevel::from_stored(0xFF),
             Some(PermissionLevel::FullAccess)
         );
@@ -286,6 +290,13 @@ mod types_tests {
         assert!(PermissionLevel::FullAccess.at_least(MANAGE));
         assert!(PermissionLevel::None.at_least(NONE));
         assert!(!PermissionLevel::None.at_least(WRITE));
+        assert!(!PermissionLevel::Create.at_least(WRITE));
+        assert!(
+            PermissionLevel::Create.at_least(crate::domain::groups::permissions::kv::types::CREATE)
+        );
+        assert!(
+            PermissionLevel::Write.at_least(crate::domain::groups::permissions::kv::types::CREATE)
+        );
         println!("✅ PermissionLevel::at_least compares correctly");
     }
 

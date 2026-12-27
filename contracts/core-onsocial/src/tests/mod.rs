@@ -7,6 +7,7 @@ pub mod unit {
     pub mod api_edge_cases_test;
     pub mod contract_lifecycle_test;
     pub mod custom_proposal_test;
+    pub mod delegation_batch_test;
     pub mod enhanced_permissions_test;
     pub mod error_message_test;
     pub mod event_builder_writes_test;

@@ -3024,3 +3024,367 @@ async fn test_group_root_permission_syncs_member_metadata() -> anyhow::Result<()
 
     Ok(())
 }
+
+#[tokio::test]
+async fn test_phase2a_delegation_batch_permissions() -> anyhow::Result<()> {
+    let worker = near_workspaces::sandbox().await?;
+    let root = worker.root_account()?;
+    let contract = deploy_and_init(&worker).await?;
+
+    let alice = create_user(&root, "p2a_alice", TEN_NEAR).await?;
+    let bob = create_user(&root, "p2a_bob", TEN_NEAR).await?;
+
+    // D1: empty-target write refunds unused deposit to the payer.
+    let before = alice.view_account().await?.balance;
+    let d1 = alice
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": { "profile/name": "Alice" } },
+                "options": { "refund_unused_deposit": true }
+            }
+        }))
+        .deposit(NearToken::from_near(2))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(
+        d1.is_success(),
+        "D1 write should succeed: {:?}",
+        d1.failures()
+    );
+    let storage: serde_json::Value = contract
+        .view("get_storage_balance")
+        .args_json(json!({ "account_id": alice.id() }))
+        .await?
+        .json()?;
+    let stored = storage["balance"]
+        .as_str()
+        .unwrap_or("0")
+        .parse::<u128>()
+        .unwrap_or(0);
+    assert!(
+        stored < NearToken::from_near(1).as_yoctonear(),
+        "D1 must keep only the storage shortfall, got {stored}"
+    );
+    let after = alice.view_account().await?.balance;
+    assert!(
+        after.as_yoctonear() + NearToken::from_millinear(100).as_yoctonear()
+            > before.as_yoctonear(),
+        "D1 unused deposit should return to the payer"
+    );
+
+    deposit_storage(&contract, &alice, ONE_NEAR).await?;
+
+    // D6: bare account path grant must not write the dead account/account key.
+    let bare = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set_permission",
+                    "grantee": bob.id(),
+                    "path": alice.id(),
+                    "level": WRITE,
+                    "expires_at": null
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(
+        bare.is_success(),
+        "D6 bare path grant: {:?}",
+        bare.failures()
+    );
+    let dead: serde_json::Value = contract
+        .view("get_one")
+        .args_json(json!({
+            "key": format!("{}/permissions/{}/{}", alice.id(), bob.id(), alice.id()),
+            "account_id": null
+        }))
+        .await?
+        .json()?;
+    assert!(
+        dead["value"].is_null(),
+        "D6 must not store the dead {}/{} grant: {dead}",
+        alice.id(),
+        alice.id()
+    );
+    let revoke_root = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": {
+                        "permission/revoke": {
+                            "grantee": bob.id(),
+                            "path": alice.id()
+                        }
+                    }
+                }
+            }
+        }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(
+        revoke_root.is_success(),
+        "D6 root grant revoke: {:?}",
+        revoke_root.failures()
+    );
+
+    // D6: past expiry is rejected.
+    let now = now_nanos(&worker).await?;
+    let past = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set_permission",
+                    "grantee": bob.id(),
+                    "path": "notes",
+                    "level": WRITE,
+                    "expires_at": (now.saturating_sub(1)).to_string()
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(!past.is_success(), "D6 past expiry must be rejected");
+
+    // D6: trailing-slash grant is cleared by revoke without slash.
+    let grant_slash = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": {
+                        "permission/grant": {
+                            "grantee": bob.id(),
+                            "path": format!("{}/notes/", alice.id()),
+                            "level": WRITE
+                        }
+                    }
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(grant_slash.is_success(), "{:?}", grant_slash.failures());
+    let revoke = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": {
+                        "permission/revoke": {
+                            "grantee": bob.id(),
+                            "path": format!("{}/notes", alice.id())
+                        }
+                    }
+                }
+            }
+        }))
+        .deposit(NearToken::from_yoctonear(1))
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(revoke.is_success(), "{:?}", revoke.failures());
+    let still: bool = contract
+        .view("has_permission")
+        .args_json(json!({
+            "owner": alice.id(),
+            "grantee": bob.id(),
+            "path": format!("{}/notes", alice.id()),
+            "level": WRITE
+        }))
+        .await?
+        .json()?;
+    assert!(!still, "D6 trailing-slash grant must be revoked");
+
+    // D2 + D4 + D5 + list_grants
+    let grant_cap = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set",
+                    "data": {
+                        "permission/grant": {
+                            "grantee": bob.id(),
+                            "path": format!("{}/notes/", alice.id()),
+                            "level": WRITE,
+                            "byte_cap": 80
+                        }
+                    }
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(
+        grant_cap.is_success(),
+        "D2 grant: {:?}",
+        grant_cap.failures()
+    );
+
+    let first = bob
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "target_account": alice.id(),
+                "action": { "type": "set", "data": { "notes/a": "short" } }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(first.is_success(), "D2 first write: {:?}", first.failures());
+    let logs: Vec<String> = first.logs().iter().map(|s| s.to_string()).collect();
+    assert!(
+        logs.iter().any(|log| log.contains("DATA_UPDATE")
+            && log.contains(&format!("\"payer_id\":\"{}\"", alice.id()))
+            && log.contains(&format!("\"actor_id\":\"{}\"", bob.id()))),
+        "D4 DATA_UPDATE must name the storage payer. Logs: {logs:?}"
+    );
+
+    let second = bob
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "target_account": alice.id(),
+                "action": { "type": "set", "data": {
+                    "notes/b": "this payload is deliberately much larger than the remaining grant byte cap so the delegated write must fail"
+                } }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(!second.is_success(), "D2 cap exhaustion must fail");
+
+    let create_grant = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set_permission",
+                    "grantee": bob.id(),
+                    "path": "inbox/",
+                    "level": 4,
+                    "expires_at": null
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(
+        create_grant.is_success(),
+        "D5 create-only grant: {:?}",
+        create_grant.failures()
+    );
+    let created = bob
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "target_account": alice.id(),
+                "action": { "type": "set", "data": { "inbox/msg1": "hello" } }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(created.is_success(), "D5 create: {:?}", created.failures());
+    let overwrite = bob
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "target_account": alice.id(),
+                "action": { "type": "set", "data": { "inbox/msg1": "changed" } }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(!overwrite.is_success(), "D5 overwrite must fail");
+    let delete = bob
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "target_account": alice.id(),
+                "action": { "type": "set", "data": { "inbox/msg1": null } }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(!delete.is_success(), "D5 delete must fail");
+
+    let expiry = now_nanos(&worker).await? + 2_000_000_000;
+    let live = alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "set_permission",
+                    "grantee": bob.id(),
+                    "path": "drafts",
+                    "level": WRITE,
+                    "expires_at": expiry.to_string()
+                }
+            }
+        }))
+        .deposit(ONE_NEAR)
+        .gas(near_workspaces::types::Gas::from_tgas(80))
+        .transact()
+        .await?;
+    assert!(live.is_success(), "{:?}", live.failures());
+    let listed: serde_json::Value = contract
+        .view("list_grants")
+        .args_json(json!({ "owner": alice.id(), "from_key": null, "limit": 50 }))
+        .await?
+        .json()?;
+    assert!(
+        listed.as_array().is_some_and(|rows| !rows.is_empty()),
+        "list_grants should return live grants: {listed}"
+    );
+
+    worker.fast_forward(20).await?;
+    let listed_later: serde_json::Value = contract
+        .view("list_grants")
+        .args_json(json!({ "owner": alice.id(), "from_key": null, "limit": 50 }))
+        .await?
+        .json()?;
+    let still_live = listed_later.as_array().is_some_and(|rows| {
+        rows.iter().any(|row| {
+            row["path"].as_str() == Some(&format!("{}/drafts", alice.id()))
+                || row["path"].as_str() == Some("drafts")
+        })
+    });
+    assert!(
+        !still_live,
+        "list_grants must skip expired entries: {listed_later}"
+    );
+
+    Ok(())
+}

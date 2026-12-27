@@ -29,6 +29,7 @@ impl SocialPlatform {
             path: path.to_string(),
             level,
             expires_at: expires_at.map(|v| v.0),
+            byte_cap: None,
             caller: &ctx.actor_id,
         };
         let result = self.set_permission(perm, None, Some(&mut ctx.attached_balance));
@@ -50,6 +51,7 @@ impl SocialPlatform {
             path: path.to_string(),
             level,
             expires_at: expires_at.map(|v| v.0),
+            byte_cap: None,
             caller: &ctx.actor_id,
         };
         let result = self.set_key_permission(perm, None, Some(&mut ctx.attached_balance));

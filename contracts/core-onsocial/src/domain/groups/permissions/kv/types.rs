@@ -11,13 +11,14 @@ pub(crate) struct PermissionGrant<'a> {
     pub expires_at: Option<u64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum PermissionLevel {
     None = 0,
     Write = 1,
     Moderate = 2,
     Manage = 3,
+    Create = 4,
     FullAccess = 0xFF,
 }
 
@@ -29,14 +30,46 @@ impl PermissionLevel {
             WRITE => Some(Self::Write),
             MODERATE => Some(Self::Moderate),
             MANAGE => Some(Self::Manage),
+            CREATE => Some(Self::Create),
             FULL_ACCESS => Some(Self::FullAccess),
             _ => None,
         }
     }
 
+    /// Ordered levels still use `>=`. Create-only is an explicit grant: it
+    /// satisfies a Create requirement and nothing higher, and Write+ satisfy
+    /// Create because they can also create.
     #[inline]
     pub(crate) fn at_least(self, required_level: u8) -> bool {
-        (self as u8) >= required_level
+        if required_level == CREATE {
+            return !matches!(self, Self::None);
+        }
+        match self {
+            Self::Create => false,
+            Self::FullAccess => required_level <= MANAGE || required_level == FULL_ACCESS,
+            other => (other as u8) >= required_level && required_level != CREATE,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn rank(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Create => 1,
+            Self::Write => 2,
+            Self::Moderate => 3,
+            Self::Manage => 4,
+            Self::FullAccess => 5,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn stronger(self, other: Self) -> Self {
+        if self.rank() >= other.rank() {
+            self
+        } else {
+            other
+        }
     }
 
     #[inline]
@@ -45,17 +78,30 @@ impl PermissionLevel {
     }
 }
 
+impl PartialOrd for PermissionLevel {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PermissionLevel {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.rank().cmp(&other.rank())
+    }
+}
+
 pub const NONE: u8 = 0;
 pub const WRITE: u8 = 1;
 pub const MODERATE: u8 = 2;
 pub const MANAGE: u8 = 3;
+pub const CREATE: u8 = 4;
 pub const FULL_ACCESS: u8 = 0xFF;
 
 pub fn is_valid_permission_level(level: u8, allow_none: bool) -> bool {
     if !allow_none && level == NONE {
         return false;
     }
-    matches!(level, NONE | WRITE | MODERATE | MANAGE)
+    matches!(level, NONE | WRITE | MODERATE | MANAGE | CREATE)
 }
 
 #[inline]
@@ -143,7 +189,7 @@ pub(crate) fn consider_permission_key(
     };
 
     if expires_at == 0 || expires_at > now {
-        *max_level = Some(max_level.map_or(level, |max| max.max(level)));
+        *max_level = Some(max_level.map_or(level, |max| max.stronger(level)));
     }
 }
 

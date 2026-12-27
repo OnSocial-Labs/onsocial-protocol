@@ -29,6 +29,7 @@ impl SocialPlatform {
             deposit_owner: ctx.deposit_owner.clone(),
         };
 
+        // Key-grant fallback inside this check requires predecessor == signer.
         crate::domain::authz::cross_account::validate_cross_account_permissions_simple(
             self,
             &data,

@@ -67,11 +67,17 @@ pub fn validate_and_normalize_path(
         return Err(invalid_input!("Invalid path format"));
     }
 
+    let account = account_id.as_str();
     let full_path = if path.starts_with("groups/")
-        || (path.starts_with(account_id.as_str())
-            && path.as_bytes().get(account_id.len()) == Some(&b'/'))
+        || path == account
+        || path == format!("{account}/")
+        || (path.starts_with(account) && path.as_bytes().get(account.len()) == Some(&b'/'))
     {
-        path.to_string()
+        if path == format!("{account}/") {
+            account.to_string()
+        } else {
+            path.to_string()
+        }
     } else {
         format!("{}/{}", account_id, path)
     };

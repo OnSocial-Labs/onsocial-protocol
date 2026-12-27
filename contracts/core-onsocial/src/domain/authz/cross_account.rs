@@ -94,6 +94,13 @@ pub fn validate_cross_account_permissions_simple(
                                 crate::domain::groups::permissions::kv::types::WRITE,
                                 actor_id.as_str(),
                                 actor_pk,
+                            ) || crate::domain::groups::permissions::kv::has_permissions_or_key_for_actor(
+                                platform,
+                                &path_owner,
+                                full_path,
+                                crate::domain::groups::permissions::kv::types::CREATE,
+                                actor_id.as_str(),
+                                actor_pk,
                             )
                         }
                     }

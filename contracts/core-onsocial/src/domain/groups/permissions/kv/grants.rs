@@ -61,6 +61,15 @@ pub fn grant_permissions(
         return Err(crate::invalid_input!("Invalid permission level"));
     }
 
+    if let Some(expires_at) = grant.expires_at
+        && expires_at != 0
+        && expires_at <= near_sdk::env::block_timestamp()
+    {
+        return Err(crate::invalid_input!(
+            "expires_at must be a future timestamp"
+        ));
+    }
+
     let mut permission_nonce_for_event: Option<u64> = None;
 
     let key = if let Some(info) = require_expected_group_id(grant.path, expected_group_id)? {
@@ -88,6 +97,7 @@ pub fn grant_permissions(
 
     let value = format!("{}:{}", grant.level, grant.expires_at.unwrap_or(0));
     platform.storage_write_string(&key, &value, attached_balance)?;
+    platform.key_index_insert(&key, near_sdk::env::block_height());
 
     let expires_at_string = grant.expires_at.unwrap_or(0).to_string();
 
@@ -113,7 +123,12 @@ fn soft_delete_permission_key(
     key: &str,
 ) -> Result<bool, SocialError> {
     if let Some(entry) = platform.get_entry(key) {
-        crate::storage::soft_delete_entry(platform, key, entry)
+        let deleted = crate::storage::soft_delete_entry(platform, key, entry)?;
+        if deleted {
+            platform.key_index_remove(key);
+            platform.clear_grant_quota(key)?;
+        }
+        Ok(deleted)
     } else {
         Ok(false)
     }
@@ -163,6 +178,17 @@ pub fn revoke_permissions(
             .unwrap_or_else(|| revoker.as_str().to_string());
         let key = build_permission_key(&path_identifier, grantee.as_str(), path);
         deleted = soft_delete_permission_key(platform, &key)?;
+
+        // Account revoke parity: `notes` and `notes/` clear together.
+        let slash_path = if path.ends_with('/') {
+            path.trim_end_matches('/').to_string()
+        } else {
+            format!("{path}/")
+        };
+        if slash_path != path {
+            let slash_key = build_permission_key(&path_identifier, grantee.as_str(), &slash_path);
+            deleted |= soft_delete_permission_key(platform, &slash_key)?;
+        }
     }
 
     let mut builder = EventBuilder::new(

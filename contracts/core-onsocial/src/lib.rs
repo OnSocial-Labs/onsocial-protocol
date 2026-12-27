@@ -52,3 +52,23 @@ pub struct EntryView {
     pub deleted: bool,
     pub corrupted: bool,
 }
+
+#[derive(
+    near_sdk_macros::NearSchema,
+    near_sdk::serde::Serialize,
+    near_sdk::serde::Deserialize,
+    Clone,
+    Debug,
+)]
+#[serde(crate = "near_sdk::serde")]
+pub struct GrantView {
+    pub grantee: Option<near_sdk::AccountId>,
+    pub public_key: Option<String>,
+    pub path: String,
+    pub level: u8,
+    pub expires_at: U64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub byte_cap: Option<U64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes_used: Option<U64>,
+}

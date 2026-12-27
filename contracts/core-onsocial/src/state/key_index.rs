@@ -108,6 +108,97 @@ impl SocialPlatform {
         }
     }
 
+    /// Live account and key grants for `owner`. Expired grants are omitted.
+    pub fn list_grants(
+        &self,
+        owner: &str,
+        from_key: Option<&str>,
+        limit: u32,
+    ) -> Vec<crate::GrantView> {
+        let limit = limit.min(50) as usize;
+        if limit == 0 {
+            return vec![];
+        }
+
+        let now = near_sdk::env::block_timestamp();
+        let prefixes = [
+            format!("{owner}/permissions/"),
+            format!("{owner}/key_permissions/"),
+        ];
+        let mut out = Vec::new();
+        let mut started = from_key.is_none();
+
+        for prefix in prefixes {
+            let start = from_key
+                .filter(|cursor| cursor.starts_with(&prefix) || *cursor < prefix.as_str())
+                .unwrap_or(prefix.as_str())
+                .to_string();
+            for (key, _) in self.key_index.range(start..) {
+                if !key.starts_with(&prefix) {
+                    break;
+                }
+                if key.ends_with("#quota") {
+                    continue;
+                }
+                if !started {
+                    if Some(key.as_str()) == from_key {
+                        started = true;
+                    }
+                    continue;
+                }
+                if let Some(view) = self.grant_view_from_key(owner, key, now) {
+                    out.push(view);
+                    if out.len() >= limit {
+                        return out;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn grant_view_from_key(&self, owner: &str, key: &str, now: u64) -> Option<crate::GrantView> {
+        let value = self.storage_get_string(key)?;
+        let (level, expires_at) =
+            crate::domain::groups::permissions::kv::types::parse_permission_value(&value)?;
+        if expires_at != 0 && expires_at <= now {
+            return None;
+        }
+
+        let account_prefix = format!("{owner}/permissions/");
+        let key_prefix = format!("{owner}/key_permissions/");
+        let (grantee, public_key, path) = if let Some(rest) = key.strip_prefix(&account_prefix) {
+            let (grantee, sub) = rest.split_once('/').unwrap_or((rest, ""));
+            let path = if sub.is_empty() {
+                owner.to_string()
+            } else {
+                format!("{owner}/{sub}")
+            };
+            (grantee.parse().ok(), None, path)
+        } else if let Some(rest) = key.strip_prefix(&key_prefix) {
+            let (pk, sub) = rest.split_once('/').unwrap_or((rest, ""));
+            let path = if sub.is_empty() {
+                owner.to_string()
+            } else {
+                format!("{owner}/{sub}")
+            };
+            (None, Some(pk.to_string()), path)
+        } else {
+            return None;
+        };
+
+        let quota = self.read_grant_quota(key);
+        Some(crate::GrantView {
+            grantee,
+            public_key,
+            path,
+            level: level.as_u8(),
+            expires_at: near_sdk::json_types::U64(expires_at),
+            byte_cap: quota.map(|(cap, _)| near_sdk::json_types::U64(cap)),
+            bytes_used: quota.map(|(_, used)| near_sdk::json_types::U64(used)),
+        })
+    }
+
     /// Count keys matching prefix. Scans up to 1000 keys to bound gas.
     pub fn count_keys(&self, prefix: &str) -> u32 {
         let end = prefix_upper_bound(prefix);
