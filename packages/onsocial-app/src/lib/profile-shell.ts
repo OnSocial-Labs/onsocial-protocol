@@ -17,6 +17,7 @@ import {
   type ProfileAboutPhoto,
 } from '@/lib/profile-about-photos';
 import { resolveStoredProfileFaceAbout } from '@/lib/profile-bio-face';
+import { profilePinnedPostFromExtra } from '@/lib/profile-pinned-post';
 
 /** Indexed profile shell for SSR — mirrors Portal's `loadPortalProfileShell`. */
 export interface AppProfileShell {
@@ -48,6 +49,8 @@ export interface AppProfileShell {
   hashtags: string[];
   tickers: string[];
   mentions: string[];
+  /** Personal root post pinned to the profile Posts tab (`profile/pinnedPost`). */
+  pinnedPost: string | null;
 }
 
 export const loadProfileShell = cache(
@@ -91,6 +94,7 @@ export const loadProfileShell = cache(
         hashtags: profile.hashtags ?? [],
         tickers: profile.tickers ?? [],
         mentions: profile.mentions ?? [],
+        pinnedPost: profilePinnedPostFromExtra(profile.extra),
       };
     } catch {
       return null;

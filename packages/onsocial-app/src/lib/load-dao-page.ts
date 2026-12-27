@@ -102,6 +102,7 @@ function profileShellFromBundle(
     hashtags: [],
     tickers: [],
     mentions: [],
+    pinnedPost: null,
   };
 }
 

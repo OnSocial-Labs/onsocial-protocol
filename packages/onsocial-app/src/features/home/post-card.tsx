@@ -50,6 +50,7 @@ import { useAppWallet } from '@/contexts/app-wallet-context';
 import { isArticlePost } from '@/lib/article-post-payload';
 import { type WriteDockSubmit } from '@/contexts/compose-launcher-context';
 import { fetchPersonalPost } from '@/lib/fetch-personal-post';
+import { isPinnableProfilePost } from '@/lib/profile-pinned-post';
 import { guildPath } from '@/features/guilds/guilds-data';
 import { PostIdentityMeta } from '@/features/home/post-identity-meta';
 import {
@@ -1725,6 +1726,8 @@ function PostCardImpl({
                   ) : null}
                   <PostCardMenu
                     {...menuPostProps}
+                    pinPostId={post.postId}
+                    pinEligible={isPinnableProfilePost(post, post.accountId)}
                     onMenuOpen={handleMenuOpen}
                     {...(resolvedMenuZ != null
                       ? { zIndex: resolvedMenuZ }
@@ -2113,6 +2116,8 @@ function PostCardImpl({
           trailing={
             <PostCardMenu
               {...menuPostProps}
+              pinPostId={post.postId}
+              pinEligible={isPinnableProfilePost(post, post.accountId)}
               besideStand
               openPostHref={postThreadPath(post)}
               onOpenPost={() => {
@@ -2194,6 +2199,8 @@ function PostCardImpl({
             /* Header disc. Stand stays on the caption for audio. */
             <PostCardMenu
               {...menuPostProps}
+              pinPostId={post.postId}
+              pinEligible={isPinnableProfilePost(post, post.accountId)}
               besideStand={feedMediumMode === 'audio'}
               openPostHref={postThreadPath(post)}
               onOpenPost={() => {
@@ -2296,9 +2303,7 @@ function repostedByEqual(
  * lets untouched cards skip this render entirely. `repostedBy` is rebuilt
  * per render for repost rows — compare it by value.
  */
-function relationProfile(
-  props: PostCardProps
-): PostAuthorProfile | undefined {
+function relationProfile(props: PostCardProps): PostAuthorProfile | undefined {
   if (!props.showRelationBadge || !props.authorProfiles) return undefined;
   const relation = postRelationContext(props.post);
   if (!relation || relation.kind === 'repost') return undefined;

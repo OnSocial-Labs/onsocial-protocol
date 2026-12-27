@@ -148,6 +148,7 @@ export {
   AlignJustifyIcon,
   AlignLeftIcon,
   BookmarkIcon,
+  PinIcon,
   Box3dIcon,
   BoxCheckIcon,
   BuildingTreeIcon,

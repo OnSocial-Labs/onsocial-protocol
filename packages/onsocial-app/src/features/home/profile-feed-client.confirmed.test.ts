@@ -22,6 +22,25 @@ vi.mock('@/contexts/app-wallet-context', () => ({
   }),
 }));
 
+vi.mock('@/contexts/app-transaction-feedback-context', () => ({
+  useAppTransactionFeedback: () => ({
+    setTxResult: () => undefined,
+  }),
+}));
+
+vi.mock('@/hooks/use-app-onsocial-client', () => ({
+  useAppOnSocialClient: () => ({
+    getClient: async () => ({
+      client: { profiles: { update: async () => ({}) } },
+      accountId: 'alice.near',
+    }),
+  }),
+}));
+
+vi.mock('@/lib/fetch-personal-post', () => ({
+  fetchPersonalPost: async () => null,
+}));
+
 vi.mock('@/contexts/page-content-drawer-context', () => ({
   usePageContentDrawer: () => ({
     scrollNode: null,
@@ -74,6 +93,9 @@ vi.mock('@/features/home/personal-feed-list', async () => {
 
 vi.mock('@/lib/create-readonly-onsocial-client', () => ({
   createReadOnlyOnSocialClient: () => ({
+    profiles: {
+      get: async () => ({ extra: {} }),
+    },
     query: {
       feed: {
         recent: async () => ({ items: [] }),

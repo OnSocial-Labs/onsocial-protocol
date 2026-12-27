@@ -51,6 +51,7 @@ export function PortfolioDeferredShelfHydrator({
             hasMore: postsSeed.hasMore,
             nextBeforeBlockHeight: postsSeed.nextBeforeBlockHeight,
             nextBeforeEventKey: postsSeed.nextBeforeEventKey,
+            pinnedPost: postsSeed.pinnedPost,
           }
         : { status: 'error', accountId: postsSeed.accountId }
     );

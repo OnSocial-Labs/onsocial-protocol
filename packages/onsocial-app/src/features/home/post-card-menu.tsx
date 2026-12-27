@@ -8,6 +8,7 @@ import {
   EditPenIcon,
   GiftIcon,
   NoteTextIcon,
+  PinIcon,
   TrashIcon,
   UserCheckIcon,
   UserCrossIcon,
@@ -50,6 +51,7 @@ import { useViewerMute } from '@/hooks/use-viewer-mute';
 import { useViewerRelationship } from '@/hooks/use-viewer-relationship';
 import { useStepBackArm } from '@/hooks/use-step-back-arm';
 import { useViewerStanding } from '@/hooks/use-viewer-standing';
+import { useOptionalProfilePinMenu } from '@/contexts/profile-pin-menu-context';
 
 /** Identity + cancel-scarce wiring every menu on the card shares. */
 export type PostCardMenuPostProps = {
@@ -78,6 +80,10 @@ export type PostCardMenuProps = PostCardMenuPostProps & {
   onDownload?: () => void | Promise<void>;
   onMenuOpen?: () => void;
   zIndex?: number;
+  /** Profile Posts tab pin target. Other menus leave this unset. */
+  pinPostId?: string;
+  /** True only for the owner's personal root posts. */
+  pinEligible?: boolean;
 };
 
 export const PostCardMenu = memo(function PostCardMenu({
@@ -94,7 +100,10 @@ export const PostCardMenu = memo(function PostCardMenu({
   cancelScarcePending = false,
   onMenuOpen,
   zIndex,
+  pinPostId,
+  pinEligible = false,
 }: PostCardMenuProps) {
+  const profilePin = useOptionalProfilePinMenu();
   const { accountId: viewerAccountId, isConnected } = useAppWallet();
   const { setTxResult } = useAppTransactionFeedback();
   // Arm relationship fetch only after the menu opens — avoids N fetches per feed.
@@ -146,6 +155,20 @@ export const PostCardMenu = memo(function PostCardMenu({
   const showGestures = isConnected && !isSelf;
   const showCancelScarce =
     isConnected && isSelf && canCancelScarce && onCancelScarce;
+  const showProfilePin =
+    Boolean(profilePin) &&
+    isConnected &&
+    isSelf &&
+    pinEligible &&
+    Boolean(pinPostId?.trim()) &&
+    accountIdsEqual(profilePin!.pageAccountId, accountId);
+  const profilePinPending =
+    showProfilePin &&
+    Boolean(profilePin?.pendingPostId) &&
+    (profilePin?.pendingKind === 'unpin' ||
+      profilePin?.pendingPostId === pinPostId);
+  const profilePinned =
+    showProfilePin && profilePin?.pinnedPostId === pinPostId;
   const pending = isStandingPendingForTarget(accountId);
   const { armedStepBack, armStepBack, clearStepBackArm } =
     useStepBackArm(viewerStanding);
@@ -213,7 +236,9 @@ export const PostCardMenu = memo(function PostCardMenu({
         setTxResult({
           type: 'error',
           msg:
-            error instanceof Error ? error.message : 'Could not update standing.',
+            error instanceof Error
+              ? error.message
+              : 'Could not update standing.',
         });
       } finally {
         close();
@@ -459,6 +484,25 @@ export const PostCardMenu = memo(function PostCardMenu({
         },
       });
     }
+    if (showProfilePin && pinPostId && profilePin) {
+      items.push({
+        id: 'pin-profile',
+        label: profilePinPending
+          ? profilePin.pendingKind === 'unpin'
+            ? 'Unpinning…'
+            : 'Pinning…'
+          : profilePinned
+            ? 'Unpin from profile'
+            : 'Pin to profile',
+        disabled: Boolean(profilePinPending),
+        leading: <PinIcon className="os-action-drawer-icon" aria-hidden />,
+        onSelect: () => {
+          if (profilePinPending) return;
+          if (profilePinned) profilePin.unpinPost();
+          else profilePin.pinPost(pinPostId);
+        },
+      });
+    }
     if (!besideStand) {
       items.push({
         id: 'view-profile',
@@ -509,6 +553,11 @@ export const PostCardMenu = memo(function PostCardMenu({
     onOpenPostHref,
     onDownload,
     downloading,
+    showProfilePin,
+    pinPostId,
+    profilePin,
+    profilePinPending,
+    profilePinned,
   ]);
 
   return (
