@@ -15,10 +15,14 @@ const LISTING_SAFETY_CAP = 800;
 
 type ScarceEventLite = {
   id?: string | null;
+  eventType?: string | null;
+  operation?: string | null;
   tokenId?: string | null;
   collectionId?: string | null;
   extraData?: string | null;
 };
+
+const TOKEN_READ_CAP = 32;
 
 type CollectionLite = {
   collectionId?: string | null;
@@ -180,6 +184,8 @@ async function paginateEvents(
           orderBy: [{blockHeight: DESC}, {id: DESC}]
         ) {
           id
+          eventType
+          operation
           tokenId
           collectionId
           extraData
@@ -244,25 +250,78 @@ async function paginateCollections(
   throw new Error('Scarce collection lookup hit the safety cap.');
 }
 
+function eventOmitsProvenance(extraData: string | null | undefined): boolean {
+  const obj = parseJsonObject(extraData);
+  if (!obj) return true;
+  const hasExtra =
+    obj.extra !== undefined && obj.extra !== null && obj.extra !== '';
+  const hasMetadata =
+    obj.metadata !== undefined && obj.metadata !== null && obj.metadata !== '';
+  return !hasExtra && !hasMetadata;
+}
+
+async function idsOnlyQuickMintBlocks(
+  client: OnSocial,
+  events: ScarceEventLite[],
+  author: string,
+  postId: string,
+  wantPath: string
+): Promise<boolean> {
+  const tokenIds = [
+    ...new Set(
+      events
+        .filter(
+          (row) =>
+            row.eventType === 'SCARCE_UPDATE' &&
+            row.operation === 'quick_mint' &&
+            Boolean(row.tokenId?.trim()) &&
+            eventOmitsProvenance(row.extraData)
+        )
+        .map((row) => row.tokenId!.trim())
+    ),
+  ];
+  if (tokenIds.length > TOKEN_READ_CAP) {
+    throw new Error('Scarce token lookup hit the safety cap.');
+  }
+  for (const tokenId of tokenIds) {
+    const token = await client.scarces.tokens.get(tokenId);
+    if (!token) {
+      throw new Error('Scarce token lookup returned no token.');
+    }
+    if (
+      sourcePostMatches(
+        sourcePostFromUnknown(token.metadata ?? token),
+        author,
+        postId,
+        wantPath
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function paginateListings(
   client: OnSocial,
-  author: string
+  opts: { author?: string; sourcePostPath?: string }
 ): Promise<ListingLite[]> {
   const rows: ListingLite[] = [];
   let offset = 0;
   while (offset < LISTING_SAFETY_CAP) {
+    const where = opts.sourcePostPath
+      ? 'sourcePostPath: { _eq: $sourcePostPath }'
+      : `_or: [
+              { creatorId: { _eq: $author } },
+              { sellerId: { _eq: $author } }
+            ]`;
     const data = await graphqlData<{
       scarcesActiveListings: ListingLite[];
     }>(
       client,
-      `query DeleteGuardScarcesListings($author: String!, $limit: Int!, $offset: Int!) {
+      `query DeleteGuardScarcesListings($limit: Int!, $offset: Int!, $author: String, $sourcePostPath: String) {
         scarcesActiveListings(
-          where: {
-            _or: [
-              { creatorId: { _eq: $author } },
-              { sellerId: { _eq: $author } }
-            ]
-          },
+          where: { ${where} },
           limit: $limit,
           offset: $offset,
           orderBy: [{listingKey: ASC}]
@@ -272,7 +331,12 @@ async function paginateListings(
           extraJson
         }
       }`,
-      { author, limit: LISTING_PAGE, offset }
+      {
+        limit: LISTING_PAGE,
+        offset,
+        author: opts.author ?? null,
+        sourcePostPath: opts.sourcePostPath ?? null,
+      }
     );
     const page = data.scarcesActiveListings;
     if (!Array.isArray(page)) {
@@ -342,9 +406,12 @@ export async function verifyPersonalPostScarceClear(
       return false;
     }
 
-    const listings = await paginateListings(client, author);
+    const listingsByAuthor = await paginateListings(client, { author });
+    const listingsByPath = await paginateListings(client, {
+      sourcePostPath: wantPath,
+    });
     if (
-      listings.some((row) =>
+      [...listingsByAuthor, ...listingsByPath].some((row) =>
         rowSourcesPost(
           row.sourcePostPath,
           [row.extraJson],
@@ -353,6 +420,11 @@ export async function verifyPersonalPostScarceClear(
           wantPath
         )
       )
+    ) {
+      return false;
+    }
+    if (
+      await idsOnlyQuickMintBlocks(client, events, author, postId, wantPath)
     ) {
       return false;
     }

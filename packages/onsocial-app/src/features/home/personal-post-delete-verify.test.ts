@@ -5,9 +5,13 @@ import {
   verifyPersonalPostScarceClear,
 } from '@/features/home/personal-post-delete-verify';
 
-function clientWith(graphql: ReturnType<typeof vi.fn>): OnSocial {
+function clientWith(
+  graphql: ReturnType<typeof vi.fn>,
+  getToken: ReturnType<typeof vi.fn> = vi.fn()
+): OnSocial {
   return {
     query: { graphql },
+    scarces: { tokens: { get: getToken } },
   } as unknown as OnSocial;
 }
 
@@ -63,7 +67,8 @@ describe('verifyPersonalPostScarceClear', () => {
       queries.some(
         (query) =>
           query.includes('scarcesActiveListings') &&
-          query.includes('listingKey: ASC')
+          query.includes('listingKey: ASC') &&
+          query.includes('sourcePostPath')
       )
     ).toBe(true);
   });
@@ -156,6 +161,115 @@ describe('verifyPersonalPostScarceClear', () => {
     });
     await expect(
       verifyPersonalPostScarceClear(clientWith(graphql), post)
+    ).resolves.toBe(false);
+  });
+
+  it('blocks delete when a third-party active listing references this post', async () => {
+    const graphql = vi.fn(
+      async ({
+        query,
+        variables,
+      }: {
+        query: string;
+        variables: { sourcePostPath?: string | null };
+      }) => {
+        if (query.includes('scarcesEvents')) {
+          return { data: { scarcesEvents: [] } };
+        }
+        if (query.includes('scarcesCollectionsCurrent')) {
+          return { data: { scarcesCollectionsCurrent: [] } };
+        }
+        if (query.includes('scarcesActiveListings')) {
+          if (variables.sourcePostPath === 'alice.near/post/root') {
+            return {
+              data: {
+                scarcesActiveListings: [
+                  {
+                    listingKey: 'lazy:ll:third',
+                    sourcePostPath: 'alice.near/post/root',
+                  },
+                ],
+              },
+            };
+          }
+          return { data: { scarcesActiveListings: [] } };
+        }
+        throw new Error(`unexpected query: ${query}`);
+      }
+    );
+    await expect(
+      verifyPersonalPostScarceClear(clientWith(graphql), post)
+    ).resolves.toBe(false);
+  });
+
+  it('fails closed when the active listing query fails', async () => {
+    const graphql = vi.fn(async ({ query }: { query: string }) => {
+      if (query.includes('scarcesActiveListings')) {
+        throw new Error('500');
+      }
+      if (query.includes('scarcesEvents')) {
+        return { data: { scarcesEvents: [] } };
+      }
+      return { data: { scarcesCollectionsCurrent: [] } };
+    });
+    await expect(
+      verifyPersonalPostScarceClear(clientWith(graphql), post)
+    ).resolves.toBe(false);
+  });
+
+  it('reads ids-only quick_mint tokens and blocks a matching source post', async () => {
+    const graphql = vi.fn(async ({ query }: { query: string }) => {
+      if (query.includes('scarcesEvents')) {
+        return {
+          data: {
+            scarcesEvents: [
+              {
+                id: 'evt-ids',
+                eventType: 'SCARCE_UPDATE',
+                operation: 'quick_mint',
+                tokenId: 's:15',
+                extraData: JSON.stringify({
+                  operation: 'quick_mint',
+                  author: 'alice.near',
+                  token_id: 's:15',
+                }),
+              },
+            ],
+          },
+        };
+      }
+      if (query.includes('scarcesCollectionsCurrent')) {
+        return { data: { scarcesCollectionsCurrent: [] } };
+      }
+      return { data: { scarcesActiveListings: [] } };
+    });
+    const matching = vi.fn().mockResolvedValue({
+      token_id: 's:15',
+      owner_id: 'alice.near',
+      metadata: {
+        extra:
+          '{"sourcePost":{"author":"alice.near","postId":"root","path":"alice.near/post/root"}}',
+      },
+    });
+    await expect(
+      verifyPersonalPostScarceClear(clientWith(graphql, matching), post)
+    ).resolves.toBe(false);
+
+    const unrelated = vi.fn().mockResolvedValue({
+      token_id: 's:15',
+      owner_id: 'alice.near',
+      metadata: {
+        extra:
+          '{"sourcePost":{"author":"alice.near","postId":"other","path":"alice.near/post/other"}}',
+      },
+    });
+    await expect(
+      verifyPersonalPostScarceClear(clientWith(graphql, unrelated), post)
+    ).resolves.toBe(true);
+
+    const failed = vi.fn().mockRejectedValue(new Error('rpc'));
+    await expect(
+      verifyPersonalPostScarceClear(clientWith(graphql, failed), post)
     ).resolves.toBe(false);
   });
 
