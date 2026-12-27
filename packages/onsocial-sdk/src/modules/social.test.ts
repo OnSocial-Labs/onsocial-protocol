@@ -175,6 +175,7 @@ function makeHarness(opts: HarnessOpts = {}) {
   const signed: Array<{
     action: Record<string, unknown>;
     targetAccount: string;
+    namespaceOwner?: string;
   }> = [];
 
   const post = vi.fn(async (path: string, body?: unknown) => {
@@ -193,10 +194,12 @@ function makeHarness(opts: HarnessOpts = {}) {
       async (args: {
         action: Record<string, unknown>;
         targetContract: string;
+        targetAccount?: string;
       }) => {
         signed.push({
           action: args.action,
           targetAccount: args.targetContract,
+          namespaceOwner: args.targetAccount,
         });
         return { base64: 'BASE64_DELEGATE_BLOB', nonce: 1 };
       }
@@ -442,6 +445,55 @@ describe('SocialModule transport (session-bridge)', () => {
       refType: 'quote',
       timestamp: expect.any(Number),
     });
+  });
+});
+
+describe('SocialModule delegated namespace owner (targetAccount)', () => {
+  const owner = 'dao.testnet';
+
+  it('threads targetAccount into request namespace while keeping core as receiver', async () => {
+    const { social, post, signed, target } = makeHarness({
+      network: 'testnet',
+    });
+
+    await social.post({ text: 'gm' }, 'p-ns', { targetAccount: owner });
+    await social.set('profile/name', 'Dao', { targetAccount: owner });
+    await social.setProfile({ name: 'Dao' }, { targetAccount: owner });
+    await social.standWith('bob.testnet', { targetAccount: owner });
+
+    const prepCalls = (
+      post.mock.calls as unknown as Array<[string, { targetAccount: string }]>
+    ).filter(([p]) => p === '/compose/prepare/set');
+    expect(prepCalls).toHaveLength(4);
+    for (const [, body] of prepCalls) {
+      // Compose body targetAccount is the contract receiver, never the owner.
+      expect(body.targetAccount).toBe(target);
+      expect(body.targetAccount).not.toBe(owner);
+    }
+
+    expect(signed).toHaveLength(4);
+    for (const call of signed) {
+      expect(call.targetAccount).toBe(target);
+      expect(call.namespaceOwner).toBe(owner);
+    }
+    expect(prepCalls[3]?.[1]).toMatchObject({
+      path: 'standing/bob.testnet',
+      targetAccount: target,
+    });
+  });
+
+  it('omits request namespace owner when targetAccount is not passed', async () => {
+    const { social, signed, target } = makeHarness({ network: 'testnet' });
+
+    await social.post({ text: 'plain' }, 'p-default');
+    await social.reply('alice.testnet', '1', { text: 're' }, 'r-default');
+    await social.quote('alice.testnet', 'post/1', { text: 'qt' }, 'q-default');
+
+    expect(signed).toHaveLength(3);
+    for (const call of signed) {
+      expect(call.targetAccount).toBe(target);
+      expect(call.namespaceOwner).toBeUndefined();
+    }
   });
 });
 

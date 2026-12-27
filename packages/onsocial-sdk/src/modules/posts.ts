@@ -14,7 +14,7 @@
 // `kind`, and `audiences` (the substreams-indexed feed columns).
 // ---------------------------------------------------------------------------
 
-import type { SocialModule } from './social.js';
+import type { SocialModule, SocialWriteOptions } from './social.js';
 import type { GroupsModule } from './groups.js';
 import type {
   GroupPostRef,
@@ -64,7 +64,7 @@ export class PostsModule {
   create(
     post: PostData,
     postId?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     return opts
       ? this._social.post(post, postId, opts)
@@ -76,7 +76,7 @@ export class PostsModule {
     parent: PostRef,
     reply: PostData,
     replyId?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     return opts
       ? this._social.replyToPost(parent, reply, replyId, opts)
@@ -88,7 +88,7 @@ export class PostsModule {
     ref: PostRef,
     quote: PostData,
     quoteId?: string,
-    opts?: { wait?: boolean }
+    opts?: SocialWriteOptions
   ): Promise<RelayResponse> {
     return opts
       ? this._social.quotePost(ref, quote, quoteId, opts)

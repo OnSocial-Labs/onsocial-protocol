@@ -70,6 +70,11 @@ export async function composeAndSign(
     depositYocto?: bigint | string;
     /** `execute_app` expiry, nanoseconds, as a decimal string. */
     expiresAt?: string;
+    /**
+     * Namespace owner written to `request.target_account`. Distinct from the
+     * contract receiver (`prepared.target_account`).
+     */
+    targetAccount?: string;
   }
 ): Promise<RelayResponse> {
   const target = opts?.broadcast ?? 'gateway';
@@ -707,7 +712,9 @@ export async function prepareComposeForm(
   return prepared;
 }
 
-function mergePreparedOptions<T extends { depositYocto?: bigint | string }>(
+function mergePreparedOptions<
+  T extends { depositYocto?: bigint | string; targetAccount?: string },
+>(
   opts: T | undefined,
   prepared: PrepareResponse,
   network: Network
@@ -719,6 +726,9 @@ function mergePreparedOptions<T extends { depositYocto?: bigint | string }>(
   return {
     ...(opts ?? ({} as T)),
     network,
+    ...(opts?.targetAccount !== undefined
+      ? { targetAccount: opts.targetAccount }
+      : {}),
     ...(depositYocto !== undefined ? { depositYocto } : {}),
   } as T & { network: Network };
 }

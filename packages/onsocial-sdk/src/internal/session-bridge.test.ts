@@ -171,6 +171,78 @@ describe('composeAndSign', () => {
     expect(session.ensureNonceAboveAccessKeyFloor).toHaveBeenCalledWith(12345n);
   });
 
+  it('threads targetAccount into request namespace while keeping prepared receiver', async () => {
+    const http = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'profile/name': 'Dao' } },
+        target_account: 'core.onsocial.testnet',
+      },
+      '/relay/latest-block': { block_height: 50 },
+      '/relay/delegate': { txHash: 'tx_ns' },
+    });
+    const session = makeSession();
+
+    await composeAndSign(
+      http,
+      session,
+      'set',
+      {
+        path: 'profile/name',
+        value: 'Dao',
+        targetAccount: 'core.onsocial.testnet',
+      },
+      'social.set',
+      { targetAccount: 'dao.testnet' }
+    );
+
+    expect(session.signComposeDelegate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetContract: 'core.onsocial.testnet',
+        targetAccount: 'dao.testnet',
+      })
+    );
+    const signed = (
+      session.signComposeDelegate as unknown as {
+        mock: {
+          calls: Array<[{ targetContract: string; targetAccount?: string }]>;
+        };
+      }
+    ).mock.calls[0]?.[0];
+    expect(signed?.targetContract).toBe('core.onsocial.testnet');
+    expect(signed?.targetAccount).toBe('dao.testnet');
+    expect(signed?.targetAccount).not.toBe(signed?.targetContract);
+  });
+
+  it('omits request namespace owner when composeAndSign targetAccount is unset', async () => {
+    const http = makeHttp({
+      '/compose/prepare/set': {
+        action: { type: 'set', data: { 'profile/name': 'Alice' } },
+        target_account: 'core.onsocial.testnet',
+      },
+      '/relay/latest-block': { block_height: 50 },
+      '/relay/delegate': { txHash: 'tx_default' },
+    });
+    const session = makeSession();
+
+    await composeAndSign(
+      http,
+      session,
+      'set',
+      { path: 'profile/name', value: 'Alice' },
+      'social.set'
+    );
+
+    const signed = (
+      session.signComposeDelegate as unknown as {
+        mock: {
+          calls: Array<[{ targetContract: string; targetAccount?: string }]>;
+        };
+      }
+    ).mock.calls[0]?.[0];
+    expect(signed?.targetContract).toBe('core.onsocial.testnet');
+    expect(signed?.targetAccount).toBeUndefined();
+  });
+
   it('calls execute_session only when that session key permits it', async () => {
     const http = makeHttp({
       '/compose/prepare/set': {

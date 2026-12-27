@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+High-level social writes (`os.social.*`, `os.posts.create` / `reply` / `quote`) and `composeAndSign` accept optional `targetAccount`, the delegated namespace owner written to `request.target_account`. The core contract stays the FunctionCall receiver. Omitting `targetAccount` keeps the previous session-namespace default.
+
 Removed the `PAGE_MOOD_PICKER_STORE_SECTION` export. Use `PAGE_MOOD_PICKER_STORE_SECTIONS`.
 
 `os.dm.open` and `os.dm.openText` still return the plaintext bytes and the UTF-8 string. `os.dm.openWithStatus` and `os.dm.openTextWithStatus` return `{ plaintext, senderUnverified }` and `{ text, senderUnverified }`. Pass `allowRevokedSender: true` to open a message after its sender device was deleted: the public key is the historical 64-hex `senderDeviceId`, and `senderUnverified` is `true`. A device that still verifies on chain has `senderUnverified: false`. Without `allowRevokedSender`, a missing sender device still throws.

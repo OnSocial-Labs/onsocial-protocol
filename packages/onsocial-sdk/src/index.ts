@@ -175,6 +175,7 @@ export {
   buildAttestationRemoveData,
 } from './modules/social.js';
 export type {
+  SocialWriteOptions,
   SaveBuildInput,
   EndorsementBuildInput,
   JobBuildInput,
