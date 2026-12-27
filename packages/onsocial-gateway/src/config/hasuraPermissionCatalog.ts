@@ -191,6 +191,7 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
       'block_height',
       'block_timestamp',
       'operation',
+      'actor_id',
     ],
   },
   {
@@ -202,6 +203,7 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
       'block_height',
       'block_timestamp',
       'operation',
+      'actor_id',
     ],
   },
   {
@@ -371,6 +373,7 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
       'is_group_content',
       'root_path',
       'root_author',
+      'actor_id',
     ],
   },
   {
