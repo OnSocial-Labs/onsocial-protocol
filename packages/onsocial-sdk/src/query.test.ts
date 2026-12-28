@@ -2914,7 +2914,9 @@ describe('QueryModule', () => {
 
     it('does not latch thread_page off for an unrelated validation error', async () => {
       const broken = makeOs({
-        errors: [{ message: "field 'postsFeed' not found in type: 'query_root'" }],
+        errors: [
+          { message: "field 'postsFeed' not found in type: 'query_root'" },
+        ],
       });
       await expect(
         broken.os.query.threads.pageByPath('alice.near/post/root')
