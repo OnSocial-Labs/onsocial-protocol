@@ -18,6 +18,11 @@ import { dmRouter } from '../../src/routes/dm.js';
 import { dmV1Router } from '../../src/routes/dm-v1.js';
 import { __setDmDeviceChainVerifierForTests } from '../../src/services/dm/device-chain.js';
 import { __resetDmMailboxForTests } from '../../src/services/dm/store.js';
+import { emitDmNotification } from '../../src/services/notifications/dm-alert.js';
+
+vi.mock('../../src/services/notifications/dm-alert.js', () => ({
+  emitDmNotification: vi.fn(async () => undefined),
+}));
 
 function peer(accountId: string, device: DmDeviceKeys) {
   return {
@@ -83,6 +88,7 @@ describe('DM v1 mailbox', () => {
   beforeEach(() => {
     __resetDmMailboxForTests();
     __setDmDeviceChainVerifierForTests(async () => ({ ok: true }));
+    vi.mocked(emitDmNotification).mockClear();
   });
 
   it('stores ciphertext, returns one wrap, and still opens', async () => {
@@ -105,6 +111,17 @@ describe('DM v1 mailbox', () => {
     expect(sent.status).toBe(201);
     expect(sent.body.message.conversationId).toBe('alice.near::bob.near');
     expect(JSON.stringify(sent.body)).not.toContain('mailbox hello');
+    expect(emitDmNotification).toHaveBeenCalledTimes(1);
+    expect(emitDmNotification).toHaveBeenCalledWith({
+      messageId: envelope.id,
+      senderAccountId: 'alice.near',
+      recipientAccountId: 'bob.near',
+      conversationId: 'alice.near::bob.near',
+      createdAt: sent.body.message.createdAt,
+    });
+    expect(
+      JSON.stringify(vi.mocked(emitDmNotification).mock.calls)
+    ).not.toContain('mailbox hello');
 
     const replay = await request(createApp('alice.near'))
       .post(path)
@@ -112,6 +129,7 @@ describe('DM v1 mailbox', () => {
       .send(body);
     expect(replay.status).toBe(200);
     expect(replay.body.message.id).toBe(envelope.id);
+    expect(emitDmNotification).toHaveBeenCalledTimes(2);
 
     const listPath = '/developer/dm/v1/messages?limit=10';
     const listed = await request(createApp('bob.near'))

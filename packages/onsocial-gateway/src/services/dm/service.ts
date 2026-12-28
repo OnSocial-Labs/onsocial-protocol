@@ -23,6 +23,7 @@ import {
   verifyDmEnvelopeSignature,
   verifyEd25519,
 } from '@onsocial/sdk';
+import { emitDmNotification } from '../notifications/dm-alert.js';
 import { DmMailboxError } from './errors.js';
 import {
   dmStore,
@@ -442,6 +443,13 @@ export async function sendDmMessage(
     wrapHashes,
   };
   const saved = await dmStore().insertMessage(stored, wraps);
+  await emitDmNotification({
+    messageId: saved.message.id,
+    senderAccountId: saved.message.senderAccountId,
+    recipientAccountId: saved.message.recipientAccountId,
+    conversationId: saved.message.conversationId,
+    createdAt: saved.message.createdAt,
+  });
   return {
     created: saved.outcome === 'created',
     message: {
