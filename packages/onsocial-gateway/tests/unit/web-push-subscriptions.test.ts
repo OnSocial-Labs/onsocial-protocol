@@ -12,7 +12,8 @@ beforeAll(async () => {
   vi.stubEnv('VAPID_PRIVATE_KEY', 'test-private-key');
   vi.resetModules();
   push = await import('../../src/services/notifications/web-push.js');
-});
+  // Config import can take several seconds while development secrets resolve.
+}, 30_000);
 
 describe('isPushServiceEndpoint', () => {
   it('accepts browser push services', () => {
