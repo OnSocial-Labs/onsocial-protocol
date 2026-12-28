@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   memo,
   useCallback,
@@ -73,6 +74,7 @@ import {
 import { warmGuildChannelTitles } from '@/lib/guild-channel-titles';
 import { warmThreadOpen } from '@/lib/thread-first-page';
 import { pointerOpensThisPost } from '@/lib/post-row-pointer';
+import { onPressIntent } from '@/lib/press-intent';
 import { ProtocolNameTrailing } from '@/features/protocol/protocol-name-trailing';
 import { FeedPhotoEnlargeScreen } from '@/features/home/feed-photo-enlarge-screen';
 import {
@@ -89,6 +91,7 @@ import {
 import {
   PostScarceCta,
   PostScarceCtaPending,
+  scarceEmbedAllowsNewDrop,
   scarcePostCtaPhase,
   type PostScarceCtaActionProps,
 } from '@/features/scarces/post-scarce-cta';
@@ -344,6 +347,25 @@ export {
 } from '@/features/home/post-skeleton';
 export type { PostSkeletonFrame } from '@/features/home/post-skeleton';
 
+async function fetchOwnedPostScarce(
+  viewerAccountId: string,
+  tokenId: string,
+  collectionId: string,
+  sourcePostPath: string
+): Promise<OwnedScarceItem | null> {
+  const byToken = tokenId
+    ? await fetchOwnedScarceByTokenId(viewerAccountId, tokenId)
+    : null;
+  if (byToken) return byToken;
+  const byCollection = collectionId
+    ? await fetchOwnedScarceForCollection(viewerAccountId, collectionId)
+    : null;
+  return (
+    byCollection ??
+    fetchOwnedScarceForSourcePost(viewerAccountId, sourcePostPath)
+  );
+}
+
 /** Shared fallback so the scarce-CTA bundle keeps a stable embed identity. */
 const EMPTY_SCARCE_EMBED: PostScarceEmbed = {
   status: 'none',
@@ -405,44 +427,10 @@ function PostCardImpl({
   const actionZ = postLayerOverlayZ(ownerZ).sheet;
   const resolvedMenuZ =
     ownerZ == null ? menuZIndex : Math.max(menuZIndex ?? 0, actionZ);
-  const interceptOpenHref = useCallback(
-    (event: MouseEvent<HTMLAnchorElement>, href: string) => {
-      // This card is already the open post. Its own thread hit must not
-      // start another route load. A different link on the card still goes.
-      if (detailLayout) {
-        if (!isUnmodifiedPrimaryClick(event)) return;
-        if (actionHref && href === actionHref) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-        return;
-      }
-      if (!isUnmodifiedPrimaryClick(event)) return;
-      if (!isAppPostSheetHref(href)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      openPostThread({
-        href,
-        root: post,
-        context: sheetContext,
-        rootEngagement: engagement,
-        seedReplies: openThreadSeedReplies,
-        returnToPost,
-      });
-    },
-    [
-      actionHref,
-      detailLayout,
-      engagement,
-      openPostThread,
-      openThreadSeedReplies,
-      post,
-      returnToPost,
-      sheetContext,
-    ]
-  );
   const interceptOpenNavigate = useCallback(
     (event: { preventDefault(): void }, href: string) => {
+      // This card is already the open post. Its own thread hit must not
+      // start another route load. A different link on the card still goes.
       if (detailLayout) {
         if (actionHref && href === actionHref) event.preventDefault();
         return;
@@ -468,6 +456,21 @@ function PostCardImpl({
       returnToPost,
       sheetContext,
     ]
+  );
+  const interceptOpenHref = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+      if (!isUnmodifiedPrimaryClick(event)) return;
+      interceptOpenNavigate(
+        {
+          preventDefault: () => {
+            event.preventDefault();
+            event.stopPropagation();
+          },
+        },
+        href
+      );
+    },
+    [interceptOpenNavigate]
   );
   const { safeMode } = useViewerSafeMode();
   const [amplifyOpen, setAmplifyOpen] = useState(false);
@@ -553,7 +556,7 @@ function PostCardImpl({
     dropTitle: collectionDropTitle,
     retry: retryCollectionEmbed,
   } = usePostCollectionEmbed(post, {
-    force: isSelf || menuForceEmbed,
+    force: menuForceEmbed,
     // A drop Read opened before writing meta lands — keep this card's fetch.
     holdForWriting: feedReadPending,
   });
@@ -565,9 +568,9 @@ function PostCardImpl({
     retry: retryTokenEmbed,
   } = usePostTokenEmbed(post, {
     enabled: !hasCollectionEmbed,
-    force: isSelf || menuForceEmbed,
+    force: menuForceEmbed,
   });
-  // Own posts: fetch embed immediately so ⋮ already knows list vs cancel.
+  // The page read seeds every card; opening ⋮ on an own post refreshes it.
   // Skip fromPost resolve when this post is a Drop / token reference embed.
   const {
     rootRef: scarceEmbedRef,
@@ -576,7 +579,7 @@ function PostCardImpl({
     retry: retryFromPostScarceEmbed,
   } = usePostScarceEmbed(post, {
     enabled: !hasCollectionEmbed && !hasTokenEmbed,
-    force: isSelf || menuForceEmbed,
+    force: menuForceEmbed,
   });
   const fetchedScarceEmbed = getScarceEmbedSeed(
     postScarceKey(post.accountId, post.postId)
@@ -627,26 +630,23 @@ function PostCardImpl({
 
   // Same near-viewport gate as scarce embed — ownership RPC stays off for
   // overscan-mounted cards until the reader is close (or self/menu force).
-  const [ownershipNear, setOwnershipNear] = useState(false);
+  const [ownershipSeen, setOwnershipSeen] = useState(false);
+  const ownershipForced = Boolean(ownershipKey) && (isSelf || menuForceEmbed);
+  if (ownershipSeen && !ownershipKey) setOwnershipSeen(false);
+  if (!ownershipSeen && ownershipForced) setOwnershipSeen(true);
+  const ownershipNear = ownershipSeen || ownershipForced;
   useEffect(() => {
-    if (!ownershipKey) {
-      setOwnershipNear(false);
-      return;
-    }
-    if (isSelf || menuForceEmbed) {
-      setOwnershipNear(true);
-      return;
-    }
+    if (!ownershipKey || ownershipForced) return;
     const node = articleRef.current;
     if (!node) return;
     if (typeof IntersectionObserver === 'undefined') {
-      const timer = window.setTimeout(() => setOwnershipNear(true), 0);
+      const timer = window.setTimeout(() => setOwnershipSeen(true), 0);
       return () => window.clearTimeout(timer);
     }
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          setOwnershipNear(true);
+          setOwnershipSeen(true);
           observer.disconnect();
         }
       },
@@ -654,7 +654,7 @@ function PostCardImpl({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [ownershipKey, isSelf, menuForceEmbed]);
+  }, [ownershipKey, ownershipForced]);
 
   // Resolve owned edition so holders can Sell from the post (same as Mines).
   useEffect(() => {
@@ -663,32 +663,16 @@ function PostCardImpl({
       return;
     }
     let cancelled = false;
-    void (async () => {
-      try {
-        let item: OwnedScarceItem | null = null;
-        if (scarceTokenId) {
-          item = await fetchOwnedScarceByTokenId(
-            viewerAccountId,
-            scarceTokenId
-          );
-        }
-        if (!item && scarceCollectionId) {
-          item = await fetchOwnedScarceForCollection(
-            viewerAccountId,
-            scarceCollectionId
-          );
-        }
-        if (!item) {
-          item = await fetchOwnedScarceForSourcePost(
-            viewerAccountId,
-            sourcePostPath
-          );
-        }
+    void fetchOwnedPostScarce(
+      viewerAccountId,
+      scarceTokenId,
+      scarceCollectionId,
+      sourcePostPath
+    )
+      .catch(() => null)
+      .then((item) => {
         if (!cancelled) setOwnedScarceByKey({ key: ownershipKey, item });
-      } catch {
-        if (!cancelled) setOwnedScarceByKey({ key: ownershipKey, item: null });
-      }
-    })();
+      });
     return () => {
       cancelled = true;
     };
@@ -737,28 +721,15 @@ function PostCardImpl({
         collectionIds: gone?.collectionIds,
       });
       if (!ownershipKey) return;
-      void (async () => {
-        let item: OwnedScarceItem | null = null;
-        if (scarceTokenId) {
-          item = await fetchOwnedScarceByTokenId(
-            viewerAccountId,
-            scarceTokenId
-          );
-        }
-        if (!item && scarceCollectionId) {
-          item = await fetchOwnedScarceForCollection(
-            viewerAccountId,
-            scarceCollectionId
-          );
-        }
-        if (!item) {
-          item = await fetchOwnedScarceForSourcePost(
-            viewerAccountId,
-            sourcePostPath
-          );
-        }
-        setOwnedScarceByKey({ key: ownershipKey, item });
-      })();
+      fetchOwnedPostScarce(
+        viewerAccountId,
+        scarceTokenId,
+        scarceCollectionId,
+        sourcePostPath
+      ).then(
+        (item) => setOwnedScarceByKey({ key: ownershipKey, item }),
+        () => undefined
+      );
     },
     [
       ownershipKey,
@@ -769,12 +740,8 @@ function PostCardImpl({
     ]
   );
 
-  const activelyListed =
-    scarceEmbed?.status === 'lazy_listing' ||
-    scarceEmbed?.status === 'listed' ||
-    scarceEmbed?.status === 'auction';
-  // Show List as soon as we don't know of an active listing. Waiting on
-  // `ready` made the menu feel broken on own posts while indexer/contract
+  // Show Create Drop as soon as we don't know of an active listing. Waiting
+  // on `ready` made the menu feel broken on own posts while indexer/contract
   // checks ran. Optimistic ledger + reconcile still flip to Cancel once
   // a listing is confirmed. Collection-reference posts are not listable
   // from the post (they point at an existing Drop / edition).
@@ -784,7 +751,8 @@ function PostCardImpl({
     isSelf &&
     !isRepostShell &&
     !hasCollectionEmbed &&
-    !activelyListed;
+    !ownedScarceItem &&
+    scarceEmbedAllowsNewDrop(scarceEmbed);
   const canCancelScarce =
     isConnected &&
     isSelf &&
@@ -819,10 +787,7 @@ function PostCardImpl({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.cancelScarceListingFailed,
+        msg: plainCaughtFailure(txToastError.cancelScarceListingFailed),
       });
     } finally {
       setCancelScarcePending(false);
@@ -854,21 +819,28 @@ function PostCardImpl({
     preferActionHref,
   });
   useEffect(() => {
-    // The opened post is already on screen. Feed and guild rows warm on
-    // pointerdown so the reply page is in flight before touchend.
+    // The opened post is already on screen. Feed and guild rows warm on a
+    // press so the reply page is in flight before the click.
     if (detailLayout || !openHref) return;
     const node = articleRef.current;
     if (!node) return;
     const path = postContentPath(post);
     const surface = post.groupId ? 'guild' : 'personal';
+    let cancelPress = () => {};
     const onPointerDown = (event: globalThis.PointerEvent) => {
       if (!event.isPrimary || event.button !== 0) return;
       if (!pointerOpensThisPost(event.target)) return;
-      warmThreadOpen(path, surface);
-      if (post.groupId) warmGuildChannelTitles(post.groupId);
+      cancelPress();
+      cancelPress = onPressIntent(event, () => {
+        void warmThreadOpen(path, surface);
+        if (post.groupId) warmGuildChannelTitles(post.groupId);
+      });
     };
     node.addEventListener('pointerdown', onPointerDown, { passive: true });
-    return () => node.removeEventListener('pointerdown', onPointerDown);
+    return () => {
+      cancelPress();
+      node.removeEventListener('pointerdown', onPointerDown);
+    };
   }, [detailLayout, openHref, post]);
   const readHref = preferActionHref ? openHref : articleHref;
   const labels = parsePostContentLabels(post.value);
@@ -927,7 +899,6 @@ function PostCardImpl({
     fetchSettled: scarceEmbedFetchSettled(
       postScarceKey(post.accountId, post.postId)
     ),
-    canListScarce,
   });
   const scarceCtaLive = scarceCtaPhase === 'live';
   const scarceCtaSeat = scarceCtaPhase === 'pending';
@@ -1053,20 +1024,14 @@ function PostCardImpl({
     });
     if (opened) stackReadOwnedRef.current = true;
   };
-  openFeedPostReaderRef.current = openFeedPostReader;
-  const applyDropReadRef = useRef<
-    (
-      writingFormat: typeof collectionWritingFormat,
-      sourcePostPath: string | null,
-      coverSvg: string | null,
-      ticket: number
-    ) => void
-  >(() => {});
-  applyDropReadRef.current = (
-    writingFormat,
-    sourcePostPath,
-    coverSvg,
-    ticket
+  useLayoutEffect(() => {
+    openFeedPostReaderRef.current = openFeedPostReader;
+  });
+  const applyDropRead = (
+    writingFormat: typeof collectionWritingFormat,
+    sourcePostPath: string | null,
+    coverSvg: string | null,
+    ticket: number
   ) => {
     if (
       !feedReadLateResultApplies({
@@ -1139,7 +1104,11 @@ function PostCardImpl({
       ticket: number
     ) => void
   >(() => {});
-  finishDropReadRef.current = (ahead, coverSvg, ticket) => {
+  const finishDropRead = (
+    ahead: DropReadAhead | null,
+    coverSvg: string | null,
+    ticket: number
+  ) => {
     if (
       !feedReadLateResultApplies({
         ticket,
@@ -1159,7 +1128,7 @@ function PostCardImpl({
     if (ahead && (ahead.readables.length > 0 || ahead.bookPdf)) {
       setDropReadPack(ahead);
     }
-    applyDropReadRef.current(
+    applyDropRead(
       ahead?.writingFormat ?? collectionWritingFormat,
       ahead?.sourcePostPath ??
         (collectionWritingSettled ? collectionSourcePostPath : null) ??
@@ -1169,6 +1138,9 @@ function PostCardImpl({
       ticket
     );
   };
+  useLayoutEffect(() => {
+    finishDropReadRef.current = finishDropRead;
+  });
   /**
    * Cover and Read share this. If the card already loaded the essay,
    * the page opens with it. Otherwise the shell is up and that same
@@ -1506,8 +1478,6 @@ function PostCardImpl({
       authorAccountId: scarceEmbed?.creatorId?.trim() || post.accountId,
       dropTitle: scarceDropTitle,
       dropCreator: scarceDropCreator,
-      canList: canListScarce,
-      onList: openListScarce,
       canSell: canSellScarce,
       onSell: openSellScarce,
       canTransfer: canTransferScarce,
@@ -1523,8 +1493,6 @@ function PostCardImpl({
       post.accountId,
       scarceDropTitle,
       scarceDropCreator,
-      canListScarce,
-      openListScarce,
       canSellScarce,
       openSellScarce,
       canTransferScarce,
@@ -1548,7 +1516,7 @@ function PostCardImpl({
   // not publish continuously — the feed Read reply pane mounts the same post
   // key and unstable commerce nodes would loop (max update depth). Cover /
   // Read more from detail seeds once via seedDetailFeedReadBridgeRef.
-  seedDetailFeedReadBridgeRef.current = () => {
+  const seedDetailFeedReadBridge = () => {
     if (!detailLayout) return;
     publishFeedReadBridge(
       {
@@ -1572,6 +1540,9 @@ function PostCardImpl({
       'detail'
     );
   };
+  useLayoutEffect(() => {
+    seedDetailFeedReadBridgeRef.current = seedDetailFeedReadBridge;
+  });
   useLayoutEffect(() => {
     if (detailLayout || !feedReadLive) return;
     publishFeedReadBridge(
@@ -1626,8 +1597,12 @@ function PostCardImpl({
   const menuPostProps = useMemo<PostCardMenuPostProps>(
     () => ({
       href: shareHref,
+      postId: post.postId,
+      receiptId: post.receiptId,
       accountId: post.accountId,
       authorProfile,
+      canCreateDrop: canListScarce,
+      onCreateDrop: openListScarce,
       canCancelScarce,
       onCancelScarce: cancelScarceFromMenu,
       cancelScarcePending,
@@ -1636,8 +1611,12 @@ function PostCardImpl({
     }),
     [
       shareHref,
+      post.postId,
+      post.receiptId,
       post.accountId,
       authorProfile,
+      canListScarce,
+      openListScarce,
       canCancelScarce,
       cancelScarceFromMenu,
       cancelScarcePending,
@@ -1689,7 +1668,11 @@ function PostCardImpl({
   );
 
   return (
-    <article className={cardClassName} ref={scarceEmbedMergedRef}>
+    <article
+      className={cardClassName}
+      ref={scarceEmbedMergedRef}
+      data-post-card={feedReadKey}
+    >
       {/* Detail root is already the open post — no self hit. Share still uses openHref. */}
       {openHref && !detailLayout ? (
         <Link

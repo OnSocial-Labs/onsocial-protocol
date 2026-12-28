@@ -18,7 +18,10 @@
   z-index: 2147483646;
   left: var(--os-column-inset-inline, 0px);
   right: auto;
-  bottom: var(--app-tx-toast-bottom);
+  bottom: max(
+    var(--app-tx-toast-bottom),
+    calc(var(--app-tx-toast-sheet-clearance, 0px) + var(--os-gutter, 0.75rem))
+  );
   width: var(--os-column-width, 100%);
   display: flex;
   justify-content: center;
@@ -26,49 +29,53 @@
   pointer-events: none;
 }
 
+.app-tx-toast-anchor.is-dock-hidden {
+  --app-tx-toast-bottom: calc(
+    var(--os-gutter, 0.75rem) + env(safe-area-inset-bottom, 0px)
+  );
+}
+
 /*
- * Drawers cover the dock lane. The toast already paints above them; parked
- * in that lane it sits inside the sheet and only shows once the sheet leaves.
- * While a sheet is mounted, pin it to the top of the column (scrim).
+ * The wallet-setup note steps under a visible sheet or wallet popup.
+ * Every other toast stays on top, lifted above the sheet's actions.
  * Parked post threads stay in the DOM and must not move the toast.
- * The wallet picker covers that lane the same way, and it is not a sheet.
  * near-connect also mounts a display:none popup for every background wallet
  * call; only a shown one counts.
  */
-body:has(.glass-sheet-root:not(.post-thread-sheet-parked)) .app-tx-toast-anchor,
-body:has(.hot-connector-popup:not([style*='display: none']))
-  .app-tx-toast-anchor {
-  top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
-  bottom: auto;
+body[data-os-chrome~='sheet-visible'][data-os-chrome~='sheet-visible'][data-os-chrome~='sheet-visible']
+  .app-tx-toast-anchor.is-session-setup,
+body[data-os-chrome~='wallet-popup'][data-os-chrome~='wallet-popup']
+  .app-tx-toast-anchor.is-session-setup {
+  z-index: 40;
 }
 
 .app-tx-toast {
-  /* Same tokens as non-mood `.os-dock-pill` — fill/shadow/lip, no accent mix.
-   * Paint frost on the host (not ::before): a pseudo under overflow:hidden
-   * often samples empty glass in Chromium. Standard backdrop only — a
-   * -webkit- pair makes Lightning drop the blur. */
-  --os-dock-fill: rgb(var(--bg-rgb) / 0.72);
+  /* Readable plate: solid fill, blur, and a hairline so dark mode keeps an edge.
+   * Paint frost on the host (not ::before). Standard backdrop only. */
   --os-dock-shadow: var(--os-chrome-elev-shadow);
   --os-dock-lip: inset 0 1px 0 rgb(var(--fg-rgb) / 0.1);
   position: relative;
-  width: min(calc(100% - 1.5rem), 18rem);
+  width: min(calc(100% - 1.5rem), 20rem);
   overflow: hidden;
-  border: 0;
+  border: 1px solid rgb(var(--fg-rgb) / 0.1);
   border-radius: 1.15rem;
-  background: var(--os-dock-fill);
-  backdrop-filter: blur(20px) saturate(1.3);
+  background: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.94));
+  backdrop-filter: blur(32px);
   box-shadow: var(--os-dock-shadow), var(--os-dock-lip);
   color: rgb(var(--fg-rgb) / 0.92);
   pointer-events: auto;
+  touch-action: pan-y;
 }
 
 @keyframes app-tx-toast-in {
   from {
     opacity: 0;
+    transform: translateY(0.4rem);
   }
 
   to {
     opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -78,19 +85,15 @@ body:has(.hot-connector-popup:not([style*='display: none']))
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  min-height: 2.35rem;
-  padding: 0.5rem 0.55rem 0.5rem 0.75rem;
-  animation: app-tx-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.35rem 0.4rem 0.75rem;
+  animation: app-tx-toast-in var(--os-motion-appear, 280ms)
+    var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1)) both;
 }
 
 .app-tx-toast-icon-wrap {
   position: relative;
   flex: 0 0 auto;
-}
-
-/* Tiny status mark only — no glow wash that reads as bg tint. */
-.app-tx-toast-icon-halo {
-  display: none;
 }
 
 .app-tx-toast-icon {
@@ -109,11 +112,11 @@ body:has(.hot-connector-popup:not([style*='display: none']))
 }
 
 .app-tx-toast-icon--success {
-  color: var(--protocol-green);
+  color: var(--protocol-green-ink, var(--protocol-green));
 }
 
 .app-tx-toast-icon--error {
-  color: var(--protocol-red);
+  color: var(--protocol-red-ink, var(--protocol-red));
 }
 
 .app-tx-toast-icon--info {
@@ -137,16 +140,6 @@ body:has(.hot-connector-popup:not([style*='display: none']))
   min-height: 1.125rem;
 }
 
-.app-tx-toast-eyebrow {
-  display: block;
-  margin-bottom: 0.0625rem;
-  font-size: 0.5625rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgb(var(--fg-rgb) / 0.42);
-}
-
 .app-tx-toast .app-tx-toast-title {
   display: block;
   font-size: 0.75rem;
@@ -157,9 +150,9 @@ body:has(.hot-connector-popup:not([style*='display: none']))
 
 .app-tx-toast-message {
   display: block;
-  font-size: 0.75rem;
+  font-size: var(--os-control-label-size, 0.875rem);
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 1.3;
   color: rgb(var(--fg-rgb) / 0.92);
 }
 
@@ -174,20 +167,18 @@ body:has(.hot-connector-popup:not([style*='display: none']))
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 0.6875rem;
+  font-size: var(--os-control-label-sm-size, 0.75rem);
   font-weight: 600;
   line-height: 1.25;
-  color: rgb(var(--fg-rgb) / 0.62);
+  color: rgb(var(--fg-rgb) / 0.88);
+  text-decoration: underline;
   text-align: left;
   text-decoration: none;
   cursor: pointer;
 }
 
-.app-tx-toast-action:hover,
-.app-tx-toast-action:focus-visible {
-  color: rgb(var(--fg-rgb) / 0.88);
-  text-decoration: underline;
-  outline: none;
+.app-tx-toast-action:hover {
+  color: rgb(var(--fg-rgb) / 0.96);
 }
 
 .app-tx-toast-explorer,
@@ -196,23 +187,27 @@ body:has(.hot-connector-popup:not([style*='display: none']))
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
   margin-top: 0;
   border: 0;
   border-radius: 9999px;
   background: transparent;
-  color: rgb(var(--fg-rgb) / 0.42);
+  color: rgb(var(--fg-rgb) / 0.72);
   cursor: pointer;
   text-decoration: none;
 }
 
 .app-tx-toast-explorer:hover,
+.app-tx-toast-close:hover {
+  color: rgb(var(--fg-rgb) / 0.92);
+}
+
 .app-tx-toast-explorer:focus-visible,
-.app-tx-toast-close:hover,
-.app-tx-toast-close:focus-visible {
-  color: rgb(var(--fg-rgb) / 0.78);
-  outline: none;
+.app-tx-toast-close:focus-visible,
+.app-tx-toast-action:focus-visible {
+  outline: 2px solid rgb(var(--fg-rgb) / 0.72);
+  outline-offset: 2px;
 }
 
 .app-tx-toast-explorer-icon,
@@ -252,17 +247,14 @@ body:has(.hot-connector-popup:not([style*='display: none']))
     animation: none;
   }
 
-  .app-tx-toast-progress--success,
-  .app-tx-toast-progress--error,
-  .app-tx-toast-progress--info {
-    transform: scaleX(0);
+  .app-tx-toast-progress {
+    display: none;
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
   .app-tx-toast {
-    --os-dock-fill: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.94));
-    background: var(--os-dock-fill);
+    background: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.98));
     backdrop-filter: none;
   }
 }

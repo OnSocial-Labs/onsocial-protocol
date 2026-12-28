@@ -1,9 +1,9 @@
 import { POST_TEXT_MAX_LENGTH } from '@/lib/post-display';
 import { summaryAuthorizationHeaders } from '@/lib/summary-viewer-auth';
 
-export const WRITE_DOCK_TIGHTEN_ERROR = "Couldn't tighten right now";
-export const WRITE_DOCK_SHARPEN_ERROR = "Couldn't sharpen right now";
-export const WRITE_DOCK_CLARIFY_ERROR = "Couldn't clarify right now";
+export const WRITE_DOCK_TIGHTEN_ERROR = 'Could not tighten this.';
+export const WRITE_DOCK_SHARPEN_ERROR = 'Could not sharpen this.';
+export const WRITE_DOCK_CLARIFY_ERROR = 'Could not clarify this.';
 export const WRITE_DOCK_TIGHTEN_ARIA = 'Tighten';
 export const WRITE_DOCK_SHARPEN_ARIA = 'Sharpen';
 export const WRITE_DOCK_CLARIFY_ARIA = 'Clarify';

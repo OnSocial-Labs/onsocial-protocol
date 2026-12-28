@@ -29,8 +29,32 @@ const fetchSettledKeys = createAppCache<true>({
   max: SCARCE_EMBED_SEED_CACHE_LIMIT,
 });
 
+/** Page reads still in flight, so a card waits for its page instead of asking alone. */
+const batches = new Map<string, Promise<Record<string, PostScarceEmbed>>>();
+
+export function trackScarceEmbedBatch(
+  keys: readonly string[],
+  read: Promise<Record<string, PostScarceEmbed>>
+): void {
+  if (typeof window === 'undefined') return;
+  for (const key of keys) batches.set(key, read);
+  const release = () => {
+    for (const key of keys) {
+      if (batches.get(key) === read) batches.delete(key);
+    }
+  };
+  read.then(release, release);
+}
+
+export function pendingScarceEmbedBatch(
+  key: string
+): Promise<Record<string, PostScarceEmbed>> | undefined {
+  return batches.get(key);
+}
+
 /** Test hook — drop seed + override caches between specs, without notifying. */
 export function clearScarceEmbedLedger(): void {
+  batches.clear();
   overrides.clear({ notify: false });
   ssrSeeds.clear({ notify: false });
   fetchSettledKeys.clear({ notify: false });
@@ -156,9 +180,14 @@ export function seedScarceEmbedsFromSsr(
     if (!key || !embed) continue;
     if (overrides.has(key)) continue;
     const previous = ssrSeeds.peek(key);
+    // A render-time `none` can be an old page map; keep a live seed.
+    if (embed.status === 'none' && previous && !options?.notify) continue;
     // First seed takes indexer truth (incl. usdE6). Later seeds keep the
     // painted ask only while the listing and the ask are unchanged.
-    const next = stickScarceCommercePaint(previous, embed);
+    const next =
+      embed.status === 'none'
+        ? embed
+        : stickScarceCommercePaint(previous, embed);
     steps.push([
       key,
       previous && scarceSeedPaintEqual(previous, next) ? null : next,

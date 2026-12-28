@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import type { PostRow } from '@onsocial/sdk';
+import { ListLoadError } from '@/components/panels/list-load-error';
 import {
   CoverPeekDropRow,
   CoverPeekNavRow,
@@ -19,16 +19,18 @@ import {
 import type { DiscoverScarcePeek } from '@/features/discover/discover-scarce-peeks';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
 import { appPath, collectionPath } from '@/lib/app-routes';
-import { emptyCopy } from '@/lib/empty-copy';
+import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
+import { resolveLauncherPostPeekOpen } from '@/lib/launcher-post-peek';
+import type { AnsweredPostRow } from '@/lib/thread-page';
 import { portfolioPath } from '@/lib/overlay-routes';
 import type { DiscoverTrendingHub } from '@/lib/discover-trending-server';
 import {
   MOVING_SECTION_LIMIT,
   movingChipCountLabel,
-  talkedAboutOverlayRoot,
-  talkedAboutThreadHref,
+  talkedAboutKey,
   type MovingActivePeek,
 } from '@/lib/discover-moving';
+import { useWithoutHiddenAuthors } from '@/hooks/use-hidden-authors';
 import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import {
   formatPostPeekExcerpt,
@@ -104,19 +106,25 @@ function MovingPeekHeadSkeleton({
   );
 }
 
+const NO_POSTS: AnsweredPostRow[] = [];
+
 export function MovingPostPeekSection({
   heading,
   why,
   rows,
   now,
+  onRetry,
 }: {
   heading: string;
   why: 'hot' | 'talk';
-  rows: PostRow[] | null;
+  rows: AnsweredPostRow[] | null;
   /** Shared Moving clock — keeps strip stamps in sync. */
   now: Date;
+  /** Set when this strip's read failed. */
+  onRetry?: () => void;
 }) {
   const { safeMode } = useViewerSafeMode();
+  const shown = useWithoutHiddenAuthors(rows ?? NO_POSTS);
   if (rows === null) {
     return (
       <section className="discover-trending-section" aria-hidden>
@@ -125,11 +133,18 @@ export function MovingPostPeekSection({
       </section>
     );
   }
-  if (rows.length === 0) {
+  if (shown.length === 0) {
     return (
       <section className="discover-trending-section" aria-label={heading}>
         <MovingSectionHead heading={heading} />
-        <MovingStripQuiet />
+        {onRetry ? (
+          <ListLoadError
+            message={emptyCopyWhenOffline(emptyCopy.couldntLoadPosts)}
+            onRetry={onRetry}
+          />
+        ) : (
+          <MovingStripQuiet />
+        )}
       </section>
     );
   }
@@ -141,16 +156,27 @@ export function MovingPostPeekSection({
     >
       <MovingSectionHead heading={heading} />
       <LauncherSocialPeekList aria-label={heading}>
-        {rows.slice(0, MOVING_SECTION_LIMIT).map((post, index) => {
+        {shown.slice(0, MOVING_SECTION_LIMIT).map((post, index) => {
           const stamp = formatSocialPeekStamp(post.blockTimestamp, now);
+          const talk = why === 'talk';
+          const open = talk
+            ? resolveLauncherPostPeekOpen({
+                peek: post,
+                displayHref: postThreadPath(post),
+              })
+            : {
+                href: postThreadPath(post),
+                overlayRoot: post,
+                seedReplies: null,
+              };
           return (
             <LauncherSocialPeekRow
-              key={`${heading}-${post.accountId}-${post.postId}`}
-              href={
-                why === 'talk'
-                  ? talkedAboutThreadHref(post)
-                  : postThreadPath(post)
+              key={
+                talk
+                  ? `${heading}-${talkedAboutKey(post)}`
+                  : `${heading}-${post.accountId}-${post.postId}`
               }
+              href={open.href}
               accountId={post.accountId}
               profileName={post.authorName}
               avatarUrl={resolveProfileMediaUrl(post.authorAvatar)}
@@ -164,20 +190,15 @@ export function MovingPostPeekSection({
                 safeMode,
               })}
               relation={
-                why === 'talk'
+                talk
                   ? postRelationContext(post, {
                       authorName: post.authorName,
                     })
                   : null
               }
-              overlayRoot={
-                why === 'hot'
-                  ? post
-                  : why === 'talk'
-                    ? talkedAboutOverlayRoot(post)
-                    : null
-              }
-              seedReplies={why === 'talk' ? [post] : null}
+              relationTargetProfileName={post.answered?.authorName}
+              overlayRoot={open.overlayRoot}
+              seedReplies={open.seedReplies}
               showDivider={index > 0}
             />
           );

@@ -21,15 +21,9 @@ export function ThreadReplyLoadMoreFooter({
 }) {
   if (loadMoreError) {
     return (
-      <div className="dao-discover-load-more">
+      <div className="dao-discover-load-more thread-reply-footer">
         <CatalogStatusLine>{loadMoreError}</CatalogStatusLine>
-        <OsLoadMore
-          onClick={onRetry}
-          pending={loadingMore}
-          disabled={loadingMore}
-        >
-          {loadingMore ? 'Loading…' : 'Try again'}
-        </OsLoadMore>
+        <OsLoadMore onClick={onRetry}>Try again</OsLoadMore>
       </div>
     );
   }

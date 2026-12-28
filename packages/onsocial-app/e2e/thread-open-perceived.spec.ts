@@ -20,9 +20,9 @@ function feedRow(opts: {
   accountId: string;
   postId: string;
   text: string;
-    authorName?: string;
-    replyCount?: number;
-  }) {
+  authorName?: string;
+  replyCount?: number;
+}) {
   return {
     accountId: opts.accountId,
     postId: opts.postId,
@@ -100,15 +100,11 @@ async function controlSeat(page: Page): Promise<ControlSeat> {
       '.post-thread-sheet-panel .guild-thread-root'
     );
     const dock = document.querySelector('.portfolio-summon-dock');
-    if (
-      !(row instanceof HTMLElement) ||
-      !(root instanceof HTMLElement) ||
-      !(dock instanceof HTMLElement)
-    ) {
+    if (!(root instanceof HTMLElement) || !(dock instanceof HTMLElement)) {
       throw new Error('controls seat is missing');
     }
     return {
-      row: row.getBoundingClientRect().height,
+      row: row instanceof HTMLElement ? row.getBoundingClientRect().height : 0,
       root: root.getBoundingClientRect().top,
       dock: dock.getBoundingClientRect().top,
     };
@@ -220,7 +216,9 @@ async function stubGraph(
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({
-            data: { [field]: [feedRow({ ...ROOT, replyCount: rootReplyCount })] },
+            data: {
+              [field]: [feedRow({ ...ROOT, replyCount: rootReplyCount })],
+            },
           }),
         });
         return;
@@ -247,8 +245,8 @@ async function stubGraph(
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-            data: { [field]: [feedRow({ ...ROOT, replyCount: rootReplyCount })] },
-          }),
+          data: { [field]: [feedRow({ ...ROOT, replyCount: rootReplyCount })] },
+        }),
       });
       return;
     }
@@ -309,6 +307,62 @@ test('the reply under a direct reply paints before nested queries finish', async
   });
 });
 
+test('replies and the lines under them read their counts together', async ({
+  page,
+}) => {
+  await stubGraph(page, { treeDelayMs: () => 200, childDelayMs: () => 8_000 });
+  const countReads: string[] = [];
+  page.on('request', (request) => {
+    const body = request.postData() ?? '';
+    if (body.includes('ThreadCountsByPaths')) countReads.push(body);
+  });
+  await gotoFeedWithRoot(page);
+  const layer = await openThreadFromFeed(page);
+  await expect(layer.getByText('Alice answered on the line')).toBeVisible({
+    timeout: 5_000,
+  });
+  await expect
+    .poll(() => countReads.find((read) => read.includes(REPLY.postId)))
+    .toContain('line-one');
+});
+
+test('the feed under an open post ignores taps and keeps its own header', async ({
+  page,
+}) => {
+  await stubGraph(page, { treeDelayMs: () => 100 });
+  await gotoFeedWithRoot(page);
+  const home = page
+    .locator('.os-app-screen')
+    .filter({ has: page.locator('.home-feed-list') })
+    .first();
+  const layer = await openThreadFromFeed(page);
+  await expect(layer.getByText(REPLY.text)).toBeVisible({ timeout: 5_000 });
+
+  const column = page.locator(
+    '.os-app-screen-body[data-feed-session="covered"]'
+  );
+  await expect(column).toHaveCount(1);
+  const blocked = await column
+    .locator('.post-card-hit')
+    .first()
+    .evaluate((link) => {
+      let reached = false;
+      const note = () => {
+        reached = true;
+      };
+      link.addEventListener('click', note);
+      link.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true })
+      );
+      link.removeEventListener('click', note);
+      return !reached;
+    });
+  expect(blocked).toBe(true);
+  await expect(page.locator('.post-thread-sheet-panel')).toHaveCount(1);
+  await expect(home).toHaveAttribute('data-os-chrome', /\bcompact\b/);
+  await expect(home).not.toHaveAttribute('data-os-chrome', /\bnav-row\b/);
+});
+
 test('a seeded post stays visible while replies load', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await stubGraph(page, { treeDelayMs: () => 2_500 });
@@ -359,6 +413,7 @@ test('a seeded post stays visible while replies load', async ({ page }) => {
   expect(Math.abs(rootTopAfter - rootTop)).toBeLessThan(1);
   expect.soft(labelWhileLoading).toBe(0);
   expect.soft(quotesWhileLoading).toBe(0);
+  expect(seatWhileLoading.row).toBeGreaterThan(0);
   expectSeatStable(seatWhileLoading, await controlSeat(page));
   await expect(
     layer.getByRole('button', { name: 'Sort replies' })
@@ -383,14 +438,14 @@ test('the opened post keeps the counts the feed card showed — no zero flash', 
     .first();
   // The card only hands over what it shows — wait for its own count first.
   await expect(
-    feedCard.getByRole('button', { name: 'Reply to this post' })
+    feedCard.getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
   ).toContainText('1', { timeout: 10_000 });
 
   const layer = await openThreadFromFeed(page);
   // Counts are still 1.5s out over the network; the seeded row already shows 1.
   const rootReplyStat = layer
     .locator('.guild-thread-root')
-    .getByRole('button', { name: 'Reply to this post' });
+    .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ });
   await expect(rootReplyStat).toContainText('1');
   await page.waitForTimeout(400);
   await expect(rootReplyStat).toContainText('1');
@@ -423,7 +478,9 @@ test('an empty thread shows the root while replies load, then the discover peek'
 
   await expect(layer.getByText(ROOT.text)).toBeVisible({ timeout: 3_000 });
   await expect(layer.locator('.os-page-body-appear.is-ready')).toBeVisible();
-  await expect(layer.locator('.thread-discover-peek.is-pending')).toHaveCount(1);
+  await expect(layer.locator('.thread-discover-peek.is-pending')).toHaveCount(
+    1
+  );
   await expect(
     layer.locator('.guild-connected-stack .post-card--skeleton')
   ).toHaveCount(1);
@@ -448,6 +505,7 @@ test('an empty thread shows the root while replies load, then the discover peek'
   ).toHaveCount(0);
   expect.soft(labelWhileLoading).toBe(0);
   expect.soft(quotesWhileLoading).toBe(0);
+  expect(seatWhileLoading.row).toBe(0);
   expectSeatStable(seatWhileLoading, await controlSeat(page));
   expect
     .soft(await layer.getByRole('button', { name: 'Sort replies' }).count())
@@ -586,4 +644,126 @@ test('back from a thread restores the feed scroll', async ({ page }) => {
   await expect
     .poll(async () => scroller.evaluate((node) => node.scrollTop))
     .toBeGreaterThan(200);
+});
+
+test('failed replies offer Try again in place', async ({ page }) => {
+  await stubGraph(page, { treeDelayMs: () => 0 });
+  let failing = true;
+  await page.route('**/api/onapi/graph/query', async (route) => {
+    const body = route.request().postData() ?? '';
+    if (failing && body.includes('RepliesByPath')) {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ errors: [{ message: 'down' }] }),
+      });
+      return;
+    }
+    await route.fallback();
+  });
+  await gotoFeedWithRoot(page);
+  const layer = await openThreadFromFeed(page);
+  const footer = layer.locator('.thread-reply-footer');
+  await expect(footer).toContainText("Couldn't load replies.", {
+    timeout: 15_000,
+  });
+  await expect(layer.locator('.thread-discover-peek')).toHaveCount(0);
+  await expect(layer.locator('.thread-controls-row')).toHaveCount(0);
+  failing = false;
+  await footer.getByRole('button', { name: 'Try again' }).click();
+  await expect(layer.getByText(REPLY.text)).toBeVisible({ timeout: 10_000 });
+});
+
+test('the sort control names the chosen sort and Back closes its menu', async ({
+  page,
+}) => {
+  await stubGraph(page, { treeDelayMs: () => 0 });
+  await gotoFeedWithRoot(page);
+  const layer = await openThreadFromFeed(page);
+  const sort = layer.locator('.thread-replies-sort');
+  await expect(sort).toHaveText('Conversation', { timeout: 10_000 });
+
+  await sort.click();
+  const menu = page.getByRole('dialog', { name: 'Sort replies' });
+  await expect(menu).toBeVisible();
+  const url = page.url();
+  await page.goBack();
+  await expect(menu).toBeHidden();
+  await expect(layer).toBeVisible();
+  expect(page.url()).toBe(url);
+
+  await sort.click();
+  await menu.getByText('Newest').click();
+  await expect(sort).toHaveText('Newest');
+  await expect(layer.getByText(REPLY.text)).toBeVisible({ timeout: 10_000 });
+});
+
+test('a fold opens the reply it hangs from', async ({ page }) => {
+  await stubGraph(page, { treeDelayMs: () => 0 });
+  const line = {
+    accountId: 'alice.near',
+    postId: 'line-one',
+    text: 'Alice answered on the line',
+    parentAuthor: 'bob.near',
+    parentPath: 'bob.near/post/reply-one',
+  };
+  const linePath = 'alice.near/post/line-one';
+  const lineRow = {
+    ...feedRow({ ...line, replyCount: 1 }),
+    parentPath: line.parentPath,
+    parentAuthor: line.parentAuthor,
+    parentType: 'post',
+  };
+  await page.route('**/api/onapi/graph/query', async (route) => {
+    const raw = route.request().postData() ?? '';
+    const body = JSON.parse(raw || '{}') as GraphBody;
+    const query = body.query ?? '';
+    const vars = body.variables ?? {};
+    const send = (data: unknown) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data }),
+      });
+    if (query.includes('threadReplies') && vars.parentPath === linePath) {
+      await send({
+        threadReplies: [
+          replyRow({
+            accountId: 'cara.near',
+            postId: 'folded-one',
+            text: 'Cara joined the branch',
+            parentAuthor: line.accountId,
+            parentPath: linePath,
+          }),
+        ],
+      });
+      return;
+    }
+    if (query.includes('postsFeed') || query.includes('postsCurrent')) {
+      const field = query.includes('postsFeed') ? 'postsFeed' : 'postsCurrent';
+      if (
+        vars.postId === line.postId ||
+        (!vars.postId && raw.includes(line.postId))
+      ) {
+        await send({ [field]: [lineRow] });
+        return;
+      }
+    }
+    await route.fallback();
+  });
+  await gotoFeedWithRoot(page);
+  const layer = await openThreadFromFeed(page);
+  const fold = layer.getByRole('link', { name: 'Show 1 more reply' });
+  await expect(fold).toBeVisible({ timeout: 10_000 });
+  await expect(
+    layer.locator(`[data-thread-focus-reply="${line.postId}"]`)
+  ).toHaveClass(/post-thread-item--down/);
+  await fold.click();
+  await expect(page).toHaveURL(new RegExp(line.postId));
+  await expect(
+    page
+      .locator('.post-thread-sheet-panel')
+      .last()
+      .getByText('Cara joined the branch')
+  ).toBeVisible({ timeout: 10_000 });
 });

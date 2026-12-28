@@ -89,6 +89,7 @@ export function PortfolioShell({
           swipeOpens ? ' is-portfolio-swipe' : ''
         }`}
         data-page-account={pageAccountId}
+        suppressHydrationWarning
         data-profile-kind={resolveDisplayProfileKind(profileKind, isDao)}
         data-mood={mood.id}
         data-mood-preview={isPreviewingMood ? 'true' : undefined}

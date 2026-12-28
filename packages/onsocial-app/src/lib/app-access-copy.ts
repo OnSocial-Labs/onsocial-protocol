@@ -14,8 +14,7 @@ export const APP_ACCESS_COPY = {
   /** Wallet connect / session bootstrap success toast. */
   sessionReady: "You're set—no wallet prompt on every action.",
   /** Pending toast while the wallet shows AddKey during connect / Allow access. */
-  walletAddKeyToast:
-    'One more wallet step—day-to-day use without a prompt each time.',
+  walletAddKeyToast: 'Approve once to skip later prompts.',
   /** Session-required surfaces (DMs, push, notifications). */
   sessionRequired:
     'Allow App access in Account so this device can sign for you.',

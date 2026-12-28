@@ -4,8 +4,16 @@ import {
   parseGuildStructure,
   type GuildViewerAccess,
 } from '@/features/guilds/guild-structure';
-import { resolveViewerAllowlistSpaceIds } from '@/features/guilds/guild-space-write';
-import { resolveGuildViewerAccess } from '@/features/guilds/guild-viewer-access';
+import {
+  loadGuildThreadAccess,
+  peekGuildThreadAccess,
+  type GuildThreadAccess,
+} from '@/features/guilds/guild-thread-access-cache';
+import {
+  loadGuildThreadConfig,
+  peekGuildThreadConfig,
+  type GuildConfig,
+} from '@/lib/guild-config-cache';
 import { txToastInfo } from '@/lib/transaction-toast-copy';
 
 export type GuildPostWriteProbe =
@@ -17,6 +25,49 @@ export type GuildPostWriteProbe =
       /** Reply locks the dock; quote/repost may toast. Never auto-navigate. */
       kind: 'join' | 'room' | 'load';
     };
+
+function judge(
+  rawConfig: GuildConfig,
+  { viewer, canWriteSpaceIds }: GuildThreadAccess,
+  channel: string | null | undefined
+): GuildPostWriteProbe {
+  if (!viewer.isMember) {
+    return {
+      ok: false,
+      message: txToastInfo.guildJoinToEngage,
+      kind: 'join',
+    };
+  }
+  const access: GuildViewerAccess = {
+    isMember: viewer.isMember,
+    isOwner: viewer.isOwner,
+    isAdmin: viewer.isAdmin,
+    canModerate: viewer.canModerate,
+    canWriteSpaceIds,
+  };
+  if (
+    !canViewerPostInChannel(parseGuildStructure(rawConfig), channel, access)
+  ) {
+    return {
+      ok: false,
+      message: txToastInfo.guildCannotReplyInRoom,
+      kind: 'room',
+    };
+  }
+  return { ok: true };
+}
+
+/** The answer for this post when its guild access is already known. */
+export function peekGuildPostWriteAccess(
+  accountId: string,
+  target: Pick<PostRow, 'groupId' | 'channel'>
+): GuildPostWriteProbe | null {
+  const groupId = target.groupId;
+  if (!groupId) return { ok: true };
+  const rawConfig = peekGuildThreadConfig(groupId);
+  const access = rawConfig ? peekGuildThreadAccess(groupId, accountId) : null;
+  return rawConfig && access ? judge(rawConfig, access, target.channel) : null;
+}
 
 /**
  * Probe whether the viewer may reply / quote / repost under a guild post.
@@ -30,7 +81,7 @@ export async function probeGuildPostWriteAccess(
   const groupId = target.groupId;
   if (!groupId) return { ok: true };
 
-  const rawConfig = await client.groups.getConfig(groupId);
+  const rawConfig = await loadGuildThreadConfig(client, groupId);
   if (!rawConfig) {
     return {
       ok: false,
@@ -38,47 +89,20 @@ export async function probeGuildPostWriteAccess(
       kind: 'load',
     };
   }
-
-  const structure = parseGuildStructure(rawConfig);
-  const { viewer } = await resolveGuildViewerAccess(client, groupId, accountId, {
-    memberDriven:
-      rawConfig.member_driven === true || rawConfig.memberDriven === true,
-    accessGated:
-      rawConfig.is_private === true || rawConfig.isPrivate === true,
-  });
-
-  if (!viewer.isMember) {
-    return {
-      ok: false,
-      message: txToastInfo.guildJoinToEngage,
-      kind: 'join',
-    };
-  }
-
-  const canWriteSpaceIds = await resolveViewerAllowlistSpaceIds(
+  const access = await loadGuildThreadAccess(
     client,
     groupId,
     accountId,
-    structure,
-    viewer
+    rawConfig
   );
-  const access: GuildViewerAccess = {
-    isMember: viewer.isMember,
-    isOwner: viewer.isOwner,
-    isAdmin: viewer.isAdmin,
-    canModerate: viewer.canModerate,
-    canWriteSpaceIds,
-  };
+  return judge(rawConfig, access, target.channel);
+}
 
-  if (!canViewerPostInChannel(structure, target.channel, access)) {
-    return {
-      ok: false,
-      message: txToastInfo.guildCannotReplyInRoom,
-      kind: 'room',
-    };
-  }
-
-  return { ok: true };
+/** Locked reply field copy for a refused probe. */
+export function guildReplyDenial(
+  probe: Extract<GuildPostWriteProbe, { ok: false }>
+): string {
+  return probe.kind === 'join' ? txToastInfo.guildJoinToReply : probe.message;
 }
 
 /**
@@ -91,5 +115,13 @@ export async function assertCanReplyToGuildPost(
   target: PostRow
 ): Promise<void> {
   const probe = await probeGuildPostWriteAccess(client, accountId, target);
-  if (!probe.ok) throw new Error(probe.message);
+  if (!probe.ok) throw new GuildWriteAccessError(probe.message);
+}
+
+/** A refusal whose message is written for the viewer. */
+export class GuildWriteAccessError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GuildWriteAccessError';
+  }
 }

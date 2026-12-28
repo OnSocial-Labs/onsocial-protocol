@@ -123,7 +123,7 @@ export function useViewerStanding(listAccountId: string) {
       }
 
       if (shouldStand && isBlockEitherWay(targetAccount.accountId)) {
-        throw new Error('Standing is unavailable while a block is in place.');
+        throw new Error('Unblock to stand.');
       }
 
       if (isGlobalStandingPending(targetAccount.accountId)) {

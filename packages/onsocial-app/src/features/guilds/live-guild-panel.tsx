@@ -33,12 +33,18 @@ import { SHEET_Z } from '@/lib/sheet-z';
 import { useImmersiveTitleHandoff } from '@/hooks/use-immersive-title-handoff';
 import { OsEmptyAction } from '@/lib/os-empty-action';
 import { writeDockDraftKey } from '@/lib/os-write-dock';
+import { rememberPostTxHash } from '@/lib/post-tx-hash';
+import { settleReplyConfirmation } from '@/lib/reply-posted';
 import {
   clearWriteDockDraft,
-  writeDockDraftFromComposer,
+  returnComposerDraft,
   writeDockExpandSeed,
-  writeWriteDockDraft,
 } from '@/lib/os-write-dock-draft';
+import { openFeedOriginatedReplyThread } from '@/features/home/feed-reply-open';
+import {
+  usePlaceDepth,
+  usePostThreadLayer,
+} from '@/features/home/post-thread-layer';
 import { PostRowSkeleton, postKey } from '@/features/home/post-card';
 import {
   GuildFeedFilterList,
@@ -128,6 +134,7 @@ import {
   guildFeedHeightSlotKey,
   rememberGuildFeedHeightSlot,
   retainFeedWindowHeights,
+  setGuildFeedBlockKeys,
 } from '@/lib/feed-window-height-retain';
 import { useStableFeedBlockKeys } from '@/features/home/use-stable-feed-block-keys';
 import {
@@ -169,7 +176,10 @@ import {
   type GuildFeedFilterId,
 } from '@/features/guilds/guild-page-data';
 import { useGuildPageData } from '@/features/guilds/use-guild-page-data';
-import { dispatchPersonalQuoteConfirmed } from '@/features/scarces/drop-compose-host';
+import {
+  dispatchPersonalQuoteConfirmed,
+  dispatchPersonalReplyConfirmed,
+} from '@/features/scarces/drop-compose-host';
 import { seedScarceEmbedsFromSsr } from '@/features/scarces/scarce-embed-ledger';
 import { isDropComposeDraftReady } from '@/features/scarces/drop-compose-draft';
 import {
@@ -183,7 +193,8 @@ import {
   txToastInfo,
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
-import { isWalletUserCancellation } from '@/lib/wallet-errors';
+import { useComposeFailure } from '@/hooks/use-compose-failure';
+import { withComposeFailures } from '@/lib/compose-failure';
 
 function isGuildManageSheet(
   sheet: string | null | undefined
@@ -236,6 +247,7 @@ export function LiveGuildPanel({
     storageRefreshKey
   );
   const { setTxResult, trackTransaction } = useAppTransactionFeedback();
+  const reportFailure = useComposeFailure();
   const [composerSpaceId, setComposerSpaceId] = useState('general');
   const [feedFilter, setFeedFilter] = useState<{
     groupId: string;
@@ -291,7 +303,6 @@ export function LiveGuildPanel({
     initialBeats?: ComposerBeat[];
   } | null>(null);
   const [modalPending, setModalPending] = useState(false);
-  const [modalError, setModalError] = useState<string | null>(null);
   const [manageSheet, setManageSheet] = useState<GuildManageSheetId | null>(
     () => manageSheetFromShare(initialSheet)
   );
@@ -479,18 +490,23 @@ export function LiveGuildPanel({
   const canOpenSettings = canOpenGuildSettings(settingsViewer);
   const canAddMember = canConfigure;
 
-  useEffect(() => {
+  const settingsRequested = initialSheet === 'settings';
+  const settingsAllowed =
+    settingsRequested && (!viewerAccessResolved || canOpenSettings);
+  const sheetRoute = `${groupId}|${initialSheet ?? ''}|${viewerAccessResolved}|${canOpenSettings}`;
+  const [syncedSheetRoute, setSyncedSheetRoute] = useState<string | null>(null);
+  if (syncedSheetRoute !== sheetRoute) {
+    setSyncedSheetRoute(sheetRoute);
     setManageSheet((current) =>
       nextManageSheetFromRoute(current, initialSheet)
     );
-    const settingsRequested = initialSheet === 'settings';
-    const settingsAllowed =
-      settingsRequested && (!viewerAccessResolved || canOpenSettings);
     setSettingsSheetOpen(settingsAllowed);
-    if (settingsRequested && viewerAccessResolved && !canOpenSettings) {
-      router.replace(guildPath(groupId), { scroll: false });
-    }
-  }, [canOpenSettings, groupId, initialSheet, router, viewerAccessResolved]);
+  }
+  const settingsRefused =
+    settingsRequested && viewerAccessResolved && !canOpenSettings;
+  useEffect(() => {
+    if (settingsRefused) router.replace(guildPath(groupId), { scroll: false });
+  }, [groupId, router, settingsRefused]);
 
   const pendingRequestCount = canReviewRequests
     ? (state.moderation?.pendingMemberRequestCount ?? 0)
@@ -559,24 +575,31 @@ export function LiveGuildPanel({
     return [...pendingLocal, ...state.posts];
   }, [state.posts, localPosts, selectedFeedSpace]);
 
-  useEffect(() => {
-    if (!config) return;
-    const defaultSpace = defaultComposerSpace(config.structure, viewerAccess);
-    if (!defaultSpace) return;
-    if (!postableSpaces.some((space) => space.id === composerSpaceId)) {
-      setComposerSpaceId(defaultSpace.id);
-    }
-  }, [composerSpaceId, config, postableSpaces, viewerAccess]);
-
+  const defaultSpace = config
+    ? defaultComposerSpace(config.structure, viewerAccess)
+    : null;
   // Feed tab picks the default room for the composer and modal dropdown.
-  useEffect(() => {
-    if (selectedFeedFilterId === 'all' || !config) return;
-    const space = guildSpaceById(config.structure, selectedFeedFilterId);
-    if (!space || !postableSpaces.some((item) => item.id === space.id)) {
-      return;
-    }
-    setComposerSpaceId(space.id);
-  }, [selectedFeedFilterId, config, postableSpaces]);
+  const feedSpace =
+    selectedFeedFilterId !== 'all' && config
+      ? guildSpaceById(config.structure, selectedFeedFilterId)
+      : null;
+  const feedRoomId =
+    feedSpace && postableSpaces.some((item) => item.id === feedSpace.id)
+      ? feedSpace.id
+      : null;
+  const [roomSync, setRoomSync] = useState<string | null>(null);
+  let nextSpaceId = composerSpaceId;
+  if (roomSync !== feedRoomId) {
+    setRoomSync(feedRoomId);
+    if (feedRoomId) nextSpaceId = feedRoomId;
+  }
+  if (
+    defaultSpace &&
+    !postableSpaces.some((space) => space.id === nextSpaceId)
+  ) {
+    nextSpaceId = defaultSpace.id;
+  }
+  if (nextSpaceId !== composerSpaceId) setComposerSpaceId(nextSpaceId);
   const feedBlocks = useMemo(() => coalesceFeedThreads(feedPosts), [feedPosts]);
   const [heightSlots] = useState(createGuildFeedHeightSlots);
   const heightSlotKey = guildFeedHeightSlotKey(groupId, selectedFeedFilterId);
@@ -586,7 +609,7 @@ export function LiveGuildPanel({
   );
   const onFeedBlockKeyState = useCallback(
     (state: FeedBlockKeyState[]) => {
-      heightSlot.blockKeys = state;
+      setGuildFeedBlockKeys(heightSlot, state);
     },
     [heightSlot]
   );
@@ -814,10 +837,7 @@ export function LiveGuildPanel({
 
   // Keyset load-more — near-top tail trim like home. Optimistic local rows
   // sit above the indexed list; keep tail-only trim while they are present.
-  // Dep stays `localPosts.length`: rows are only prepended. The ref is read
-  // at trim time. The scroll effect calls this from the scroll handler only.
-  const localPostsRef = useRef(localPosts);
-  localPostsRef.current = localPosts;
+  // The scroll effect calls this from the scroll handler only.
   const memoryTrimTimerRef = useRef<number | null>(null);
   const maybeTrimFeedMemory = useCallback(() => {
     if (loadingMore || isFeedRefreshing || feedPending) return;
@@ -853,7 +873,7 @@ export function LiveGuildPanel({
       setTrimAnchor(captureVisibleFeedAnchor(root));
     }
     const indexedKeys = new Set(trimmed.posts.map(postKey));
-    const pendingLocal = localPostsRef.current.filter(
+    const pendingLocal = localPosts.filter(
       (post) =>
         !indexedKeys.has(postKey(post)) &&
         (!selectedFeedSpace ||
@@ -865,14 +885,14 @@ export function LiveGuildPanel({
         previous: heightSlot.blockKeys,
       },
     ]);
-    heightSlot.blockKeys = nextKeys ?? [];
+    setGuildFeedBlockKeys(heightSlot, nextKeys ?? []);
     trimFeedWorkingSet(trimmed.posts);
   }, [
     feedPending,
     heightSlot,
     isFeedRefreshing,
     loadingMore,
-    localPosts.length,
+    localPosts,
     selectedFeedSpace,
     state.posts,
     trimFeedWorkingSet,
@@ -1043,7 +1063,6 @@ export function LiveGuildPanel({
   });
 
   const openPostComposer = useCallback(() => {
-    setModalError(null);
     const draft = readComposerThreadDraft(newPostDraftKey);
     setComposer({
       mode: 'post',
@@ -1067,6 +1086,68 @@ export function LiveGuildPanel({
     });
   }, [groupId, scheduleReconcile, setLocalPosts]);
 
+  const { openPostThread } = usePostThreadLayer();
+  const placeDepth = usePlaceDepth();
+  const landGuildReply = (reply: PostRow, parent: PostRow) => {
+    openFeedOriginatedReplyThread(
+      openPostThread,
+      parent,
+      reply,
+      {
+        guildId: groupId,
+        roomId: selectedFeedFilterId === 'all' ? null : selectedFeedFilterId,
+      },
+      placeDepth
+    );
+    scheduleReconcile();
+  };
+
+  const startReplyRef = useRef<
+    (post: PostRow, opts?: { blockedMessage?: string | null }) => void
+  >(() => {});
+  const guildWriteRef = useRef({ canPostInChannel, composerSpace });
+  useLayoutEffect(() => {
+    guildWriteRef.current = { canPostInChannel, composerSpace };
+  }, [canPostInChannel, composerSpace]);
+
+  /** Dock enlarge and card expand share one full-composer path. */
+  const expandReply = useCallback(
+    (target: PostRow, draft?: WriteDockSubmit) => {
+      const { canPostInChannel: canPost, composerSpace: space } =
+        guildWriteRef.current;
+      const channel =
+        target.channel ?? (space ? guildSpaceFeedChannel(space) : null);
+      if (!canPost(channel)) {
+        startReplyRef.current(target, {
+          blockedMessage: txToastInfo.guildCannotReplyInRoom,
+        });
+        return;
+      }
+      const seed = writeDockExpandSeed(
+        writeDockDraftKey('post', postKey(target)),
+        { text: draft?.text ?? '', files: draft?.files ?? [] }
+      );
+      setComposer({
+        mode: 'reply',
+        target,
+        initialText: seed.initialText,
+        initialFiles: seed.initialFiles,
+      });
+    },
+    []
+  );
+
+  const { startReply, clearReply } = useFeedReplyWriteDock({
+    enabled: Boolean(canCompose),
+    sheetOpen: Boolean(composer),
+    authorNameFor: (accountId) => postAuthorProfiles[accountId]?.displayName,
+    onExpand: expandReply,
+    onConfirmed: landGuildReply,
+  });
+  useLayoutEffect(() => {
+    startReplyRef.current = startReply;
+  }, [startReply]);
+
   const submitFromModal = async (payload: ComposerSubmit) => {
     if (!composer || modalPending) return;
     const { mode, target } = composer;
@@ -1082,7 +1163,7 @@ export function LiveGuildPanel({
     if (mode !== 'post' && target) {
       const threadChannel = target.channel ?? composerSpace?.id ?? null;
       if (!canPostInChannel(threadChannel)) {
-        setModalError(txToastInfo.guildCannotReplyInRoom);
+        setTxResult({ type: 'error', msg: txToastInfo.guildCannotReplyInRoom });
         return;
       }
     }
@@ -1092,14 +1173,11 @@ export function LiveGuildPanel({
       return;
     }
 
-    setModalError(null);
     setModalPending(true);
     try {
       const { client } = await getClient();
       if (mode === 'post') {
-        if (!composerSpace) {
-          throw new Error('Choose a room before posting.');
-        }
+        if (!composerSpace) return;
         const result = await submitGuildRootPost({
           client,
           accountId,
@@ -1173,137 +1251,85 @@ export function LiveGuildPanel({
           ? await client.groups.quotePost(groupId, ref, postData, newPostId)
           : await client.groups.replyToPost(groupId, ref, postData, newPostId);
 
-      const confirmed = await trackTransaction({
+      const confirmed = await withComposeFailures(trackTransaction)({
         txHashes: collectRelayTxHashes(response),
         submittedMessage:
           mode === 'quote'
             ? txToastConfirming.quotingGuildPost
-            : txToastConfirming.postingToGuild,
+            : txToastConfirming.replying,
         successMessage:
           mode === 'quote'
             ? txToastSuccess.guildQuotePublished
-            : txToastSuccess.guildPostPublished,
+            : txToastSuccess.replyPublished,
         failureMessage:
           mode === 'quote'
             ? txToastError.guildQuoteFailed
-            : txToastError.guildPostFailed,
+            : txToastError.replyFailed,
+        ...(mode === 'reply' ? { silentSuccess: true } : {}),
+        explorer: false,
       });
 
-      if (confirmed) {
-        setLocalPosts((current) => [
-          {
-            accountId,
-            postId: newPostId,
-            value: JSON.stringify({
-              v: 1,
-              text,
-              ...tagPayload,
-              ...(media ? { media } : {}),
-              ...contentLabels,
-            }),
-            blockHeight: 0,
-            blockTimestamp: Date.now(),
-            groupId,
-            isGroupContent: true,
-            ...(mode === 'quote'
-              ? {
-                  refAuthor: target!.accountId,
-                  refPath: postContentPath(target!),
-                  refType: 'post',
-                  ...feedMeta,
-                }
-              : {
-                  parentAuthor: target!.accountId,
-                  parentPath: postContentPath(target!),
-                  parentType: 'post',
-                  ...feedMeta,
-                }),
-          },
-          ...current,
-        ]);
-        scheduleReconcile();
-        if (mode === 'quote' && target) {
-          dispatchPersonalQuoteConfirmed(target);
-        }
-        if (mode === 'reply' && target) {
-          clearWriteDockDraft(writeDockDraftKey('post', postKey(target)));
-        }
+      if (confirmed && target) {
+        const landed: PostRow = {
+          accountId,
+          postId: newPostId,
+          value: JSON.stringify({
+            v: 1,
+            text,
+            ...tagPayload,
+            ...(media ? { media } : {}),
+            ...contentLabels,
+          }),
+          blockHeight: 0,
+          blockTimestamp: Date.now(),
+          groupId,
+          isGroupContent: true,
+          ...(mode === 'quote'
+            ? {
+                refAuthor: target.accountId,
+                refPath: postContentPath(target),
+                refType: 'post',
+                ...feedMeta,
+              }
+            : {
+                parentAuthor: target.accountId,
+                parentPath: postContentPath(target),
+                parentType: 'post',
+                ...feedMeta,
+              }),
+        };
         setComposer(null);
+        if (mode === 'quote') {
+          setLocalPosts((current) => [landed, ...current]);
+          scheduleReconcile();
+          dispatchPersonalQuoteConfirmed(target);
+        } else {
+          dispatchPersonalReplyConfirmed({ parent: target, reply: landed });
+          clearWriteDockDraft(writeDockDraftKey('post', postKey(target)));
+          clearReply();
+          rememberPostTxHash(landed, collectRelayTxHashes(response));
+          settleReplyConfirmation(
+            landed,
+            collectRelayTxHashes(response),
+            setTxResult
+          );
+          landGuildReply(landed, target);
+        }
       }
     } catch (cause) {
-      if (isWalletUserCancellation(cause)) return;
-      setModalError(
-        cause instanceof Error
-          ? cause.message
-          : mode === 'quote'
-            ? 'Could not quote this post.'
-            : mode === 'reply'
-              ? 'Could not reply to this post.'
-              : 'Could not post to guild.'
-      );
+      reportFailure(cause, mode === 'post' ? 'guildPost' : mode);
     } finally {
       setModalPending(false);
     }
   };
 
-  const startReplyRef = useRef<
-    (post: PostRow, opts?: { blockedMessage?: string | null }) => void
-  >(() => {});
-  const guildWriteRef = useRef({ canPostInChannel, composerSpace });
-  useLayoutEffect(() => {
-    guildWriteRef.current = { canPostInChannel, composerSpace };
-  }, [canPostInChannel, composerSpace]);
-
-  /** Dock enlarge and card expand share one full-composer path. */
-  const expandReply = useCallback(
-    (target: PostRow, draft?: WriteDockSubmit) => {
-      const { canPostInChannel: canPost, composerSpace: space } =
-        guildWriteRef.current;
-      const channel =
-        target.channel ?? (space ? guildSpaceFeedChannel(space) : null);
-      if (!canPost(channel)) {
-        startReplyRef.current(target, {
-          blockedMessage: txToastInfo.guildCannotReplyInRoom,
-        });
-        return;
-      }
-      setModalError(null);
-      const seed = writeDockExpandSeed(
-        writeDockDraftKey('post', postKey(target)),
-        { text: draft?.text ?? '', files: draft?.files ?? [] }
-      );
-      setComposer({
-        mode: 'reply',
-        target,
-        initialText: seed.initialText,
-        initialFiles: seed.initialFiles,
-      });
-    },
-    []
-  );
-
-  const { startReply, clearReply } = useFeedReplyWriteDock({
-    enabled: Boolean(canCompose),
-    sheetOpen: Boolean(composer),
-    authorNameFor: (accountId) => postAuthorProfiles[accountId]?.displayName,
-    onExpand: expandReply,
-    onConfirmed: (reply) => {
-      setLocalPosts((current) => {
-        if (current.some((row) => postKey(row) === postKey(reply))) {
-          return current;
-        }
-        return [reply, ...current];
-      });
-      scheduleReconcile();
-    },
-  });
-  startReplyRef.current = startReply;
   const canShareGuildPost = Boolean(viewer?.isMember && config);
   const engagementRef = useRef(engagement);
   const shareWriteRef = useRef({
     accountId,
     getClient,
     trackTransaction,
+    reportFailure,
     withSharePending,
     confirmRepost,
     confirmUnrepost,
@@ -1316,6 +1342,7 @@ export function LiveGuildPanel({
       accountId,
       getClient,
       trackTransaction,
+      reportFailure,
       withSharePending,
       confirmRepost,
       confirmUnrepost,
@@ -1329,6 +1356,7 @@ export function LiveGuildPanel({
     confirmUnrepost,
     engagement,
     getClient,
+    reportFailure,
     startReply,
     trackTransaction,
     withSharePending,
@@ -1364,7 +1392,6 @@ export function LiveGuildPanel({
         return;
       }
       shareWriteRef.current.clearReply();
-      setModalError(null);
       setComposer({ mode: 'quote', target: post });
     };
   }, [canShareGuildPost]);
@@ -1399,8 +1426,8 @@ export function LiveGuildPanel({
               groupId: result.optimisticPost.groupId,
             });
           }
-        } catch {
-          // toast via trackTransaction
+        } catch (cause) {
+          share.reportFailure(cause, 'repost');
         }
       });
     };
@@ -1427,8 +1454,8 @@ export function LiveGuildPanel({
             trackTransaction: share.trackTransaction,
           });
           if (result.confirmed) share.confirmUnrepost(post);
-        } catch {
-          // toast via trackTransaction
+        } catch (cause) {
+          share.reportFailure(cause, 'unrepost');
         }
       });
     };
@@ -1470,7 +1497,7 @@ export function LiveGuildPanel({
     >
       {/* One frost sheet — nav, and the room row once that row docks. */}
       <div aria-hidden className="os-chrome-glass" />
-      <div className={GUILDS_PAGE_CLASS}>
+      <div className={GUILDS_PAGE_CLASS} suppressHydrationWarning>
         {loadState === 'loading' ? (
           <div
             className="guild-loading"
@@ -1764,15 +1791,19 @@ export function LiveGuildPanel({
               : undefined
           }
           pending={modalPending}
-          error={modalError}
+          destinationError={
+            composer.mode === 'post' && !composerSpace
+              ? txToastError.composeNoGuildRoom
+              : null
+          }
           onClose={(draft) => {
             if (modalPending) return;
             if (composer.mode === 'post' && draft?.beats) {
               writeComposerThreadDraft(newPostDraftKey, draft.beats);
             } else if (composer.mode === 'reply' && composer.target && draft) {
-              writeWriteDockDraft(
+              returnComposerDraft(
                 writeDockDraftKey('post', postKey(composer.target)),
-                writeDockDraftFromComposer(draft)
+                draft
               );
             }
             setComposer(null);

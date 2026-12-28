@@ -26,6 +26,7 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { publishDockLayer, readDockLayer } from '@/lib/dock-layer';
 import {
   ChevronRightIcon,
   MultiplyIcon,
@@ -262,12 +263,10 @@ export function OsSlideOverScreen({
   useLayoutEffect(() => {
     if (!keepDock || !overlayActive || !overlay.top) return;
     const value = String(overlay.z);
-    document.body.style.setProperty('--os-keep-dock-face-z', value);
+    publishDockLayer('--os-keep-dock-face-z', value);
     return () => {
-      if (
-        document.body.style.getPropertyValue('--os-keep-dock-face-z') === value
-      ) {
-        document.body.style.removeProperty('--os-keep-dock-face-z');
+      if (readDockLayer('--os-keep-dock-face-z') === value) {
+        publishDockLayer('--os-keep-dock-face-z', null);
       }
     };
   }, [keepDock, overlay.top, overlay.z, overlayActive]);
@@ -481,7 +480,7 @@ export function OsSlideOverScreen({
                 {title}
               </h1>
             ) : (
-              <div className="os-app-screen-nav-row">
+              <div className="os-app-screen-nav-row" suppressHydrationWarning>
                 <OsIconAction
                   ariaLabel={closeAriaLabel}
                   disabled={closeDisabled}
@@ -501,7 +500,7 @@ export function OsSlideOverScreen({
                     closeIcon
                   )}
                 </OsIconAction>
-                <div className="os-app-screen-heading">
+                <div className="os-app-screen-heading" suppressHydrationWarning>
                   {heading ? (
                     <>
                       <h1 id={titleId} className="sr-only">
@@ -527,7 +526,9 @@ export function OsSlideOverScreen({
               </div>
             )}
             {toolbar ? (
-              <div className="os-app-screen-toolbar">{toolbar}</div>
+              <div className="os-app-screen-toolbar" suppressHydrationWarning>
+                {toolbar}
+              </div>
             ) : null}
           </header>
           <main

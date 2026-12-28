@@ -10,6 +10,7 @@ import {
   type DropCommercePatch,
 } from '@/features/scarces/collections-data';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { loadCollectionActivity } from '@/features/scarces/collection-activity-cache';
 import { mapCollectionActivityRows } from '@/features/scarces/collection-activity-map';
 import type { CollectionActivityRow } from '@/features/scarces/collection-activity-rows';
 
@@ -32,14 +33,13 @@ async function readDropCommerce(
 }
 
 async function readDropActivity(
-  collectionId: string
+  collectionId: string,
+  fresh: boolean
 ): Promise<CollectionActivityRow[] | null> {
   try {
-    const rows = await createReadOnlyOnSocialClient().query.scarces.collection(
-      collectionId,
-      { limit: 48 }
+    return mapCollectionActivityRows(
+      await loadCollectionActivity(collectionId, fresh)
     );
-    return mapCollectionActivityRows(rows);
   } catch {
     return null;
   }
@@ -69,7 +69,8 @@ export function useLiveDropSupply(
       void Promise.all([
         readDropCommerce(id),
         readCollectionSupply(id),
-        onActivity ? readDropActivity(id) : Promise.resolve(null),
+        // The first tick shares the read that opened the drop.
+        onActivity ? readDropActivity(id, gen > 1) : Promise.resolve(null),
       ]).then(([indexed, chain, activity]) => {
         if (stopped || gen !== generation) return;
         if (indexed || chain) {

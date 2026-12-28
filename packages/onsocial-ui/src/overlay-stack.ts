@@ -62,12 +62,15 @@ const inactiveSnaps = new Map<number, { z: number; top: boolean }>();
 let nextId = 1;
 let readDockClearance = defaultDockClearance;
 
+let dockClearanceZ = 0;
+
+/** Layer of the lifted reply dock. Modals opened above it clear this. */
+export function setOverlayDockClearance(z: number): void {
+  dockClearanceZ = Number.isFinite(z) ? z : 0;
+}
+
 function defaultDockClearance(): number {
-  if (typeof document === 'undefined') return 0;
-  const raw = document.body?.style.getPropertyValue('--os-thread-dock-z') ?? '';
-  if (!raw) return 0;
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : 0;
+  return dockClearanceZ;
 }
 
 function inactiveSnap(floor: number): { z: number; top: boolean } {
@@ -139,7 +142,7 @@ export function readOverlaySnap(
   return entries.find((entry) => entry.id === id)?.snap ?? inactiveSnap(floor);
 }
 
-/** Test hook. Production reads `--os-thread-dock-z` on `document.body`. */
+/** Test hook. Production reads the value from `setOverlayDockClearance`. */
 export function setOverlayDockClearanceReader(
   reader: (() => number) | null
 ): void {
@@ -152,6 +155,7 @@ export function resetOverlayStackForTests(): void {
   inactiveSnaps.clear();
   nextId = 1;
   readDockClearance = defaultDockClearance;
+  dockClearanceZ = 0;
 }
 
 /**

@@ -37,7 +37,7 @@ import { useOnSocialWriter } from '@/hooks/use-onsocial-writer';
 import { createAppCache } from '@/lib/app-cache';
 import { isPersonalPostDeleted } from '@/features/home/personal-post-delete';
 import { postKey } from '@/lib/post-display';
-import { isWalletUserCancellation } from '@/lib/wallet-errors';
+import { useComposeFailure } from '@/hooks/use-compose-failure';
 import { SHEET_Z } from '@/lib/sheet-z';
 
 function draftToComposer(draft: DropComposeDraft): ComposerDropDraft {
@@ -71,6 +71,7 @@ export function DropComposeHost() {
   const { isConnected, connect, accountId } = useAppWallet();
   const { withClient } = useOnSocialWriter();
   const { trackTransaction } = useAppTransactionFeedback();
+  const reportFailure = useComposeFailure();
   const draft = useSyncExternalStore(
     subscribeDropComposeDraft,
     peekDropComposeDraft,
@@ -78,13 +79,9 @@ export function DropComposeHost() {
   );
   const [openDraft, setOpenDraft] = useState<DropComposeDraft | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [needsDrop, setNeedsDrop] = useState(false);
   const [targetId, setTargetId] = useState(COMPOSER_PERSONAL_TARGET);
   const defaultedTargetRef = useRef(false);
-
-  const reportError = useCallback((message: string) => {
-    setError(message);
-  }, []);
 
   const {
     memberships,
@@ -92,19 +89,19 @@ export function DropComposeHost() {
     destination,
     selectedSpace,
     guildLoading,
+    roomsError,
     resetGuildState,
   } = useComposerFeedTargets({
     active: Boolean(openDraft),
     accountId,
     targetId,
-    onError: reportError,
   });
 
   useEffect(() => {
     if (!draft || openDraft) return;
     const next = takeDropComposeDraft();
     if (!next) return;
-    setError(null);
+    setNeedsDrop(false);
     setOpenDraft(next);
     defaultedTargetRef.current = false;
     const pathGuild = guildIdFromPath(pathname);
@@ -128,7 +125,7 @@ export function DropComposeHost() {
     if (pending) return;
     setOpenDraft(null);
     clearDropComposeDraft();
-    setError(null);
+    setNeedsDrop(false);
     setTargetId(COMPOSER_PERSONAL_TARGET);
     resetGuildState();
   }, [pending, resetGuildState]);
@@ -144,24 +141,17 @@ export function DropComposeHost() {
         return;
       }
 
-      setError(null);
+      setNeedsDrop(false);
       setPending(true);
       try {
         const { client } = await withClient();
 
         if (targetId !== COMPOSER_PERSONAL_TARGET) {
           if (!isDropComposeDraftReady(drop)) {
-            setError('Attach a Drop to post to a guild from here.');
+            setNeedsDrop(true);
             return;
           }
-          if (guildLoading) {
-            setError('Loading guild rooms…');
-            return;
-          }
-          if (!selectedSpace) {
-            setError('Choose a room you can post in.');
-            return;
-          }
+          if (guildLoading || !selectedSpace) return;
           const result = await submitGuildRootPost({
             client,
             accountId,
@@ -200,9 +190,9 @@ export function DropComposeHost() {
         }
         return result;
       } catch (cause) {
-        if (isWalletUserCancellation(cause)) return;
-        setError(
-          cause instanceof Error ? cause.message : 'Could not publish post.'
+        reportFailure(
+          cause,
+          targetId !== COMPOSER_PERSONAL_TARGET ? 'guildPost' : 'post'
         );
       } finally {
         setPending(false);
@@ -214,6 +204,7 @@ export function DropComposeHost() {
       guildLoading,
       isConnected,
       pending,
+      reportFailure,
       selectedSpace,
       targetId,
       trackTransaction,
@@ -235,14 +226,17 @@ export function DropComposeHost() {
         options: feedTargetOptions,
         selectedId: targetId,
         onChange: (id) => {
-          setError(null);
+          setNeedsDrop(false);
           setTargetId(id);
         },
       }}
       pending={
         pending || (targetId !== COMPOSER_PERSONAL_TARGET && guildLoading)
       }
-      error={error}
+      destinationError={roomsError}
+      missingDropError={
+        needsDrop ? 'Attach a Drop to post to a guild from here.' : null
+      }
       onClose={handleClose}
       onSubmit={handleSubmit}
     />

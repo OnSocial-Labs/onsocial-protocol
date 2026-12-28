@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   amplifyWorkTitle,
+  POST_TEXT_MAX_BYTES,
+  postTextFits,
+  postTextRemaining,
+  postTextStoredBytes,
   formatPostPeekExcerpt,
   formatPostTimestamp,
   socialTimeProps,
@@ -430,5 +434,21 @@ describe('formatWritingShelfTimestamp', () => {
       )
     ).toContain('2025');
     expect(formatWritingShelfTimestamp(0, now)).toBe('Unknown time');
+  });
+});
+
+describe('post text size', () => {
+  it('counts the bytes the stored JSON takes', () => {
+    for (const text of ['plain', 'a"b\\c\n', 'café', '你好', '😀', '\u0001']) {
+      const stored = new TextEncoder().encode(JSON.stringify(text)).length - 2;
+      expect(postTextStoredBytes(text)).toBe(stored);
+    }
+  });
+
+  it('uses whichever cap is tighter', () => {
+    expect(postTextRemaining('hello')).toBe(POST_TEXT_MAX_LENGTH - 5);
+    expect(postTextFits('a'.repeat(POST_TEXT_MAX_LENGTH))).toBe(true);
+    expect(postTextFits('你'.repeat(POST_TEXT_MAX_BYTES / 3))).toBe(true);
+    expect(postTextFits('你'.repeat(POST_TEXT_MAX_BYTES / 3 + 1))).toBe(false);
   });
 });

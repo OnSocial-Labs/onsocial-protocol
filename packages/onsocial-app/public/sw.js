@@ -1,5 +1,5 @@
 /* OnSocial app shell — installable PWA + Collectibles offline chrome + Web Push. */
-const CACHE_NAME = 'onsocial-app-shell-v4';
+const CACHE_NAME = 'onsocial-app-shell-v5';
 const PRECACHE = [
   '/',
   '/manifest.webmanifest',
@@ -74,17 +74,51 @@ async function networkFirstCollectibles(request) {
   }
 }
 
+function offlineAppResponse() {
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Home • OnSocial</title>
+  <style>
+    html,body{margin:0;min-height:100%;background:#0b0b0c;color:#f4f4f5;font:16px/1.4 system-ui,sans-serif}
+    main{max-width:36rem;margin:0 auto;padding:1.25rem 0.75rem 5rem}
+    h1{font-size:1.05rem;font-weight:600;margin:0 0 1rem}
+    p{margin:0 0 1rem}
+    button{appearance:none;border:0;border-radius:999px;padding:0.7rem 1.1rem;background:#f4f4f5;color:#0b0b0c;font:inherit}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Home</h1>
+    <p>You're offline.</p>
+    <button type="button" onclick="location.reload()">Try again</button>
+  </main>
+</body>
+</html>`;
+  return new Response(html, {
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  });
+}
+
 /**
- * App navigations stay network-only so deploys are not sticky.
- * Offline fallback is the precached gate (`/`), never a stale HTML document.
+ * App navigations stay network-only while online so deploys are not sticky.
+ * Offline keeps the last good page for this URL, otherwise a Home shell
+ * with Try again. The marketing gate is not the offline Home fallback.
  */
 async function networkOnlyNavigate(request) {
   try {
-    return await fetch(request);
+    const response = await fetch(request);
+    if (response.ok) {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.put(request, response.clone());
+    }
+    return response;
   } catch {
-    const fallback = await caches.match('/');
-    if (fallback) return fallback;
-    throw new Error('offline');
+    const cached = await caches.match(request);
+    if (cached) return cached;
+    return offlineAppResponse();
   }
 }
 
@@ -99,6 +133,7 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname === '/manifest.webmanifest' ||
     url.pathname.startsWith('/fonts/') ||
+    url.pathname.startsWith('/_next/static/') ||
     /\.(?:woff2?|png|svg|ico|webp)$/i.test(url.pathname)
   ) {
     event.respondWith(cacheFirst(request));

@@ -85,6 +85,22 @@ describe('home feed loading contract', () => {
     expect(source).toContain('jumpFeedToNewest(scrollRootRef.current)');
   });
 
+  it('jumps to the new head when the signed-in account changes', () => {
+    const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
+    const start = source.indexOf('const prevConnectedViewerRef');
+    const end = source.indexOf(
+      '}, [accountId, clearFeedPageCursor, walletLoading]);'
+    );
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const block = source.slice(start, end);
+    // A reload settling on the remembered account keeps the saved list.
+    expect(block).toContain('if (walletLoading) return;');
+    expect(block).toContain('homeFeedRestoredViewerMismatch(');
+    expect(block).toContain('jumpFeedToNewest(scrollRootRef.current)');
+    expect(block).toContain('createListScrollMemory(0)');
+  });
+
   it('holds scroll when standing peeks arrive and on every coalesce-capable append', () => {
     const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
     expect(source).toContain('standingArriving');
@@ -157,6 +173,15 @@ describe('home feed loading contract', () => {
       /peekHomeFeedSession\([^)]*viewerAccountId:\s*accountId/
     );
     expect(source).toMatch(/walletLoading\) return;/);
+  });
+
+  it('reads the saved tab list before saving the server seed', () => {
+    const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
+    const persist = source.indexOf('const persistFeedSession = useCallback');
+    expect(source.slice(persist, persist + 200)).toContain(
+      'if (!sessionRestoreCheckedRef.current) return;'
+    );
+    expect(source).toContain('sessionRestoreCheckedRef.current = true;');
   });
 
   it('walks the SSR hot page until the cards the list will paint are filled', () => {

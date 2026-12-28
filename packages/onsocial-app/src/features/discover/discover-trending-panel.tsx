@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { fetchTalkedAboutPosts } from '@/features/discover/discover-talked-about';
 import {
   MovingChipPeekSection,
   MovingCoverPeekSection,
@@ -80,8 +81,11 @@ export function DiscoverTrendingPanel({
   );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [softRefreshing, setSoftRefreshing] = useState(false);
-  const [standingIds, setStandingIds] = useState<string[]>([]);
-  const [standingReady, setStandingReady] = useState(() => !viewerAccountId);
+  const [standing, setStanding] = useState<{
+    viewer: string;
+    ids: string[];
+  } | null>(null);
+  const [talkRetrying, setTalkRetrying] = useState(false);
   const [standingLedgerVersion, setStandingLedgerVersion] = useState(
     getGlobalViewerStandingLedgerVersion
   );
@@ -89,11 +93,13 @@ export function DiscoverTrendingPanel({
   const [online, setOnline] = useState(true);
   const inFlightRef = useRef(false);
   const boardRef = useRef(board);
-  boardRef.current = board;
   const activeRef = useRef(active);
-  activeRef.current = active;
   const onlineRef = useRef(online);
-  onlineRef.current = online;
+  useLayoutEffect(() => {
+    boardRef.current = board;
+    activeRef.current = active;
+    onlineRef.current = online;
+  }, [active, board, online]);
   const emptyStreaksRef = useRef(emptyMovingStripStreaks());
 
   useEffect(() => {
@@ -101,11 +107,6 @@ export function DiscoverTrendingPanel({
       setStandingLedgerVersion(getGlobalViewerStandingLedgerVersion());
     });
   }, []);
-
-  useEffect(() => {
-    if (!viewerAccountId) setStandingReady(true);
-    else setStandingReady(false);
-  }, [viewerAccountId]);
 
   useEffect(() => {
     const syncOnline = () => setOnline(navigator.onLine !== false);
@@ -146,23 +147,19 @@ export function DiscoverTrendingPanel({
           if (cancelled) return;
           setBoard(next);
           setLoadError(null);
-          setStandingIds(standing);
-          setStandingReady(true);
+          setStanding({ viewer, ids: standing });
           return;
         }
         const standing = await standingPromise;
         if (cancelled) return;
-        setStandingIds(standing);
-        setStandingReady(true);
+        setStanding({ viewer, ids: standing });
       } catch {
         if (cancelled) return;
         if (!paintedSeed && boardRef.current == null) {
-          setLoadError(
-            emptyCopyWhenOffline("Couldn't load what's moving.")
-          );
+          setLoadError(emptyCopyWhenOffline("Couldn't load what's moving."));
           setBoard(null);
         }
-        setStandingReady(true);
+        setStanding({ viewer, ids: [] });
       } finally {
         inFlightRef.current = false;
       }
@@ -247,26 +244,24 @@ export function DiscoverTrendingPanel({
     void standingLedgerVersion;
     return ids;
   }, [standingLedgerVersion]);
-  const lockedActiveIdsRef = useRef<string[] | null>(null);
+  const viewer = viewerAccountId?.trim() || '';
+  const standingReady = !viewer || standing?.viewer === viewer;
+  const [lockedActiveIds, setLockedActiveIds] = useState<string[] | null>(null);
   const visibleProfiles = useMemo(() => {
     if (board == null) return null;
     // Cold path lands board + standing together — first lock includes bias.
     // Painted seed locks SSR order; later standing soft-appends only.
-    const standing = standingReady
-      ? [...standingIds, ...standingFromLedger]
-      : [];
     const ranked = preferStandingPosters(
       board.profiles,
-      standing,
+      standingReady
+        ? [...(viewer ? (standing?.ids ?? []) : []), ...standingFromLedger]
+        : [],
       MOVING_SECTION_LIMIT
     );
-    if (lockedActiveIdsRef.current == null) {
-      lockedActiveIdsRef.current = ranked.map((row) => row.accountId);
-      return ranked;
-    }
+    if (lockedActiveIds == null) return ranked;
     const byId = new Map(ranked.map((row) => [row.accountId, row]));
     const locked: typeof ranked = [];
-    for (const id of lockedActiveIdsRef.current) {
+    for (const id of lockedActiveIds) {
       const hit = byId.get(id);
       if (hit) {
         locked.push(hit);
@@ -276,10 +271,25 @@ export function DiscoverTrendingPanel({
     for (const row of ranked) {
       if (byId.has(row.accountId)) locked.push(row);
     }
-    const next = locked.slice(0, MOVING_SECTION_LIMIT);
-    lockedActiveIdsRef.current = next.map((row) => row.accountId);
-    return next;
-  }, [board, standingFromLedger, standingIds, standingReady]);
+    return locked.slice(0, MOVING_SECTION_LIMIT);
+  }, [
+    board,
+    lockedActiveIds,
+    standing,
+    standingFromLedger,
+    standingReady,
+    viewer,
+  ]);
+  if (visibleProfiles) {
+    const ids = visibleProfiles.map((row) => row.accountId);
+    if (
+      lockedActiveIds == null ||
+      ids.length !== lockedActiveIds.length ||
+      ids.some((id, index) => id !== lockedActiveIds[index])
+    ) {
+      setLockedActiveIds(ids);
+    }
+  }
   /** One Moving clock — every strip stamp formats against this instant. */
   const boardNow = useMemo(() => {
     void clockTick;
@@ -349,6 +359,7 @@ export function DiscoverTrendingPanel({
   const empty =
     allSettled &&
     !loadError &&
+    !board.talkedAboutFailed &&
     (visibleMentions?.length ?? 0) === 0 &&
     (visibleProfiles?.length ?? 0) === 0 &&
     (visibleHubs?.length ?? 0) === 0 &&
@@ -364,7 +375,7 @@ export function DiscoverTrendingPanel({
     }
     setLoadError(null);
     setBoard(null);
-    lockedActiveIdsRef.current = null;
+    setLockedActiveIds(null);
     emptyStreaksRef.current = emptyMovingStripStreaks();
     void (async () => {
       const os = createReadOnlyOnSocialClient();
@@ -374,14 +385,27 @@ export function DiscoverTrendingPanel({
         setBoard(next);
         setLoadError(null);
       } catch {
-        setLoadError(
-          emptyCopyWhenOffline("Couldn't load what's moving.")
-        );
+        setLoadError(emptyCopyWhenOffline("Couldn't load what's moving."));
         setBoard(null);
       } finally {
         inFlightRef.current = false;
       }
     })();
+  };
+
+  const retryTalkedAbout = () => {
+    setTalkRetrying(true);
+    void fetchTalkedAboutPosts(
+      createReadOnlyOnSocialClient(),
+      MOVING_SECTION_LIMIT
+    )
+      .then((rows) => {
+        setBoard((prev) =>
+          prev ? { ...prev, talkedAbout: rows, talkedAboutFailed: false } : prev
+        );
+      })
+      .catch(() => undefined)
+      .finally(() => setTalkRetrying(false));
   };
 
   const strips = (
@@ -395,8 +419,9 @@ export function DiscoverTrendingPanel({
       <MovingPostPeekSection
         heading="Talked about"
         why="talk"
-        rows={visibleTalkedAbout}
+        rows={talkRetrying ? null : visibleTalkedAbout}
         now={boardNow}
+        onRetry={board?.talkedAboutFailed ? retryTalkedAbout : undefined}
       />
       <MovingCoverPeekSection
         heading="Just sold"
@@ -449,15 +474,12 @@ export function DiscoverTrendingPanel({
       ) : null}
 
       {/* Fully empty: one status only — no six quiet strip seats. */}
-      {loadError && board == null
-        ? null
-        : empty
-          ? null
-          : anyLoading || paintedSeed
-            ? strips
-            : (
-                <OsPageBodyAppear>{strips}</OsPageBodyAppear>
-              )}
+      {loadError && board == null ? null : empty ? null : anyLoading ||
+        paintedSeed ? (
+        strips
+      ) : (
+        <OsPageBodyAppear>{strips}</OsPageBodyAppear>
+      )}
     </div>
   );
 }

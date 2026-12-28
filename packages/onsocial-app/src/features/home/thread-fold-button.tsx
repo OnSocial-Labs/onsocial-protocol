@@ -1,45 +1,55 @@
 'use client';
 
 import Link from 'next/link';
-import type { MouseEvent, ReactNode } from 'react';
+import type { MouseEvent } from 'react';
 import type { PostRow } from '@onsocial/sdk';
 import {
   isUnmodifiedPrimaryClick,
   usePostThreadLayer,
 } from '@/features/home/post-thread-layer';
+import type { PostEngagement } from '@/hooks/use-post-engagement';
 import type { ThreadSheetContext } from '@/lib/guild-thread-card-context';
 import { isAppPostSheetHref } from '@/lib/post-routes';
+import { threadFoldLabel } from '@/lib/thread-display';
 
 /**
- * One card-tap opener for a thread fold.
- * The permalink stays for modified clicks and direct loads.
+ * Thread fold. Opens `root` the same way a card does, seeded with what is
+ * already on screen. The permalink stays for modified clicks and direct loads.
  */
-function ThreadPostLink({
+export function ThreadFoldLink({
   href,
   root,
+  count,
+  noun = 'reply',
   context = null,
-  className,
-  ariaLabel,
-  children,
+  engagement,
+  seedReplies,
 }: {
   href: string;
-  root?: PostRow | null;
+  root: PostRow;
+  count: number;
+  noun?: 'reply' | 'post';
   context?: ThreadSheetContext | null;
-  className: string;
-  ariaLabel?: string;
-  children?: ReactNode;
+  engagement?: PostEngagement | null;
+  seedReplies?: PostRow[] | null;
 }) {
   const { openPostThread } = usePostThreadLayer();
   const open = () => {
     if (!isAppPostSheetHref(href)) return false;
-    return openPostThread({ href, root, context });
+    return openPostThread({
+      href,
+      root,
+      context,
+      rootEngagement: engagement,
+      seedReplies: seedReplies?.length ? seedReplies : null,
+    });
   };
   return (
     <Link
       href={href}
-      className={className}
+      className="post-thread-more"
       scroll={false}
-      aria-label={ariaLabel}
+      prefetch={false}
       onClick={(event: MouseEvent<HTMLAnchorElement>) => {
         if (!isUnmodifiedPrimaryClick(event)) return;
         if (!open()) return;
@@ -52,27 +62,7 @@ function ThreadPostLink({
       }}
     >
       <span className="post-thread-more-coil" aria-hidden />
-      {children}
+      {threadFoldLabel(count, noun)}
     </Link>
   );
 }
-
-/** Feed fold. Opens the first post of the chain the same way a card does. */
-export function ThreadFoldLink({
-  href,
-  root,
-  context = null,
-  children,
-}: {
-  href: string;
-  root: PostRow;
-  context?: ThreadSheetContext | null;
-  children: ReactNode;
-}) {
-  return (
-    <ThreadPostLink href={href} root={root} context={context} className="post-thread-more">
-      {children}
-    </ThreadPostLink>
-  );
-}
-

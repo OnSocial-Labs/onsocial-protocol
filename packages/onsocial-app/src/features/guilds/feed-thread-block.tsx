@@ -12,7 +12,6 @@ import type { PostAuthorProfile } from '@/hooks/use-post-author-profiles';
 import type { PostEngagement } from '@/hooks/use-post-engagement';
 import { resolveFeedRepostCard } from '@/lib/feed-repost-card';
 import type { PollTally } from '@/lib/poll-votes';
-import { resolveThreadFoldLabel } from '@/lib/thread-fold-label';
 import type { ThreadSheetContext } from '@/lib/guild-thread-card-context';
 import {
   FEED_THREAD_MAX_UNCOLLAPSED,
@@ -112,30 +111,16 @@ function FeedThreadBlockImpl({
   standingPeek,
   standingHidden,
 }: FeedThreadBlockProps) {
+  const standingHead = standingHidden?.[0] ?? standingPeek;
   const rootSeedReplies = useMemo(() => {
-    const seeded = feedVisibleThreadSeedReplies(block, { standingPeek });
+    const seeded = feedVisibleThreadSeedReplies(block, {
+      standingPeek: standingHead,
+    });
     return seeded.length > 0 ? seeded : null;
-  }, [block, standingPeek]);
+  }, [block, standingHead]);
   const collapsed = block.length > FEED_THREAD_MAX_UNCOLLAPSED;
-  const foldLabel = collapsed
-    ? resolveThreadFoldLabel(
-        block.slice(1, block.length - FEED_THREAD_TAIL_VISIBLE),
-        {
-          noun: 'post',
-          earlier: true,
-          profiles: postAuthorProfiles,
-        }
-      )
-    : null;
-  // Fold opens the native conversation root (parent of the standing chain),
-  // not standingHidden[0] — that reply is not the thread root.
-  const standingFoldRoot =
-    standingHidden && standingHidden.length > 0 && block[0] ? block[0] : null;
-  const standingFoldLabel = standingFoldRoot
-    ? resolveThreadFoldLabel(standingHidden!, {
-        profiles: postAuthorProfiles,
-      })
-    : null;
+  const root = block[0];
+  const tailPost = block[block.length - 1];
 
   const toRow = (
     post: PostRow,
@@ -228,24 +213,27 @@ function FeedThreadBlockImpl({
   return (
     <div className="post-thread-block">
       {head.map(renderRow)}
-      {collapsed && block[0] && foldLabel ? (
+      {collapsed && root ? (
         <ThreadFoldLink
-          href={resolveThreadHref(block[0], groupId)}
-          root={block[0]}
+          href={resolveThreadHref(root, groupId)}
+          root={root}
+          count={block.length - 1 - FEED_THREAD_TAIL_VISIBLE}
+          noun="post"
           context={sheetContext}
-        >
-          {foldLabel}
-        </ThreadFoldLink>
+          engagement={engagement[postKey(root)]}
+          seedReplies={rootSeedReplies}
+        />
       ) : null}
       {tail.map(renderRow)}
-      {standingFoldRoot && standingFoldLabel ? (
+      {tailPost && standingHidden && standingHidden.length > 0 ? (
         <ThreadFoldLink
-          href={resolveThreadHref(standingFoldRoot, groupId)}
-          root={standingFoldRoot}
+          href={resolveThreadHref(tailPost, groupId)}
+          root={tailPost}
+          count={standingHidden.length}
           context={sheetContext}
-        >
-          {standingFoldLabel}
-        </ThreadFoldLink>
+          engagement={engagement[postKey(tailPost)]}
+          seedReplies={[standingHidden[0]!]}
+        />
       ) : null}
       {standingPeekRow ? renderRow(standingPeekRow) : null}
     </div>

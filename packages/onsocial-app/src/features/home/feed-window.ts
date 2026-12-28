@@ -23,20 +23,15 @@ export const FEED_WINDOW_QUOTE_ESTIMATE_PX = 420;
 export const FEED_WINDOW_JACKET_ESTIMATE_PX = Math.round((400 + 440) / 2);
 /** Quote inset under a media/jacket card (composed, not a solo quote row). */
 export const FEED_WINDOW_QUOTE_INSET_PX = 140;
-/** Thread fold link between collapsed head and tail. */
-export const FEED_WINDOW_FOLD_ESTIMATE_PX = 44;
+/** Thread fold link. */
+export const FEED_WINDOW_FOLD_ESTIMATE_PX = 32;
 /**
  * Poll feed blocks measure 214–245px. Midpoint of the measured range —
  * shared by every windowed feed.
  */
 export const FEED_WINDOW_POLL_ESTIMATE_PX = Math.round((214 + 245) / 2);
 
-export type FeedWindowRowKind =
-  | 'text'
-  | 'media'
-  | 'quote'
-  | 'poll'
-  | 'jacket';
+export type FeedWindowRowKind = 'text' | 'media' | 'quote' | 'poll' | 'jacket';
 
 /** Typed unmeasured-row height — keeps spacers closer to real desktop rows. */
 export function feedWindowRowEstimatePx(

@@ -88,7 +88,7 @@
 
 /* Keyboard frame uses the raw overlap. Drop the home-indicator pad so the
    panel bottom sits on the keys (hosted roots already have no pad). */
-.glass-sheet-root:has(.glass-sheet-panel.is-keyboard-open) {
+.glass-sheet-root.has-keyboard-open.has-keyboard-open {
   padding-bottom: 0;
 }
 
@@ -932,12 +932,7 @@
   transition: opacity 160ms ease;
 }
 
-/* A page thumb must not sit on top of an open drawer or slide. */
-html:has(
-    .glass-sheet-root.is-visible:not(.post-thread-sheet-parked),
-    [data-os-slide-over='true']:not(.is-closing)
-  )
-  .os-stable-scroll-thumb[data-os-thumb-for='page'],
+/* Open drawers and slides hide page thumbs in os-overlay-scroll-thumb. */
 .os-stable-scroll-thumb[data-os-thumb-for='buried'] {
   height: 0 !important;
   opacity: 0 !important;

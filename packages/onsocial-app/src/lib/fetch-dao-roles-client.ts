@@ -33,8 +33,16 @@ const cache = createAppCache<DaoRolesClientPayload>({
   ttlMs: CACHE_TTL_MS,
 });
 
+/** Memberships from page batches, so a face mark joins the page read. */
+const pageMemberships = createAppCache<ProtocolDaoMemberships>({
+  name: 'dao-roles-page',
+  max: DAO_ROLES_CLIENT_CACHE_MAX,
+  ttlMs: CACHE_TTL_MS,
+});
+
 export function clearDaoRolesClientCacheForTests(): void {
   cache.clear();
+  pageMemberships.clear();
 }
 
 function normalizeAccountId(accountId: string): string {
@@ -161,6 +169,47 @@ export async function fetchDaoRolesPage(
     ),
   ].sort();
   if (ids.length === 0 || signal?.aborted) return {};
+  const read = readDaoRolesPage(ids, signal);
+  for (const id of ids) {
+    const key = cacheKey(id);
+    pageMemberships.delete(key);
+    pageMemberships
+      .load(key, async () => {
+        const memberships = (await read)[id];
+        if (!memberships) throw new Error('DAO roles unavailable');
+        return memberships;
+      })
+      .catch(() => undefined);
+  }
+  return read;
+}
+
+/** Face-mark memberships: joins a page batch before asking per account. */
+export async function fetchDaoMembershipsClient(
+  accountId: string,
+  signal?: AbortSignal
+): Promise<ProtocolDaoMemberships> {
+  const key = cacheKey(accountId);
+  const hit = pageMemberships.peek(key) ?? cache.peek(key)?.memberships;
+  if (hit) return hit;
+  if (pageMemberships.keys().includes(key)) {
+    try {
+      return await pageMemberships.load(
+        key,
+        () => Promise.reject(new Error('DAO roles unavailable')),
+        { signal, finish: true }
+      );
+    } catch (error) {
+      if (signal?.aborted) throw error;
+    }
+  }
+  return (await fetchDaoRolesClient(accountId, signal)).memberships;
+}
+
+async function readDaoRolesPage(
+  ids: string[],
+  signal?: AbortSignal
+): Promise<Record<string, ProtocolDaoMemberships>> {
   let res: Response;
   try {
     res = await fetch(`/api/profile/dao-roles?${daoRolesPageQuery(ids)}`, {

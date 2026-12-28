@@ -35,8 +35,8 @@ describe('session pending toast', () => {
   });
 
   it('keeps cancel soft and recoverable', () => {
-    expect(txToastSession.canceled).toBe('Session not finished.');
-    expect(txToastSession.failed).toBe('Session setup did not finish.');
+    expect(txToastSession.canceled).toBe('Sign-in not finished.');
+    expect(txToastSession.failed).toBe('Sign-in not finished.');
     expect(txToastSession.timedOut).toBe('The wallet took too long.');
     expect(txToastSession.tryAgain).toBe('Try again');
     expect(txToastSession.canceled.toLowerCase()).not.toContain('fail');

@@ -15,16 +15,79 @@ import {
   useQuotedPosts,
 } from '@/hooks/use-quoted-posts';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
+import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { isBareRepostShell } from '@/lib/feed-repost-card';
-import {
-  isRepostRefType,
-  withRepostOriginals,
-} from '@/lib/post-relation';
+import { isRepostRefType, withRepostOriginals } from '@/lib/post-relation';
 import { displayName } from '@/lib/profile-display';
 import { postThreadPath } from '@/lib/post-routes';
+import {
+  useHiddenAuthorsVersion,
+  withoutHiddenPostAuthors,
+} from '@/hooks/use-hidden-authors';
+import { getViewerHiddenAccountIdSet } from '@/lib/viewer-mute-block-filter';
 
 const PEEK_FETCH_LIMIT = 8;
+const DISCOVER_PEEK_KEY = '*';
+
+const peekPages = createAppCache<PostRow[]>({
+  name: 'thread-discover-peek',
+  max: 20,
+  ttlMs: 60_000,
+});
+
+function loadPeekPage(author: string | null): Promise<PostRow[] | null> {
+  const key = author ?? DISCOVER_PEEK_KEY;
+  const cached = peekPages.get(key);
+  if (cached) return Promise.resolve(cached);
+  return peekPages
+    .load(key, async () => {
+      const page = await createReadOnlyOnSocialClient().query.feed.recent(
+        author
+          ? { author, section: 'posts', limit: PEEK_FETCH_LIMIT }
+          : { limit: PEEK_FETCH_LIMIT }
+      );
+      return page.items;
+    })
+    .catch(() => null);
+}
+
+type Peek = { post: PostRow; own: boolean };
+
+function visibleRows(rows: readonly PostRow[] | null | undefined): PostRow[] {
+  return rows ? withoutHiddenPostAuthors(rows) : [];
+}
+
+function ownPeek(
+  rows: readonly PostRow[] | null | undefined,
+  excludePostId: string
+): Peek | null {
+  const post = visibleRows(rows).find(
+    (row) => !postIdsEqual(row.postId, excludePostId)
+  );
+  return post ? { post, own: true } : null;
+}
+
+function discoverPeek(
+  rows: readonly PostRow[] | null | undefined,
+  author: string,
+  excludePostId: string
+): Peek | null {
+  const post = visibleRows(rows).find(
+    (row) =>
+      !(row.accountId === author && postIdsEqual(row.postId, excludePostId))
+  );
+  return post ? { post, own: false } : null;
+}
+
+function cachedPeek(author: string, excludePostId: string): Peek | null {
+  const own = peekPages.peek(author);
+  if (!own) return null;
+  return (
+    ownPeek(own, excludePostId) ??
+    discoverPeek(peekPages.peek(DISCOVER_PEEK_KEY), author, excludePostId)
+  );
+}
 
 function postIdsEqual(left: string, right: string): boolean {
   try {
@@ -66,7 +129,10 @@ interface ThreadDiscoverPeekProps {
   onQuote?: (post: PostRow) => void;
   onRepost?: (post: PostRow) => void;
   onUndoRepost?: (post: PostRow) => void;
-  onAmplifyConfirmed?: (post: PostRow, detail: PostAmplifySuccessDetail) => void;
+  onAmplifyConfirmed?: (
+    post: PostRow,
+    detail: PostAmplifySuccessDetail
+  ) => void;
 }
 
 /**
@@ -104,56 +170,42 @@ export function ThreadDiscoverPeek({
   onAmplifyConfirmed,
 }: ThreadDiscoverPeekProps) {
   const { setTxResult } = useAppTransactionFeedback();
-  const [peek, setPeek] = useState<{ post: PostRow; own: boolean } | null>(
-    null
+  const [peek, setPeek] = useState<Peek | null>(() =>
+    armed ? cachedPeek(author, excludePostId) : null
   );
-  const [settled, setSettled] = useState(false);
+  const [settled, setSettled] = useState(() => peek != null);
   const [refSettled, setRefSettled] = useState(true);
+  const hiddenVersion = useHiddenAuthorsVersion();
+  const hiddenKey = useMemo(
+    () =>
+      hiddenVersion ? [...getViewerHiddenAccountIdSet()].sort().join(',') : '',
+    [hiddenVersion]
+  );
 
   useEffect(() => {
     // Hold the seat while unarmed — do not clear a painted peek on a brief
     // arm flicker; only reset when a fetch is about to start.
     if (!armed) return;
     let cancelled = false;
+    const known = cachedPeek(author, excludePostId);
     /* eslint-disable react-hooks/set-state-in-effect -- clear prior peek before async fetch so a new author never paints the old card */
-    setSettled(false);
+    setSettled(known != null);
     setRefSettled(true);
-    setPeek(null);
+    setPeek(known);
     /* eslint-enable react-hooks/set-state-in-effect */
-    const client = createReadOnlyOnSocialClient();
+    if (known) return;
     (async () => {
-      const ownPage = await client.query.feed
-        .recent({ author, section: 'posts', limit: PEEK_FETCH_LIMIT })
-        .catch(() => null);
-      const own = ownPage?.items.find(
-        (row) => !postIdsEqual(row.postId, excludePostId)
-      );
-      if (own) {
-        if (!cancelled) {
-          setPeek({ post: own, own: true });
-          setSettled(true);
-        }
-        return;
-      }
-      const globalPage = await client.query.feed
-        .recent({ limit: PEEK_FETCH_LIMIT })
-        .catch(() => null);
-      const other = globalPage?.items.find(
-        (row) =>
-          !(
-            row.accountId === author &&
-            postIdsEqual(row.postId, excludePostId)
-          )
-      );
-      if (!cancelled) {
-        if (other) setPeek({ post: other, own: false });
-        setSettled(true);
-      }
+      const own = ownPeek(await loadPeekPage(author), excludePostId);
+      const next =
+        own ?? discoverPeek(await loadPeekPage(null), author, excludePostId);
+      if (cancelled) return;
+      setPeek(next);
+      setSettled(true);
     })();
     return () => {
       cancelled = true;
     };
-  }, [armed, author, excludePostId]);
+  }, [armed, author, excludePostId, hiddenKey]);
 
   const peekPosts = useMemo(() => (peek ? [peek.post] : []), [peek]);
   const quotedPosts = useQuotedPosts(peekPosts);

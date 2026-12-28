@@ -258,6 +258,11 @@ export type AncestorChainState = {
   missingAncestor: boolean;
 };
 
+export type AncestorChainLoad = {
+  ancestors: PostRow[];
+  missingAncestor: boolean;
+};
+
 /** Normalize hook result (and a stale HMR array) into a stable chain state. */
 export function asAncestorChainState(
   value: AncestorChainState | PostRow[] | null | undefined
@@ -276,9 +281,8 @@ export function asAncestorChainState(
 }
 
 /**
- * Walk reply parent edges up to the conversation root. Ready after the
- * immediate parent settles so land can pin; further hops soft-fill above
- * (ResizeObserver compensation holds the seat). Capped for pathological chains.
+ * Walk reply parent edges up to the conversation root, top first. Capped
+ * for pathological chains.
  */
 export function useAncestorChain(
   parentPath: string | undefined
@@ -349,4 +353,29 @@ export function useAncestorChain(
     ready: resolved.ready,
     missingAncestor: Boolean(resolved.missingAncestor),
   };
+}
+
+export async function loadAncestorChain(
+  parentPath: string
+): Promise<AncestorChainLoad> {
+  const ancestors: PostRow[] = [];
+  let cursor: string | undefined = parentPath;
+  let missingAncestor = false;
+  while (cursor && ancestors.length < ANCESTOR_CHAIN_CAP) {
+    let post: PostRow | null;
+    try {
+      post = await fetchQuotedPost(cursor);
+    } catch {
+      // Lookup failed — do not claim the parent was deleted.
+      missingAncestor = false;
+      break;
+    }
+    if (!post) {
+      missingAncestor = true;
+      break;
+    }
+    ancestors.unshift(post);
+    cursor = post.parentPath?.trim() || undefined;
+  }
+  return { ancestors, missingAncestor };
 }

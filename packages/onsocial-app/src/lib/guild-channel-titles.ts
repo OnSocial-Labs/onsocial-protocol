@@ -10,6 +10,7 @@ import {
   parseGuildStructure,
 } from '@/features/guilds/guild-structure';
 import { createAppCache } from '@/lib/app-cache';
+import { loadGuildThreadConfig } from '@/lib/guild-config-cache';
 
 /**
  * One title map per guild (space ids and feed channels). Same count as the
@@ -70,7 +71,10 @@ export function warmGuildChannelTitles(groupId: string): void {
   if (!guild || titlesByGuild.has(guild)) return;
   titlesByGuild
     .load(guild, async () => {
-      const raw = await createReadOnlyOnSocialClient().groups.getConfig(guild);
+      const raw = await loadGuildThreadConfig(
+        createReadOnlyOnSocialClient(),
+        guild
+      );
       if (!raw) throw new Error('guild config missing');
       const structure = parseGuildStructure(raw);
       const titles: Record<string, string> = {};

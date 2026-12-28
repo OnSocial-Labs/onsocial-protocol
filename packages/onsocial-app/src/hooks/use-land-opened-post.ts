@@ -7,14 +7,14 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { emptyCopy } from '@/lib/empty-copy';
+import { readAppScrollTop } from '@/lib/app-lenis-registry';
 import {
   compensateOpenedPostAboveShift,
+  focusReplyScrollTop,
   openedPostDocumentTop,
   openedPostPinDeficit,
-  scrollOpenedPostUnderHeader,
+  pinThreadScroll,
   THREAD_LAND_SEAT_GUARD_MS,
-  THREAD_LAND_SPACER_LABEL_MIN_PX,
 } from '@/lib/thread-open';
 
 export { THREAD_LAND_SEAT_GUARD_MS } from '@/lib/thread-open';
@@ -27,43 +27,17 @@ function clearLandSpacer(scroller: HTMLElement | null | undefined): void {
   scroller?.querySelector('[data-thread-land-spacer]')?.remove();
 }
 
-/** Label tall focus-land pads so they do not read as a blank bug. */
-function syncLandSpacerLabel(spacer: HTMLElement): void {
-  let label = spacer.querySelector('.thread-land-spacer__label');
-  if (!(label instanceof HTMLElement)) {
-    label = document.createElement('p');
-    label.className = 'thread-land-spacer__label';
-    label.textContent = emptyCopy.threadLandEnd;
-    spacer.appendChild(label);
-  }
-  const height =
-    Number.parseFloat(spacer.style.height) ||
-    spacer.getBoundingClientRect().height;
-  const labeled = height >= THREAD_LAND_SPACER_LABEL_MIN_PX;
-  spacer.classList.toggle('thread-land-spacer--labeled', labeled);
-  // Decorative when tiny; status when the pad is the visible “empty” region.
-  if (labeled) {
-    spacer.removeAttribute('aria-hidden');
-    spacer.setAttribute('role', 'status');
-  } else {
-    spacer.setAttribute('aria-hidden', 'true');
-    spacer.removeAttribute('role');
-  }
-}
-
-/**
- * Pin focused post top to the under-header seat; spacer if the thread is short.
- * Reply focus land may hide the OP above the fold and pad below — that is the
- * shared seat contract (root / reply / repost), not a blank sheet.
- */
+/** Pin the opened post top to the under-header seat; spacer if the thread is short. */
 function alignOpenedPost(node: HTMLElement, scroller: HTMLElement): void {
-  for (let pass = 0; pass < 4; pass += 1) {
-    scrollOpenedPostUnderHeader(node);
-    const deficit = openedPostPinDeficit(node, scroller);
-    if (Math.abs(deficit) <= 0.5) break;
+  const liveTop = readAppScrollTop(scroller);
+  const deficit = openedPostPinDeficit(node, scroller);
+  if (Math.abs(deficit) <= 1) return;
+  const target = Math.max(0, liveTop + deficit);
+  const viewport = scroller.clientHeight;
+  const max = Math.max(0, scroller.scrollHeight - viewport);
+  if (target > max + 0.5) {
     let spacer = landSpacer(scroller);
-    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-    const room = max - scroller.scrollTop;
+    const height = spacer ? Number.parseFloat(spacer.style.height) || 0 : 0;
     let content = 0;
     for (const child of scroller.children) {
       if (!(child instanceof HTMLElement) || child === spacer) continue;
@@ -73,9 +47,9 @@ function alignOpenedPost(node: HTMLElement, scroller: HTMLElement): void {
         (Number.parseFloat(style.marginTop) || 0) +
         (Number.parseFloat(style.marginBottom) || 0);
     }
-    const unused = Math.max(0, scroller.clientHeight - content);
-    const needed = deficit - room + unused;
-    if (needed > 0.5) {
+    const unused = Math.max(0, viewport - content - height);
+    const next = Math.min(window.innerHeight, height + (target - max) + unused);
+    if (next > height + 0.5) {
       if (!spacer) {
         spacer = document.createElement('div');
         spacer.className = 'thread-land-spacer';
@@ -83,23 +57,10 @@ function alignOpenedPost(node: HTMLElement, scroller: HTMLElement): void {
         spacer.setAttribute('aria-hidden', 'true');
         scroller.appendChild(spacer);
       }
-      const height = Number.parseFloat(spacer.style.height) || 0;
-      const next = Math.min(window.innerHeight, height + needed);
-      if (next <= height + 0.5) break;
       spacer.style.height = `${Math.ceil(next)}px`;
-      syncLandSpacerLabel(spacer);
-      continue;
     }
-    if (deficit < -0.5 && spacer) {
-      const height = Number.parseFloat(spacer.style.height) || 0;
-      const next = Math.max(0, height + deficit);
-      spacer.style.height = `${Math.ceil(next)}px`;
-      if (next <= 0.5) spacer.remove();
-      else syncLandSpacerLabel(spacer);
-      continue;
-    }
-    break;
   }
+  pinThreadScroll(scroller, target);
 }
 
 /**
@@ -109,7 +70,13 @@ function alignOpenedPost(node: HTMLElement, scroller: HTMLElement): void {
  */
 function holdAgainstAboveResize(
   node: HTMLElement,
-  scroller: HTMLElement
+  scroller: HTMLElement,
+  reseat: () => void = () => {
+    // Delta can lag a multi-card hop; hard re-seat if still off the line.
+    if (Math.abs(openedPostPinDeficit(node, scroller)) > 1) {
+      alignOpenedPost(node, scroller);
+    }
+  }
 ): () => void {
   let released = false;
   let prevTop = openedPostDocumentTop(node, scroller);
@@ -117,13 +84,10 @@ function holdAgainstAboveResize(
   const timers: number[] = [];
 
   const correct = () => {
-    if (released) return;
+    if (released || !node.isConnected) return;
     prevTop = compensateOpenedPostAboveShift(node, scroller, prevTop);
-    // Delta can lag a multi-card hop; hard re-seat if still off the line.
-    if (Math.abs(openedPostPinDeficit(node, scroller)) > 1) {
-      alignOpenedPost(node, scroller);
-      prevTop = openedPostDocumentTop(node, scroller);
-    }
+    reseat();
+    prevTop = openedPostDocumentTop(node, scroller);
   };
 
   const schedule = () => {
@@ -139,24 +103,45 @@ function holdAgainstAboveResize(
   const moAbove = new MutationObserver(schedule);
   const moParent = new MutationObserver(schedule);
 
+  let above: Element[] = [];
   const observeAbove = () => {
+    const next: Element[] = [];
+    // Everything before the post, at every level up to the scroller.
+    for (
+      let level: Element | null = node;
+      level && level !== scroller;
+      level = level.parentElement
+    ) {
+      for (
+        let sibling = level.previousElementSibling;
+        sibling;
+        sibling = sibling.previousElementSibling
+      ) {
+        next.push(sibling);
+      }
+    }
+    if (
+      next.length === above.length &&
+      next.every((child, index) => child === above[index])
+    ) {
+      return;
+    }
+    above = next;
     ro.disconnect();
     moAbove.disconnect();
-    const parent = node.parentElement;
-    if (!parent) return;
-    for (const child of parent.children) {
-      if (child === node) break;
-      if (child instanceof Element) {
-        ro.observe(child);
-        // childList only — attribute churn on media soft-fill is too hot and
-        // ResizeObserver already covers size changes.
-        moAbove.observe(child, { childList: true, subtree: true });
-      }
+    for (const child of next) {
+      ro.observe(child);
+      // childList only — attribute churn on media soft-fill is too hot and
+      // ResizeObserver already covers size changes.
+      moAbove.observe(child, { childList: true, subtree: true });
     }
   };
 
-  const parent = node.parentElement;
-  if (parent) {
+  for (
+    let parent = node.parentElement;
+    parent && parent !== scroller;
+    parent = parent.parentElement
+  ) {
     moParent.observe(parent, { childList: true });
   }
   observeAbove();
@@ -193,20 +178,31 @@ function holdAgainstAboveResize(
   return release;
 }
 
+function seatFocusReply(
+  node: HTMLElement,
+  answered: HTMLElement | null,
+  scroller: HTMLElement
+): void {
+  const top = focusReplyScrollTop(node, answered, scroller);
+  if (Math.abs(readAppScrollTop(scroller) - top) > 1) {
+    pinThreadScroll(scroller, top);
+  }
+}
+
 /**
- * Lenis-safe under-header pin for a focus reply (same seat as OP land).
- * Returns a seat-guard release so soft-fill above does not push the reply.
+ * Seat a focused reply with the post it answers in view when both fit.
+ * Returns a seat-guard release so growth above does not push the reply.
  */
-export function pinOpenedPostUnderHeaderSeat(
-  node: HTMLElement
+export function pinFocusReplySeat(
+  node: HTMLElement,
+  answered: HTMLElement | null
 ): (() => void) | null {
   const root = node.closest('.os-app-screen-body');
-  if (!(root instanceof HTMLElement)) {
-    scrollOpenedPostUnderHeader(node);
-    return null;
-  }
-  alignOpenedPost(node, root);
-  return holdAgainstAboveResize(node, root);
+  if (!(root instanceof HTMLElement)) return null;
+  seatFocusReply(node, answered, root);
+  return holdAgainstAboveResize(node, root, () =>
+    seatFocusReply(node, answered, root)
+  );
 }
 
 /** Land once → appear. Hold soft-fill; never re-pin on chevron back. */

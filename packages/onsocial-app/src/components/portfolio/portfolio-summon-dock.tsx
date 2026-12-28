@@ -240,6 +240,7 @@ export function PortfolioSummonDock({
     <>
       <div
         ref={dockRef}
+        suppressHydrationWarning
         className={`portfolio-summon-dock${osOpen ? ' is-launcher-open' : ''}${
           scrollHidden ? ' is-scroll-hidden' : ''
         }${pageDrawerOpen ? ' is-drawer-overlay' : ''}${

@@ -2,6 +2,7 @@
 export function composerCommitCopy(opts: {
   postingAsDao: boolean;
   publishingArticle: boolean;
+  replying?: boolean;
 }): { label: string; pendingLabel: string } {
   if (opts.postingAsDao) {
     return { label: 'Propose', pendingLabel: 'Proposing…' };
@@ -9,5 +10,8 @@ export function composerCommitCopy(opts: {
   if (opts.publishingArticle) {
     return { label: 'Publish', pendingLabel: 'Publishing…' };
   }
-  return { label: 'Post', pendingLabel: 'Posting…' };
+  return {
+    label: 'Post',
+    pendingLabel: opts.replying ? 'Replying…' : 'Posting…',
+  };
 }

@@ -2,24 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { registerAppLenis } from './app-lenis-registry';
 import {
   armThreadReconcile,
-  backgroundRefreshReplySeat,
+  threadControlsRowSeated,
   threadTailReplySkeletonRows,
   compensateOpenedPostAboveShift,
-  openedPostInUnderHeaderBand,
+  focusReplyScrollTop,
   planThreadLoad,
   REPLY_REVEAL_MARGIN_PX,
   scrollOpenedPostAboveWriteDock,
   scrollOpenedPostUnderHeader,
-  THREAD_LAND_SPACER_LABEL_MIN_PX,
   threadContentInset,
   threadCoverReady,
 } from './thread-open';
-
-describe('THREAD_LAND_SPACER_LABEL_MIN_PX', () => {
-  it('labels only tall focus-land pads', () => {
-    expect(THREAD_LAND_SPACER_LABEL_MIN_PX).toBe(160);
-  });
-});
 
 describe('REPLY_REVEAL_MARGIN_PX', () => {
   it('is the shared dock gap for compose land and keyboard reveal', () => {
@@ -27,33 +20,36 @@ describe('REPLY_REVEAL_MARGIN_PX', () => {
   });
 });
 
-describe('openedPostInUnderHeaderBand', () => {
-  it('is true when the post top already sits on the under-header seat', () => {
-    const scroller = {
-      scrollTop: 120,
-      getBoundingClientRect: () => ({ top: 80 }),
-    };
-    const post = {
-      closest: () => scroller,
-      getBoundingClientRect: () => ({ top: 80 }),
-    };
-    expect(openedPostInUnderHeaderBand(post as unknown as HTMLElement)).toBe(
-      true
-    );
+describe('focusReplyScrollTop', () => {
+  const scroller = (scrollHeight: number) =>
+    ({
+      scrollTop: 0,
+      scrollHeight,
+      clientHeight: 800,
+      getBoundingClientRect: () => ({ top: 0, bottom: 800 }),
+    }) as unknown as HTMLElement;
+  const box = (top: number, bottom: number) =>
+    ({
+      closest: () => null,
+      getBoundingClientRect: () => ({ top, bottom }),
+    }) as unknown as HTMLElement;
+
+  it('keeps the answered post above the reply when both fit', () => {
+    expect(
+      focusReplyScrollTop(box(500, 600), box(300, 500), scroller(3000))
+    ).toBe(300);
   });
 
-  it('is false when the post is below the under-header seat', () => {
-    const scroller = {
-      scrollTop: 0,
-      getBoundingClientRect: () => ({ top: 80 }),
-    };
-    const post = {
-      closest: () => scroller,
-      getBoundingClientRect: () => ({ top: 640 }),
-    };
-    expect(openedPostInUnderHeaderBand(post as unknown as HTMLElement)).toBe(
-      false
-    );
+  it('seats the reply under the header when both do not fit', () => {
+    expect(
+      focusReplyScrollTop(box(1000, 1200), box(300, 1000), scroller(3000))
+    ).toBe(1000);
+  });
+
+  it('stops at the end of the thread', () => {
+    expect(
+      focusReplyScrollTop(box(500, 600), box(300, 500), scroller(900))
+    ).toBe(100);
   });
 });
 
@@ -63,9 +59,9 @@ describe('scrollOpenedPostAboveWriteDock', () => {
       getBoundingClientRect: () => ({ bottom: 800 }),
       closest: () => null,
     };
-    expect(
-      scrollOpenedPostAboveWriteDock(post as unknown as HTMLElement)
-    ).toBe(false);
+    expect(scrollOpenedPostAboveWriteDock(post as unknown as HTMLElement)).toBe(
+      false
+    );
   });
 });
 
@@ -123,40 +119,20 @@ describe('threadCoverReady', () => {
   });
 });
 
-describe('backgroundRefreshReplySeat', () => {
-  it('settles a missed reply page and whispers', () => {
+describe('threadControlsRowSeated after the reply read', () => {
+  it('drops an empty seat once the reply read settled', () => {
+    const input = { hasReplies: false, hasShares: false, replyCounts: [4] };
+    expect(threadControlsRowSeated(input)).toBe(true);
+    expect(threadControlsRowSeated({ ...input, repliesSettled: true })).toBe(
+      false
+    );
     expect(
-      backgroundRefreshReplySeat({
-        replyPageFailed: true,
-        rootThrew: false,
+      threadControlsRowSeated({
+        ...input,
+        hasShares: true,
+        repliesSettled: true,
       })
-    ).toEqual({
-      repliesResolved: true,
-      shareTailReady: true,
-      whisper: true,
-    });
-  });
-
-  it('settles a thrown root read and whispers', () => {
-    expect(
-      backgroundRefreshReplySeat({
-        replyPageFailed: false,
-        rootThrew: true,
-      }).whisper
     ).toBe(true);
-  });
-
-  it('settles an empty indexed read without a false error', () => {
-    expect(
-      backgroundRefreshReplySeat({
-        replyPageFailed: false,
-        rootThrew: false,
-      })
-    ).toEqual({
-      repliesResolved: true,
-      shareTailReady: true,
-      whisper: false,
-    });
   });
 });
 
@@ -320,7 +296,9 @@ describe('scrollOpenedPostUnderHeader', () => {
     };
     const previous = globalThis.getComputedStyle;
     globalThis.getComputedStyle = (() =>
-      ({ paddingTop: '0px' }) as CSSStyleDeclaration) as typeof getComputedStyle;
+      ({
+        paddingTop: '0px',
+      }) as CSSStyleDeclaration) as typeof getComputedStyle;
     try {
       expect(scrollOpenedPostUnderHeader(post as unknown as HTMLElement)).toBe(
         true

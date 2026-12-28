@@ -692,11 +692,25 @@ fresh"
       apply_sql "$db" /work/tests/fixtures/thread_visible_replies_check.sql
       visible_ids="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/thread_visible_replies_assert.sql)"
       expected_visible="vis_bob
-vis_eve_self"
+vis_eve_self
+vis_frank_carol"
       if [ "$visible_ids" != "$expected_visible" ]; then
         echo "error: unexpected thread_visible_replies rows in $db" >&2
         echo "  expected: $expected_visible" >&2
         echo "  actual:   ${visible_ids:-missing}" >&2
+        exit 1
+      fi
+
+      page_ids="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/thread_page_assert.sql)"
+      expected_page="page:vis_carol,vis_dave,vis_eve,vis_eve_self,vis_root
+next:vis_frank,vis_frank_carol
+newest:vis_frank
+top:vis_eve
+up:vis_dave,vis_dave_self,vis_root"
+      if [ "$page_ids" != "$expected_page" ]; then
+        echo "error: unexpected thread_page rows in $db" >&2
+        echo "  expected: $expected_page" >&2
+        echo "  actual:   ${page_ids:-missing}" >&2
         exit 1
       fi
     }
@@ -830,6 +844,7 @@ DROP FUNCTION IF EXISTS feed_hot(integer, integer, text, text, text, text[], boo
 DROP FUNCTION IF EXISTS feed_recent(integer, integer, text, text, text, text[], boolean, text, text);
 DROP FUNCTION IF EXISTS feed_recent(integer, integer, text, text, text, text[], boolean, text, text, bigint);
 DROP FUNCTION IF EXISTS feed_recent(integer, integer, text, text, text, text[], boolean, text, text, bigint, text);
+DROP FUNCTION IF EXISTS thread_page(text, integer, integer, text, bigint, text, text, boolean);
 DROP VIEW IF EXISTS posts_feed;
 DROP VIEW IF EXISTS posts_feed_rank;
 DROP VIEW IF EXISTS groups_by_member_count;

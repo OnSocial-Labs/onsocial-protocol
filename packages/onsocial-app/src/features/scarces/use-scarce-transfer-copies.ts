@@ -7,9 +7,9 @@ import {
   type OwnedScarceItem,
 } from '@/features/market/market-listings';
 import { transferableSendCopies } from '@/features/scarces/scarce-transfer';
+import { ownedTransferCopies } from '@/features/market/owned-vault-cache';
 
 const EMPTY_COPIES: readonly OwnedScarceItem[] = [];
-const inflight = new Map<string, Promise<OwnedScarceItem[]>>();
 const listeners = new Set<() => void>();
 let revision = 0;
 
@@ -25,20 +25,17 @@ function loadCollectionCopies(
   atRevision: number
 ): Promise<OwnedScarceItem[]> {
   const key = `${owner}\n${collectionId}\n${atRevision}`;
-  const pending = inflight.get(key);
-  if (pending) return pending;
-  const request = fetchOwnedScarcesForCollection(owner, collectionId).finally(
-    () => {
-      inflight.delete(key);
-    }
+  const hit = ownedTransferCopies.get(key);
+  if (hit) return Promise.resolve(hit);
+  return ownedTransferCopies.load(key, () =>
+    fetchOwnedScarcesForCollection(owner, collectionId)
   );
-  inflight.set(key, request);
-  return request;
 }
 
 /** Reload sibling copies after a transfer has settled in the index. */
 export function refreshScarceTransferCopies(): void {
   revision += 1;
+  ownedTransferCopies.clear();
   for (const listener of listeners) listener();
 }
 

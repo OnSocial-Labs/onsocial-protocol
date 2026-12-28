@@ -439,6 +439,69 @@ describe('ScarcesFromPostApi.embed', () => {
     expect(embed.usdE6).toBe('2500000');
   });
 
+  it('reads settled history for a page of posts in two batched reads', async () => {
+    const created = row({
+      eventType: 'LAZY_LISTING_UPDATE',
+      operation: 'created',
+      listingId: 'll:1',
+      extraData: JSON.stringify({
+        extra: JSON.stringify({
+          sourcePost: { path: 'alice.near/post/42' },
+        }),
+      }),
+    });
+    const bought = row({
+      eventType: 'LAZY_LISTING_UPDATE',
+      operation: 'purchased',
+      listingId: 'll:1',
+      tokenId: 's:2',
+    });
+    const sourcePostEvents = vi.fn(async () => [created]);
+    const eventsForScarces = vi.fn(async () => [bought, created]);
+    const tokenGetFn = vi.fn();
+    const api = new ScarcesFromPostApi(
+      { get: tokenGetFn } as unknown as ScarcesTokensApi,
+      {} as ScarcesLazyApi,
+      undefined,
+      {
+        scarces: { sourcePostEvents, eventsForScarces },
+      } as unknown as QueryModule
+    );
+    const map = await api.embedHistory([
+      POST,
+      { author: 'bob.near', postId: '7' },
+    ]);
+    expect(sourcePostEvents).toHaveBeenCalledTimes(1);
+    expect(eventsForScarces).toHaveBeenCalledWith([], ['ll:1']);
+    expect(tokenGetFn).not.toHaveBeenCalled();
+    expect(map).toEqual({
+      'alice.near/post/42': { status: 'sold', tokenId: 's:2', events: [] },
+    });
+  });
+
+  it('resolves drop editions through one catalog read', async () => {
+    const eventsFn = vi.fn(async () => [
+      row({ operation: 'transfer', tokenId: 'sunset:1' }),
+      row({ operation: 'transfer', tokenId: 'sunset:2' }),
+    ]);
+    const collectionsCurrentByIds = vi.fn(async () => [
+      { collectionId: 'sunset', sourcePostPath: 'alice.near/post/42' },
+    ]);
+    const tokenGetFn = vi.fn();
+    const api = new ScarcesFromPostApi(
+      { get: tokenGetFn } as unknown as ScarcesTokensApi,
+      {} as ScarcesLazyApi,
+      undefined,
+      {
+        scarces: { events: eventsFn, collectionsCurrentByIds },
+      } as unknown as QueryModule
+    );
+    const embed = await api.embed(POST);
+    expect(collectionsCurrentByIds).toHaveBeenCalledWith(['sunset']);
+    expect(tokenGetFn).not.toHaveBeenCalled();
+    expect(embed.tokenId).toBe('sunset:1');
+  });
+
   it('passes author scope to query.scarces.events', async () => {
     const { api, eventsFn } = makeApi([]);
     await api.embed(POST);

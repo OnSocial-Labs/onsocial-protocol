@@ -179,7 +179,10 @@ export function movingActivePeeks(
 /** Hubs already represented by a Just sold drop — match on app id only. */
 export function excludeMovingHubsAlreadySold<
   T extends { appId: string; title?: string | null },
->(hubs: T[], sold: Array<{ appId?: string | null; title?: string | null }>): T[] {
+>(
+  hubs: T[],
+  sold: Array<{ appId?: string | null; title?: string | null }>
+): T[] {
   const soldApps = new Set(
     sold
       .map((row) => row.appId?.trim())
@@ -248,46 +251,13 @@ export function indexedConversationRootRef(
 }
 
 /**
- * Conversation top when indexed; else the immediate parent.
- * Talked about land uses {@link parentPostRefFromReply} so the reply shows
- * under the post it answered. Catch me up uses {@link catchUpThreadRef}.
- */
-export function threadRootRefFromReply(
-  reply: Pick<
-    PostRow,
-    'parentAuthor' | 'parentPath' | 'rootPath' | 'rootAuthor'
-  >
-): MovingPostRef | null {
-  return indexedConversationRootRef(reply) ?? parentPostRefFromReply(reply);
-}
-
-/**
- * Distinct parent threads in reply order — one Talked about row per post
- * that just received a reply.
- */
-export function talkedAboutParentRefs(
-  replies: Array<Pick<PostRow, 'parentAuthor' | 'parentPath'>>,
-  limit = MOVING_SECTION_LIMIT
-): MovingPostRef[] {
-  const seen = new Set<string>();
-  const out: MovingPostRef[] = [];
-  for (const reply of replies) {
-    const ref = parentPostRefFromReply(reply);
-    if (!ref) continue;
-    const key = movingPostRefKey(ref);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(ref);
-    if (out.length >= limit) break;
-  }
-  return out;
-}
-
-/**
  * First reply per parent, newest first — Moving Talked about is the reply
  * that just landed, shown under the post it answered.
  */
-export function talkedAboutReplies(replies: PostRow[], limit = MOVING_SECTION_LIMIT): PostRow[] {
+export function talkedAboutReplies(
+  replies: PostRow[],
+  limit = MOVING_SECTION_LIMIT
+): PostRow[] {
   const seen = new Set<string>();
   const out: PostRow[] = [];
   for (const reply of replies) {
@@ -300,14 +270,6 @@ export function talkedAboutReplies(replies: PostRow[], limit = MOVING_SECTION_LI
     if (out.length >= limit) break;
   }
   return out;
-}
-
-/**
- * Parent of the reply, focused on that reply — same land as tapping the
- * fold / Catch me up cite when the target is nested under a coil.
- */
-export function talkedAboutThreadHref(reply: PostRow): string {
-  return repliedToThreadFocusHref(reply);
 }
 
 /**
@@ -326,6 +288,16 @@ export function talkedAboutOverlayRoot(reply: PostRow): PostRow | null {
     groupId: reply.groupId,
     isGroupContent: reply.isGroupContent,
   };
+}
+
+/** The conversation a Talked about row stands for. */
+export function talkedAboutKey(
+  reply: Pick<PostRow, 'accountId' | 'postId' | 'parentAuthor' | 'parentPath'>
+): string {
+  const ref = parentPostRefFromReply(reply);
+  return ref
+    ? movingPostRefKey(ref)
+    : movingPostRefKey({ author: reply.accountId, postId: reply.postId });
 }
 
 /** Soft poll — keep prior row order for ids that survive; append newcomers. */
@@ -375,24 +347,6 @@ export function repliedToThreadFocusHref(
       })
     : postThreadPath(reply);
   return appendThreadFocusReply(thread, reply.postId);
-}
-
-/**
- * Focus href when a cite target is folded on the opened page: prefer the
- * post it answered; if that is this page, open the reply itself (fold coil).
- */
-export function foldedCiteFocusHref(
-  post: Pick<
-    PostRow,
-    'accountId' | 'postId' | 'parentAuthor' | 'parentPath' | 'groupId'
-  >,
-  openedPostId: string
-): string {
-  const parent = parentPostRefFromReply(post);
-  if (!parent || parent.postId === openedPostId) {
-    return appendThreadFocusReply(postThreadPath(post), post.postId);
-  }
-  return repliedToThreadFocusHref(post);
 }
 
 /**
@@ -590,25 +544,6 @@ export function justSoldCollectionRefs(
     if (out.length >= limit) break;
   }
   return out;
-}
-
-export function orderPostsByRefs(
-  rows: PostRow[],
-  refs: MovingPostRef[]
-): PostRow[] {
-  const byKey = new Map(
-    rows.map((row) => [movingPostRefKey(rowToRef(row)), row])
-  );
-  const out: PostRow[] = [];
-  for (const ref of refs) {
-    const row = byKey.get(movingPostRefKey(ref));
-    if (row) out.push(row);
-  }
-  return out;
-}
-
-function rowToRef(row: PostRow): MovingPostRef {
-  return { author: row.accountId, postId: row.postId };
 }
 
 /** Compact count on Moving chips and drop signals. */

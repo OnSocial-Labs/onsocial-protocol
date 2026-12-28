@@ -48,9 +48,6 @@ export type PostScarceCtaActionProps = {
   dropTitle?: string | null;
   /** Post author face when they are the drop creator — same as Drops list. */
   dropCreator?: CollectionCreatorFace | null;
-  /** Author can list when status is none / minted (no active listing). */
-  canList?: boolean;
-  onList?: () => void;
   /** Viewer owns an edition of this post’s scarce (unlisted). */
   canSell?: boolean;
   onSell?: () => void;
@@ -136,7 +133,6 @@ export function scarcePostCtaPhase(input: {
   hasDropPaint: boolean;
   hasCollectionEmbed: boolean;
   hasTokenEmbed: boolean;
-  canListScarce: boolean;
   /** Indexer read finished, including a miss. Omit while that read is still out. */
   fetchSettled?: boolean;
 }): ScarcePostCtaPhase {
@@ -147,10 +143,7 @@ export function scarcePostCtaPhase(input: {
     input.hasCollectionEmbed ||
     input.hasTokenEmbed ||
     (input.embed != null && input.embed.status !== 'none');
-  const live =
-    commerceReady ||
-    (input.canListScarce && (!input.embed || input.embed.status === 'none'));
-  if (live) return 'live';
+  if (commerceReady) return 'live';
   // Settled `none` (delisted token or collection) is not an ask still loading.
   if (input.embed?.status === 'none') return 'hidden';
   if (jacketKnown && !commerceReady) {
@@ -160,6 +153,15 @@ export function scarcePostCtaPhase(input: {
     return 'pending';
   }
   return 'hidden';
+}
+
+/** An author can create a Drop from a post with none, or a minted quick edition. */
+export function scarceEmbedAllowsNewDrop(
+  embed: PostScarceEmbed | null | undefined
+): boolean {
+  if (!embed || embed.status === 'none') return true;
+  if (embed.status !== 'minted') return false;
+  return !(embed.collectionId?.trim() || embed.latest?.collectionId?.trim());
 }
 
 function editionMeta(embed: PostScarceEmbed): string | null {
@@ -330,8 +332,6 @@ export const PostScarceCta = memo(function PostScarceCta({
   authorAccountId,
   dropTitle = null,
   dropCreator = null,
-  canList = false,
-  onList,
   canSell = false,
   onSell,
   canTransfer = false,
@@ -362,26 +362,8 @@ export const PostScarceCta = memo(function PostScarceCta({
       ((embed.status === 'listed' || embed.status === 'auction') &&
         Boolean(embed.tokenId)));
 
-  if (embed.status === 'none') {
-    if (isAuthor && canList && onList) {
-      return (
-        <div className="post-card-scarce-cta">
-          <button
-            type="button"
-            className="post-card-scarce-buy post-card-scarce-buy--secondary"
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onList();
-            }}
-          >
-            <span className="post-card-scarce-buy-main">Drop</span>
-          </button>
-        </div>
-      );
-    }
-    return null;
-  }
+  // Creating a Drop lives in the post ⋮ menu.
+  if (embed.status === 'none') return null;
 
   // Holder resale only when primary mint is no longer live — otherwise keep
   // Mint so the source post stays the primary product.
@@ -413,7 +395,11 @@ export const PostScarceCta = memo(function PostScarceCta({
           <span className="post-card-scarce-buy-main">Sell</span>
         </button>
         {mediumSlot}
-        <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+        <CommerceLinkRow
+          links={links}
+          dropInitial={dropInitial}
+          dropCreator={dropCreator}
+        />
       </div>
     );
   }
@@ -434,7 +420,11 @@ export const PostScarceCta = memo(function PostScarceCta({
         </button>
         <span className="post-card-scarce-cta-main">Listed</span>
         {mediumSlot}
-        <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+        <CommerceLinkRow
+          links={links}
+          dropInitial={dropInitial}
+          dropCreator={dropCreator}
+        />
       </div>
     );
   }
@@ -444,7 +434,11 @@ export const PostScarceCta = memo(function PostScarceCta({
       <div className="post-card-scarce-cta post-card-scarce-cta--muted">
         <span className="post-card-scarce-cta-main">Listed</span>
         {mediumSlot}
-        <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+        <CommerceLinkRow
+          links={links}
+          dropInitial={dropInitial}
+          dropCreator={dropCreator}
+        />
       </div>
     );
   }
@@ -462,7 +456,11 @@ export const PostScarceCta = memo(function PostScarceCta({
           ) : null}
           <ResaleMeta embed={embed} />
           {mediumSlot}
-          <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+          <CommerceLinkRow
+            links={links}
+            dropInitial={dropInitial}
+            dropCreator={dropCreator}
+          />
         </div>
       );
     }
@@ -472,13 +470,15 @@ export const PostScarceCta = memo(function PostScarceCta({
           {collectionId ? (
             <DropPageLink
               collectionId={collectionId}
-              dropInitial={dropInitial} dropCreator={dropCreator}
+              dropInitial={dropInitial}
+              dropCreator={dropCreator}
             />
           ) : null}
           {mediumSlot}
           <CommerceLinkRow
             links={linksBesideDropAction(links)}
-            dropInitial={dropInitial} dropCreator={dropCreator}
+            dropInitial={dropInitial}
+            dropCreator={dropCreator}
           />
         </div>
       );
@@ -501,7 +501,11 @@ export const PostScarceCta = memo(function PostScarceCta({
             <BuyMetaRow embed={embed} edition={edition} />
           </button>
           {mediumSlot}
-          <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+          <CommerceLinkRow
+            links={links}
+            dropInitial={dropInitial}
+            dropCreator={dropCreator}
+          />
         </div>
       );
     }
@@ -530,7 +534,11 @@ export const PostScarceCta = memo(function PostScarceCta({
           )}
         </button>
         {mediumSlot}
-        <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+        <CommerceLinkRow
+          links={links}
+          dropInitial={dropInitial}
+          dropCreator={dropCreator}
+        />
       </div>
     );
   }
@@ -540,20 +548,11 @@ export const PostScarceCta = memo(function PostScarceCta({
       <div className="post-card-scarce-cta post-card-scarce-cta--muted">
         <span className="post-card-scarce-cta-main">Owned</span>
         {mediumSlot}
-        <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
-        {isAuthor && canList && onList ? (
-          <button
-            type="button"
-            className="post-card-scarce-buy post-card-scarce-buy--secondary"
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onList();
-            }}
-          >
-            <span className="post-card-scarce-buy-main">Drop</span>
-          </button>
-        ) : null}
+        <CommerceLinkRow
+          links={links}
+          dropInitial={dropInitial}
+          dropCreator={dropCreator}
+        />
       </div>
     );
   }
@@ -563,7 +562,11 @@ export const PostScarceCta = memo(function PostScarceCta({
       <div className="post-card-scarce-cta post-card-scarce-cta--sold">
         <span>Sold</span>
         {mediumSlot}
-        <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+        <CommerceLinkRow
+          links={links}
+          dropInitial={dropInitial}
+          dropCreator={dropCreator}
+        />
       </div>
     );
   }
@@ -578,7 +581,11 @@ export const PostScarceCta = memo(function PostScarceCta({
           </span>
           <ResaleMeta embed={embed} />
           {mediumSlot}
-          <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+          <CommerceLinkRow
+            links={links}
+            dropInitial={dropInitial}
+            dropCreator={dropCreator}
+          />
         </div>
       );
     }
@@ -586,11 +593,15 @@ export const PostScarceCta = memo(function PostScarceCta({
       return (
         <div className="post-card-scarce-cta post-card-scarce-cta--muted">
           <span className="post-card-scarce-cta-main">
-            {price ? `Auction · ${price}…` : 'Auction…'}
+            {price ? `Auction · ${price}` : 'Auction'}
           </span>
           <ResaleMeta embed={embed} />
           {mediumSlot}
-          <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+          <CommerceLinkRow
+            links={links}
+            dropInitial={dropInitial}
+            dropCreator={dropCreator}
+          />
         </div>
       );
     }
@@ -611,7 +622,11 @@ export const PostScarceCta = memo(function PostScarceCta({
           <BuyMetaRow embed={embed} edition={edition} />
         </button>
         {mediumSlot}
-        <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+        <CommerceLinkRow
+          links={links}
+          dropInitial={dropInitial}
+          dropCreator={dropCreator}
+        />
       </div>
     );
   }
@@ -639,7 +654,11 @@ export const PostScarceCta = memo(function PostScarceCta({
         ) : null}
         <ResaleMeta embed={embed} />
         {mediumSlot}
-        <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+        <CommerceLinkRow
+          links={links}
+          dropInitial={dropInitial}
+          dropCreator={dropCreator}
+        />
       </div>
     );
   }
@@ -650,15 +669,19 @@ export const PostScarceCta = memo(function PostScarceCta({
         <span className="post-card-scarce-cta-main">
           {primaryIsMint
             ? price
-              ? `Drop · ${price}…`
-              : 'Drop…'
+              ? `Drop · ${price}`
+              : 'Drop'
             : price
-              ? `Listing · ${price}…`
-              : 'Listing…'}
+              ? `Listing · ${price}`
+              : 'Listing'}
         </span>
         <ResaleMeta embed={embed} />
         {mediumSlot}
-        <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+        <CommerceLinkRow
+          links={links}
+          dropInitial={dropInitial}
+          dropCreator={dropCreator}
+        />
       </div>
     );
   }
@@ -689,7 +712,11 @@ export const PostScarceCta = memo(function PostScarceCta({
         )}
       </button>
       {mediumSlot}
-      <CommerceLinkRow links={links} dropInitial={dropInitial} dropCreator={dropCreator} />
+      <CommerceLinkRow
+        links={links}
+        dropInitial={dropInitial}
+        dropCreator={dropCreator}
+      />
     </div>
   );
 });

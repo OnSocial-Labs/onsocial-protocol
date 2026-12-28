@@ -387,7 +387,7 @@ export function AppStorageSheet({
           view === 'deposit'
             ? txToastError.storageDepositFailed
             : txToastError.storageWithdrawFailed,
-        onFailure: (message) => setError(message),
+        onFailure: () => setError(null),
       });
 
       if (confirmed) {
@@ -405,9 +405,14 @@ export function AppStorageSheet({
         return;
       }
       if (isWalletUserCancellation(err)) return;
-      setError(
-        err instanceof Error ? err.message : 'Transaction did not go through.'
-      );
+      setError(null);
+      setTxResult({
+        type: 'error',
+        msg:
+          view === 'deposit'
+            ? txToastError.storageDepositFailed
+            : txToastError.storageWithdrawFailed,
+      });
     } finally {
       setPending(false);
     }

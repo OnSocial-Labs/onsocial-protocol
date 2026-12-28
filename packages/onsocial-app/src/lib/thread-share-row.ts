@@ -1,7 +1,7 @@
 import { withPostQuotesTab, type PostQuotesTab } from '@/lib/post-routes';
 
 export type ThreadShareRow = {
-  label: 'View quotes' | 'View reposts';
+  label: 'View quotes' | 'View reposts' | 'View quotes and reposts';
   count: number;
   tab: PostQuotesTab;
 };
@@ -29,8 +29,8 @@ export function resolveThreadShareTotals(input: {
 
 /**
  * One quiet row under the replies. The count matches the card share total
- * (quotes + reposts). Any quotes keep the label "View quotes" and open that
- * tab. Reposts alone say "View reposts" and open the Reposts tab.
+ * (quotes + reposts). The label names what that count includes. Any quotes
+ * open the Quotes tab. Reposts alone open the Reposts tab.
  */
 export function resolveThreadShareRow(
   quoteCount: number,
@@ -41,7 +41,7 @@ export function resolveThreadShareRow(
   if (quotes + reposts <= 0) return null;
   if (quotes > 0) {
     return {
-      label: 'View quotes',
+      label: reposts > 0 ? 'View quotes and reposts' : 'View quotes',
       count: quotes + reposts,
       tab: 'quotes',
     };

@@ -404,6 +404,8 @@ test.describe('collectibles shell', () => {
   test('opening a filtered vault paints a library skeleton and query chrome', async ({
     page,
   }) => {
+    // Without a vault cookie the server paints the owner's live chain vault.
+    await setE2eGraphVault(page, 'unseeded');
     await page.route('**/api/onapi/graph/query', async (route) => {
       await new Promise((resolve) => {
         setTimeout(resolve, 45_000);

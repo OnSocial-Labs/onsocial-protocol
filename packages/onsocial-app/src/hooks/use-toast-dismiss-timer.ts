@@ -23,10 +23,13 @@ const HOVER_REVALIDATE_MS = 220;
 export function useToastDismissTimer({
   active,
   durationMs,
+  resetKey = '',
   onDone,
 }: {
   active: boolean;
   durationMs: number;
+  /** A new toast with the same duration still gets a full countdown. */
+  resetKey?: string;
   onDone: () => void;
 }): {
   paused: boolean;
@@ -141,7 +144,7 @@ export function useToastDismissTimer({
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [active, durationMs, paint, syncPaused, applyHoverFromDom]);
+  }, [active, durationMs, resetKey, paint, syncPaused, applyHoverFromDom]);
 
   useEffect(() => {
     if (!active || durationMs <= 0 || paused) return;

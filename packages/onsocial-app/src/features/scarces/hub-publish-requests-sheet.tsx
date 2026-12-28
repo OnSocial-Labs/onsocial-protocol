@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -201,7 +202,7 @@ export function HubPublishRequestsSheet({
         if (isWalletUserCancellation(cause)) return;
         setTxResult({
           type: 'error',
-          msg: cause instanceof Error ? cause.message : copy.failure,
+          msg: plainCaughtFailure(copy.failure),
         });
       } finally {
         setPendingAction(null);
@@ -249,10 +250,7 @@ export function HubPublishRequestsSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastGovError.actionFailed(copy.actionLabel),
+        msg: plainCaughtFailure(txToastGovError.actionFailed(copy.actionLabel)),
       });
     } finally {
       setPendingAction(null);

@@ -12,7 +12,15 @@ import {
   PostRowSkeleton,
 } from '@/features/home/post-card';
 import { parseHomeFeedFocus } from '@/features/home/home-feed-focus';
+import {
+  HOME_FEED_LENS_COOKIE,
+  homeFeedLensFromCookie,
+} from '@/features/home/home-feed-lens';
 import { HomeFeedRoute } from '@/features/home/home-feed-route';
+import {
+  HOME_FEED_SORT_COOKIE,
+  resolveHomeFeedSort,
+} from '@/features/home/home-feed-sort';
 import { shouldSeedHomeFeedPage } from '@/features/home/home-feed-speculative';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { loadHomeFeedPage } from '@/lib/load-home-feed-page';
@@ -21,6 +29,10 @@ import {
   HOME_FEED_SESSION_HINT_COOKIE,
   homeFeedSessionHintPresent,
 } from '@/lib/home-feed-session';
+import {
+  APP_WALLET_ACCOUNT_HINT_COOKIE,
+  walletAccountHintFromCookie,
+} from '@/lib/wallet-account-hint';
 
 export const metadata: Metadata = {
   title: 'Home • OnSocial',
@@ -40,12 +52,6 @@ function firstParam(value: string | string[] | undefined): string | null {
   return value ?? null;
 }
 
-/**
- * A full load renders the public hot page into the feed session slot.
- * Opening Home from inside the app seeds only when no saved list is marked.
- * A saved list still wins, including the line you left. A focused URL skips
- * the hot seed.
- */
 /**
  * Streamed cold-load shell — the same OsAppScreen column the live feed paints
  * in, so skeletons hold the 36rem app column instead of the full page width.
@@ -87,6 +93,12 @@ export default function HomePage({ searchParams }: HomePageProps) {
   );
 }
 
+/**
+ * A full load renders the public page for the chosen sort into the feed session slot.
+ * Opening Home from inside the app seeds only when no saved list is marked.
+ * A saved list still wins, including the line you left. A focused URL, or a
+ * signed-in browser opening Pulse or Saved, skips the seed.
+ */
 async function HomeFeedSeed({
   searchParams,
 }: {
@@ -99,13 +111,22 @@ async function HomeFeedSeed({
     place: firstParam(resolved?.place),
   });
   const rscHeader = (await headers()).get('rsc');
-  const savedList = (await cookies()).get(HOME_FEED_SESSION_HINT_COOKIE)?.value;
+  const jar = await cookies();
+  const savedList = jar.get(HOME_FEED_SESSION_HINT_COOKIE)?.value;
+  const sort = resolveHomeFeedSort(jar.get(HOME_FEED_SORT_COOKIE)?.value);
+  const walletHint = walletAccountHintFromCookie(
+    jar.get(APP_WALLET_ACCOUNT_HINT_COOKIE)?.value
+  );
   const paint = shouldSeedHomeFeedPage({
     rscHeader,
     hasFocus: focus != null,
     hasSavedList: homeFeedSessionHintPresent(savedList),
+    lens: homeFeedLensFromCookie(
+      jar.get(HOME_FEED_LENS_COOKIE)?.value,
+      walletHint != null
+    ),
   })
-    ? await loadHomeFeedPage()
+    ? await loadHomeFeedPage({ sort })
     : null;
-  return <HomeFeedRoute paint={paint} />;
+  return <HomeFeedRoute paint={paint} sort={sort} />;
 }

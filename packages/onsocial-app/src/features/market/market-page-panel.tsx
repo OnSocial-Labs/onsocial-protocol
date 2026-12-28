@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { compareHasuraInt, indexerTimestampMs } from '@onsocial/sdk';
 import {
   Suspense,
@@ -2008,10 +2009,7 @@ function MarketPagePanelInner({
         if (isWalletUserCancellation(cause)) return;
         setTxResult({
           type: 'error',
-          msg:
-            cause instanceof Error
-              ? cause.message
-              : txToastError.cancelScarceListingFailed,
+          msg: plainCaughtFailure(txToastError.cancelScarceListingFailed),
         });
       } finally {
         setCancelRowKey(null);
@@ -2085,10 +2083,7 @@ function MarketPagePanelInner({
         if (isWalletUserCancellation(cause)) return;
         setTxResult({
           type: 'error',
-          msg:
-            cause instanceof Error
-              ? cause.message
-              : txToastError.settleScarceAuctionFailed,
+          msg: plainCaughtFailure(txToastError.settleScarceAuctionFailed),
         });
       } finally {
         setSettleTokenId(null);

@@ -304,12 +304,34 @@ export function useFeedWindow({
     });
   }, [measureHostTop]);
 
-  // Scroll root detection — every commit, cheap ancestor walk. State bail-out
-  // keeps this free once settled; the host node can change without hostRef
-  // changing identity, so a deps array would miss it.
+  // Scroll root detection. The host node can change without hostRef changing
+  // identity, so a deps array would miss it. Once found, the scroller is kept
+  // until the host moves or the viewport resizes.
+  const rootHostRef = useRef<HTMLElement | null>(null);
+  const rootStaleRef = useRef(false);
+  useEffect(() => {
+    const onResize = () => {
+      rootStaleRef.current = true;
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     const host = hostRef.current;
+    const known = rootRef.current;
+    if (
+      known &&
+      host &&
+      !rootStaleRef.current &&
+      rootHostRef.current === host &&
+      known.isConnected &&
+      known.contains(host)
+    ) {
+      return;
+    }
+    rootStaleRef.current = false;
+    rootHostRef.current = host;
     const detected = findFeedWindowScrollRoot(host);
     setRoot((prev) => {
       if (detected) return prev === detected ? prev : detected;

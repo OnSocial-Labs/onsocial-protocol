@@ -1,36 +1,18 @@
-import type { PostRow } from '@onsocial/sdk';
+import { postContentPath, type PostRow } from '@onsocial/sdk';
 import { accountIdsEqual } from '@/lib/account-match';
 import {
   repliedToThreadFocusHref,
   talkedAboutOverlayRoot,
 } from '@/lib/discover-moving';
-import {
-  formatPostPeekExcerpt,
-  parsePostText,
-} from '@/lib/post-display';
+import { formatPostPeekExcerpt, parsePostText } from '@/lib/post-display';
 import type { PostRelationContext } from '@/lib/post-relation';
 import {
   formatPostRelationTarget,
   isRepostRefType,
   postRelationContext,
-  relationTargetAccountIdFromPost,
 } from '@/lib/post-relation';
 import { postThreadPath } from '@/lib/post-routes';
-
-export type LauncherPostPeekSource = {
-  author: string;
-  postId: string;
-  value: string;
-  blockTimestamp: number;
-  href: string;
-  refType?: string;
-  refPath?: string;
-  refAuthor?: string;
-  parentPath?: string;
-  parentAuthor?: string;
-  kind?: string | null;
-  groupId?: string | null;
-};
+import { withoutAnswered, type AnsweredPostRow } from '@/lib/thread-page';
 
 export type LauncherPostPeekDisplay = {
   accountId: string;
@@ -61,20 +43,6 @@ export function launcherRepostAttributionLabel(input: {
   return `${name} reposted`;
 }
 
-/** Account id for reply / quote relation targets on launcher peeks. */
-export function relationTargetAccountId(
-  peek: Pick<
-    LauncherPostPeekSource,
-    'author' | 'parentPath' | 'parentAuthor'
-  >
-): string | null {
-  return relationTargetAccountIdFromPost({
-    accountId: peek.author,
-    parentPath: peek.parentPath,
-    parentAuthor: peek.parentAuthor,
-  });
-}
-
 export const formatLauncherRelationTarget = formatPostRelationTarget;
 
 export function launcherRelationLead(input: {
@@ -89,11 +57,11 @@ export function launcherRelationLead(input: {
     input.relation.handle,
     input.relationTargetProfileName
   );
-  return `${input.relation.verb} ${target.label}`;
+  return `${input.relation.verb} ${target.name || `@${target.handle}`}`;
 }
 
 function excerptForPost(
-  post: Pick<LauncherPostPeekSource, 'value' | 'kind' | 'postId'>,
+  post: Pick<PostRow, 'value' | 'kind' | 'postId'>,
   safeMode = false
 ): string {
   return formatPostPeekExcerpt(post.value ?? '', {
@@ -108,7 +76,7 @@ function excerptForPost(
  * excerpt with a single `{name} reposted` line — never name twice.
  */
 export function resolveLauncherPostPeekDisplay(input: {
-  peek: LauncherPostPeekSource;
+  peek: PostRow;
   resolvedByPath: Record<string, PostRow>;
   viewerAccountId?: string | null;
   authorDisplayName?: string | null;
@@ -121,6 +89,7 @@ export function resolveLauncherPostPeekDisplay(input: {
     authorDisplayName,
     safeMode = false,
   } = input;
+  const href = postThreadPath(peek);
   const original =
     peek.refPath && isRepostRefType(peek.refType)
       ? resolvedByPath[peek.refPath]
@@ -137,7 +106,7 @@ export function resolveLauncherPostPeekDisplay(input: {
       href: postThreadPath(original),
       relation: null,
       repostAttribution: launcherRepostAttributionLabel({
-        reposterAccountId: peek.author,
+        reposterAccountId: peek.accountId,
         reposterDisplayName: authorDisplayName,
         viewerAccountId,
         contentAccountId: original.accountId,
@@ -147,67 +116,45 @@ export function resolveLauncherPostPeekDisplay(input: {
 
   if (bareRepostShell) {
     return {
-      accountId: peek.author,
+      accountId: peek.accountId,
       excerpt: excerptForPost(peek, safeMode),
-      href: peek.href,
+      href,
       relation: null,
       repostAttribution: launcherRepostAttributionLabel({
-        reposterAccountId: peek.author,
+        reposterAccountId: peek.accountId,
         reposterDisplayName: authorDisplayName,
         viewerAccountId,
-        contentAccountId: peek.author,
+        contentAccountId: peek.accountId,
       }),
     };
   }
 
-  const relation = postRelationContext(
-    { ...peek, accountId: peek.author },
-    {
-      viewerAccountId,
-      authorName: authorDisplayName,
-    }
-  );
+  const relation = postRelationContext(peek, {
+    viewerAccountId,
+    authorName: authorDisplayName,
+  });
 
   if (relation?.kind === 'repost') {
     return {
-      accountId: peek.author,
+      accountId: peek.accountId,
       excerpt: excerptForPost(peek, safeMode),
-      href: peek.href,
+      href,
       relation: null,
       repostAttribution: launcherRepostAttributionLabel({
-        reposterAccountId: peek.author,
+        reposterAccountId: peek.accountId,
         reposterDisplayName: authorDisplayName,
         viewerAccountId,
-        contentAccountId: peek.author,
+        contentAccountId: peek.accountId,
       }),
     };
   }
 
   return {
-    accountId: peek.author,
+    accountId: peek.accountId,
     excerpt: excerptForPost(peek, safeMode),
-    href: peek.href,
+    href,
     relation,
     repostAttribution: null,
-  };
-}
-
-/** Peek row → PostRow for place-layer seed / reply land. */
-export function launcherPeekAsPostRow(peek: LauncherPostPeekSource): PostRow {
-  return {
-    accountId: peek.author,
-    postId: peek.postId,
-    value: peek.value,
-    blockHeight: 0,
-    blockTimestamp: peek.blockTimestamp,
-    groupId: peek.groupId ?? undefined,
-    isGroupContent: Boolean(peek.groupId?.trim()),
-    kind: peek.kind ?? undefined,
-    refType: peek.refType,
-    refPath: peek.refPath,
-    refAuthor: peek.refAuthor,
-    parentPath: peek.parentPath,
-    parentAuthor: peek.parentAuthor,
   };
 }
 
@@ -223,11 +170,13 @@ export type LauncherPostPeekOpen = {
  * display href (original) when resolved.
  */
 export function resolveLauncherPostPeekOpen(input: {
-  peek: LauncherPostPeekSource;
+  peek: AnsweredPostRow;
   displayHref: string;
   resolvedOriginal?: PostRow | null;
 }): LauncherPostPeekOpen {
-  const { peek, displayHref, resolvedOriginal = null } = input;
+  const { displayHref, resolvedOriginal = null } = input;
+  const answered = input.peek.answered ?? null;
+  const peek = withoutAnswered(input.peek);
   const bareRepost =
     isRepostRefType(peek.refType) &&
     Boolean(peek.refPath) &&
@@ -240,21 +189,50 @@ export function resolveLauncherPostPeekOpen(input: {
     };
   }
 
-  const row = launcherPeekAsPostRow(peek);
-  const replyLand = Boolean(
-    peek.parentPath?.trim() && peek.parentAuthor?.trim()
-  );
-  if (replyLand) {
+  if (peek.parentPath?.trim() && peek.parentAuthor?.trim()) {
     return {
-      href: repliedToThreadFocusHref(row),
-      overlayRoot: talkedAboutOverlayRoot(row),
-      seedReplies: [row],
+      href: repliedToThreadFocusHref(peek),
+      overlayRoot: answered ?? talkedAboutOverlayRoot(peek),
+      seedReplies: [peek],
     };
   }
 
   return {
-    href: displayHref || postThreadPath(row),
-    overlayRoot: row,
+    href: displayHref || postThreadPath(peek),
+    overlayRoot: peek,
     seedReplies: null,
   };
+}
+
+/** Newest row of each conversation, in the given order. */
+export function onePerConversation<T extends AnsweredPostRow>(
+  rows: readonly T[]
+): T[] {
+  const known = new Map<string, PostRow>();
+  for (const row of rows) {
+    if (row.answered) known.set(postContentPath(row.answered), row.answered);
+    known.set(postContentPath(row), row);
+  }
+  const conversation = (row: PostRow): string => {
+    let post = row;
+    for (let hop = 0; hop < 12; hop += 1) {
+      const root = post.rootPath?.trim();
+      if (root) return root;
+      const up =
+        post.parentPath?.trim() ||
+        (isRepostRefType(post.refType) ? post.refPath?.trim() : '');
+      if (!up) break;
+      const next = known.get(up);
+      if (!next || next === post) return up;
+      post = next;
+    }
+    return postContentPath(post);
+  };
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const key = conversation(row);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }

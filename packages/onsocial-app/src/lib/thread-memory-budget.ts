@@ -7,10 +7,10 @@
  * with them). Active AV is one element (`single-media-playback`); media
  * faces release history on unmount (`releaseMediaFaceHistory`).
  *
- * Session cache: last N painted trees (personal and guild each) for warm
- * re-open; LRU eviction. Soft-fill trees stop at `THREAD_REPLY_TREE_MAX_NODES`.
- * Near the top, idle trim keeps `THREAD_REPLY_WORKING_SET` conversation-order
- * replies and drops the far tail so later pages can load again.
+ * Session cache: last N painted trees for warm re-open; LRU eviction.
+ * Each reply page is bounded by `THREAD_REPLY_PAGE_SIZE` branches.
+ * Near the top, idle trim keeps `THREAD_REPLY_WORKING_SET` replies and
+ * drops the far tail so later pages can load again.
  *
  * `THREAD_SCREEN_HEAP_SOFT_MB` is a diagnostic soft ceiling from Chrome
  * `performance.memory` spot-checks on a warm personal thread with ~50 reply
@@ -22,10 +22,7 @@ import {
   FEED_WINDOW_OVERSCAN_PX,
   FEED_WINDOW_OVERSCAN_WARM_PX,
 } from '@/features/home/feed-window';
-import {
-  THREAD_REPLY_PAGE_SIZE,
-  THREAD_REPLY_TREE_MAX_NODES,
-} from '@/lib/load-personal-post-page';
+import { THREAD_REPLY_PAGE_SIZE } from '@/lib/thread-page';
 import { THREAD_SESSION_CACHE_MAX } from '@/lib/thread-session-cache';
 import { THREAD_REPLY_WORKING_SET } from '@/lib/thread-reply-working-set';
 
@@ -35,7 +32,6 @@ export const THREAD_SCREEN_HEAP_SOFT_MB = 48;
 export const THREAD_SCREEN_MEMORY = {
   sessionCacheMax: THREAD_SESSION_CACHE_MAX,
   replyPageSize: THREAD_REPLY_PAGE_SIZE,
-  replyTreeMaxNodes: THREAD_REPLY_TREE_MAX_NODES,
   replyWorkingSet: THREAD_REPLY_WORKING_SET,
   feedWindowMinCount: FEED_WINDOW_MIN_COUNT,
   feedWindowOverscanColdPx: FEED_WINDOW_OVERSCAN_PX,

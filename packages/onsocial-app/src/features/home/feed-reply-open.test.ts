@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import {
   feedOriginatedReplyThreadHref,
-  isOpenThreadReplyParent,
   openFeedOriginatedReplyThread,
 } from '@/features/home/feed-reply-open';
 
@@ -38,24 +37,10 @@ describe('feedOriginatedReplyThreadHref', () => {
   it('keeps guild parents on the guild post path', () => {
     const parent = row('bob.near', 'root', { groupId: 'guild.near' });
     const reply = row('alice.near', 'r1', { groupId: 'guild.near' });
-    expect(feedOriginatedReplyThreadHref(parent, reply)).toContain(
-      'reply=r1'
-    );
+    expect(feedOriginatedReplyThreadHref(parent, reply)).toContain('reply=r1');
     expect(feedOriginatedReplyThreadHref(parent, reply)).toContain(
       'guild.near'
     );
-  });
-});
-
-describe('isOpenThreadReplyParent', () => {
-  it('matches the covering thread root to the confirm parent', () => {
-    expect(
-      isOpenThreadReplyParent(row('bob.near', 'root'), row('bob.near', 'root'))
-    ).toBe(true);
-    expect(
-      isOpenThreadReplyParent(row('bob.near', 'root'), row('bob.near', 'other'))
-    ).toBe(false);
-    expect(isOpenThreadReplyParent(null, row('bob.near', 'root'))).toBe(false);
   });
 });
 
@@ -64,9 +49,9 @@ describe('openFeedOriginatedReplyThread', () => {
     const openPostThread = vi.fn(() => true);
     const parent = row('bob.near', 'root');
     const reply = row('alice.near', 'r1');
-    expect(
-      openFeedOriginatedReplyThread(openPostThread, parent, reply)
-    ).toBe(true);
+    expect(openFeedOriginatedReplyThread(openPostThread, parent, reply)).toBe(
+      true
+    );
     expect(openPostThread).toHaveBeenCalledWith({
       href: '/@bob.near/posts/root?reply=r1',
       root: parent,
@@ -98,36 +83,30 @@ describe('feed reply open wiring', () => {
     expect(profile).toContain('openFeedOriginatedReplyThread');
     expect(profile).toContain('placeDepth');
     expect(profile).not.toContain('subscribePersonalReplyConfirmed');
+    const guild = readFileSync(
+      join(__dirname, '../guilds/live-guild-panel.tsx'),
+      'utf8'
+    );
+    expect(guild).toContain('openFeedOriginatedReplyThread');
+    expect(guild).toContain('onConfirmed: landGuildReply');
+    expect(guild).toContain('dispatchPersonalReplyConfirmed');
+    expect(guild).toContain('clearReply();');
   });
 
-  it('personal and guild thread panels keep feed seeds in localReplies', () => {
-    const personal = readFileSync(
-      join(__dirname, 'live-personal-post-panel.tsx'),
-      'utf8'
-    );
-    const guild = readFileSync(
-      join(__dirname, '../guilds/use-guild-thread-data.ts'),
-      'utf8'
-    );
-    expect(personal).toContain('feedOriginSeedLocalReplies');
-    expect(personal).toContain('withConfirmedLocalsInThreadPage');
-    expect(guild).toContain('feedOriginSeedLocalReplies');
-    expect(guild).toContain('withConfirmedLocalsInThreadPage');
+  it('the shared thread keeps feed seeds in localReplies', () => {
+    const data = readFileSync(join(__dirname, 'use-thread-data.ts'), 'utf8');
+    expect(data).toContain('feedOriginSeedLocalReplies');
+    expect(data).toContain('withConfirmedLocalsInThreadPage');
   });
 
   it('open thread panels insert when placeDepth stays put', () => {
-    const personal = readFileSync(
-      join(__dirname, 'live-personal-post-panel.tsx'),
+    const panel = readFileSync(
+      join(__dirname, 'post-thread-panel.tsx'),
       'utf8'
     );
-    const guild = readFileSync(
-      join(__dirname, '../guilds/live-guild-post-panel.tsx'),
-      'utf8'
-    );
-    expect(personal).toContain('subscribePersonalReplyConfirmed');
-    expect(personal).toContain('isOpenThreadReplyParent');
-    expect(guild).toContain('subscribePersonalReplyConfirmed');
-    expect(guild).toContain('isOpenThreadReplyParent');
+    const data = readFileSync(join(__dirname, 'use-thread-data.ts'), 'utf8');
+    expect(panel).toContain('subscribePersonalReplyConfirmed');
+    expect(data).toContain('replyBelongsToThread');
   });
 
   it('feed composer gates guild write in the dock field seat', () => {
@@ -156,8 +135,9 @@ describe('feed reply open wiring', () => {
     expect(composer).toContain('setReplyAccessPending(true)');
     expect(composer).toContain('retarget');
     expect(composer).toContain('blockedMessage');
-    expect(composer).toContain('txToastInfo.guildJoinToReply');
-    expect(composer).toContain("probe.kind === 'join'");
+    expect(composer).toContain('guildReplyDenial');
+    expect(composer).toContain('peekGuildPostWriteAccess');
+    expect(composer).toContain('returnComposerDraft');
     expect(composer).not.toMatch(
       /probe\.kind === 'join'[\s\S]*?router\.push\(guildPath/
     );
@@ -167,6 +147,8 @@ describe('feed reply open wiring', () => {
     expect(dock).toContain('accessPending');
     expect(dock).toContain('keepChipWhilePending');
     expect(dock).toContain('blockedMessage');
+    expect(dock).toContain('scheduleOpenedPostAboveWriteDock');
+    expect(dock).not.toContain('clearWriteDockDraft');
     expect(writeDock).toContain('accessPending');
     expect(writeDock).toContain('useWriteDockEmptyReplyScrollDismiss');
     const scrollDismiss = readFileSync(

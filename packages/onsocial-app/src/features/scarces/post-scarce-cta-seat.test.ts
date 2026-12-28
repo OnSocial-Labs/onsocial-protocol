@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { PostScarceEmbed } from '@onsocial/sdk';
 import {
   PostScarceCtaPending,
+  scarceEmbedAllowsNewDrop,
   scarcePostCtaPhase,
   type ScarcePostCtaPhase,
 } from '@/features/scarces/post-scarce-cta';
@@ -19,7 +20,6 @@ function renderSeat(input: {
   hasDropPaint?: boolean;
   hasCollectionEmbed?: boolean;
   hasTokenEmbed?: boolean;
-  canListScarce?: boolean;
 }): string {
   const phase: ScarcePostCtaPhase = scarcePostCtaPhase({
     isRepostShell: input.isRepostShell ?? false,
@@ -27,7 +27,6 @@ function renderSeat(input: {
     hasDropPaint: input.hasDropPaint ?? false,
     hasCollectionEmbed: input.hasCollectionEmbed ?? false,
     hasTokenEmbed: input.hasTokenEmbed ?? false,
-    canListScarce: input.canListScarce ?? false,
   });
   const node: ReactNode =
     phase === 'pending' ? createElement(PostScarceCtaPending) : null;
@@ -78,13 +77,12 @@ describe('scarce post CTA seat', () => {
         hasDropPaint: false,
         hasCollectionEmbed: true,
         hasTokenEmbed: false,
-        canListScarce: false,
         fetchSettled: true,
       })
     ).toBe('live');
   });
 
-  it('keeps the author Drop control live when the seed is none', () => {
+  it('keeps the card clear when the seed is none and offers Create Drop', () => {
     expect(
       scarcePostCtaPhase({
         isRepostShell: false,
@@ -92,8 +90,15 @@ describe('scarce post CTA seat', () => {
         hasDropPaint: false,
         hasCollectionEmbed: false,
         hasTokenEmbed: false,
-        canListScarce: true,
       })
-    ).toBe('live');
+    ).toBe('hidden');
+    expect(scarceEmbedAllowsNewDrop(noneEmbed())).toBe(true);
+    expect(
+      scarceEmbedAllowsNewDrop({
+        status: 'drop',
+        collectionId: 'drop-1',
+        events: [],
+      })
+    ).toBe(false);
   });
 });

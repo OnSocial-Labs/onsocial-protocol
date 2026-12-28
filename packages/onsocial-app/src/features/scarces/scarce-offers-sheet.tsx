@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Divider, OsGestureSheet, useScrollLock } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -185,10 +186,7 @@ export function ScarceOffersSheet({
         if (isWalletUserCancellation(cause)) return;
         setTxResult({
           type: 'error',
-          msg:
-            cause instanceof Error
-              ? cause.message
-              : txToastError.acceptScarceOfferFailed,
+          msg: plainCaughtFailure(txToastError.acceptScarceOfferFailed),
         });
       } finally {
         setAcceptingBuyer(null);

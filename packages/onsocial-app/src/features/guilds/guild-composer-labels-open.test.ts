@@ -27,9 +27,7 @@ describe('composer nested field drawers', () => {
     expect(source).toContain(
       'const nestedFieldDrawerOpen = labelsOpen || placeOpen;'
     );
-    expect(source).toMatch(
-      /if \(!keyboardOpen \|\| nestedFieldDrawerOpen\) return undefined;/
-    );
+    expect(source).toMatch(/keyboardOpen && !nestedFieldDrawerOpen\s*\?/);
     expect(source).toContain(
       "keyboardOpen && !nestedFieldDrawerOpen ? ' is-keyboard-open' : ''"
     );

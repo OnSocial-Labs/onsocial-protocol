@@ -10,8 +10,12 @@ import {
   type ReactNode,
 } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { AppAccountSheet } from '@/components/wallet/app-account-sheet';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import {
+  accountSheetChunk,
+  useDeferredChunk,
+  warmAccountChunks,
+} from '@/lib/deferred-chunk';
 import { APP_SHEET_PARAM, parseAppWalletSheetParam } from '@/lib/app-routes';
 import { buildPathWithQuery } from '@/lib/sync-browser-url-query';
 import { accountIdFromPath } from '@/lib/overlay-routes';
@@ -41,7 +45,6 @@ export function useAppAccountSheet() {
   return useContext(AppAccountSheetContext);
 }
 
-/** Mount inside AppRewardsProvider + ViewerProfileShellProvider (see app-providers). */
 /** Open the dock wallet from `?sheet=wallet` (Collect push / share). */
 export function WalletSheetDeepLink() {
   const { open, openAccountSheet } = useAppAccountSheet();
@@ -75,11 +78,31 @@ export function WalletSheetDeepLink() {
   return null;
 }
 
+/** Lets the first screen paint before the Account screens download. */
+const ACCOUNT_SHEET_WARM_DELAY_MS = 3_000;
+const AppAccountSheet = accountSheetChunk.Component;
+
+/** Mount inside AppRewardsProvider + ViewerProfileShellProvider (see app-providers). */
 export function AppAccountSheetHost() {
   const { accountId } = useAppWallet();
   const { open, pageAccountId, closeAccountSheet } = useAppAccountSheet();
+  const ready = useDeferredChunk(
+    accountSheetChunk,
+    open && Boolean(accountId),
+    closeAccountSheet
+  );
+  const signedIn = Boolean(accountId);
 
-  if (!accountId) {
+  useEffect(() => {
+    if (!signedIn || accountSheetChunk.loaded()) return;
+    const timer = window.setTimeout(
+      warmAccountChunks,
+      ACCOUNT_SHEET_WARM_DELAY_MS
+    );
+    return () => window.clearTimeout(timer);
+  }, [signedIn]);
+
+  if (!accountId || !ready) {
     return null;
   }
 

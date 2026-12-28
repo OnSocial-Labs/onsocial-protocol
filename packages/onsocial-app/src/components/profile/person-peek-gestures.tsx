@@ -85,7 +85,7 @@ export function PersonPeekGestures({
     if (blockEitherWay) {
       setTxResult({
         type: 'error',
-        msg: 'Standing is unavailable while a block is in place.',
+        msg: 'Unblock to stand.',
       });
       return;
     }
@@ -173,7 +173,7 @@ export function PersonPeekGestures({
                 if (blockEitherWay) {
                   setTxResult({
                     type: 'error',
-                    msg: 'Endorsement is unavailable while a block is in place.',
+                    msg: 'Unblock to endorse.',
                   });
                   return;
                 }

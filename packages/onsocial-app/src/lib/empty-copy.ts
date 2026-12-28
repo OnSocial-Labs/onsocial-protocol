@@ -22,6 +22,7 @@ export const emptyCopy = {
   /** Profile drawer — first page of a tab failed. */
   couldntLoadPosts: "Couldn't load posts.",
   couldntLoadReplies: "Couldn't load replies.",
+  couldntLoadMoreReplies: "Couldn't load more replies.",
   couldntLoadReposts: "Couldn't load reposts.",
   couldntLoadMedia: "Couldn't load media.",
   /** Cold thread load failure (personal or guild). */
@@ -36,7 +37,6 @@ export const emptyCopy = {
    * Focus-reply under-header land can pad below the reply so it can sit on
    * the shared seat — label that pad so it does not read as a blank bug.
    */
-  threadLandEnd: 'End of thread.',
   /** In-flow Market hint when the live board is empty but sales remain. */
   noActiveListingsSalesBelow: 'No active listings — recent sales below.',
   nothingListedYet:

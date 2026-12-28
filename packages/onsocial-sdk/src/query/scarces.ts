@@ -513,6 +513,11 @@ export const SCARCES_OPERATIONS = {
 
 export { SCARCES_EVENT_TYPES, type ScarcesEventType };
 
+const TOKENS_CURRENT_FALLBACK_MS = 5 * 60 * 1000;
+let tokensCurrentMissingUntil = 0;
+let tokensCurrentServed = false;
+let tokensCurrentProbe: Promise<unknown> | null = null;
+
 export class ScarcesQuery {
   private _uncancellableColumnMissingUntil = 0;
   private _burnableColumnMissingUntil = 0;
@@ -667,6 +672,65 @@ export class ScarcesQuery {
         ) { ${SCARCES_EVENT_FIELDS} }
       }`,
       variables,
+    });
+    return res.data?.scarcesEvents ?? [];
+  }
+
+  /**
+   * Events by these accounts that name a source post, newest first.
+   * One read for a page of posts. Drops are left to `collectionsCurrent`.
+   */
+  async sourcePostEvents(
+    accounts: readonly string[],
+    opts: { limit?: number } = {}
+  ): Promise<ScarcesEventRow[]> {
+    const ids = [...new Set(accounts.map((id) => id.trim()).filter(Boolean))];
+    if (ids.length === 0) return [];
+    const res = await this._q.graphql<{
+      scarcesEvents: ScarcesEventRow[];
+    }>({
+      query: `query ScarcesEventsForSourcePosts($ids: [String!]!, $drop: String!, $limit: Int!) {
+        scarcesEvents(
+          where: {
+            _and: [
+              {_or: [{author: {_in: $ids}}, {creatorId: {_in: $ids}}]},
+              {_or: [{extraData: {_like: "%sourcePost%"}}, {extraData: {_like: "%postPath%"}}]},
+              {eventType: {_neq: $drop}}
+            ]
+          },
+          limit: $limit,
+          orderBy: [{blockHeight: DESC}]
+        ) { ${SCARCES_EVENT_FIELDS} }
+      }`,
+      variables: {
+        ids,
+        drop: SCARCES_EVENT_TYPES.COLLECTION,
+        limit: opts.limit ?? 100,
+      },
+    });
+    return res.data?.scarcesEvents ?? [];
+  }
+
+  /** Events for these tokens or listings, newest first. */
+  async eventsForScarces(
+    tokenIds: readonly string[],
+    listingIds: readonly string[],
+    opts: { limit?: number } = {}
+  ): Promise<ScarcesEventRow[]> {
+    const tokens = [...new Set(tokenIds.filter(Boolean))];
+    const listings = [...new Set(listingIds.filter(Boolean))];
+    if (tokens.length === 0 && listings.length === 0) return [];
+    const res = await this._q.graphql<{
+      scarcesEvents: ScarcesEventRow[];
+    }>({
+      query: `query ScarcesEventsForScarces($tokens: [String!]!, $listings: [String!]!, $limit: Int!) {
+        scarcesEvents(
+          where: {_or: [{tokenId: {_in: $tokens}}, {listingId: {_in: $listings}}]},
+          limit: $limit,
+          orderBy: [{blockHeight: DESC}]
+        ) { ${SCARCES_EVENT_FIELDS} }
+      }`,
+      variables: { tokens, listings, limit: opts.limit ?? 100 },
     });
     return res.data?.scarcesEvents ?? [];
   }
@@ -1982,10 +2046,6 @@ export class ScarcesQuery {
   }
 
   /**
-   * Current owner rows for token ids (`scarces_token_owners`).
-   * Used to name a drop when a sale event has `tokenId` but no `collectionId`.
-   */
-  /**
    * Quick-mint face rows. Empty when Hasura has not tracked the token table
    * yet, so vault browse can still fall back to the chain read.
    */
@@ -1996,6 +2056,21 @@ export class ScarcesQuery {
       ...new Set(tokenIds.map((id) => id.trim()).filter((id) => id.length > 0)),
     ];
     if (ids.length === 0) return [];
+    if (tokensCurrentProbe) await tokensCurrentProbe.catch(() => undefined);
+    if (Date.now() < tokensCurrentMissingUntil) return [];
+    const read = this._tokensCurrent(ids);
+    if (tokensCurrentServed) return read;
+    tokensCurrentProbe = read;
+    try {
+      return await read;
+    } finally {
+      if (tokensCurrentProbe === read) tokensCurrentProbe = null;
+    }
+  }
+
+  private async _tokensCurrent(
+    ids: string[]
+  ): Promise<ScarcesTokenCurrentRow[]> {
     try {
       const res = await this._q.graphql<{
         scarcesTokensCurrent: ScarcesTokenCurrentRow[];
@@ -2012,13 +2087,20 @@ export class ScarcesQuery {
         }`,
         variables: { ids },
       });
+      tokensCurrentServed = true;
       return res.data?.scarcesTokensCurrent ?? [];
     } catch (error) {
       if (!(error instanceof GraphQLValidationError)) throw error;
+      tokensCurrentServed = false;
+      tokensCurrentMissingUntil = Date.now() + TOKENS_CURRENT_FALLBACK_MS;
       return [];
     }
   }
 
+  /**
+   * Current owner rows for token ids (`scarces_token_owners`).
+   * Used to name a drop when a sale event has `tokenId` but no `collectionId`.
+   */
   async tokensByIds(tokenIds: string[]): Promise<ScarcesOwnedTokenRow[]> {
     const ids = [
       ...new Set(tokenIds.map((id) => id.trim()).filter((id) => id.length > 0)),

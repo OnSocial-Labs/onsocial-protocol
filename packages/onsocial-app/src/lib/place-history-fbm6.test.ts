@@ -6,12 +6,7 @@
  * closePlaceEntry / closePostThread product closes, and Back URLs from the
  * browser pop — not greps, probes, or hand-written landing hrefs.
  */
-import {
-  act,
-  createElement,
-  useEffect,
-  type ReactNode,
-} from 'react';
+import { act, createElement, useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
@@ -190,16 +185,8 @@ vi.mock('@onsocial/ui', async (importOriginal) => {
         ? createElement('div', { 'data-testid': 'os-page-sheet' }, children)
         : null;
     },
-    GlassSheet: function GlassSheet({
-      children,
-    }: {
-      children?: ReactNode;
-    }) {
-      return createElement(
-        'div',
-        { 'data-testid': 'glass-sheet' },
-        children
-      );
+    GlassSheet: function GlassSheet({ children }: { children?: ReactNode }) {
+      return createElement('div', { 'data-testid': 'glass-sheet' }, children);
     },
   };
 });
@@ -447,7 +434,9 @@ function installHistorySession(startUrl: string) {
 
   function applyEntry(entry: SessionEntry, firePop: boolean) {
     nativeHistoryReplaceState(
-      entry.state && typeof entry.state === 'object' ? entry.state : { __NA: true },
+      entry.state && typeof entry.state === 'object'
+        ? entry.state
+        : { __NA: true },
       entry.url
     );
     if (firePop) {
@@ -758,8 +747,7 @@ describe('FBM-6 place Back behaviour', () => {
     dynamicPanel.render = (props) => {
       const initial = props.initial as { root?: PostRow } | null | undefined;
       const rootPost =
-        initial?.root ??
-        samplePost(String(props.postId ?? 'p1'), post.value);
+        initial?.root ?? samplePost(String(props.postId ?? 'p1'), post.value);
       return createElement(
         'div',
         { 'data-testid': 'detail-thread-panel' },
@@ -805,13 +793,15 @@ describe('FBM-6 place Back behaviour', () => {
       });
 
       expect(apiRef.current?.depth).toBe(1);
-      expect(host.querySelector('[data-testid="feed-read-drawer"]')).toBeTruthy();
+      expect(
+        host.querySelector('[data-testid="feed-read-drawer"]')
+      ).toBeTruthy();
       expect(readOpenFeedReadKey()).toBe(postKey(post));
       expect(readFeedReadBridge()?.key).toBe(postKey(post));
       expect(host.querySelector('.post-card')).toBeTruthy();
 
       const reply = host.querySelector<HTMLButtonElement>(
-        '[data-testid="feed-read-drawer"] button[aria-label="Reply to this post"]'
+        '[data-testid="feed-read-drawer"] button.post-card-stat--reply'
       );
       expect(reply).toBeTruthy();
       await act(async () => {

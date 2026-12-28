@@ -16,8 +16,6 @@ export type {
 } from '@/components/launcher-home/launcher-home-copy';
 export { LauncherPeekSeeAll } from '@/components/launcher-home/launcher-peek-see-all';
 export {
-  LauncherPeekList,
-  LauncherPeekRow,
   LauncherSocialPeekList,
   LauncherSocialPeekRow,
   LauncherSocialPeekSkeleton,

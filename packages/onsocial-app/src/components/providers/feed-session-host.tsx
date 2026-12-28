@@ -183,6 +183,7 @@ export const FeedSessionHost = memo(function FeedSessionHost({
         <div
           ref={hostRef}
           data-feed-session={feedSession}
+          inert={feedSession === 'covered' && !shelfHop}
           style={pinFeed ? SHELF_FEED_STYLE : undefined}
         >
           {showParkedReader && parked ? (

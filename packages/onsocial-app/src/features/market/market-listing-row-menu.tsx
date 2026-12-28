@@ -105,7 +105,7 @@ export function MarketListingRowMenu({
     if (result === 'copied') {
       setTxResult({ type: 'success', msg: 'Link copied.' });
     } else if (result === 'failed') {
-      setTxResult({ type: 'error', msg: 'Couldn’t share this listing.' });
+      setTxResult({ type: 'error', msg: 'Could not share this listing.' });
     }
   }, [close, item.kind, setTxResult, sharePath, title]);
 

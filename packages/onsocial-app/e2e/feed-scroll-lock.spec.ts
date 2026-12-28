@@ -409,7 +409,7 @@ test.describe('phone feed scroll lock @webkit', () => {
     await quotes.dispatchEvent('click');
 
     await expect(
-      page.locator('.os-app-screen-title', { hasText: 'Post reach' })
+      page.locator('.os-app-screen-title', { hasText: 'Quotes and reposts' })
     ).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('.post-thread-sheet-panel')).toHaveCount(1);
     await page.goBack();

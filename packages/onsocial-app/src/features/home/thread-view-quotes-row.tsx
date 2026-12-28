@@ -44,9 +44,10 @@ export function ThreadViewQuotesRow({
       aria-hidden={idle ? true : undefined}
       tabIndex={idle ? -1 : undefined}
       scroll={false}
+      prefetch={false}
       onPointerDown={() => {
         if (idle) return;
-        warmQuotesOpen();
+        void warmQuotesOpen().catch(() => undefined);
       }}
       onClick={(event) => {
         if (!isUnmodifiedPrimaryClick(event)) return;

@@ -24,6 +24,7 @@ import { StandingToggle } from '@/components/ui/standing-toggle';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { formatWritingLikeLabel } from '@/lib/article-post-payload';
+import { rememberPressedPostCard } from '@/lib/thread-open';
 import {
   isDaoStandingTarget,
   rememberDaoStandingTarget,
@@ -73,7 +74,7 @@ export function PostPeekStandButton({
     if (isBlockEitherWay(accountId)) {
       setTxResult({
         type: 'error',
-        msg: 'Standing is unavailable while a block is in place.',
+        msg: 'Unblock to stand.',
       });
       return;
     }
@@ -191,7 +192,7 @@ function PostShareControl({
           if (result === 'failed') {
             setTxResult({
               type: 'error',
-              msg: 'Couldn’t share this post.',
+              msg: 'Could not share this post.',
             });
           }
         })();
@@ -244,7 +245,7 @@ function EngagementStat({
   countsReady?: boolean;
   label: string;
   actionLabel?: string;
-  onActivate?: () => void;
+  onActivate?: (button: HTMLElement) => void;
   /** pointerdown warm — seat chrome / prefetch before click. */
   onPointerIntent?: () => void;
   className?: string;
@@ -254,8 +255,9 @@ function EngagementStat({
   /** Bumps when the viewer's own action confirms this count. */
   rollSignal?: number;
 }) {
+  const seat = countSlotClass(count, countsReady);
   const countNode = (
-    <span className={`post-card-count-slot${countSlotClass(count, countsReady)}`}>
+    <span className={`post-card-count-slot${seat}`}>
       <RollingNumber value={count} rollSignal={rollSignal} />
     </span>
   );
@@ -265,6 +267,7 @@ function EngagementStat({
       <button
         type="button"
         className={engagementStatClassName(tone, true, className)}
+        data-count-seat={seat.trim() || undefined}
         disabled={disabled}
         aria-pressed={ariaPressed}
         aria-label={actionLabel ?? label}
@@ -276,7 +279,7 @@ function EngagementStat({
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
-          onActivate();
+          onActivate(event.currentTarget);
         }}
       >
         {icon}
@@ -288,6 +291,7 @@ function EngagementStat({
   return (
     <span
       className={engagementStatClassName(tone, false, className)}
+      data-count-seat={seat.trim() || undefined}
       aria-label={`${count} ${label}`}
       title={label}
     >
@@ -351,16 +355,14 @@ export const PostEngagementRow = memo(function PostEngagementRow({
   const canShare = Boolean(onQuote || onRepost || onUndoRepost);
   // Signed-in: wait for viewer colour before like/save so a grey heart cannot
   // invert an already-liked post. Signed-out still opens connect.
-  const viewerColourReady =
-    !viewerAccountId || engagement.viewerFlagsReady;
+  const viewerColourReady = !viewerAccountId || engagement.viewerFlagsReady;
   const reactionLocked = Boolean(reactionPending) || !viewerColourReady;
   const saveLocked = Boolean(savePending) || !viewerColourReady;
   const threadCountsReady = countsReady && engagement.threadCountsReady;
   const reactionCountsReady = countsReady && engagement.reactionCountReady;
   const amplifyCountsReady = countsReady && engagement.amplifyCountReady;
   // Fire colour only with a known total — pending digit seat alone looks broken.
-  const amplifyActive =
-    amplifyCountsReady && engagement.viewerAmplified;
+  const amplifyActive = amplifyCountsReady && engagement.viewerAmplified;
   const closeShare = () => setShareOpen(false);
   const shareCount =
     (engagement.repostCount ?? 0) + (engagement.quoteCount ?? 0);
@@ -432,8 +434,23 @@ export const PostEngagementRow = memo(function PostEngagementRow({
           rollSignal={engagement.replyRoll}
           label="replies"
           tone="reply"
-          actionLabel={onReply ? 'Reply to this post' : undefined}
-          onActivate={onReply ? () => onReply(post) : undefined}
+          actionLabel={
+            onReply
+              ? threadCountsReady
+                ? `Reply, ${engagement.replyCount} ${
+                    engagement.replyCount === 1 ? 'reply' : 'replies'
+                  }`
+                : 'Reply'
+              : undefined
+          }
+          onActivate={
+            onReply
+              ? (button) => {
+                  rememberPressedPostCard(button);
+                  onReply(post);
+                }
+              : undefined
+          }
         />
         <EngagementStat
           icon={<RepeatIcon aria-hidden />}
@@ -466,6 +483,12 @@ export const PostEngagementRow = memo(function PostEngagementRow({
           className={`post-card-react-cluster post-card-react${
             engagement.viewerReacted ? ' is-active' : ''
           }`}
+          data-count-seat={
+            countSlotClass(
+              engagement.reactionCount,
+              reactionCountsReady
+            ).trim() || undefined
+          }
         >
           {onToggleReaction ? (
             <button
@@ -546,9 +569,7 @@ export const PostEngagementRow = memo(function PostEngagementRow({
           tone="amplify"
           className={`post-card-amplify${amplifyActive ? ' is-active' : ''}`}
           ariaPressed={amplifyActive}
-          actionLabel={
-            amplifyActive ? 'Amplify again' : 'Amplify this post'
-          }
+          actionLabel={amplifyActive ? 'Amplify again' : 'Amplify this post'}
           onActivate={onAmplify}
         />
       </div>

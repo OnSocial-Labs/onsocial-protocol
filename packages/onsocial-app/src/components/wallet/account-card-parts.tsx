@@ -306,6 +306,37 @@ function AccountMenuRow({
   );
 }
 
+function AccountToggleRow({
+  label,
+  hint,
+  checked,
+  disabled = false,
+  onClick,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <OsSurfaceRow
+      label={label}
+      description={hint}
+      checked={checked}
+      disabled={disabled}
+      onClick={onClick}
+      className="account-menu-row"
+      trailing={
+        <span
+          className={`account-safe-mode-switch${checked ? ' is-on' : ''}`}
+          aria-hidden
+        />
+      }
+    />
+  );
+}
+
 interface AccountShortcutDockProps {
   accountId: string;
   onClose: () => void;
@@ -536,11 +567,10 @@ export function AccountActionList({
 
       <div className="account-action-toggles">
         {showPushToggle ? (
-          <button
-            type="button"
-            className="account-action-toggle os-disabled-ink"
-            role="switch"
-            aria-checked={pushEnabled && !pushBlocked}
+          <AccountToggleRow
+            label="Push alerts"
+            hint={pushHint}
+            checked={pushEnabled && !pushBlocked}
             disabled={pushBusy || pushBlocked}
             onClick={() => {
               if (pushEnabled) {
@@ -549,44 +579,28 @@ export function AccountActionList({
                 void enablePush();
               }
             }}
-          >
-            <span className="account-action-toggle-copy">
-              <span className="account-action-toggle-label">Push alerts</span>
-              <span className="account-action-toggle-hint">{pushHint}</span>
-            </span>
-            <span
-              className={`account-safe-mode-switch${
-                pushEnabled && !pushBlocked ? ' is-on' : ''
-              }`}
-              aria-hidden
-            />
-          </button>
+          />
         ) : null}
         {onToggleSafeMode != null && safeMode != null ? (
-          <button
-            type="button"
-            className="account-action-toggle os-disabled-ink"
-            role="switch"
-            aria-checked={safeMode}
+          <AccountToggleRow
+            label="Safe mode"
+            hint="Hide sensitive posts until you reveal them"
+            checked={safeMode}
             onClick={onToggleSafeMode}
-          >
-            <span className="account-action-toggle-copy">
-              <span className="account-action-toggle-label">Safe mode</span>
-              <span className="account-action-toggle-hint">
-                Hide sensitive posts until you reveal them
-              </span>
-            </span>
-            <span
-              className={`account-safe-mode-switch${safeMode ? ' is-on' : ''}`}
-              aria-hidden
-            />
-          </button>
+          />
         ) : null}
-        <button
-          type="button"
-          className="account-action-toggle os-disabled-ink"
-          role="switch"
-          aria-checked={passkeyLockEnabled}
+        <AccountToggleRow
+          label="Passkey lock"
+          hint={
+            passkeyLockBusy
+              ? 'Updating…'
+              : passkeyLockHint
+                ? passkeyLockHint
+                : passkeyLockEnabled
+                  ? 'On for this device'
+                  : 'Off for this device'
+          }
+          checked={passkeyLockEnabled}
           disabled={passkeyLockBusy}
           onClick={() => {
             setPasskeyLockBusy(true);
@@ -598,26 +612,7 @@ export function AccountActionList({
               setPasskeyLockBusy(false);
             });
           }}
-        >
-          <span className="account-action-toggle-copy">
-            <span className="account-action-toggle-label">Passkey lock</span>
-            <span className="account-action-toggle-hint">
-              {passkeyLockBusy
-                ? 'Updating…'
-                : passkeyLockHint
-                  ? passkeyLockHint
-                  : passkeyLockEnabled
-                    ? 'On for this device'
-                    : 'Off for this device'}
-            </span>
-          </span>
-          <span
-            className={`account-safe-mode-switch${
-              passkeyLockEnabled ? ' is-on' : ''
-            }`}
-            aria-hidden
-          />
-        </button>
+        />
       </div>
     </div>
   );

@@ -216,6 +216,7 @@ export function ComposerArticleCoverSheet({
   photoPreviewUrl,
   theme,
   disabled = false,
+  error,
   panelStyle,
   onThemeChange,
   onPickPhoto,
@@ -231,6 +232,7 @@ export function ComposerArticleCoverSheet({
   photoPreviewUrl: string | null;
   theme: ScarceCardThemeOptions;
   disabled?: boolean;
+  error?: string | null;
   panelStyle?: CSSProperties;
   onThemeChange: (theme: ScarceCardThemeOptions) => void;
   onPickPhoto: () => void;
@@ -306,7 +308,11 @@ export function ComposerArticleCoverSheet({
           />
         ) : null}
       </div>
-      {face === 'photo' ? (
+      {error ? (
+        <p className="guild-composer-cover-note" role="alert">
+          {error}
+        </p>
+      ) : face === 'photo' ? (
         <p className="guild-composer-cover-note">
           This photo is the article cover.
         </p>

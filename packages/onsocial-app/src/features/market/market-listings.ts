@@ -31,6 +31,9 @@ import {
 import {
   peekOwnedVaultPage,
   putOwnedVaultPage,
+  forgetOwnerListedStates,
+  sharedOwnedScanPage,
+  sharedOwnerListedStates,
 } from '@/features/market/owned-vault-cache';
 import {
   filterHiddenOwnedTokens,
@@ -1478,7 +1481,7 @@ export interface OwnedScarcesPage {
   hasMore: boolean;
 }
 
-type OwnedListedState = {
+export type OwnedListedState = {
   kind: 'fixed' | 'auction';
   priceNear: string;
   usdE6?: string | null;
@@ -1496,9 +1499,18 @@ function listedAtField(
 
 const OWNER_LISTED_PAGE_SIZE = 50;
 
-async function fetchOwnerListedStates(
+function fetchOwnerListedStates(
   owner: string,
   client: import('@onsocial/sdk').OnSocial = createReadOnlyOnSocialClient()
+): Promise<Map<string, OwnedListedState>> {
+  return sharedOwnerListedStates(owner, () =>
+    readOwnerListedStates(owner, client)
+  );
+}
+
+async function readOwnerListedStates(
+  owner: string,
+  client: import('@onsocial/sdk').OnSocial
 ): Promise<Map<string, OwnedListedState>> {
   // Indexer active listings first — no get_sales_by_owner_id on the happy path.
   try {
@@ -1695,6 +1707,12 @@ export async function fetchOwnedScarceByTokenId(
   return ownedItemsFromTokens([token], owner, listedByToken)[0] ?? null;
 }
 
+function ownedScanPage(owner: string, fromEnd: number) {
+  return sharedOwnedScanPage(owner, fromEnd, () =>
+    fetchOwnedScarcesPage(owner, { fromEnd, pageSize: OWNED_PAGE_SIZE })
+  );
+}
+
 /**
  * Find the viewer’s owned edition for a drop (newest pages first).
  * Fallback when the play URL has no `?t=` token id.
@@ -1709,10 +1727,7 @@ export async function fetchOwnedScarceForCollection(
 
   let fromEnd = 0;
   for (let i = 0; i < 8; i++) {
-    const page = await fetchOwnedScarcesPage(owner, {
-      fromEnd,
-      pageSize: OWNED_PAGE_SIZE,
-    });
+    const page = await ownedScanPage(owner, fromEnd);
     const hit = page.items.find((item) => {
       const id =
         item.collectionId?.trim() ||
@@ -1777,10 +1792,7 @@ export async function fetchOwnedScarceForSourcePost(
 
   let fromEnd = 0;
   for (let i = 0; i < 8; i++) {
-    const page = await fetchOwnedScarcesPage(owner, {
-      fromEnd,
-      pageSize: OWNED_PAGE_SIZE,
-    });
+    const page = await ownedScanPage(owner, fromEnd);
     const hit = page.items.find((item) => item.sourcePostPath?.trim() === want);
     if (hit) return hit;
     if (!page.hasMore) break;
@@ -2076,6 +2088,7 @@ export async function fetchOwnedScarcesPage(
   }
   if (fromEnd === 0 && opts.bypassCache) {
     clearOwnerTokenMetaCache(owner);
+    forgetOwnerListedStates(owner);
   }
 
   let page: OwnedScarcesPage | null = null;

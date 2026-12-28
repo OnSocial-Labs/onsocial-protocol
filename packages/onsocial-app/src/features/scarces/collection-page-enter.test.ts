@@ -9,7 +9,6 @@ import {
   DROP_ENTER_DELAY_STEP_MS,
   dropEnterDelayMs,
   dropEnterShouldPlay,
-  nextSeatPhase,
   readDropFirstPaint,
 } from '@/features/scarces/collection-page-enter';
 
@@ -144,62 +143,8 @@ describe('drop enter playback', () => {
   });
 });
 
-describe('seat crossfade', () => {
-  it('holds, leaves once, and does not replay when pending returns', () => {
-    expect(
-      nextSeatPhase({
-        phase: 'hold',
-        pending: true,
-        reducedMotion: false,
-        startedPending: true,
-      })
-    ).toBe('hold');
-    expect(
-      nextSeatPhase({
-        phase: 'hold',
-        pending: false,
-        reducedMotion: false,
-        startedPending: true,
-      })
-    ).toBe('leave');
-    expect(
-      nextSeatPhase({
-        phase: 'leave',
-        pending: false,
-        reducedMotion: false,
-        startedPending: true,
-      })
-    ).toBe('leave');
-    expect(
-      nextSeatPhase({
-        phase: 'off',
-        pending: true,
-        reducedMotion: false,
-        startedPending: true,
-      })
-    ).toBe('off');
-  });
-
-  it('drops the cover immediately when reduced motion is on', () => {
-    expect(
-      nextSeatPhase({
-        phase: 'hold',
-        pending: false,
-        reducedMotion: true,
-        startedPending: true,
-      })
-    ).toBe('off');
-  });
-
-  it('skips the cover when the seat mounted with content', () => {
-    expect(
-      nextSeatPhase({
-        phase: 'off',
-        pending: false,
-        reducedMotion: false,
-        startedPending: false,
-      })
-    ).toBe('off');
+describe('seat settle', () => {
+  it('paints content alone once the seat has settled', () => {
     const html = renderToStaticMarkup(
       createElement(
         CollectionSeatSettle,

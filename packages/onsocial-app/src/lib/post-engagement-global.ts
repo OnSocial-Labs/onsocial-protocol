@@ -3,6 +3,8 @@ import {
   type EngagementMap,
   type PostEngagement,
 } from '@/lib/post-engagement-model';
+import { forgetEngagementFetch } from '@/lib/engagement-fetch-cache';
+import { patchViewerOverlay } from '@/lib/viewer-overlay-cache';
 
 /**
  * Same-tab engagement bus — feed list and open-post thread each own a
@@ -35,14 +37,18 @@ export function getGlobalPostEngagementVersion(): number {
   return globalVersion;
 }
 
-export function subscribeGlobalPostEngagement(listener: () => void): () => void {
+export function subscribeGlobalPostEngagement(
+  listener: () => void
+): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 }
 
-export function getGlobalPostEngagement(key: string): PostEngagement | undefined {
+export function getGlobalPostEngagement(
+  key: string
+): PostEngagement | undefined {
   return globalRows.get(key);
 }
 
@@ -89,7 +95,15 @@ export function publishGlobalPostEngagement(
   key: string,
   row: PostEngagement
 ): void {
-  globalRows.set(key, row);
+  const previous = globalRows.get(key);
+  globalRows.set(
+    key,
+    previous?.viewerFlagsReady && !row.viewerFlagsReady
+      ? foldGlobalPostEngagement({ [key]: previous }, { [key]: row })[key]!
+      : row
+  );
+  patchViewerOverlay(key, globalRows.get(key)!);
+  forgetEngagementFetch(key);
   bump();
 }
 
@@ -138,6 +152,12 @@ export function foldGlobalPostEngagement(
 
     const reactionPending = globalReactionPending.has(key);
     const savePending = globalSavePending.has(key);
+    // A reply, quote, amplify, or repost can publish before this row's
+    // viewer read. Only the lane that action moved may replace known colour.
+    const unready = local.viewerFlagsReady && !remote.viewerFlagsReady;
+    const remoteShare = unready
+      ? remote.viewerReposted && remote.shareRoll > local.shareRoll
+      : remote.shareRoll >= local.shareRoll;
     const merged: PostEngagement = {
       ...local,
       replyCount: Math.max(local.replyCount, remote.replyCount),
@@ -155,29 +175,33 @@ export function foldGlobalPostEngagement(
       replyRoll: Math.max(local.replyRoll, remote.replyRoll),
       shareRoll: Math.max(local.shareRoll, remote.shareRoll),
       viewerReacted:
-        reactionPending || remote.reactionRoll >= local.reactionRoll
+        reactionPending ||
+        (unready
+          ? remote.reactionRoll > local.reactionRoll
+          : remote.reactionRoll >= local.reactionRoll)
           ? remote.viewerReacted
           : local.viewerReacted,
       viewerSaved:
-        savePending || remote.saveRoll >= local.saveRoll
+        savePending ||
+        (unready
+          ? remote.saveRoll > local.saveRoll
+          : remote.saveRoll >= local.saveRoll)
           ? remote.viewerSaved
           : local.viewerSaved,
-      viewerAmplified:
-        remote.amplifyRoll >= local.amplifyRoll
+      viewerAmplified: unready
+        ? local.viewerAmplified || remote.viewerAmplified
+        : remote.amplifyRoll >= local.amplifyRoll
           ? remote.viewerAmplified
           : local.viewerAmplified,
-      viewerReposted:
-        remote.shareRoll >= local.shareRoll
-          ? remote.viewerReposted
-          : local.viewerReposted,
-      viewerRepostId:
-        remote.shareRoll >= local.shareRoll
-          ? remote.viewerRepostId
-          : local.viewerRepostId,
-      viewerRepostGroupId:
-        remote.shareRoll >= local.shareRoll
-          ? remote.viewerRepostGroupId
-          : local.viewerRepostGroupId,
+      viewerReposted: remoteShare
+        ? remote.viewerReposted
+        : local.viewerReposted,
+      viewerRepostId: remoteShare
+        ? remote.viewerRepostId
+        : local.viewerRepostId,
+      viewerRepostGroupId: remoteShare
+        ? remote.viewerRepostGroupId
+        : local.viewerRepostGroupId,
     };
 
     if (

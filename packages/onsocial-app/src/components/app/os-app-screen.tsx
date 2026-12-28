@@ -7,9 +7,11 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import Link from 'next/link';
 import { AppShellLauncher } from '@/components/os/summon-launcher';
+import { guardCoveredFeedColumn } from '@/components/providers/feed-column-session';
 import { useRegisterOsPortalHost } from '@/contexts/os-portal-host-context';
 import {
   useRegisterDockBack,
@@ -21,6 +23,12 @@ import { useOsScreenChromeHeightSync } from '@/hooks/use-os-screen-chrome-height
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
 import { MoodThemeProvider } from '@onsocial/ui';
 import { OS_INDEX_LEAVE_HREF } from '@/lib/os-leave';
+import {
+  isPortfolioShelfHop,
+  subscribePortfolioShelfHop,
+} from '@/lib/portfolio-shelf-hop';
+
+const noShelfHop = () => false;
 
 /** Scroll tuck target — search+chip screens tuck the nav search; toolbar-only screens tuck chips. */
 export type OsAppScreenScrollTuck = 'search' | 'toolbar';
@@ -204,6 +212,18 @@ export function OsAppScreen({
   const portalHostRef = useRegisterOsPortalHost<HTMLDivElement>();
   const [glassElevated, setGlassElevated] = useState(false);
   const hasFooter = footer != null;
+  // A writing hop keeps the article under the next screen usable.
+  const shelfHop = useSyncExternalStore(
+    subscribePortfolioShelfHop,
+    isPortfolioShelfHop,
+    noShelfHop
+  );
+  const columnCovered = feedSession === 'covered' && !shelfHop;
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!columnCovered || !body) return;
+    return guardCoveredFeedColumn(body);
+  }, [columnCovered]);
   const viewerMood = useViewerDockMood();
   const resolvedMoodId = moodId !== undefined ? moodId : viewerMood.moodId;
   const resolvedMoodStyle =
@@ -225,9 +245,7 @@ export function OsAppScreen({
   useRegisterHeaderOwnsConnect(headerOwnsConnect);
   useRegisterDockScrollRoot(dockScrollEl, embedded);
   const navBackInDock = dockBack && !dockBackHidden && leading === undefined;
-  const headerBack = Boolean(
-    leading != null && (!dockBack || dockBackHidden)
-  );
+  const headerBack = Boolean(leading != null && (!dockBack || dockBackHidden));
   const showNavRow =
     !compactChrome ||
     Boolean(actions || subtitle || heading) ||
@@ -297,6 +315,8 @@ export function OsAppScreen({
       data-launcher={launcher ? undefined : 'off'}
       data-mood={hasMood ? resolvedMoodId! : undefined}
       style={screenStyle}
+      // `data-os-chrome` is written before hydration.
+      suppressHydrationWarning
     >
       <div className="os-app-screen-column">
         <header
@@ -305,11 +325,12 @@ export function OsAppScreen({
             searchChromeTucked ? ' is-search-tucked' : ''
           }`}
           data-os-chrome-tucked={searchChromeTucked ? '' : undefined}
+          suppressHydrationWarning
         >
           {showNavRow ? (
-            <div className="os-app-screen-nav-row">
+            <div className="os-app-screen-nav-row" suppressHydrationWarning>
               {navBackInDock ? null : leading}
-              <div className="os-app-screen-heading">
+              <div className="os-app-screen-heading" suppressHydrationWarning>
                 {heading ? (
                   <h1 className="sr-only">{title}</h1>
                 ) : (
@@ -339,7 +360,7 @@ export function OsAppScreen({
             </div>
           ) : null}
           {toolbar ? (
-            <div className="os-app-screen-toolbar">
+            <div className="os-app-screen-toolbar" suppressHydrationWarning>
               {!showNavRow ? <h1 className="sr-only">{title}</h1> : null}
               {toolbar}
             </div>

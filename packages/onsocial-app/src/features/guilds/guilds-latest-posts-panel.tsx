@@ -14,22 +14,31 @@ import {
 } from '@/components/launcher-home';
 import type { GuildSummaryCardModel } from '@/features/guilds/guild-summary-card';
 import { guildDisplayName } from '@/features/guilds/guild-card-display';
-import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
+import { useWithoutHiddenAuthors } from '@/hooks/use-hidden-authors';
+import {
+  seedPostAuthorProfilesFromFeed,
+  usePostAuthorProfiles,
+} from '@/hooks/use-post-author-profiles';
 import { useResolvedGroupPosts } from '@/hooks/use-quoted-posts';
 import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import { APP_HOME_PATH } from '@/lib/app-routes';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import {
+  onePerConversation,
   resolveLauncherPostPeekDisplay,
   resolveLauncherPostPeekOpen,
-  relationTargetAccountId,
 } from '@/lib/launcher-post-peek';
 import {
   formatPostTimestamp,
   formatRelativePostTimestamp,
+  postKey,
 } from '@/lib/post-display';
-import { isRepostRefType } from '@/lib/post-relation';
-import { postThreadPath } from '@/lib/post-routes';
+import {
+  isRepostRefType,
+  relationTargetAccountIdFromPost,
+} from '@/lib/post-relation';
+import { withAnsweredPosts, type AnsweredPostRow } from '@/lib/thread-page';
 import {
   GUILD_LAUNCHER_MINE_LIMIT,
   GUILD_LAUNCHER_PEEK_FETCH_LIMIT,
@@ -39,23 +48,7 @@ import {
   writeLauncherLatestSession,
 } from '@/lib/launcher-latest-session';
 
-export type GuildPostPeek = {
-  key: string;
-  groupId: string;
-  guildName: string;
-  author: string;
-  postId: string;
-  value: string;
-  kind?: string | null;
-  excerpt: string;
-  blockTimestamp: number;
-  href: string;
-  refType?: string;
-  refPath?: string;
-  refAuthor?: string;
-  parentPath?: string;
-  parentAuthor?: string;
-};
+const NO_PEEKS: AnsweredPostRow[] = [];
 
 /**
  * Membership-scoped post peeks under Guilds Home (one batched feed query).
@@ -68,7 +61,7 @@ export function GuildsLatestPostsPanel({
   myGuilds: GuildSummaryCardModel[] | null;
 }) {
   const { safeMode } = useViewerSafeMode();
-  const [peeks, setPeeks] = useState<GuildPostPeek[] | null>(() =>
+  const [peeks, setPeeks] = useState<AnsweredPostRow[] | null>(() =>
     readLauncherLatestSession('guilds', accountId)
   );
   const [pending, setPending] = useState(peeks == null);
@@ -119,7 +112,7 @@ export function GuildsLatestPostsPanel({
     }
     if (myGuilds == null) {
       queueMicrotask(() => {
-        const restored = readLauncherLatestSession<GuildPostPeek>(
+        const restored = readLauncherLatestSession<AnsweredPostRow>(
           'guilds',
           accountId
         );
@@ -144,7 +137,7 @@ export function GuildsLatestPostsPanel({
     }
 
     let cancelled = false;
-    const restored = readLauncherLatestSession<GuildPostPeek>(
+    const restored = readLauncherLatestSession<AnsweredPostRow>(
       'guilds',
       accountId
     );
@@ -163,31 +156,22 @@ export function GuildsLatestPostsPanel({
           limit: GUILD_LAUNCHER_PEEK_FETCH_LIMIT,
         });
         if (cancelled) return;
-        const mapped: GuildPostPeek[] = [];
-        for (const post of feed.items) {
-          const postId = post.postId?.trim();
-          const author = post.accountId?.trim();
-          const groupId = post.groupId?.trim();
-          if (!postId || !author || !groupId) continue;
-          const value = post.value ?? '';
-          mapped.push({
-            key: `${groupId}:${author}:${postId}`,
-            groupId,
-            guildName: guildNameById.get(groupId) ?? groupId,
-            author,
-            postId,
-            value,
-            kind: post.kind ?? null,
-            excerpt: '',
-            blockTimestamp: indexerTimestampMs(post.blockTimestamp),
-            href: postThreadPath(post),
-            refType: post.refType,
-            refPath: post.refPath,
-            refAuthor: post.refAuthor,
-            parentPath: post.parentPath,
-            parentAuthor: post.parentAuthor,
-          });
-        }
+        const posts = feed.items.filter(
+          (post) =>
+            post.postId?.trim() &&
+            post.accountId?.trim() &&
+            post.groupId?.trim()
+        );
+        // Hydrated rows carry the conversation root.
+        const mapped = onePerConversation(
+          await withAnsweredPosts(client, posts)
+        );
+        if (cancelled) return;
+        seedPostAuthorProfilesFromFeed(
+          mapped.flatMap((post) =>
+            post.answered ? [post, post.answered] : [post]
+          )
+        );
         setPeeks(mapped);
         writeLauncherLatestSession({
           kind: 'guilds',
@@ -196,25 +180,24 @@ export function GuildsLatestPostsPanel({
         });
         setPending(false);
         setError(null);
-      } catch (cause) {
+      } catch {
         if (cancelled) return;
         setPending(false);
         if (peeksRef.current != null) return;
         setPeeks(null);
-        setError(
-          cause instanceof Error ? cause.message : 'Could not load posts.'
-        );
+        setError(emptyCopyWhenOffline(emptyCopy.couldntLoadPosts));
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [accountId, guildIds, guildNameById, myGuilds, retryKey]);
+  }, [accountId, guildIds, myGuilds, retryKey]);
 
+  const shownPeeks = useWithoutHiddenAuthors(peeks ?? NO_PEEKS);
   const visiblePeeks = useMemo(
-    () => (peeks ?? []).slice(0, LAUNCHER_PEEK_DISPLAY_LIMIT),
-    [peeks]
+    () => shownPeeks.slice(0, LAUNCHER_PEEK_DISPLAY_LIMIT),
+    [shownPeeks]
   );
 
   const repostRefPaths = useMemo(
@@ -229,8 +212,8 @@ export function GuildsLatestPostsPanel({
   const authorIds = useMemo(() => {
     const ids = new Set<string>();
     for (const peek of visiblePeeks) {
-      ids.add(peek.author);
-      const targetId = relationTargetAccountId(peek);
+      ids.add(peek.accountId);
+      const targetId = relationTargetAccountIdFromPost(peek);
       if (targetId) ids.add(targetId);
       const original =
         peek.refPath && isRepostRefType(peek.refType)
@@ -242,7 +225,7 @@ export function GuildsLatestPostsPanel({
   }, [resolvedPosts, visiblePeeks]);
 
   const authorProfiles = usePostAuthorProfiles(authorIds);
-  const showSeeAll = launcherPeekHasOverflow(peeks?.length ?? 0);
+  const showSeeAll = launcherPeekHasOverflow(shownPeeks.length);
 
   if (!accountId) {
     return null;
@@ -265,7 +248,7 @@ export function GuildsLatestPostsPanel({
     return null;
   }
 
-  if (!peeks || peeks.length === 0) {
+  if (visiblePeeks.length === 0) {
     return <LauncherHomeEmpty>Nothing new right now.</LauncherHomeEmpty>;
   }
 
@@ -279,11 +262,13 @@ export function GuildsLatestPostsPanel({
       }
     >
       {visiblePeeks.map((peek, index) => {
+        const groupId = peek.groupId ?? '';
+        const at = indexerTimestampMs(peek.blockTimestamp);
         const display = resolveLauncherPostPeekDisplay({
           peek,
           resolvedByPath: resolvedPosts,
           viewerAccountId: accountId,
-          authorDisplayName: authorProfiles[peek.author]?.displayName,
+          authorDisplayName: authorProfiles[peek.accountId]?.displayName,
           safeMode,
         });
         const original =
@@ -297,33 +282,28 @@ export function GuildsLatestPostsPanel({
         });
         const profile = authorProfiles[display.accountId];
         const relationTargetId = display.relation
-          ? relationTargetAccountId(peek)
+          ? relationTargetAccountIdFromPost(peek)
           : null;
-        const timeLabel =
-          peek.blockTimestamp > 0
-            ? formatRelativePostTimestamp(peek.blockTimestamp)
-            : null;
+        const timeLabel = at > 0 ? formatRelativePostTimestamp(at) : null;
 
         return (
           <LauncherSocialPeekRow
-            key={peek.key}
+            key={postKey(peek)}
             href={open.href}
             accountId={display.accountId}
             profileName={profile?.displayName}
             avatarUrl={profile?.avatarUrl}
-            contextLabel={peek.guildName}
+            contextLabel={guildNameById.get(groupId) ?? groupId}
             timeLabel={timeLabel}
-            timeTitle={
-              peek.blockTimestamp > 0
-                ? formatPostTimestamp(peek.blockTimestamp)
-                : undefined
-            }
+            timeTitle={at > 0 ? formatPostTimestamp(at) : undefined}
             excerpt={display.excerpt}
             relation={display.relation}
             repostAttribution={display.repostAttribution}
             relationTargetProfileName={
               relationTargetId
-                ? authorProfiles[relationTargetId]?.displayName
+                ? (authorProfiles[relationTargetId]?.displayName ??
+                  peek.answered?.authorName ??
+                  undefined)
                 : undefined
             }
             overlayRoot={open.overlayRoot}

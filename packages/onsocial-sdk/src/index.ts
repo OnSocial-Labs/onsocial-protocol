@@ -344,6 +344,10 @@ export type {
   ThreadNode,
   ThreadTree,
   ThreadTreeOptions,
+  ThreadPage,
+  ThreadPageCursor,
+  ThreadPageOptions,
+  ThreadPageSort,
   PostReactionState,
   ReactionPostRef,
   FeedFilter,
@@ -374,6 +378,8 @@ export {
   parseLegacyEndorsementSpendTargetId,
   aggregateEndorsementSupportRows,
   postContentPath,
+  buildThreadPageTree,
+  compareThreadPageRows,
 } from './query/index.js';
 export type { FeedSection, FeedSort } from './query/index.js';
 export type {

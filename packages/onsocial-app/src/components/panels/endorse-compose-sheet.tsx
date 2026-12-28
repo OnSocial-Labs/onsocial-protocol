@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useCallback,
   useEffect,
@@ -516,10 +517,7 @@ export function EndorseComposeSheet({
       }
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error
-            ? error.message
-            : txToastError.endorsementFailed,
+        msg: plainCaughtFailure(txToastError.endorsementFailed),
       });
     } finally {
       setPending(false);
@@ -548,10 +546,7 @@ export function EndorseComposeSheet({
       setRemoveConfirmOpen(false);
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error
-            ? error.message
-            : txToastError.endorsementFailed,
+        msg: plainCaughtFailure(txToastError.endorsementFailed),
       });
     } finally {
       setRemoving(false);

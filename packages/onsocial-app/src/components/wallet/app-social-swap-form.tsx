@@ -139,8 +139,8 @@ export function AppSocialSwapForm({ onSuccess }: AppSocialSwapFormProps) {
         submittedMessage: txToastPending.swappingSocial,
         successMessage: txToastSuccess.socialInWallet,
         failureMessage: txToastError.swapFailed,
-        onFailure: (message) => {
-          swap.setError(humanizeSwapTransactionError(message));
+        onFailure: () => {
+          swap.setError(null);
         },
       });
       if (confirmed) {
@@ -154,11 +154,8 @@ export function AppSocialSwapForm({ onSuccess }: AppSocialSwapFormProps) {
         setTxResult(null);
         return;
       }
-      const message = humanizeSwapTransactionError(
-        err instanceof Error ? err.message : 'Swap failed.'
-      );
-      swap.setError(message);
-      setTxResult({ type: 'error', msg: message });
+      swap.setError(null);
+      setTxResult({ type: 'error', msg: txToastError.swapFailed });
     }
   }, [
     connect,

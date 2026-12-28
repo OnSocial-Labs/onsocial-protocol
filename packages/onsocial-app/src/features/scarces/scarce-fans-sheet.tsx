@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeftIcon, Divider, OsHugSheet } from '@onsocial/ui';
 import { OsAppChromeNavSearch } from '@/components/app/os-app-chrome-nav-search';
@@ -180,10 +181,7 @@ export function ScarceFansSheet({
         if (!isWalletUserCancellation(cause)) {
           setTxResult({
             type: 'error',
-            msg:
-              cause instanceof Error
-                ? cause.message
-                : 'Couldn’t update standing.',
+            msg: plainCaughtFailure('Couldn’t update standing.'),
           });
         }
       }

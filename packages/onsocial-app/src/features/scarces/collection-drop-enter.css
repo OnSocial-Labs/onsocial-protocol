@@ -52,10 +52,6 @@
   inset: 0;
 }
 
-.collection-seat-settle {
-  position: relative;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .collection-drop-enter.is-play {
     animation: collection-drop-enter-rise var(--os-motion-appear, 280ms)

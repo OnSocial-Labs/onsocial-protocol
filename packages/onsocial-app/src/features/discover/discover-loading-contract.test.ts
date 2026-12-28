@@ -65,7 +65,10 @@ describe('discover loading contract', () => {
       'utf8'
     );
     const hiringSheet = readFileSync(
-      join(discoverSrc, '../../components/portfolio/portfolio-hiring-sheet.tsx'),
+      join(
+        discoverSrc,
+        '../../components/portfolio/portfolio-hiring-sheet.tsx'
+      ),
       'utf8'
     );
     expect(offerSheet).toContain('OsHugSheet');
@@ -131,7 +134,9 @@ describe('discover loading contract', () => {
     expect(source).toContain('mergeMovingBoardSoft');
     expect(source).toContain('emptyMovingStripStreaks');
     expect(source).toContain('OsPageBodyAppear');
-    expect(source).toContain('anyLoading || paintedSeed');
+    expect(source).toMatch(/anyLoading \|\|\s+paintedSeed/);
+    expect(source).toContain('!board.talkedAboutFailed');
+    expect(source).toContain('retryTalkedAbout');
     expect(source).toContain('is-refreshing');
     expect(source).toContain('locks on first paint');
     expect(source).toContain('emptyCopyWhenOffline');
@@ -149,8 +154,10 @@ describe('discover loading contract', () => {
     expect(panel).toContain('active={movingVisible}');
     expect(panel).toContain('hidden={!movingVisible}');
     expect(peeks).toContain('variant="face"');
-    expect(peeks).toContain('talkedAboutOverlayRoot');
-    expect(peeks).toContain('seedReplies={why === \'talk\' ? [post] : null}');
+    expect(peeks).toContain('resolveLauncherPostPeekOpen');
+    expect(peeks).toContain('talkedAboutKey');
+    expect(peeks).toContain('useWithoutHiddenAuthors');
+    expect(peeks).toContain('emptyCopy.couldntLoadPosts');
     expect(peeks).toContain('postRelationContext');
     expect(peeks).toContain('MOVING_SECTION_LIMIT');
     expect(peeks).toContain('emptyCopy.stripQuiet');

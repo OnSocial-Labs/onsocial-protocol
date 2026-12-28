@@ -14,7 +14,7 @@ describe('write dock pill column', () => {
     expect(pill).toContain('setLanding(true)');
     expect(globalsCss).not.toContain('.os-dock-pill-swap-out');
     expect(globalsCss).toMatch(
-      /\.os-dock-pill\.portfolio-summon\.is-crossfading > \* \{/
+      /\.os-dock-pill\.portfolio-summon\.is-crossfading\s*> :is\([^)]*\.os-write-dock[^)]*\) \{/
     );
   });
 

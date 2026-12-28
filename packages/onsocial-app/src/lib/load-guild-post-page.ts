@@ -1,34 +1,14 @@
 import { cache } from 'react';
-import type { PostRow, ThreadNode } from '@onsocial/sdk';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 import {
-  hydrateScarceEmbedsForPosts,
-  loadPostEngagementMap,
-  type PostEngagementMap,
-  type PostScarceEmbedMap,
-} from '@/lib/feed-paint-hydrate';
-import {
-  THREAD_REPLY_FIRST_PAGE,
-  directRepliesToTree,
-  directReplyPageHasMore,
-  graftVisibleReplies,
-  visibleReplyPaths,
-} from '@/lib/thread-first-page';
+  loadThreadPageData,
+  type PersonalPostPageData,
+} from '@/lib/load-personal-post-page';
+import { threadContentPath } from '@/lib/thread-first-page';
+import { hydrateThreadRows } from '@/lib/thread-page';
 
-export type GuildPostPageData = {
-  root: PostRow;
-  replies: PostRow[];
-  /** Local and session quotes. The permalink does not prefetch that page. */
-  quotes: PostRow[];
-  replyTree: ThreadNode[];
-  hasMoreReplies: boolean;
-  /** The server already fetched the direct-reply page, including an empty one. */
-  directRepliesResolved?: boolean;
+export type GuildPostPageData = PersonalPostPageData & {
   guildName: string | null;
-  memberDriven: boolean;
-  accessGated: boolean;
-  engagement: PostEngagementMap;
-  scarceEmbeds: PostScarceEmbedMap;
 };
 
 /** SSR guild thread shell from indexer (structure/ACL still client). */
@@ -45,48 +25,29 @@ export const loadGuildPostPageData = cache(
 
     try {
       const os = createServerOnSocialClient();
-      const postRef = { author: accountId, groupId: gid, postId: id };
-      const replyFetch = os.query.groups
-        .thread(postRef, { limit: THREAD_REPLY_FIRST_PAGE })
-        .then(
-          (rows) => ({ ok: true as const, rows }),
-          () => ({ ok: false as const, rows: [] as PostRow[] })
-        );
-      const [rootResult, replyResult, shellRows] = await Promise.all([
-        os.query.groups.post(postRef),
-        replyFetch,
+      const rootPath = threadContentPath({
+        accountId,
+        postId: id,
+        groupId: gid,
+      });
+      const [data, shellRows] = await Promise.all([
+        loadThreadPageData(os, rootPath, async () => {
+          const root = await os.query.groups.post({
+            author: accountId,
+            groupId: gid,
+            postId: id,
+          });
+          return root
+            ? ((await hydrateThreadRows(os, [root]))[0] ?? root)
+            : null;
+        }),
         os.query.groups.byIds([gid]).catch(() => []),
       ]);
-
-      if (!rootResult) return null;
-      const replyPage = replyResult.rows;
-      const visibleChildren = replyResult.ok
-        ? await os.query.threads
-            .visibleReplies(visibleReplyPaths(replyPage))
-            .catch(() => [] as PostRow[])
-        : [];
-      const replyTree = graftVisibleReplies(
-        directRepliesToTree(replyPage),
-        visibleChildren
-      );
+      if (!data) return null;
       const shell = shellRows[0] ?? null;
-      const paintPosts = [rootResult, ...replyPage, ...visibleChildren];
-      const [engagement, scarceEmbeds] = await Promise.all([
-        loadPostEngagementMap(os, paintPosts),
-        hydrateScarceEmbedsForPosts(os, paintPosts),
-      ]);
       return {
-        root: rootResult,
-        replies: replyPage,
-        quotes: [],
-        replyTree,
-        hasMoreReplies: directReplyPageHasMore(replyPage.length),
-        directRepliesResolved: replyResult.ok,
+        ...data,
         guildName: shell?.groupName?.trim() || null,
-        memberDriven: Boolean(shell?.isMemberDriven),
-        accessGated: shell?.isPublic === false,
-        engagement,
-        scarceEmbeds,
       };
     } catch {
       return null;

@@ -8,9 +8,8 @@ import {
   type PostScarceEmbedMap,
 } from '@/lib/feed-paint-hydrate';
 import { fetchIndexedPost } from '@/lib/fetch-personal-post';
-import { THREAD_QUOTE_PAGE_SIZE } from '@/lib/load-personal-post-page';
 
-export const POST_QUOTES_PAGE_SIZE = THREAD_QUOTE_PAGE_SIZE;
+export const POST_QUOTES_PAGE_SIZE = 12;
 export const POST_REPOSTERS_PAGE_SIZE = 50;
 
 export type PostQuotesPageData = {

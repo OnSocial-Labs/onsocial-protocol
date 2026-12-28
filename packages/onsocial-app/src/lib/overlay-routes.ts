@@ -1,3 +1,4 @@
+import { SOLID_WRITING_SEGMENT } from '@/lib/account-route';
 import {
   APP_DROPS_PATH,
   APP_HOME_PATH,
@@ -498,7 +499,11 @@ export function writingShelfHrefKeepingOpener(opts: {
   const preferredCatalog = writingCatalogOpenerHref(preferred);
   // Keep a catalog already on the URL. Upgrade a drop to Collectibles / Drops.
   if (current !== face && currentCatalog && !preferredCatalog) return shelf;
-  if (current !== face && !parseInAppDropLayerHref(current) && !preferredCatalog) {
+  if (
+    current !== face &&
+    !parseInAppDropLayerHref(current) &&
+    !preferredCatalog
+  ) {
     return shelf;
   }
   if (current === preferred) return shelf;
@@ -519,9 +524,7 @@ export function writingShelfBackHref(
   if (!search) return face;
   const src =
     typeof search === 'string'
-      ? new URLSearchParams(
-          search.startsWith('?') ? search.slice(1) : search
-        )
+      ? new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
       : search;
   const from = parsePortfolioEssayFromParam(
     src.get(PORTFOLIO_ESSAY_FROM_PARAM)
@@ -749,7 +752,11 @@ export function isFullPagePanelLayout(segments: readonly string[]): boolean {
   }
 
   const root = segments[0];
-  if (root === 'standing' || root === 'posts') {
+  if (
+    root === 'standing' ||
+    root === 'posts' ||
+    root === SOLID_WRITING_SEGMENT
+  ) {
     return true;
   }
 

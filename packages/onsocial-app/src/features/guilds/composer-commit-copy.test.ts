@@ -8,6 +8,16 @@ describe('composerCommitCopy', () => {
     ).toEqual({ label: 'Post', pendingLabel: 'Posting…' });
   });
 
+  it('says a reply is replying', () => {
+    expect(
+      composerCommitCopy({
+        postingAsDao: false,
+        publishingArticle: false,
+        replying: true,
+      })
+    ).toEqual({ label: 'Post', pendingLabel: 'Replying…' });
+  });
+
   it('publishes an article', () => {
     expect(
       composerCommitCopy({ postingAsDao: false, publishingArticle: true })

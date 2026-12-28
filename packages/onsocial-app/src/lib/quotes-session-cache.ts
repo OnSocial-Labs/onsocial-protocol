@@ -4,12 +4,11 @@ import type { PostEngagement } from '@/hooks/use-post-engagement';
 import { createAppCache } from '@/lib/app-cache';
 import { postKey } from '@/lib/post-display';
 import {
-  readGuildThreadSession,
   readThreadSession,
   THREAD_SESSION_CACHE_MAX,
 } from '@/lib/thread-session-cache';
 
-/** Match `POST_QUOTES_PAGE_SIZE` / `THREAD_QUOTE_PAGE_SIZE` — keep as a leaf so
+/** Match `POST_QUOTES_PAGE_SIZE` — keep as a leaf so
  * this cache never value-imports SSR loaders (circular TDZ on post pages). */
 const QUOTES_SESSION_PAGE_SIZE = 12;
 
@@ -21,7 +20,7 @@ export interface QuotesSessionSnapshot extends PostQuotesPageData {
  * Stale-while-revalidate quotes store — same SPA lifetime as thread session.
  * Opening View quotes from a thread that already fetched quotes paints the
  * list immediately; a dedicated write from the quotes panel keeps reposters
- * for reopen. Cap matches `THREAD_SCREEN_MEMORY.sessionCacheMax`.
+ * for reopen. Cap matches the thread session store.
  */
 const cache = createAppCache<QuotesSessionSnapshot>({
   name: 'quotes-session',
@@ -87,9 +86,7 @@ export function seedQuotesFromSession(input: {
     delete data.fetchedAt;
     return data;
   }
-  const thread = input.groupId
-    ? readGuildThreadSession(path)
-    : readThreadSession(path);
+  const thread = readThreadSession(path);
   if (thread?.root) {
     return {
       root: thread.root,

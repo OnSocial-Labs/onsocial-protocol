@@ -2,55 +2,46 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { Paginated, PostRow } from '@onsocial/sdk';
+import { homeFeedLensFromCookie } from './home-feed-lens';
 import {
   shouldAdoptSpeculativeFeedPage,
   shouldRequestSpeculativeFeedPage,
   shouldSeedHomeFeedPage,
-  speculativeFeedKeepsPaint,
 } from './home-feed-speculative';
 
-function page(items: number): Paginated<PostRow> {
-  return {
-    items: Array.from({ length: items }, (_, index) => ({
-      accountId: 'a.near',
-      postId: String(index),
-      value: '{"text":"hi"}',
-      blockHeight: index + 1,
-      blockTimestamp: 1,
-    })),
-    nextOffset: items,
-  };
-}
+const GLOBAL_HOT = 'global|hot||';
+const ALICE_PULSE = 'pulse|hot||alice.near';
 
 describe('shouldRequestSpeculativeFeedPage', () => {
-  it('fires only for a cold global first visit', () => {
+  const base = {
+    restoredSession: null,
+    hasFocus: false,
+    seededKey: null,
+    expectedKey: ALICE_PULSE,
+  };
+
+  it('fires for a cold open and when the server seeded another feed', () => {
+    expect(shouldRequestSpeculativeFeedPage(base)).toBe(true);
     expect(
-      shouldRequestSpeculativeFeedPage({
-        restoredSession: null,
-        initialPage: null,
-        hasFocus: false,
-      })
+      shouldRequestSpeculativeFeedPage({ ...base, seededKey: GLOBAL_HOT })
     ).toBe(true);
+  });
+
+  it('skips a saved list, a focus, and a matching server seed', () => {
     expect(
       shouldRequestSpeculativeFeedPage({
+        ...base,
         restoredSession: { posts: [] },
-        initialPage: null,
-        hasFocus: false,
       })
     ).toBe(false);
+    expect(shouldRequestSpeculativeFeedPage({ ...base, hasFocus: true })).toBe(
+      false
+    );
     expect(
       shouldRequestSpeculativeFeedPage({
-        restoredSession: null,
-        initialPage: page(24),
-        hasFocus: false,
-      })
-    ).toBe(false);
-    expect(
-      shouldRequestSpeculativeFeedPage({
-        restoredSession: null,
-        initialPage: null,
-        hasFocus: true,
+        ...base,
+        seededKey: GLOBAL_HOT,
+        expectedKey: GLOBAL_HOT,
       })
     ).toBe(false);
   });
@@ -58,33 +49,32 @@ describe('shouldRequestSpeculativeFeedPage', () => {
 
 describe('shouldAdoptSpeculativeFeedPage', () => {
   const base = {
-    speculativePage: page(24),
-    initialPage: null,
+    earlyKey: ALICE_PULSE,
+    sessionKey: ALICE_PULSE,
     hasFocus: false,
-    postsLength: 0,
-    bootstrapDone: false,
   };
 
-  it('adopts onto an empty, un-bootstrapped list', () => {
+  it('reuses the early page for the same feed', () => {
     expect(shouldAdoptSpeculativeFeedPage(base)).toBe(true);
   });
 
-  it('never paints over live rows, a bootstrapped feed, a focus, or SSR', () => {
-    expect(
-      shouldAdoptSpeculativeFeedPage({ ...base, postsLength: 3 })
-    ).toBe(false);
-    expect(
-      shouldAdoptSpeculativeFeedPage({ ...base, bootstrapDone: true })
-    ).toBe(false);
+  it('never reuses another account, lens, sort, or a focus', () => {
+    for (const sessionKey of [
+      'pulse|hot||bob.near',
+      'pulse|recent||alice.near',
+      'saved|hot||alice.near',
+      GLOBAL_HOT,
+    ]) {
+      expect(shouldAdoptSpeculativeFeedPage({ ...base, sessionKey })).toBe(
+        false
+      );
+    }
     expect(shouldAdoptSpeculativeFeedPage({ ...base, hasFocus: true })).toBe(
       false
     );
-    expect(
-      shouldAdoptSpeculativeFeedPage({ ...base, initialPage: page(24) })
-    ).toBe(false);
-    expect(
-      shouldAdoptSpeculativeFeedPage({ ...base, speculativePage: null })
-    ).toBe(false);
+    expect(shouldAdoptSpeculativeFeedPage({ ...base, earlyKey: null })).toBe(
+      false
+    );
   });
 });
 
@@ -136,27 +126,32 @@ describe('shouldSeedHomeFeedPage', () => {
       })
     ).toBe(false);
   });
-});
 
-describe('speculativeFeedKeepsPaint', () => {
-  it('keeps the speculative page only for global hot', () => {
-    expect(speculativeFeedKeepsPaint('global', 'hot')).toBe(true);
-    expect(speculativeFeedKeepsPaint('global', 'recent')).toBe(false);
-    expect(speculativeFeedKeepsPaint('pulse', 'hot')).toBe(false);
-    expect(speculativeFeedKeepsPaint('circle', 'hot')).toBe(false);
-    expect(speculativeFeedKeepsPaint('saved', 'recent')).toBe(false);
+  it('skips the public seed for a signed-in browser unless it chose Global', () => {
+    const seeds = (cookie: string | undefined, hasWalletHint: boolean) =>
+      shouldSeedHomeFeedPage({
+        rscHeader: null,
+        hasFocus: false,
+        hasSavedList: false,
+        lens: homeFeedLensFromCookie(cookie, hasWalletHint),
+      });
+    expect(seeds(undefined, false)).toBe(true);
+    expect(seeds('saved', false)).toBe(true);
+    expect(seeds(undefined, true)).toBe(false);
+    expect(seeds('saved', true)).toBe(false);
+    expect(seeds('global', true)).toBe(true);
   });
 });
 
 describe('speculative bootstrap wiring', () => {
-  it('requests before the wallet resolves and adopts like the SSR seed', () => {
+  it('requests the expected feed before the wallet resolves and reuses it', () => {
     const homeSrc = dirname(fileURLToPath(import.meta.url));
     const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
 
     expect(source).toContain('fetchHomeFeedPageClient');
     expect(source).toContain('shouldRequestSpeculativeFeedPage');
     expect(source).toContain('shouldAdoptSpeculativeFeedPage');
-    expect(source).toContain('speculativeFeedKeepsPaint');
-    expect(source).toContain('speculativePage');
+    expect(source).toContain('readStoredWalletAccountId()');
+    expect(source).toContain('earlyFeed.request.catch(fetchHead)');
   });
 });

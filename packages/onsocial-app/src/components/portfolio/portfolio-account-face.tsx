@@ -6,7 +6,10 @@ import { fetchPublicPageData, resolvePageAvatarMode } from '@/lib/page-data';
 import type { PageDrawerMeta } from '@/lib/page-drawer-meta';
 import { readPageHeroSourceExplicit } from '@/lib/page-face';
 import { loadProfileShell } from '@/lib/profile-shell';
-import { fetchProfileSignals, loadProfileSearchRow } from '@/lib/profile-signals';
+import {
+  fetchProfileSignals,
+  loadProfileSearchRow,
+} from '@/lib/profile-signals';
 import { resolveDaoPortfolioSummary } from '@/lib/load-dao-page';
 import { loadPortfolioHeroDaoContext } from '@/lib/portfolio-hero-path';
 import {
@@ -57,10 +60,20 @@ export async function PortfolioAccountFace({
   pairActiveAccountId?: string | null;
 }) {
   // Signals and offers share the shell wait so they cannot insert above links.
+  const shellPromise = loadProfileShell(accountId);
+  const daoPromise = shellPromise.then(async (shell) => {
+    const daoContext = await loadPortfolioHeroDaoContext(accountId, shell);
+    const openJobs =
+      !daoContext.entity.isDao && shell?.kind === 'org'
+        ? await loadPortfolioFaceJobs(accountId)
+        : [];
+    return { daoContext, openJobs };
+  });
+  daoPromise.catch(() => undefined);
   const [data, shell, signals, offersResult, profileRow, articlePresence] =
     await Promise.all([
       fetchPublicPageData(accountId),
-      loadProfileShell(accountId),
+      shellPromise,
       fetchProfileSignals(accountId),
       loadPortfolioFaceOffers(accountId),
       loadProfileSearchRow(accountId),
@@ -79,12 +92,8 @@ export async function PortfolioAccountFace({
     data.config,
     search?.avatarMode ?? search?.avatar ?? null
   );
-  const daoContext = await loadPortfolioHeroDaoContext(accountId, shell);
+  const { daoContext, openJobs } = await daoPromise;
   const { entity: daoEntity, page: daoPage } = daoContext;
-  const openJobs =
-    !daoEntity.isDao && shell?.kind === 'org'
-      ? await loadPortfolioFaceJobs(accountId)
-      : [];
   const portfolioBio = resolveDaoPortfolioSummary({
     tagline,
     shellBio: shell?.bio,

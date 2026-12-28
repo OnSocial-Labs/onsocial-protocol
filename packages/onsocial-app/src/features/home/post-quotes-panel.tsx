@@ -172,9 +172,7 @@ export function PostQuotesPanel({
         const quotesFetchOk = quotesResult.status === 'fulfilled';
         const repostersFetchOk = repostersResult.status === 'fulfilled';
         const fetchedQuotes = quotesFetchOk ? quotesResult.value : [];
-        const fetchedReposters = repostersFetchOk
-          ? repostersResult.value
-          : [];
+        const fetchedReposters = repostersFetchOk ? repostersResult.value : [];
         const replaceQuotes = shouldReplacePaginatedList({
           background,
           paginated: paginatedQuotesRef.current,
@@ -222,16 +220,10 @@ export function PostQuotesPanel({
           repostersSettled: repostersFetchOk,
         });
         if (!background) setLoadState('ready');
-      } catch (cause) {
+      } catch {
         if (background) return;
         setLoadState('error');
-        setError(
-          emptyCopyWhenOffline(
-            cause instanceof Error && cause.message.trim()
-              ? cause.message
-              : emptyCopy.couldntLoadQuotes
-          )
-        );
+        setError(emptyCopyWhenOffline(emptyCopy.couldntLoadQuotes));
       }
     },
     [author, postId]
@@ -524,10 +516,7 @@ export function PostQuotesPanel({
     if (!pageReady) return;
     // Open at the top — nested Lenis roots can keep a stale mid-list target
     // across the opacity hold (main reset the sheet body; quotes scroll here).
-    for (const node of [
-      quotesScrollRef.current,
-      repostersScrollRef.current,
-    ]) {
+    for (const node of [quotesScrollRef.current, repostersScrollRef.current]) {
       if (!node) continue;
       node.scrollTop = 0;
       adoptAppLenisScroll(node);
@@ -685,236 +674,236 @@ export function PostQuotesPanel({
             </section>
           ) : null}
           <div ref={pagerRef} className="post-quotes-pager os-scrollbar-none">
-          <div
-            id="post-quotes-page-quotes"
-            className="post-quotes-page"
-            role="tabpanel"
-            aria-labelledby="post-quotes-tab-quotes"
-            aria-hidden={activeTab !== 'quotes'}
-            inert={activeTab !== 'quotes'}
-          >
             <div
-              ref={quotesScrollRef}
-              className={`${GUILDS_PAGE_CLASS} post-quotes-page-scroll`}
+              id="post-quotes-page-quotes"
+              className="post-quotes-page"
+              role="tabpanel"
+              aria-labelledby="post-quotes-tab-quotes"
+              aria-hidden={activeTab !== 'quotes'}
+              inert={activeTab !== 'quotes'}
             >
-              {/* Lenis guards read the event path below the scroll root, so
+              <div
+                ref={quotesScrollRef}
+                className={`${GUILDS_PAGE_CLASS} post-quotes-page-scroll`}
+              >
+                {/* Lenis guards read the event path below the scroll root, so
                   the horizontal guard lives one level in — sideways trackpad
                   swipes keep driving the snap pager natively. */}
-              <div ref={quotesListRef} data-lenis-prevent-horizontal>
-                {quotesWindow.windowed && quotesWindow.topSpacer > 0 ? (
-                  <div
-                    style={{ height: quotesWindow.topSpacer }}
-                    aria-hidden="true"
-                    data-feed-window-spacer="top"
-                  />
-                ) : null}
-                {quotes.length > 0 ? (
-                  quotes
-                    .slice(quotesWindow.start, quotesWindow.end)
-                    .map((quote, sliceIndex) => {
-                      const index = quotesWindow.start + sliceIndex;
-                      return (
-                        <div
-                          key={postKey(quote)}
-                          ref={quotesWindow.registerRow(postKey(quote))}
-                          data-secondary-key={postKey(quote)}
-                        >
-                          <Divider
-                            variant="item"
-                            className={
-                              index > 0
-                                ? 'post-row-divider'
-                                : 'post-row-divider post-row-divider--leading-hidden'
-                            }
-                          />
-                          <ResolvedFeedPostCard
-                            post={quote}
-                            quotedPosts={quotedPosts}
-                            postAuthorProfiles={postAuthorProfiles}
-                            hrefForPost={hrefForPost}
-                            showRelationBadge={false}
-                            authorProfiles={postAuthorProfiles}
-                            engagement={engagement}
-                            isReactionPending={isReactionPending}
-                            isSavePending={isSavePending}
-                            onToggleReaction={toggleReaction}
-                            onToggleSave={toggleSave}
-                            pollTallyFor={pollTallyFor}
-                            isPollVotePending={isPollVotePending}
-                            onPollVote={(post, optionIndex) => {
-                              void castVote(post, optionIndex);
-                            }}
-                          />
-                        </div>
-                      );
-                    })
-                ) : showQuotesEmpty ? (
-                  <FeedStandingEmpty
-                    className="post-quotes-tab-empty"
-                    primary={emptyCopy.noQuotesYet}
-                  />
-                ) : showQuotesPending ? (
-                  <div aria-busy="true" aria-live="polite">
-                    <p className="sr-only">Loading quotes…</p>
-                    <PostRowSkeleton rows={3} />
-                  </div>
-                ) : null}
-                {quotesWindow.windowed && quotesWindow.bottomSpacer > 0 ? (
-                  <div
-                    style={{ height: quotesWindow.bottomSpacer }}
-                    aria-hidden="true"
-                    data-feed-window-spacer="bottom"
-                  />
-                ) : null}
-              </div>
-              {hasMoreQuotes ? (
-                loadMoreError === 'quotes' ? (
-                  <OsLoadMore
-                    onClick={() => {
-                      setLoadMoreError(null);
-                      void loadMore('quotes');
-                    }}
-                    pending={loadingMore}
-                    disabled={loadingMore}
-                  >
-                    {loadingMore ? 'Loading…' : 'Try again'}
-                  </OsLoadMore>
-                ) : (
-                  <>
+                <div ref={quotesListRef} data-lenis-prevent-horizontal>
+                  {quotesWindow.windowed && quotesWindow.topSpacer > 0 ? (
                     <div
-                      ref={quotesSentinelRef}
-                      className="post-quotes-load-sentinel"
+                      style={{ height: quotesWindow.topSpacer }}
                       aria-hidden="true"
+                      data-feed-window-spacer="top"
                     />
-                    {loadingMore && activeTab === 'quotes' ? (
-                      <div className="list-append-pending">
-                        <PulsingDots size="sm" label="Loading more" />
-                      </div>
-                    ) : null}
-                  </>
-                )
-              ) : null}
-            </div>
-          </div>
-          <div
-            id="post-quotes-page-reposts"
-            className="post-quotes-page"
-            role="tabpanel"
-            aria-labelledby="post-quotes-tab-reposts"
-            aria-hidden={activeTab !== 'reposts'}
-            inert={activeTab !== 'reposts'}
-          >
-            <div
-              ref={repostersScrollRef}
-              className={`${GUILDS_PAGE_CLASS} post-quotes-page-scroll`}
-            >
-              <div ref={repostersListRef} data-lenis-prevent-horizontal>
-                {repostersWindow.windowed && repostersWindow.topSpacer > 0 ? (
-                  <div
-                    style={{ height: repostersWindow.topSpacer }}
-                    aria-hidden="true"
-                    data-feed-window-spacer="top"
-                  />
-                ) : null}
-                {reposters.length > 0 ? (
-                  reposters
-                    .slice(repostersWindow.start, repostersWindow.end)
-                    .map((row, sliceIndex) => {
-                      const index = repostersWindow.start + sliceIndex;
-                      const rowKey = `${row.accountId}:${row.repostId}`;
-                      const profile = postAuthorProfiles[row.accountId];
-                      const name = displayName(
-                        row.accountId,
-                        profile?.displayName
-                      );
-                      return (
-                        <div
-                          key={rowKey}
-                          ref={repostersWindow.registerRow(rowKey)}
-                          data-secondary-key={rowKey}
-                        >
-                          {index > 0 ? (
+                  ) : null}
+                  {quotes.length > 0 ? (
+                    quotes
+                      .slice(quotesWindow.start, quotesWindow.end)
+                      .map((quote, sliceIndex) => {
+                        const index = quotesWindow.start + sliceIndex;
+                        return (
+                          <div
+                            key={postKey(quote)}
+                            ref={quotesWindow.registerRow(postKey(quote))}
+                            data-secondary-key={postKey(quote)}
+                          >
                             <Divider
                               variant="item"
-                              className="post-row-divider"
+                              className={
+                                index > 0
+                                  ? 'post-row-divider'
+                                  : 'post-row-divider post-row-divider--leading-hidden'
+                              }
                             />
-                          ) : null}
-                          <Link
-                            href={portfolioPath(row.accountId)}
-                            className="post-quotes-repost-row"
-                            scroll={false}
-                          >
-                            <AccountAvatar
-                              accountId={row.accountId}
-                              kind={profile?.kind}
-                              src={profile?.avatarUrl ?? null}
-                              fallbackInitial={name}
-                              size="lg"
-                              className="post-card-avatar"
+                            <ResolvedFeedPostCard
+                              post={quote}
+                              quotedPosts={quotedPosts}
+                              postAuthorProfiles={postAuthorProfiles}
+                              hrefForPost={hrefForPost}
+                              showRelationBadge={false}
+                              authorProfiles={postAuthorProfiles}
+                              engagement={engagement}
+                              isReactionPending={isReactionPending}
+                              isSavePending={isSavePending}
+                              onToggleReaction={toggleReaction}
+                              onToggleSave={toggleSave}
+                              pollTallyFor={pollTallyFor}
+                              isPollVotePending={isPollVotePending}
+                              onPollVote={(post, optionIndex) => {
+                                void castVote(post, optionIndex);
+                              }}
                             />
-                            <PostIdentityMeta
-                              name={name}
-                              accountId={row.accountId}
-                              timestamp={row.blockTimestamp}
-                            />
-                            <RepeatIcon
-                              className="post-quotes-repost-row-icon"
-                              aria-hidden
-                            />
-                          </Link>
+                          </div>
+                        );
+                      })
+                  ) : showQuotesEmpty ? (
+                    <FeedStandingEmpty
+                      className="post-quotes-tab-empty"
+                      primary={emptyCopy.noQuotesYet}
+                    />
+                  ) : showQuotesPending ? (
+                    <div aria-busy="true" aria-live="polite">
+                      <p className="sr-only">Loading quotes…</p>
+                      <PostRowSkeleton rows={3} />
+                    </div>
+                  ) : null}
+                  {quotesWindow.windowed && quotesWindow.bottomSpacer > 0 ? (
+                    <div
+                      style={{ height: quotesWindow.bottomSpacer }}
+                      aria-hidden="true"
+                      data-feed-window-spacer="bottom"
+                    />
+                  ) : null}
+                </div>
+                {hasMoreQuotes ? (
+                  loadMoreError === 'quotes' ? (
+                    <OsLoadMore
+                      onClick={() => {
+                        setLoadMoreError(null);
+                        void loadMore('quotes');
+                      }}
+                      pending={loadingMore}
+                      disabled={loadingMore}
+                    >
+                      {loadingMore ? 'Loading…' : 'Try again'}
+                    </OsLoadMore>
+                  ) : (
+                    <>
+                      <div
+                        ref={quotesSentinelRef}
+                        className="post-quotes-load-sentinel"
+                        aria-hidden="true"
+                      />
+                      {loadingMore && activeTab === 'quotes' ? (
+                        <div className="list-append-pending">
+                          <PulsingDots size="sm" label="Loading more" />
                         </div>
-                      );
-                    })
-                ) : showRepostersEmpty ? (
-                  <FeedStandingEmpty
-                    className="post-quotes-tab-empty"
-                    primary={emptyCopy.noRepostsYet}
-                  />
-                ) : showRepostersPending ? (
-                  <div aria-busy="true" aria-live="polite">
-                    <p className="sr-only">Loading reposts…</p>
-                    <PostRowSkeleton rows={3} />
-                  </div>
-                ) : null}
-                {repostersWindow.windowed &&
-                repostersWindow.bottomSpacer > 0 ? (
-                  <div
-                    style={{ height: repostersWindow.bottomSpacer }}
-                    aria-hidden="true"
-                    data-feed-window-spacer="bottom"
-                  />
+                      ) : null}
+                    </>
+                  )
                 ) : null}
               </div>
-              {hasMoreReposters ? (
-                loadMoreError === 'reposts' ? (
-                  <OsLoadMore
-                    onClick={() => {
-                      setLoadMoreError(null);
-                      void loadMore('reposts');
-                    }}
-                    pending={loadingMore}
-                    disabled={loadingMore}
-                  >
-                    {loadingMore ? 'Loading…' : 'Try again'}
-                  </OsLoadMore>
-                ) : (
-                  <>
+            </div>
+            <div
+              id="post-quotes-page-reposts"
+              className="post-quotes-page"
+              role="tabpanel"
+              aria-labelledby="post-quotes-tab-reposts"
+              aria-hidden={activeTab !== 'reposts'}
+              inert={activeTab !== 'reposts'}
+            >
+              <div
+                ref={repostersScrollRef}
+                className={`${GUILDS_PAGE_CLASS} post-quotes-page-scroll`}
+              >
+                <div ref={repostersListRef} data-lenis-prevent-horizontal>
+                  {repostersWindow.windowed && repostersWindow.topSpacer > 0 ? (
                     <div
-                      ref={repostersSentinelRef}
-                      className="post-quotes-load-sentinel"
+                      style={{ height: repostersWindow.topSpacer }}
                       aria-hidden="true"
+                      data-feed-window-spacer="top"
                     />
-                    {loadingMore && activeTab === 'reposts' ? (
-                      <div className="list-append-pending">
-                        <PulsingDots size="sm" label="Loading more" />
-                      </div>
-                    ) : null}
-                  </>
-                )
-              ) : null}
+                  ) : null}
+                  {reposters.length > 0 ? (
+                    reposters
+                      .slice(repostersWindow.start, repostersWindow.end)
+                      .map((row, sliceIndex) => {
+                        const index = repostersWindow.start + sliceIndex;
+                        const rowKey = `${row.accountId}:${row.repostId}`;
+                        const profile = postAuthorProfiles[row.accountId];
+                        const name = displayName(
+                          row.accountId,
+                          profile?.displayName
+                        );
+                        return (
+                          <div
+                            key={rowKey}
+                            ref={repostersWindow.registerRow(rowKey)}
+                            data-secondary-key={rowKey}
+                          >
+                            {index > 0 ? (
+                              <Divider
+                                variant="item"
+                                className="post-row-divider"
+                              />
+                            ) : null}
+                            <Link
+                              href={portfolioPath(row.accountId)}
+                              className="post-quotes-repost-row"
+                              scroll={false}
+                            >
+                              <AccountAvatar
+                                accountId={row.accountId}
+                                kind={profile?.kind}
+                                src={profile?.avatarUrl ?? null}
+                                fallbackInitial={name}
+                                size="lg"
+                                className="post-card-avatar"
+                              />
+                              <PostIdentityMeta
+                                name={name}
+                                accountId={row.accountId}
+                                timestamp={row.blockTimestamp}
+                              />
+                              <RepeatIcon
+                                className="post-quotes-repost-row-icon"
+                                aria-hidden
+                              />
+                            </Link>
+                          </div>
+                        );
+                      })
+                  ) : showRepostersEmpty ? (
+                    <FeedStandingEmpty
+                      className="post-quotes-tab-empty"
+                      primary={emptyCopy.noRepostsYet}
+                    />
+                  ) : showRepostersPending ? (
+                    <div aria-busy="true" aria-live="polite">
+                      <p className="sr-only">Loading reposts…</p>
+                      <PostRowSkeleton rows={3} />
+                    </div>
+                  ) : null}
+                  {repostersWindow.windowed &&
+                  repostersWindow.bottomSpacer > 0 ? (
+                    <div
+                      style={{ height: repostersWindow.bottomSpacer }}
+                      aria-hidden="true"
+                      data-feed-window-spacer="bottom"
+                    />
+                  ) : null}
+                </div>
+                {hasMoreReposters ? (
+                  loadMoreError === 'reposts' ? (
+                    <OsLoadMore
+                      onClick={() => {
+                        setLoadMoreError(null);
+                        void loadMore('reposts');
+                      }}
+                      pending={loadingMore}
+                      disabled={loadingMore}
+                    >
+                      {loadingMore ? 'Loading…' : 'Try again'}
+                    </OsLoadMore>
+                  ) : (
+                    <>
+                      <div
+                        ref={repostersSentinelRef}
+                        className="post-quotes-load-sentinel"
+                        aria-hidden="true"
+                      />
+                      {loadingMore && activeTab === 'reposts' ? (
+                        <div className="list-append-pending">
+                          <PulsingDots size="sm" label="Loading more" />
+                        </div>
+                      ) : null}
+                    </>
+                  )
+                ) : null}
+              </div>
             </div>
           </div>
-        </div>
         </>
       ) : null}
     </div>
@@ -955,10 +944,7 @@ export function PostQuotesPanel({
       }
       backFallbackHref={backHref}
     >
-      <OsRouteSettle
-        ready={pageReady}
-        skeleton={<PostQuotesPageSkeleton />}
-      >
+      <OsRouteSettle ready={pageReady} skeleton={<PostQuotesPageSkeleton />}>
         {body}
       </OsRouteSettle>
     </OsAppScreen>

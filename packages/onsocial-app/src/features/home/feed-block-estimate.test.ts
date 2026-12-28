@@ -102,13 +102,15 @@ describe('feedBlockEstimatePx', () => {
         media: ['https://example.test/b.jpg'],
       }),
     });
-    expect(
-      feedBlockEstimatePx({ posts: [root], standingPeek: peek }, {})
-    ).toBe(feedTextEstimatePx('hello', false) + FEED_WINDOW_MEDIA_ESTIMATE_PX);
+    expect(feedBlockEstimatePx({ posts: [root], standingPeek: peek }, {})).toBe(
+      feedTextEstimatePx('hello', false) + FEED_WINDOW_MEDIA_ESTIMATE_PX
+    );
   });
 
   it('sizes short text below the generic 280px spacer', () => {
-    expect(feedTextEstimatePx('hi', false)).toBeLessThan(FEED_WINDOW_ESTIMATE_PX);
+    expect(feedTextEstimatePx('hi', false)).toBeLessThan(
+      FEED_WINDOW_ESTIMATE_PX
+    );
     expect(feedTextEstimatePx('hi', false)).toBeGreaterThan(120);
     const long = 'x'.repeat(280);
     expect(feedTextEstimatePx(long, false)).toBe(FEED_WINDOW_ESTIMATE_PX);
@@ -198,9 +200,9 @@ describe('feedBlockEstimatePx', () => {
       value: JSON.stringify({ text: 'citing' }),
     });
     expect(feedCardEstimateKind(cite, {})).toBe('quote');
-    expect(
-      feedCardEstimateKind(cite, { 'bob.near/post/1': cited })
-    ).toBe('quote');
+    expect(feedCardEstimateKind(cite, { 'bob.near/post/1': cited })).toBe(
+      'quote'
+    );
     expect(feedBlockEstimatePx({ posts: [cite] }, {})).toBe(
       FEED_WINDOW_QUOTE_ESTIMATE_PX
     );
@@ -220,7 +222,9 @@ describe('feedBlockEstimatePx', () => {
       FEED_WINDOW_POLL_ESTIMATE_PX
     );
     expect(feedBlockIsPollRow({ posts: [poll, reply] }, {})).toBe(false);
-    expect(feedWindowRowEstimatePx('quote')).toBe(FEED_WINDOW_QUOTE_ESTIMATE_PX);
+    expect(feedWindowRowEstimatePx('quote')).toBe(
+      FEED_WINDOW_QUOTE_ESTIMATE_PX
+    );
   });
 });
 
@@ -241,7 +245,7 @@ describe('threadReplyRowEstimatePx', () => {
     expect(
       threadReplyRowEstimatePx({
         kind: 'more',
-        branchKey: 'alice.near/post/r1',
+        parent: mediaReply,
         hiddenCount: 4,
         hidden: [],
       })

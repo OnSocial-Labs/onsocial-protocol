@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useDockScrollRoot } from '@/contexts/dock-chrome-context';
 import { usePageContentDrawerOptional } from '@/contexts/page-content-drawer-context';
 import {
@@ -14,6 +14,7 @@ import {
   type DockScrollListen,
 } from '@/hooks/use-dock-auto-hide';
 import { writeDockShouldClearReplyOnFeedScroll } from '@/lib/os-write-dock';
+import { isDockLiftScroll } from '@/lib/thread-open';
 
 type DismissSnapshot = () => {
   text: string;
@@ -43,11 +44,13 @@ export function useWriteDockEmptyReplyScrollDismiss(
     : registeredScrollRoot;
   const listen: DockScrollListen = pageDrawerActive ? 'element' : 'subtree';
   const snapshotRef = useRef(snapshot);
-  snapshotRef.current = snapshot;
   const onDismissRef = useRef(onDismiss);
-  onDismissRef.current = onDismiss;
   const blurRef = useRef(blurField);
-  blurRef.current = blurField;
+  useLayoutEffect(() => {
+    snapshotRef.current = snapshot;
+    onDismissRef.current = onDismiss;
+    blurRef.current = blurField;
+  });
 
   useEffect(() => {
     if (!enabled) return;
@@ -96,7 +99,7 @@ export function useWriteDockEmptyReplyScrollDismiss(
 
       const last = lastTops.get(scrollTarget);
       lastTops.set(scrollTarget, top);
-      if (last === undefined) return;
+      if (last === undefined || isDockLiftScroll(el, top)) return;
 
       const delta = top - last;
       const room = scrollRoomOf(el);

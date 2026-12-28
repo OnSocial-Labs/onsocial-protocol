@@ -74,10 +74,11 @@ export const FEED_THREAD_MAX_UNCOLLAPSED = 3;
 export const FEED_THREAD_TAIL_VISIBLE = 2;
 
 /**
- * Direct replies already painted under the OP in a feed block. Seed the sheet
- * open with these so that face does not soft-fill after appear (reads as the
- * list flashing under the sheet). Only parent→OP edges — deeper self-chain
- * lines still soft-fill so the tree shape stays correct.
+ * Direct replies this feed block already holds under the OP, including the
+ * one a fold hides. Seed the sheet open with these so that face does not
+ * soft-fill after appear (reads as the list flashing under the sheet). Only
+ * parent→OP edges — deeper self-chain lines still soft-fill so the tree
+ * shape stays correct.
  */
 export function feedVisibleThreadSeedReplies(
   block: readonly PostRow[],
@@ -87,15 +88,8 @@ export function feedVisibleThreadSeedReplies(
   if (!root) return [];
   const rootPath = postContentPath(root).trim();
   if (!rootPath) return [];
-  const collapsed = block.length > FEED_THREAD_MAX_UNCOLLAPSED;
-  const visible = collapsed
-    ? block.slice(-FEED_THREAD_TAIL_VISIBLE)
-    : block.slice(1);
   const peek = options?.standingPeek ?? null;
-  const candidates =
-    peek && !visible.some((post) => postKey(post) === postKey(peek))
-      ? [...visible, peek]
-      : visible;
+  const candidates = peek ? [...block.slice(1), peek] : block.slice(1);
   return candidates.filter(
     (post) => (post.parentPath?.trim() ?? '') === rootPath
   );
@@ -174,49 +168,6 @@ export function assignStableFeedBlockKeys(
   return { keys, state };
 }
 
-function standingChainNewestTimestamp(chain: PostRow[]): string | number {
-  return chain[chain.length - 1]?.blockTimestamp ?? 0;
-}
-
-function upsertPendingStandingChain(
-  pending: Map<string, PostRow[]>,
-  parentPath: string,
-  chain: PostRow[]
-): void {
-  const existing = pending.get(parentPath);
-  if (
-    !existing ||
-    compareHasuraInt(
-      standingChainNewestTimestamp(chain),
-      standingChainNewestTimestamp(existing)
-    ) > 0
-  ) {
-    pending.set(parentPath, chain);
-  }
-}
-
-function mergeStandingAttachment(
-  block: CoalescedFeedBlock,
-  chain: PostRow[]
-): void {
-  const newest = chain[chain.length - 1]!;
-  const newestTimestamp = newest.blockTimestamp ?? 0;
-  const existing = block.standingPeek;
-  if (
-    existing &&
-    compareHasuraInt(existing.blockTimestamp ?? 0, newestTimestamp) >= 0
-  ) {
-    return;
-  }
-
-  block.standingPeek = newest;
-  if (chain.length > 1) {
-    block.standingHidden = chain.slice(0, -1);
-  } else {
-    delete block.standingHidden;
-  }
-}
-
 function comparePostRecency(left: PostRow, right: PostRow): number {
   const time = compareHasuraInt(
     left.blockTimestamp ?? 0,
@@ -226,16 +177,20 @@ function comparePostRecency(left: PostRow, right: PostRow): number {
   return compareHasuraInt(left.blockHeight ?? 0, right.blockHeight ?? 0);
 }
 
+function indexIn(block: CoalescedFeedBlock, post: PostRow): number {
+  const key = postRefKey(post.accountId, post.postId);
+  return block.posts.findIndex(
+    (row) => postRefKey(row.accountId, row.postId) === key
+  );
+}
+
 /** Keep one continuation under a parent. A later, older sibling is dropped. */
 function attachNewestSelfChain(
   block: CoalescedFeedBlock,
   parent: PostRow,
   chain: PostRow[]
 ): void {
-  const parentKey = postRefKey(parent.accountId, parent.postId);
-  const parentIndex = block.posts.findIndex(
-    (post) => postRefKey(post.accountId, post.postId) === parentKey
-  );
+  const parentIndex = indexIn(block, parent);
   if (parentIndex < 0 || chain.length === 0) return;
   const tail = block.posts[block.posts.length - 1]!;
   const incoming = chain[chain.length - 1]!;
@@ -244,23 +199,24 @@ function attachNewestSelfChain(
   block.posts = [...block.posts.slice(0, parentIndex + 1), ...chain];
 }
 
-function tryMergeStandingIntoBlock(
-  blocks: CoalescedFeedBlock[],
+/**
+ * Tuck a stood-with chain under the post it answers. The block stays one
+ * line, so the newer continuation wins when the native chain goes on.
+ */
+function attachStanding(
+  block: CoalescedFeedBlock,
   parent: PostRow,
   chain: PostRow[]
-): boolean {
-  const parentKey = postRefKey(parent.accountId, parent.postId);
-  for (const block of blocks) {
-    if (
-      block.posts.some(
-        (post) => postRefKey(post.accountId, post.postId) === parentKey
-      )
-    ) {
-      mergeStandingAttachment(block, chain);
-      return true;
-    }
-  }
-  return false;
+): void {
+  const parentIndex = indexIn(block, parent);
+  const newest = chain[chain.length - 1]!;
+  const tail = block.posts[block.posts.length - 1]!;
+  const current =
+    block.standingPeek ?? (block.posts.length > parentIndex + 1 ? tail : null);
+  if (current && comparePostRecency(current, newest) >= 0) return;
+  block.posts = block.posts.slice(0, parentIndex + 1);
+  block.standingPeek = newest;
+  if (chain.length > 1) block.standingHidden = chain.slice(0, -1);
 }
 
 /**
@@ -272,8 +228,8 @@ function tryMergeStandingIntoBlock(
  *   `includeForeignReplies` or the replier is in `stoodWithAccountIds`).
  *   They surface as the parent's reply count and live on the thread page,
  *   so conversations don't flood the feed.
- * - Standing lens: one stood-with reply chains after the native block; when
- *   several stood-with accounts reply, the newest reply wins; a longer
+ * - Standing lens: one stood-with reply chains under the post it answers;
+ *   when several stood-with accounts reply, the newest reply wins; a longer
  *   self-thread keeps the skipped replies for the fold between them.
  * - A self-reply whose parent isn't on this page stays a single-post block
  *   with its `Replying to @x` context line.
@@ -292,7 +248,7 @@ export function coalesceFeedThreads(
 
   const consumed = new Set<PostRow>();
   const blocks: CoalescedFeedBlock[] = [];
-  const pendingStandingByParentPath = new Map<string, PostRow[]>();
+  const standing: { parent: PostRow; chain: PostRow[] }[] = [];
 
   for (const post of posts) {
     if (consumed.has(post)) continue;
@@ -336,26 +292,23 @@ export function coalesceFeedThreads(
     if (!includeForeignReplies && rootIsForeignReply) {
       const standingParent = parentOnPage(root.parentPath, byPath, byRef);
       if (stoodWithAccountIds?.has(root.accountId) && standingParent) {
-        if (!tryMergeStandingIntoBlock(blocks, standingParent, chain)) {
-          upsertPendingStandingChain(
-            pendingStandingByParentPath,
-            postRefKey(standingParent.accountId, standingParent.postId),
-            chain
-          );
-        }
-        continue;
+        standing.push({ parent: standingParent, chain });
       }
       continue;
     }
 
-    const block: CoalescedFeedBlock = { posts: chain };
-    const pendingKey = postRefKey(root.accountId, root.postId);
-    const pending = pendingStandingByParentPath.get(pendingKey);
-    if (pending) {
-      mergeStandingAttachment(block, pending);
-      pendingStandingByParentPath.delete(pendingKey);
-    }
-    blocks.push(block);
+    blocks.push({ posts: chain });
+  }
+
+  standing.sort((a, b) =>
+    comparePostRecency(
+      b.chain[b.chain.length - 1]!,
+      a.chain[a.chain.length - 1]!
+    )
+  );
+  for (const { parent, chain } of standing) {
+    const block = blocks.find((candidate) => indexIn(candidate, parent) >= 0);
+    if (block) attachStanding(block, parent, chain);
   }
 
   return blocks;

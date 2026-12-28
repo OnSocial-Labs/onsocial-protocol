@@ -1,161 +1,233 @@
-import type { PostRow, ThreadNode } from '@onsocial/sdk';
-import { postKey } from '@/features/home/post-card';
+import { compareHasuraInt, type PostRow, type ThreadNode } from '@onsocial/sdk';
+import { postKey } from '@/lib/post-display';
 import { revokeOptimisticMediaPreviewUrls } from '@/lib/post-media';
+import { publicCountsOnFeedRow } from '@/lib/prepare-feed-paint';
+import type { ThreadReplySort } from '@/lib/thread-reply-sort';
 
 /**
  * Stable render key for a reply row — the same value the row's keyed
  * wrapper gets, so windowing ranges and height caches track it.
  */
 export function threadReplyRowKey(row: ThreadReplyRow): string {
-  return row.kind === 'more' ? `more-${row.branchKey}` : postKey(row.post);
+  return row.kind === 'more'
+    ? `more-${postKey(row.parent)}`
+    : postKey(row.post);
 }
 
-/**
- * Cite / Talked about target folded behind a coil — not painted on this
- * page. Caller opens the post it answered (parent) with focus — same as
- * Talked about land — so the reply shows under that post.
- */
-export function foldedReplyForFocus(
-  rows: readonly ThreadReplyRow[],
-  replyId: string
-): PostRow | null {
-  const id = replyId.trim();
-  if (!id) return null;
-  for (const row of rows) {
-    if (row.kind !== 'more') continue;
-    const hit = row.hidden.find((post) => post.postId === id);
-    if (hit) return hit;
-  }
-  return null;
+export type ReplyEngagementBand = {
+  mounted: ReadonlySet<string>;
+  known: ReadonlySet<string>;
+};
+
+export function replyEngagementBand(
+  keys: readonly string[],
+  range: { start: number; end: number }
+): ReplyEngagementBand {
+  const from = Math.max(0, range.start - 1);
+  const to = Math.min(keys.length, range.end + 1);
+  return {
+    mounted: new Set(keys.slice(from, to).filter(Boolean)),
+    known: new Set(keys),
+  };
+}
+
+export function sameReplyEngagementBand(
+  a: ReplyEngagementBand | null,
+  b: ReplyEngagementBand
+): boolean {
+  if (!a || a.mounted.size !== b.mounted.size || a.known.size !== b.known.size)
+    return false;
+  for (const key of b.mounted) if (!a.mounted.has(key)) return false;
+  for (const key of b.known) if (!a.known.has(key)) return false;
+  return true;
+}
+
+/** Mounted replies, plus replies that arrived since the band was measured. */
+export function repliesInEngagementBand(
+  posts: readonly PostRow[],
+  band: ReplyEngagementBand | null
+): PostRow[] {
+  if (!band) return [...posts];
+  return posts.filter((post) => {
+    const key = postKey(post);
+    return band.mounted.has(key) || !band.known.has(key);
+  });
 }
 
 /** The opened post continues into its first reply when that reply is the author's. */
 export function threadRootContinued(
   rootAuthorId: string | undefined,
-  rows: readonly ThreadReplyRow[]
+  rows: readonly ThreadReplyRow[],
+  sort: ThreadReplySort = 'conversation'
 ): boolean {
   const first = rows[0];
   return (
+    sort === 'conversation' &&
     rootAuthorId != null &&
     first?.kind === 'post' &&
     first.post.accountId === rootAuthorId
   );
 }
 
-/** Display row on a thread page: a post, or a per-branch fold control. */
+/** End of a branch line. Opens `parent` to read its replies. */
+export type ThreadFoldRow = {
+  kind: 'more';
+  parent: PostRow;
+  hiddenCount: number;
+  /** Replies of `parent` already loaded, to seed its open. */
+  hidden: PostRow[];
+};
+
+/** Display row on a thread page: a post, or the link that ends a branch. */
 export type ThreadReplyRow =
   | {
       kind: 'post';
       post: PostRow;
-      /** Drawn with the rail into the previous row (conversation run). */
+      /** Drawn with the rail into the previous row, the post it answers. */
       connectedToPrevious: boolean;
     }
-  | {
-      kind: 'more';
-      branchKey: string;
-      hiddenCount: number;
-      /** Folded posts, conversation order — feeds the coil's contextual label. */
-      hidden: PostRow[];
-    };
+  | ThreadFoldRow;
+
+/** Replies followed under a branch before the line hands off. */
+export const THREAD_BRANCH_STEPS = 2;
+
+export function threadFoldLabel(
+  count: number,
+  noun: 'reply' | 'post' = 'reply'
+): string {
+  const word = count === 1 ? noun : noun === 'reply' ? 'replies' : 'posts';
+  return `Show ${count} more ${word}`;
+}
+
+export type ThreadReplyRowsOptions = {
+  sort?: ThreadReplySort;
+  /** Viewer whose nested replies came with this page. */
+  viewer?: string | null;
+  /** Paths the line must reach, oldest first. The latest wins. */
+  pinned?: ReadonlySet<string>;
+  /** False while only seeded replies are painted. */
+  folds?: boolean;
+};
+
+function byAge(a: ThreadNode, b: ThreadNode): number {
+  return (
+    compareHasuraInt(a.post.blockTimestamp, b.post.blockTimestamp) ||
+    (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+  );
+}
+
+function replyCountOf(node: ThreadNode): number {
+  const count = publicCountsOnFeedRow(node.post)?.replyCount ?? 0;
+  return Math.max(count, node.replies.length);
+}
+
+/** The child on the way to the latest pinned reply below `node`. */
+function pinnedChild(
+  node: ThreadNode,
+  order: ReadonlyMap<string, number>
+): ThreadNode | undefined {
+  if (order.size === 0) return undefined;
+  const latest = (at: ThreadNode): number => {
+    let best = order.get(at.path) ?? -1;
+    for (const child of at.replies) best = Math.max(best, latest(child));
+    return best;
+  };
+  let pick: ThreadNode | undefined;
+  let rank = -1;
+  for (const child of node.replies) {
+    const score = latest(child);
+    if (score > rank) {
+      rank = score;
+      pick = child;
+    }
+  }
+  return pick;
+}
+
+function leadsTo(node: ThreadNode, accountId: string): boolean {
+  return (
+    node.post.accountId === accountId ||
+    node.replies.some((child) => leadsTo(child, accountId))
+  );
+}
 
 /**
  * Flatten the reply tree into display rows for the thread page:
  *
  * - The root author's own thread leads: their self-reply run, connected by
- *   the rail. Replies from others to mid-thread posts are not inlined —
- *   each post's own page shows them.
- * - Then each branch (someone else's reply), divider-separated: the branch
- *   post plus at most ONE reply from its conversation line (the root
- *   author's response when present). Longer exchanges fold behind a spring
- *   coil that opens the next reply's post page.
+ *   the rail.
+ * - Then each branch as one connected line, a few replies deep. The root
+ *   author's answer continues it first, then the branch author's own.
+ * - A line ends in a link to its last reply when that reply has answers.
+ *
+ * A rail only joins a reply to the post it answers.
  */
 export function buildReplyRows(
-  nodes: ThreadNode[],
-  rootAuthor: string | undefined
+  nodes: readonly ThreadNode[],
+  rootAuthor: string | undefined,
+  options: ThreadReplyRowsOptions = {}
 ): ThreadReplyRow[] {
+  const { sort = 'conversation', viewer, pinned, folds = true } = options;
+  if (sort !== 'conversation') {
+    return nodes.map((node) => ({
+      kind: 'post',
+      post: node.post,
+      connectedToPrevious: false,
+    }));
+  }
+
+  const order = new Map([...(pinned ?? [])].map((path, i) => [path, i]));
   const rows: ThreadReplyRow[] = [];
 
-  const pushPost = (post: PostRow, connected: boolean) =>
-    rows.push({ kind: 'post', post, connectedToPrevious: connected });
-
-  const emitAuthorRun = (node: ThreadNode) => {
-    pushPost(node.post, false);
-    let cursor = node;
-    for (;;) {
-      const next = cursor.replies.find(
-        (reply) => reply.post.accountId === rootAuthor
-      );
-      if (!next) break;
-      pushPost(next.post, true);
-      cursor = next;
-    }
-  };
-
-  const conversationLine = (branch: ThreadNode): ThreadNode[] => {
-    const branchAuthor = branch.post.accountId;
-    const line: ThreadNode[] = [];
-    let cursor = branch;
-    for (;;) {
-      const next =
-        cursor.replies.find(
-          (reply) => rootAuthor && reply.post.accountId === rootAuthor
-        ) ??
-        cursor.replies.find((reply) => reply.post.accountId === branchAuthor);
-      if (!next) break;
-      line.push(next);
-      cursor = next;
-    }
-    return line;
-  };
-
   const emitBranch = (branch: ThreadNode) => {
-    pushPost(branch.post, false);
-    const line = conversationLine(branch);
-    if (line.length === 0) return;
+    const branchAuthor = branch.post.accountId;
+    let authorRun = Boolean(rootAuthor) && branchAuthor === rootAuthor;
+    let steps = 0;
+    let cursor = branch;
+    rows.push({ kind: 'post', post: branch.post, connectedToPrevious: false });
 
-    const branchKey = postKey(branch.post);
-    pushPost(line[0]!.post, true);
-    const hiddenCount = line.length - 1;
-    if (hiddenCount > 0) {
+    for (;;) {
+      const children = [...cursor.replies].sort(byAge);
+      if (children.length === 0) break;
+      const by = (accountId: string | undefined) =>
+        accountId
+          ? children.find((child) => child.post.accountId === accountId)
+          : undefined;
+      const mine =
+        viewer && viewer !== rootAuthor
+          ? children.find((child) => leadsTo(child, viewer))
+          : undefined;
+      let next = pinnedChild(cursor, order);
+      if (!next && authorRun) next = by(rootAuthor);
+      if (!next) {
+        authorRun = false;
+        if (steps >= THREAD_BRANCH_STEPS * (mine ? 2 : 1)) break;
+        next = mine ?? by(rootAuthor) ?? by(branchAuthor) ?? children[0]!;
+        steps += 1;
+      } else if (next.post.accountId !== rootAuthor) {
+        authorRun = false;
+      }
+      rows.push({ kind: 'post', post: next.post, connectedToPrevious: true });
+      cursor = next;
+    }
+
+    const hiddenCount = replyCountOf(cursor);
+    if (folds && hiddenCount > 0) {
       rows.push({
         kind: 'more',
-        branchKey,
+        parent: cursor.post,
         hiddenCount,
-        hidden: line.slice(1).map((node) => node.post),
+        hidden: cursor.replies.map((child) => child.post),
       });
     }
   };
 
-  const authorNodes = rootAuthor
-    ? nodes.filter((node) => node.post.accountId === rootAuthor)
-    : [];
-  const branchNodes = nodes.filter((node) => !authorNodes.includes(node));
-
-  for (const node of authorNodes) emitAuthorRun(node);
-  for (const node of branchNodes) emitBranch(node);
-
-  for (let i = 1; i < rows.length; i += 1) {
-    const row = rows[i]!;
-    const previous = rows[i - 1]!;
-    if (
-      row.kind === 'post' &&
-      previous.kind === 'post' &&
-      !row.connectedToPrevious &&
-      previous.post.accountId === row.post.accountId
-    ) {
-      row.connectedToPrevious = true;
-    }
-  }
+  const isAuthor = (node: ThreadNode) =>
+    Boolean(rootAuthor) && node.post.accountId === rootAuthor;
+  for (const node of nodes) if (isAuthor(node)) emitBranch(node);
+  for (const node of nodes) if (!isAuthor(node)) emitBranch(node);
 
   return rows;
-}
-
-/** Depth-first posts of the reply tree (for reconcile and engagement). */
-export function flattenTreePosts(nodes: ThreadNode[]): PostRow[] {
-  return nodes.flatMap((node) => [
-    node.post,
-    ...flattenTreePosts(node.replies),
-  ]);
 }
 
 export function leafThreadNode(post: PostRow, path: string): ThreadNode {

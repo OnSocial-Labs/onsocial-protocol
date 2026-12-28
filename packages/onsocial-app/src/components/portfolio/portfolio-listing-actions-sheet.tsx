@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import Link from 'next/link';
 import {
   useCallback,
@@ -744,12 +745,8 @@ export function PortfolioListingActionsSheet({
         if (isWalletUserCancellation(cause)) return;
         setTxResult({
           type: 'error',
-          msg:
-            cause instanceof Error
-              ? cause.message
-              : item.kind === 'delist'
-                ? txToastError.delistScarceListingFailed
-                : txToastError.cancelScarceListingFailed,
+          msg: plainCaughtFailure(item.kind === 'delist' ? txToastError.delistScarceListingFailed
+                : txToastError.cancelScarceListingFailed),
         });
       } finally {
         setPendingId(null);

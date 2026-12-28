@@ -255,11 +255,27 @@ describe('ScarcesQuery.tokensCurrentByIds', () => {
   it('returns an empty list when Hasura has not tracked the token table', async () => {
     const message =
       "field 'scarcesTokensCurrent' not found in type: 'query_root'";
-    const { mod } = makeQuery(() => {
+    const { mod, spies } = makeQuery(() => {
       throw new GraphQLValidationError(message, [{ message }]);
     });
     const q = new ScarcesQuery(mod);
-    await expect(q.tokensCurrentByIds(['s:1'])).resolves.toEqual([]);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await expect(
+        Promise.all([
+          q.tokensCurrentByIds(['s:1']),
+          q.tokensCurrentByIds(['s:2']),
+        ])
+      ).resolves.toEqual([[], []]);
+      await expect(q.tokensCurrentByIds(['s:3'])).resolves.toEqual([]);
+      expect(spies.graphql).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(now + 5 * 60 * 1000);
+      await q.tokensCurrentByIds(['s:4']);
+      expect(spies.graphql).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('reads title and media for the asked token ids', async () => {
@@ -278,7 +294,12 @@ describe('ScarcesQuery.tokensCurrentByIds', () => {
       },
     }));
     const q = new ScarcesQuery(mod);
-    const rows = await q.tokensCurrentByIds(['s:1', 's:1', '']);
+    const clock = vi
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.now() + 60 * 60 * 1000);
+    const rows = await q
+      .tokensCurrentByIds(['s:1', 's:1', ''])
+      .finally(() => clock.mockRestore());
     expect(rows).toEqual([
       {
         tokenId: 's:1',

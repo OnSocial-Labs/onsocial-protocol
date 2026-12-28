@@ -51,7 +51,7 @@ export async function setE2eGraphCatalog(
   await setE2eGraphCookie(page, { catalog });
 }
 
-/** Opt SSR + BFF into a vault fixture. Omit for library-skeleton tests. */
+/** Opt SSR + BFF into a vault fixture. `unseeded` is for library-skeleton tests. */
 export async function setE2eGraphVault(
   page: Page,
   vault: E2eGraphVault

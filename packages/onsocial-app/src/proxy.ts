@@ -1,5 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { canonicalAtAccountPathname } from '@/lib/account-route';
+import {
+  canonicalAtAccountPathname,
+  solidWritingAliasRedirect,
+  solidWritingRewritePathname,
+} from '@/lib/account-route';
 import {
   COLLECTIBLES_ACCOUNT_HEADER,
   COLLECTIBLES_HELD_KINDS_COOKIE,
@@ -24,8 +28,28 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url, 308);
   }
 
+  const alias = solidWritingAliasRedirect(pathname);
+  if (alias) {
+    const url = request.nextUrl.clone();
+    url.pathname = alias;
+    return NextResponse.redirect(url, 308);
+  }
+  const solidWriting = solidWritingRewritePathname(
+    pathname,
+    request.headers.get('next-url')
+  );
+  if (solidWriting) {
+    const url = request.nextUrl.clone();
+    url.pathname = solidWriting;
+    return NextResponse.rewrite(url);
+  }
+
   const account = collectiblesVaultAccountFromPathname(pathname);
-  if (pathname !== '/collectibles' && pathname !== '/collectibles/' && !account) {
+  if (
+    pathname !== '/collectibles' &&
+    pathname !== '/collectibles/' &&
+    !account
+  ) {
     return NextResponse.next();
   }
 

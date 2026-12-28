@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MultiplyIcon, OsHugSheet, useScrollLock } from '@onsocial/ui';
 import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
@@ -219,10 +220,7 @@ export function CollectionDoorStaffManager({
       if (isWalletUserCancellation(error)) return;
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error
-            ? error.message
-            : txToastError.updateDoorStaffFailed,
+        msg: plainCaughtFailure(txToastError.updateDoorStaffFailed),
       });
     } finally {
       setPending(false);

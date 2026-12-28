@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { postContentPath, type PostRow } from '@onsocial/sdk';
 import {
@@ -296,8 +297,7 @@ export function PostAmplifyForm({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error ? cause.message : txToastError.amplifyFailed,
+        msg: plainCaughtFailure(txToastError.amplifyFailed),
       });
     } finally {
       setPending(false);

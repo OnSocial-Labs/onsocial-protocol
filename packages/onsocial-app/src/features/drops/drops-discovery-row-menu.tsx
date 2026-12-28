@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useMemo, useState } from 'react';
 import {
   BookmarkFillIcon,
@@ -72,7 +73,7 @@ function discoveryMenuCopy(voice: 'drop' | 'event') {
     factsError: `Couldn’t load ${noun} facts.`,
     shareText: (title: string) =>
       event ? `Join ${title} on OnSocial` : `Mint ${title} on OnSocial`,
-    shareError: `Couldn’t share this ${noun}.`,
+    shareError: `Could not share this ${noun}.`,
     pause: `Pause ${noun}`,
     pauseDescription: event
       ? 'Stop ticket sales for now'
@@ -150,7 +151,7 @@ export function DropsDiscoveryRowMenu({
       } catch (error) {
         setTxResult({
           type: 'error',
-          msg: error instanceof Error ? error.message : copy.factsError,
+          msg: plainCaughtFailure(copy.factsError),
         });
         return;
       } finally {
@@ -282,11 +283,7 @@ export function DropsDiscoveryRowMenu({
         if (isWalletUserCancellation(error)) return;
         setTxResult({
           type: 'error',
-          msg:
-            error instanceof Error
-              ? error.message
-              : kind === 'paused'
-                ? voice === 'event'
+          msg: plainCaughtFailure(kind === 'paused' ? voice === 'event'
                   ? txToastError.pauseEventFailed
                   : txToastError.pauseCollectionFailed
                 : kind === 'resumed'
@@ -295,7 +292,7 @@ export function DropsDiscoveryRowMenu({
                     : txToastError.resumeCollectionFailed
                   : voice === 'event'
                     ? txToastError.deleteEventFailed
-                    : txToastError.deleteCollectionFailed,
+                    : txToastError.deleteCollectionFailed),
         });
       } finally {
         setOwnerPending(false);
@@ -336,8 +333,7 @@ export function DropsDiscoveryRowMenu({
       if (isWalletUserCancellation(error)) return;
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error ? error.message : 'Could not update standing.',
+        msg: plainCaughtFailure('Could not update standing.'),
       });
     } finally {
       close();

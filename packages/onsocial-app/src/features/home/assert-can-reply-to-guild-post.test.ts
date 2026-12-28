@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OnSocial, PostRow } from '@onsocial/sdk';
+import { clearViewerAppCaches } from '@/lib/app-cache';
 import { txToastInfo } from '@/lib/transaction-toast-copy';
 import {
   assertCanReplyToGuildPost,
+  guildReplyDenial,
+  peekGuildPostWriteAccess,
   probeGuildPostWriteAccess,
 } from '@/features/home/assert-can-reply-to-guild-post';
 
@@ -45,6 +48,7 @@ function clientWithConfig(raw: unknown): OnSocial {
 
 describe('probeGuildPostWriteAccess', () => {
   beforeEach(() => {
+    clearViewerAppCaches();
     resolveGuildViewerAccess.mockReset();
     resolveViewerAllowlistSpaceIds.mockReset();
     canViewerPostInChannel.mockReset();
@@ -54,7 +58,11 @@ describe('probeGuildPostWriteAccess', () => {
   it('passes personal posts without loading a guild', async () => {
     const client = clientWithConfig(null);
     await expect(
-      probeGuildPostWriteAccess(client, 'alice.near', row({ groupId: undefined }))
+      probeGuildPostWriteAccess(
+        client,
+        'alice.near',
+        row({ groupId: undefined })
+      )
     ).resolves.toEqual({ ok: true });
     expect(client.groups.getConfig).not.toHaveBeenCalled();
   });
@@ -122,10 +130,32 @@ describe('probeGuildPostWriteAccess', () => {
       )
     ).resolves.toEqual({ ok: true });
   });
+
+  it('reuses a known guild answer', async () => {
+    expect(peekGuildPostWriteAccess('alice.near', row())).toBeNull();
+    resolveGuildViewerAccess.mockResolvedValue({
+      viewer: {
+        isMember: false,
+        isOwner: false,
+        isAdmin: false,
+        canModerate: false,
+      },
+    });
+    const client = clientWithConfig({ name: 'Guild' });
+    await probeGuildPostWriteAccess(client, 'alice.near', row());
+    await probeGuildPostWriteAccess(client, 'alice.near', row());
+    expect(resolveGuildViewerAccess).toHaveBeenCalledTimes(1);
+    const known = peekGuildPostWriteAccess('alice.near', row());
+    expect(known?.ok).toBe(false);
+    if (known && !known.ok) {
+      expect(guildReplyDenial(known)).toBe(txToastInfo.guildJoinToReply);
+    }
+  });
 });
 
 describe('assertCanReplyToGuildPost', () => {
   beforeEach(() => {
+    clearViewerAppCaches();
     resolveGuildViewerAccess.mockReset();
     resolveViewerAllowlistSpaceIds.mockReset();
     canViewerPostInChannel.mockReset();

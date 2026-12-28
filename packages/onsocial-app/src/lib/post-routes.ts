@@ -1,4 +1,5 @@
 import { portfolioPath } from '@/lib/overlay-routes';
+import { parseInAppDropLayerHref } from '@/lib/app-routes';
 import { guildPostPath } from '@/features/guilds/guilds-data';
 import type { OnSocial } from '@onsocial/sdk';
 import {
@@ -205,6 +206,16 @@ export function parseGuildPostQuotesHref(
   }
 }
 
+/** A post, quotes, or Drop link opens over the current screen. */
+export function isPlaceLayerHref(href: string | null | undefined): boolean {
+  return (
+    isAppPostSheetHref(href) ||
+    parseInAppPostQuotesHref(href) != null ||
+    parseGuildPostQuotesHref(href) != null ||
+    parseInAppDropLayerHref(href) != null
+  );
+}
+
 /** Quotes + reposts screen for any post row — guild or personal. */
 export function postQuotesPath(post: {
   accountId: string;
@@ -276,15 +287,16 @@ export function readThreadFocusReplyId(
 
 /**
  * Overlay history updates `window.location` without Next `usePathname`.
- * True when the browser is on a post permalink and the App Router is not.
+ * True when the browser is on a post permalink the App Router is not showing.
  */
 export function isOverlayPostLayerLocation(
   nextPathname: string,
   locationHref: string
 ): boolean {
-  const locationIsThread = isPostOrQuotesLocation(locationHref);
-  const routerIsThread = isPostOrQuotesLocation(nextPathname);
-  return locationIsThread && !routerIsThread;
+  if (!isPostOrQuotesLocation(locationHref)) return false;
+  if (!isPostOrQuotesLocation(nextPathname)) return true;
+  const plain = (path: string) => path.replace(/\/+$/, '');
+  return plain(locationHref.split('?')[0] ?? '') !== plain(nextPathname);
 }
 
 function isPostOrQuotesLocation(href: string): boolean {

@@ -107,4 +107,48 @@ describe('overlay scroll thumb frame', () => {
     expect(moved.getBoundingClientRect).toHaveBeenCalled();
     expect(still.getBoundingClientRect).not.toHaveBeenCalled();
   });
+
+  it('removes the thumb when its scroller leaves the page', async () => {
+    const body = scroller(0);
+    stop = startOsStableScroll(document);
+    runFrames();
+    expect(thumbs()).toHaveLength(1);
+
+    body.remove();
+    await Promise.resolve();
+    runFrames();
+    expect(thumbs()).toHaveLength(0);
+  });
+
+  it('removes the thumb when the scroller class is gone before removal', async () => {
+    const body = scroller(0);
+    stop = startOsStableScroll(document);
+    runFrames();
+    expect(thumbs()).toHaveLength(1);
+
+    body.classList.remove('os-stable-scroll', 'os-app-screen-body');
+    body.remove();
+    await Promise.resolve();
+    runFrames();
+    expect(thumbs()).toHaveLength(0);
+  });
+
+  it('removes the thumb when a parent leaves after the scroller class is gone', async () => {
+    const wrap = document.createElement('div');
+    document.body.appendChild(wrap);
+    const body = document.createElement('main');
+    body.className = 'os-app-screen-body';
+    body.style.overflowY = 'auto';
+    sized(body, 0);
+    wrap.appendChild(body);
+    stop = startOsStableScroll(document);
+    runFrames();
+    expect(thumbs()).toHaveLength(1);
+
+    body.classList.remove('os-stable-scroll', 'os-app-screen-body');
+    wrap.remove();
+    await Promise.resolve();
+    runFrames();
+    expect(thumbs()).toHaveLength(0);
+  });
 });

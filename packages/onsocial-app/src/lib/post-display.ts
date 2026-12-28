@@ -12,6 +12,54 @@ import {
 /** Composer hard cap for post body text. */
 export const POST_TEXT_MAX_LENGTH = 4000;
 
+/**
+ * Stored size cap for post body text. The SDK keeps a whole post under 5700
+ * bytes; the rest is left for the key, reply links and media.
+ */
+export const POST_TEXT_MAX_BYTES = 4800;
+
+/** Bytes this text takes once stored as JSON. */
+export function postTextStoredBytes(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      if (code === 0x22 || code === 0x5c) bytes += 2;
+      else if (code < 0x20) {
+        bytes +=
+          code === 0x08 ||
+          code === 0x09 ||
+          code === 0x0a ||
+          code === 0x0c ||
+          code === 0x0d
+            ? 2
+            : 6;
+      } else bytes += 1;
+    } else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const low = text.charCodeAt(i + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else bytes += 6;
+    } else if (code >= 0xd800 && code <= 0xdfff) bytes += 6;
+    else bytes += 3;
+  }
+  return bytes;
+}
+
+/** Room left under whichever cap is tighter: characters or stored size. */
+export function postTextRemaining(text: string): number {
+  return Math.min(
+    POST_TEXT_MAX_LENGTH - text.length,
+    POST_TEXT_MAX_BYTES - postTextStoredBytes(text)
+  );
+}
+
+export function postTextFits(text: string): boolean {
+  return postTextRemaining(text) >= 0;
+}
+
 /** Feed / list preview before “Show more” (text-only). */
 export const POST_FEED_PREVIEW_CHARS = 280;
 

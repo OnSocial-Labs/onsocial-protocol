@@ -52,15 +52,40 @@ export function getAppNearRpcAllowedOrigins(): ReadonlySet<string> {
   return cachedOrigins;
 }
 
+function isLoopbackHostname(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '[::1]'
+  );
+}
+
+function isAnyBindHostname(hostname: string): boolean {
+  return hostname === '0.0.0.0' || hostname === '[::]';
+}
+
 export function isAppNearRpcRequestAuthorized(request: Request): boolean {
   const allowedOrigins = new Set(getAppNearRpcAllowedOrigins());
-  // Local / WSL: allow the host the browser actually used (LAN IP, [::1], etc.).
-  if (process.env.NODE_ENV === 'development') {
-    try {
-      allowedOrigins.add(new URL(request.url).origin);
-    } catch {
-      /* ignore */
+  try {
+    const url = new URL(request.url);
+    const hostHeader = request.headers.get('host');
+    const served = hostHeader ? new URL(`${url.protocol}//${hostHeader}`) : url;
+    if (process.env.NODE_ENV === 'development') {
+      // Local / WSL: allow the host the browser actually used (LAN IP, [::1]).
+      allowedOrigins.add(served.origin);
+    } else if (
+      !process.env.VERCEL &&
+      (isLoopbackHostname(url.hostname) || isAnyBindHostname(url.hostname)) &&
+      isLoopbackHostname(served.hostname) &&
+      served.port === url.port
+    ) {
+      // Local `next start` preview: Next may report request.url as localhost
+      // or 0.0.0.0 while the browser used 127.0.0.1. Allow only that address.
+      allowedOrigins.add(served.origin);
     }
+  } catch {
+    /* ignore */
   }
   return isNearRpcBffAuthorized(request.headers, {
     allowedOrigins,

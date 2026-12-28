@@ -124,6 +124,15 @@ test.describe('Home loading contract', () => {
     releaseHot();
     await expect(feed).toContainText('Recent response');
     await expect(page.locator('.post-row-skeleton-list')).toHaveCount(0);
+
+    const cookies = await page.context().cookies();
+    expect(
+      cookies.find((cookie) => cookie.name === 'os-home-sort')?.value
+    ).toBe('recent');
+    await page.reload();
+    await expect(recent).toHaveAttribute('aria-pressed', 'true');
+    await expect(feed).toContainText('Recent response');
+    await expect(feed).not.toContainText('Hot response');
   });
 
   test('keeps painted posts visible during a slow refresh', async ({

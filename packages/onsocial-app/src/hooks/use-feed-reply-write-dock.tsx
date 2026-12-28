@@ -16,8 +16,8 @@ import {
   writeDockReplyPreview,
   writeDockReplySpokenName,
 } from '@/lib/os-write-dock';
-import { clearWriteDockDraft } from '@/lib/os-write-dock-draft';
 import { postKey } from '@/lib/post-display';
+import { scheduleOpenedPostAboveWriteDock } from '@/lib/thread-open';
 
 export function useFeedReplyWriteDock({
   enabled,
@@ -51,31 +51,26 @@ export function useFeedReplyWriteDock({
       opts?: {
         accessPending?: boolean;
         blockedMessage?: string | null;
-        /** Retarget — keep reply chip / tools morph while the field probes. */
-        keepChip?: boolean;
       }
     ) => {
       const blocked = opts?.blockedMessage?.trim() || null;
       const pending = Boolean(opts?.accessPending) && !blocked;
       setAccessPending(pending);
-      setKeepChipWhilePending(pending ? Boolean(opts?.keepChip) : false);
+      setKeepChipWhilePending(false);
       setBlockedMessage(blocked);
       setTarget(post);
       queueMicrotask(() => focusWriteDock());
+      scheduleOpenedPostAboveWriteDock(postKey(post));
     },
     [focusWriteDock]
   );
 
+  /** Close the reply. Its draft stays for the next time. */
   const clearReply = useCallback(() => {
     setAccessPending(false);
     setKeepChipWhilePending(false);
     setBlockedMessage(null);
-    setTarget((current) => {
-      if (current) {
-        clearWriteDockDraft(writeDockDraftKey('post', postKey(current)));
-      }
-      return null;
-    });
+    setTarget(null);
   }, []);
 
   /** Lock the field on the current chip — used when already writing. */
@@ -92,7 +87,8 @@ export function useFeedReplyWriteDock({
     : writeDockReplySpokenName(
         target.accountId,
         authorNameFor?.(target.accountId) ??
-          fetchedProfiles[target.accountId]?.displayName
+          fetchedProfiles[target.accountId]?.displayName ??
+          target.authorName
       );
   // Cold probe: dots only. Retarget probe: keep chip so morph stays tools.
   const above = useMemo(() => {
@@ -105,14 +101,7 @@ export function useFeedReplyWriteDock({
         onCancel={clearReply}
       />
     );
-  }, [
-    accessPending,
-    clearReply,
-    keepChipWhilePending,
-    name,
-    safeMode,
-    target,
-  ]);
+  }, [accessPending, clearReply, keepChipWhilePending, name, safeMode, target]);
 
   const handleExpand = useCallback(
     (payload: WriteDockSubmit) => {
@@ -145,10 +134,7 @@ export function useFeedReplyWriteDock({
     onClearReply: clearReply,
     onConfirmed: (reply, confirmedTarget) => {
       onConfirmed?.(reply, confirmedTarget);
-      setAccessPending(false);
-      setKeepChipWhilePending(false);
-      setBlockedMessage(null);
-      setTarget(null);
+      clearReply();
     },
   });
 

@@ -4,6 +4,7 @@ import {
   formatLauncherRelationTarget,
   launcherRepostAttributionLabel,
   launcherRelationLead,
+  onePerConversation,
   resolveLauncherPostPeekDisplay,
   resolveLauncherPostPeekOpen,
 } from '@/lib/launcher-post-peek';
@@ -58,11 +59,11 @@ describe('launcher-post-peek', () => {
 
     const display = resolveLauncherPostPeekDisplay({
       peek: {
-        author: 'test05.testnet',
+        accountId: 'test05.testnet',
         postId: 'repost-1',
         value: '',
         blockTimestamp: 2,
-        href: '/groups/grp_test/post/repost-1',
+        blockHeight: 5,
         refType: 'repost',
         refPath: 'bob.testnet/groups/grp_test/content/post/p1',
         kind: 'poll',
@@ -96,11 +97,11 @@ describe('launcher-post-peek', () => {
 
     const display = resolveLauncherPostPeekDisplay({
       peek: {
-        author: 'alice.testnet',
+        accountId: 'alice.testnet',
         postId: 'repost-1',
         value: '',
         blockTimestamp: 2,
-        href: '/groups/grp_test/post/repost-1',
+        blockHeight: 5,
         refType: 'repost',
         refPath: 'bob.testnet/groups/grp_test/content/post/p1',
       },
@@ -114,7 +115,7 @@ describe('launcher-post-peek', () => {
     expect(display.accountId).toBe('bob.testnet');
   });
 
-  it('formats reply targets with name and handle when profile is known', () => {
+  it('names the reply target without repeating the handle', () => {
     const target = formatLauncherRelationTarget('bob.near', 'Bob');
     expect(target.label).toBe('Bob @bob.near');
     expect(
@@ -122,17 +123,17 @@ describe('launcher-post-peek', () => {
         relation: { kind: 'reply', verb: 'Replying to', handle: 'bob.near' },
         relationTargetProfileName: 'Bob',
       })
-    ).toBe('Replying to Bob @bob.near');
+    ).toBe('Replying to Bob');
   });
 
   it('opens reply peeks on the parent with focus + seed reply', () => {
     const open = resolveLauncherPostPeekOpen({
       peek: {
-        author: 'bob.near',
+        accountId: 'bob.near',
         postId: 'r1',
         value: 'Yo',
         blockTimestamp: 3,
-        href: '/groups/g1/posts/bob.near/r1',
+        blockHeight: 5,
         groupId: 'g1',
         parentPath: 'alice.near/groups/g1/content/post/p1',
         parentAuthor: 'alice.near',
@@ -153,11 +154,12 @@ describe('launcher-post-peek', () => {
   it('seeds root peeks as themselves', () => {
     const open = resolveLauncherPostPeekOpen({
       peek: {
-        author: 'alice.near',
+        accountId: 'alice.near',
         postId: 'p1',
         value: 'Hello',
+        channel: 'general',
         blockTimestamp: 1,
-        href: '/groups/g1/posts/alice.near/p1',
+        blockHeight: 5,
         groupId: 'g1',
       },
       displayHref: '/groups/g1/posts/alice.near/p1',
@@ -167,7 +169,43 @@ describe('launcher-post-peek', () => {
       accountId: 'alice.near',
       postId: 'p1',
       value: 'Hello',
+      blockHeight: 5,
+      channel: 'general',
     });
     expect(open.seedReplies).toBeNull();
+  });
+
+  it('opens a reply on the answered post it carries', () => {
+    const answered: PostRow = {
+      accountId: 'alice.near',
+      postId: 'p1',
+      value: 'Hello',
+      blockHeight: 4,
+      blockTimestamp: 1,
+    };
+    const reply: PostRow = {
+      accountId: 'bob.near',
+      postId: 'r1',
+      value: 'Yo',
+      blockHeight: 5,
+      blockTimestamp: 2,
+      parentPath: 'alice.near/post/p1',
+      parentAuthor: 'alice.near',
+    };
+    const open = resolveLauncherPostPeekOpen({
+      peek: { ...reply, answered },
+      displayHref: '/@bob.near/posts/r1',
+    });
+    expect(open.overlayRoot).toBe(answered);
+    expect(open.seedReplies).toEqual([reply]);
+    expect(onePerConversation([reply, answered])).toEqual([reply]);
+    const nested = {
+      ...reply,
+      postId: 'r2',
+      parentPath: 'bob.near/post/r1',
+      parentAuthor: 'bob.near',
+      answered: reply,
+    };
+    expect(onePerConversation([nested, reply, answered])).toEqual([nested]);
   });
 });

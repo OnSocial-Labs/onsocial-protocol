@@ -62,7 +62,7 @@ describe('mood chrome map', () => {
     expect(globalsCss).not.toContain('--os-mood-hover-fill:');
     expect(globalsCss).not.toContain('--post-frost-a');
     expect(globalsCss).toMatch(
-      /\.post-card--openable:hover[\s\S]*?rgb\(var\(--fg-rgb\) \/ 0\.03\)/
+      /\.post-card-hit:hover[\s\S]*?rgb\(var\(--fg-rgb\) \/ 0\.03\)/
     );
     expect(globalsCss).toMatch(
       /Wallet drawer — protocol grey hover on every in-card control/

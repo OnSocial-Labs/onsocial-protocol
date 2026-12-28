@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import {
   feedRowSeedMatches,
+  fillThreadRootSeed,
   isFeedRowSeed,
   isSolidThreadRootSeed,
   paintedRootQueryKind,
+  reopenedThreadRoot,
   rowSeedRevision,
   shouldKeepFeedRowRoot,
   threadRootRevisionLabel,
@@ -184,5 +186,28 @@ describe('rowSeedRevision', () => {
     expect(
       rowSeedRevision(painted, { blockHeight: 10, receiptId: 'older' })
     ).toBeNull();
+  });
+});
+
+describe('reopened and filled thread roots', () => {
+  it('reuses the saved post over a thin tap', () => {
+    const saved = row();
+    expect(reopenedThreadRoot(row({ value: '', blockHeight: 0 }), saved)).toBe(
+      saved
+    );
+    expect(reopenedThreadRoot(null, saved)).toBe(saved);
+  });
+
+  it('fills missing fields and keeps what was painted', () => {
+    const painted = row({ blockHeight: 0, receiptId: undefined });
+    const filled = fillThreadRootSeed(
+      painted,
+      row({ channel: 'general', value: 'other', blockHeight: 210 })
+    );
+    expect(filled.channel).toBe('general');
+    expect(filled.blockHeight).toBe(210);
+    expect(filled.receiptId).toBe('receipt-row');
+    expect(filled.value).toBe(painted.value);
+    expect(fillThreadRootSeed(filled, row())).toBe(filled);
   });
 });

@@ -47,15 +47,11 @@ async function controlSeat(page: Page): Promise<ControlSeat> {
       '.post-thread-sheet-panel .guild-thread-root'
     );
     const dock = document.querySelector('.portfolio-summon-dock');
-    if (
-      !(row instanceof HTMLElement) ||
-      !(root instanceof HTMLElement) ||
-      !(dock instanceof HTMLElement)
-    ) {
+    if (!(root instanceof HTMLElement) || !(dock instanceof HTMLElement)) {
       throw new Error('controls seat is missing');
     }
     return {
-      row: row.getBoundingClientRect().height,
+      row: row instanceof HTMLElement ? row.getBoundingClientRect().height : 0,
       root: root.getBoundingClientRect().top,
       dock: dock.getBoundingClientRect().top,
     };
@@ -307,6 +303,55 @@ test('the reply under a direct reply paints before nested queries finish', async
   );
 });
 
+test('guild replies and the lines under them read their counts together', async ({
+  page,
+}) => {
+  await stubGuildPage(page, { feedRows: GUILD_E2E_FEED_ROWS });
+  await stubGuildThreadGraph(page, {
+    treeDelayMs: () => 200,
+    childDelayMs: () => 8_000,
+  });
+  const countReads: string[] = [];
+  page.on('request', (request) => {
+    const body = request.postData() ?? '';
+    if (body.includes('ThreadCountsByPaths')) countReads.push(body);
+  });
+  await gotoGuildFeedWithRoot(page);
+  const layer = await openThreadFromFeed(page);
+  await expect(layer.getByText('Alice answered on the guild line')).toBeVisible(
+    { timeout: 5_000 }
+  );
+  await expect
+    .poll(() => countReads.find((read) => read.includes(REPLY.postId)))
+    .toContain('guild-line-one');
+});
+
+test('a guild post that fails to load shows a plain message', async ({
+  page,
+}) => {
+  await stubGuildPage(page, { feedRows: GUILD_E2E_FEED_ROWS });
+  await gotoApp(page, `${GUILD_E2E_PATH}/posts/${ROOT_AUTHOR}/missing-post`);
+  await dismissNextDevOverlay(page);
+  const card = page.locator('.guild-state-card');
+  const retry = card.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible({ timeout: 20_000 });
+
+  await page.route('**/api/onapi/graph/query', async (route: Route) => {
+    const body = route.request().postData() ?? '';
+    if (!body.includes('query GroupPost(')) return route.fallback();
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ errors: [{ message: 'internal failure 0x1' }] }),
+    });
+  });
+  await retry.click();
+  await expect(card).toContainText(/Couldn.t load this post/, {
+    timeout: 15_000,
+  });
+  await expect(card).not.toContainText('internal failure');
+});
+
 test('a seeded guild post stays visible while replies load', async ({
   page,
 }) => {
@@ -361,6 +406,7 @@ test('a seeded guild post stays visible while replies load', async ({
   expect(Math.abs(rootTopAfter - rootTop)).toBeLessThan(1);
   expect.soft(labelWhileLoading).toBe(0);
   expect.soft(quotesWhileLoading).toBe(0);
+  expect(seatWhileLoading.row).toBeGreaterThan(0);
   expectSeatStable(seatWhileLoading, await controlSeat(page));
   await expect(
     layer.getByRole('button', { name: 'Sort replies' })
@@ -398,7 +444,7 @@ test('the opened post keeps the counts the feed card showed — no zero flash', 
   // Counts are still 1.5s out over the network; the seeded row already shows 1.
   const rootReplyStat = layer
     .locator('.guild-thread-root')
-    .getByRole('button', { name: 'Reply to this post' });
+    .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ });
   await expect(rootReplyStat).toContainText('1');
   await page.waitForTimeout(400);
   await expect(rootReplyStat).toContainText('1');
@@ -440,7 +486,9 @@ test('an empty guild thread shows the root while replies load, then the discover
     timeout: 3_000,
   });
   await expect(layer.locator('.os-page-body-appear.is-ready')).toBeVisible();
-  await expect(layer.locator('.thread-discover-peek.is-pending')).toHaveCount(1);
+  await expect(layer.locator('.thread-discover-peek.is-pending')).toHaveCount(
+    1
+  );
   await expect(
     layer.locator('.guild-connected-stack .post-card--skeleton')
   ).toHaveCount(1);
@@ -464,6 +512,7 @@ test('an empty guild thread shows the root while replies load, then the discover
   ).toHaveCount(0);
   expect.soft(labelWhileLoading).toBe(0);
   expect.soft(quotesWhileLoading).toBe(0);
+  expect(seatWhileLoading.row).toBe(0);
   expectSeatStable(seatWhileLoading, await controlSeat(page));
   expect
     .soft(await layer.getByRole('button', { name: 'Sort replies' }).count())

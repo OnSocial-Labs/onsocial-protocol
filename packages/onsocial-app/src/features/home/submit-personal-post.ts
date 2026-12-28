@@ -1,6 +1,9 @@
 import { postContentPath, type OnSocial, type PostRow } from '@onsocial/sdk';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
-import { inheritedGuildReplyFeedMeta } from '@/features/guilds/guild-post-feed-meta';
+import {
+  inheritedGuildReplyFeedMeta,
+  resolveGuildThreadTarget,
+} from '@/features/guilds/guild-post-feed-meta';
 import type {
   ComposerDropDraft,
   ComposerMode,
@@ -11,6 +14,7 @@ import { isPersonalDeletablePost } from '@/features/home/personal-post-delete';
 import { verifyPersonalPostScarceClear } from '@/features/home/personal-post-delete-verify';
 import { accountIdsEqual } from '@/lib/account-match';
 import { postMetaFromText } from '@/features/home/post-mentions';
+import { rememberPostTxHash } from '@/lib/post-tx-hash';
 import { placesMetaFromComposer } from '@/lib/post-place';
 import {
   commerceEmbedFromDraft,
@@ -38,6 +42,13 @@ import {
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
 import { splitComposerThread } from '@/lib/composer-thread';
+import { isWalletUserCancellation } from '@/lib/wallet-errors';
+import {
+  composeFailureCopy,
+  watchThreadFailures,
+  withComposeFailures,
+  type DescribeTxFailure,
+} from '@/lib/compose-failure';
 import {
   allocateThreadPostIds,
   buildPersonalThreadSetEntries,
@@ -70,8 +81,11 @@ type TrackTransaction = (input: {
   actionHref?: string | null;
   actionLabel?: string | null;
   silent?: boolean;
+  silentSuccess?: boolean;
+  explorer?: boolean;
   toastKind?: 'success' | 'error';
   explorerHash?: string | null;
+  describeFailure?: DescribeTxFailure;
 }) => Promise<boolean>;
 
 function toastCopy(mode: ComposerMode) {
@@ -84,7 +98,7 @@ function toastCopy(mode: ComposerMode) {
   }
   if (mode === 'reply') {
     return {
-      submittedMessage: txToastConfirming.posting,
+      submittedMessage: txToastConfirming.replying,
       successMessage: txToastSuccess.replyPublished,
       failureMessage: txToastError.replyFailed,
     };
@@ -218,6 +232,7 @@ async function submitPersonalThreadBatch(args: {
   trackTransaction: TrackTransaction;
   parent?: PostRow | null;
   silent?: boolean;
+  onCaught?: (cause: unknown) => void;
 }): Promise<PersonalPostSubmitResult | null> {
   const { client, accountId, beats, trackTransaction, parent } = args;
   const now = Date.now();
@@ -234,13 +249,15 @@ async function submitPersonalThreadBatch(args: {
   let response: unknown;
   try {
     response = await client.social.set(entries, { wait: true });
-  } catch {
-    if (!args.silent) {
+  } catch (cause) {
+    args.onCaught?.(cause);
+    if (!args.silent && !isWalletUserCancellation(cause)) {
+      const failure = composeFailureCopy(cause, txToastError.postFailed);
       await trackTransaction({
         txHashes: [],
         submittedMessage: txToastConfirming.posting,
-        successMessage: txToastError.postFailed,
-        failureMessage: txToastError.postFailed,
+        successMessage: failure,
+        failureMessage: failure,
         toastKind: 'error',
       });
     }
@@ -278,6 +295,7 @@ async function submitPersonalThreadBatch(args: {
     submittedMessage: txToastConfirming.posting,
     successMessage: txToastSuccess.threadPublished,
     failureMessage: txToastError.postFailed,
+    explorer: false,
     ...(args.silent ? { silent: true } : {}),
   });
   if (!confirmed) {
@@ -297,28 +315,6 @@ async function submitPersonalThreadBatch(args: {
     totalCount: beats.length,
     txHashes,
   };
-}
-
-async function submitPersonalThreadBeat(args: {
-  client: OnSocial;
-  accountId: string;
-  beat: ComposerSubmit;
-  parent: PostRow | null;
-  trackTransaction: TrackTransaction;
-}): Promise<PersonalPostSubmitResult> {
-  try {
-    return await submitPersonalPost({
-      client: args.client,
-      accountId: args.accountId,
-      mode: args.parent ? 'reply' : 'post',
-      target: args.parent,
-      payload: args.beat,
-      trackTransaction: args.trackTransaction,
-      silent: true,
-    });
-  } catch {
-    return { confirmed: false, optimisticPost: null };
-  }
 }
 
 async function submitPersonalThread(args: {
@@ -349,22 +345,26 @@ async function submitPersonalThread(args: {
   let first: PostRow | null = null;
   const landed: PostRow[] = [];
   let lastHashes: string[] = [];
+  const steps = watchThreadFailures(trackTransaction, txToastError.postFailed);
 
   const failPartial = async (): Promise<PersonalPostSubmitResult> => {
-    await trackTransaction({
-      txHashes: [],
-      explorerHash: lastHashes.at(-1) ?? null,
-      submittedMessage: txToastConfirming.posting,
-      successMessage:
-        posted > 0
-          ? txToastError.threadPartial(posted, total)
-          : txToastError.postFailed,
-      failureMessage:
-        posted > 0
-          ? txToastError.threadPartial(posted, total)
-          : txToastError.postFailed,
-      toastKind: 'error',
-    });
+    const reason = steps.reason();
+    const failure =
+      posted === 0
+        ? reason
+        : reason === txToastError.composeUnconfirmed
+          ? `${txToastError.threadPartial(posted, total)} ${reason}`
+          : txToastError.threadPartial(posted, total);
+    if (failure) {
+      await trackTransaction({
+        txHashes: [],
+        explorerHash: lastHashes.at(-1) ?? null,
+        submittedMessage: txToastConfirming.posting,
+        successMessage: failure,
+        failureMessage: failure,
+        toastKind: 'error',
+      });
+    }
     return {
       confirmed: false,
       optimisticPost: first,
@@ -381,9 +381,10 @@ async function submitPersonalThread(args: {
         client,
         accountId,
         beats: chunk.beats,
-        trackTransaction,
+        trackTransaction: steps.track,
         parent,
         silent: true,
+        onCaught: steps.caught,
       });
       if (batched?.confirmed && batched.optimisticPosts?.length) {
         posted += batched.postedCount ?? batched.optimisticPosts.length;
@@ -398,12 +399,17 @@ async function submitPersonalThread(args: {
       }
     }
     for (const beat of chunk.beats) {
-      const result = await submitPersonalThreadBeat({
+      const result = await submitPersonalPost({
         client,
         accountId,
-        beat,
-        parent,
-        trackTransaction,
+        mode: parent ? 'reply' : 'post',
+        target: parent,
+        payload: beat,
+        trackTransaction: steps.track,
+        silent: true,
+      }).catch((cause: unknown): PersonalPostSubmitResult => {
+        steps.caught(cause);
+        return { confirmed: false, optimisticPost: null };
       });
       if (!result.confirmed || !result.optimisticPost) {
         return failPartial();
@@ -422,6 +428,8 @@ async function submitPersonalThread(args: {
     submittedMessage: txToastConfirming.posting,
     successMessage: txToastSuccess.threadPublished,
     failureMessage: txToastError.postFailed,
+    toastKind: 'success',
+    explorer: false,
   });
 
   return {
@@ -446,8 +454,15 @@ export async function submitPersonalPost(args: {
   payload: ComposerSubmit;
   trackTransaction: TrackTransaction;
   silent?: boolean;
+  /** The post as it will paint, before the chain answers. */
+  onSending?: (post: PostRow) => void;
 }): Promise<PersonalPostSubmitResult> {
-  const { client, accountId, mode, target, payload, trackTransaction } = args;
+  const { client, accountId, mode, payload } = args;
+  const trackTransaction = withComposeFailures(args.trackTransaction);
+  const target =
+    args.target?.groupId && mode !== 'post'
+      ? await resolveGuildThreadTarget(client, args.target)
+      : args.target;
   const threadBeats =
     mode === 'post' && !args.silent ? splitComposerThread(payload) : null;
   if (threadBeats && threadBeats.length > 1) {
@@ -516,6 +531,22 @@ export async function submitPersonalPost(args: {
           : {}),
   };
   let response: unknown;
+  const optimistic = () =>
+    buildOptimisticPost({
+      accountId,
+      newPostId,
+      text: bodyText,
+      mode,
+      target,
+      pollEmbed,
+      drop,
+      article,
+      files: files.length ? files : undefined,
+      places: payload.places,
+      contentLabels,
+    });
+  const sending = args.onSending ? optimistic() : null;
+  if (sending) args.onSending?.(sending);
 
   if (mode === 'post') {
     response = await client.posts.create(
@@ -589,27 +620,19 @@ export async function submitPersonalPost(args: {
     txHashes,
     ...toastCopy(mode),
     ...(args.silent ? { silent: true } : {}),
+    ...(mode === 'reply' ? { silentSuccess: true } : {}),
+    explorer: false,
   });
 
   if (!confirmed) {
     return { confirmed: false, optimisticPost: null, txHashes };
   }
 
+  const optimisticPost = sending ?? optimistic();
+  rememberPostTxHash(optimisticPost, txHashes);
   return {
     confirmed: true,
-    optimisticPost: buildOptimisticPost({
-      accountId,
-      newPostId,
-      text: bodyText,
-      mode,
-      target,
-      pollEmbed,
-      drop,
-      article,
-      files: files.length ? files : undefined,
-      places: payload.places,
-      contentLabels,
-    }),
+    optimisticPost,
     txHashes,
   };
 }
@@ -621,7 +644,9 @@ export async function submitPersonalRepost(params: {
   target: PostRow;
   trackTransaction: TrackTransaction;
 }): Promise<PersonalPostSubmitResult> {
-  const { client, accountId, target, trackTransaction } = params;
+  const { client, accountId } = params;
+  const trackTransaction = withComposeFailures(params.trackTransaction);
+  const target = await resolveGuildThreadTarget(client, params.target);
   const newPostId = Date.now().toString();
   const timestamp = Date.now();
 
@@ -675,11 +700,13 @@ export async function submitPersonalRepost(params: {
     );
   }
 
+  const txHashes = collectRelayTxHashes(response);
   const confirmed = await trackTransaction({
-    txHashes: collectRelayTxHashes(response),
+    txHashes,
     submittedMessage: txToastConfirming.reposting,
     successMessage: txToastSuccess.repostPublished,
     failureMessage: txToastError.repostFailed,
+    explorer: false,
   });
 
   if (!confirmed) {
@@ -707,6 +734,7 @@ export async function submitPersonalRepost(params: {
     ...(postData.kind ? { kind: postData.kind } : {}),
     ...(postData.audiences ? { audiences: postData.audiences } : {}),
   };
+  rememberPostTxHash(optimisticPost, txHashes);
 
   return { confirmed: true, optimisticPost };
 }
@@ -729,7 +757,8 @@ export async function submitPersonalUnrepost(params: {
   viewerRepost: { postId: string; groupId?: string | null };
   trackTransaction: TrackTransaction;
 }): Promise<PersonalPostSubmitResult> {
-  const { client, accountId, target, viewerRepost, trackTransaction } = params;
+  const { client, accountId, target, viewerRepost } = params;
+  const trackTransaction = withComposeFailures(params.trackTransaction);
   if (target.groupId) {
     await assertCanReplyToGuildPost(client, accountId, target);
   }
@@ -741,6 +770,7 @@ export async function submitPersonalUnrepost(params: {
     submittedMessage: txToastConfirming.unreposting,
     successMessage: txToastSuccess.unrepostPublished,
     failureMessage: txToastError.unrepostFailed,
+    explorer: false,
   });
 
   return { confirmed, optimisticPost: null };

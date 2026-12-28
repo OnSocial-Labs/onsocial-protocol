@@ -45,9 +45,9 @@ describe('resolveThreadShareRow', () => {
     });
   });
 
-  it('keeps View quotes when both exist and counts the card share total', () => {
+  it('names both when both exist and counts the card share total', () => {
     expect(resolveThreadShareRow(4, 5)).toEqual({
-      label: 'View quotes',
+      label: 'View quotes and reposts',
       count: 9,
       tab: 'quotes',
     });

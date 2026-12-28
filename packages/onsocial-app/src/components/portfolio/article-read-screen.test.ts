@@ -126,7 +126,7 @@ describe('article reader core', () => {
     expect(css).toMatch(
       /\.feed-article-slide \.thread-catch-up-panel[\s\S]*?scroll-margin-top:\s*calc\([\s\S]*?--os-app-screen-nav-row-height/
     );
-    expect(css).toContain(':has(.thread-catch-up-panel)');
+    expect(css).toContain("[data-os-chrome~='catch-up']");
   });
 
   it('mounts piece Catch me up on the overlay and permalink readers', () => {
@@ -145,7 +145,7 @@ describe('article reader core', () => {
     );
     expect(panel).toContain('thread-catch-up-item--piece');
     expect(panel).toContain('piece ?');
-    expect(panel).toContain('hidden={catchUp.open}');
+    expect(panel).toContain('const hidden = expanded;');
     expect(panel).toContain('is-reader-open');
   });
 });

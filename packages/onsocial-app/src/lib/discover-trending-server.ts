@@ -1,3 +1,4 @@
+import type { AnsweredPostRow } from '@/lib/thread-page';
 import type {
   HashtagCount,
   PlaceCount,
@@ -41,7 +42,8 @@ export type DiscoverTrendingSeed = {
   profiles: MovingActivePeek[];
   hubs: DiscoverTrendingHub[];
   posts: PostRow[];
-  talkedAbout: PostRow[];
+  talkedAbout: AnsweredPostRow[];
+  talkedAboutFailed?: boolean;
   justSold: DiscoverScarcePeek[];
   postedCount: number;
   postedCapped: boolean;
@@ -71,6 +73,7 @@ export async function loadDiscoverTrendingSeed(): Promise<DiscoverTrendingSeed |
       hubs: board.hubs,
       posts: board.posts,
       talkedAbout: board.talkedAbout,
+      talkedAboutFailed: board.talkedAboutFailed,
       justSold: board.justSold,
       postedCount: board.postedCount,
       postedCapped: board.postedCapped,

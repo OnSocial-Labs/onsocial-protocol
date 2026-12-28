@@ -1,60 +1,50 @@
-import type { Paginated, PostRow } from '@onsocial/sdk';
 import type { HomeFeedLens } from '@/features/home/home-feed-lens';
-import type { HomeFeedSort } from '@/features/home/home-feed-sort';
 
 /**
- * Cold first visit — the public hot page is requested before the wallet and
- * lens resolve, then adopted exactly like the SSR hot seed: kept as the
- * final list for global/hot, soft-refreshed over for any other lens or sort.
+ * Cold open — request the feed this browser expects before the wallet
+ * finishes restoring. Skipped when the server already painted that feed
+ * or a saved list is on screen.
  */
 export function shouldRequestSpeculativeFeedPage(input: {
   restoredSession: unknown;
-  initialPage: Paginated<PostRow> | null;
   hasFocus: boolean;
+  seededKey: string | null;
+  expectedKey: string;
 }): boolean {
   return (
     input.restoredSession == null &&
-    input.initialPage == null &&
-    !input.hasFocus
+    !input.hasFocus &&
+    input.seededKey !== input.expectedKey
   );
 }
 
-/** Adopt only onto an empty, un-bootstrapped list — never over live rows. */
+/** Reuse the early page only for the exact feed the settled wallet opens. */
 export function shouldAdoptSpeculativeFeedPage(input: {
-  speculativePage: Paginated<PostRow> | null;
-  initialPage: Paginated<PostRow> | null;
+  earlyKey: string | null;
+  sessionKey: string;
   hasFocus: boolean;
-  postsLength: number;
-  bootstrapDone: boolean;
 }): boolean {
   return (
-    input.speculativePage != null &&
-    input.initialPage == null &&
+    input.earlyKey != null &&
     !input.hasFocus &&
-    input.postsLength === 0 &&
-    !input.bootstrapDone
+    input.earlyKey === input.sessionKey
   );
 }
 
 /**
- * A full page load seeds the public hot page. An in-app flight seeds only
+ * A full page load seeds the public page. An in-app flight seeds only
  * when no saved list is marked, so a return skips the fetch and a first
- * open still paints. A focused URL skips the hot seed either way.
+ * open still paints. A focused URL skips the seed either way, and so does
+ * a signed-in browser that opens Pulse or Saved.
  */
 export function shouldSeedHomeFeedPage(input: {
   rscHeader: string | null;
   hasFocus: boolean;
   hasSavedList: boolean;
+  lens?: HomeFeedLens;
 }): boolean {
   if (input.hasFocus) return false;
+  if (input.lens != null && input.lens !== 'global') return false;
   if (input.rscHeader === '1' && input.hasSavedList) return false;
   return true;
-}
-
-/** Global/hot already IS the speculative page — anything else refreshes over it. */
-export function speculativeFeedKeepsPaint(
-  lens: HomeFeedLens,
-  sort: HomeFeedSort
-): boolean {
-  return lens === 'global' && sort === 'hot';
 }

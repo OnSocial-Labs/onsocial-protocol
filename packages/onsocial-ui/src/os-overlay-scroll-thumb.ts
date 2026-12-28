@@ -170,6 +170,14 @@ export function overlayScrollThumbMedia(): boolean {
 
 const boundScrollers = new WeakMap<HTMLElement, () => void>();
 const scrollerThumbs = new WeakMap<HTMLElement, HTMLElement>();
+/** Iterable so a removed scroller can drop its thumb even after the class is gone. */
+const liveScrollers = new Set<HTMLElement>();
+
+function releaseDisconnectedScrollers() {
+  for (const scroller of liveScrollers) {
+    if (!scroller.isConnected) boundScrollers.get(scroller)?.();
+  }
+}
 
 /** A page thumb stays hidden while a drawer or slide covers that scroller. */
 export function scrollThumbCoveredByOverlay(
@@ -403,6 +411,7 @@ function flushOverlayScrollThumbs() {
   pendingScrollers.clear();
   const overlays = new Map<Document, HTMLElement | null>();
   const placements: Array<[HTMLElement, OverlayScrollThumbPlacement]> = [];
+  releaseDisconnectedScrollers();
   for (const scroller of scrollers) {
     const thumb = scrollerThumbs.get(scroller);
     if (!thumb || !scroller.isConnected) continue;
@@ -448,6 +457,7 @@ export function bindOverlayScrollThumb(scroller: HTMLElement): () => void {
   thumb.style.transform = 'none';
   host.appendChild(thumb);
   scrollerThumbs.set(scroller, thumb);
+  liveScrollers.add(scroller);
   const nestedHost = scroller.parentElement?.closest(
     '.glass-sheet-body, .os-app-screen-body, .os-app-chrome-scroller, .portfolio-page, .gate-scroll'
   );
@@ -556,6 +566,7 @@ export function bindOverlayScrollThumb(scroller: HTMLElement): () => void {
     if (boundScrollers.get(scroller) !== stop) return;
     boundScrollers.delete(scroller);
     scrollerThumbs.delete(scroller);
+    liveScrollers.delete(scroller);
     pendingScrollers.delete(scroller);
     window.clearTimeout(scrollingTimer);
     ro.disconnect();
@@ -606,11 +617,15 @@ export function startOsStableScroll(doc: Document = document): () => void {
   const release = (root: ParentNode) => {
     if (root instanceof HTMLElement) boundScrollers.get(root)?.();
     const found = root.querySelectorAll?.('.os-stable-scroll');
-    if (!found) return;
-    for (let index = 0; index < found.length; index += 1) {
-      const node = found[index];
-      if (node instanceof HTMLElement) boundScrollers.get(node)?.();
+    if (found) {
+      for (let index = 0; index < found.length; index += 1) {
+        const node = found[index];
+        if (node instanceof HTMLElement) boundScrollers.get(node)?.();
+      }
     }
+    // React can reset className before the parent leaves, so the class
+    // query misses. The live set still knows the disconnected scroller.
+    releaseDisconnectedScrollers();
   };
 
   scan(doc);
@@ -636,7 +651,10 @@ export function startOsStableScroll(doc: Document = document): () => void {
         if (node instanceof HTMLElement) release(node);
       });
     }
-    if (refresh) scheduleAll();
+    if (refresh) {
+      releaseDisconnectedScrollers();
+      scheduleAll();
+    }
   });
   mo.observe(doc.body, {
     childList: true,
@@ -652,8 +670,8 @@ export function startOsStableScroll(doc: Document = document): () => void {
     doc.removeEventListener('scroll', onScroll, true);
     window.removeEventListener('resize', scheduleAll);
     pendingRoots.delete(doc);
-    doc.querySelectorAll('.os-stable-scroll').forEach((node) => {
-      if (node instanceof HTMLElement) boundScrollers.get(node)?.();
-    });
+    for (const scroller of [...liveScrollers]) {
+      boundScrollers.get(scroller)?.();
+    }
   };
 }

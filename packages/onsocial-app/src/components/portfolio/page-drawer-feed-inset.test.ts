@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { osChromeFlagSelector } from '@/lib/os-chrome-state';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const globalsCss = readFileSync(join(here, '../../app/globals.css'), 'utf8');
@@ -242,10 +243,14 @@ describe('page drawer feed inset', () => {
   });
 
   it('lifts the reply pill above an open post sheet', () => {
-    /* Flat :has() — nested :has() is dropped by browsers, which left the
-       drawer dock under the post sheet. */
     expect(globalsCss).toMatch(
-      /body:has\(\s*\.glass-sheet-root\[data-keep-dock='true'\]:not\(\.post-thread-sheet-parked\)\s*\.post-thread-sheet-panel\s*\):not\(:has\(\[data-os-slide-over='true'\]\[data-keep-dock='true'\]\)\)\s*\.portfolio-summon-dock \{\s*z-index: var\(--os-thread-dock-z, 51\);/
+      /body(?:\[data-os-chrome~='dock-post'\])+:not\(\s*(?:\[data-os-chrome~='dock-slide'\])+\s*\)\s*\.portfolio-summon-dock \{\s*z-index: var\(--os-thread-dock-z, 51\);/
+    );
+    expect(osChromeFlagSelector('dock-post')).toBe(
+      ".glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked) .post-thread-sheet-panel"
+    );
+    expect(osChromeFlagSelector('dock-slide')).toBe(
+      "[data-os-slide-over='true'][data-keep-dock='true']"
     );
   });
 

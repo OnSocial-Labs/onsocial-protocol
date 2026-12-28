@@ -11,8 +11,7 @@ import {
 import { setE2eGraphDrop } from './helpers/e2e-graph';
 
 const CDN = 'https://cdn.testnet.onsocial.id';
-const PHOTO_CID =
-  'bafkreihnbre4v4i7wpwxsepdmxbm6dy7zhyb5cw7dds6x6jz7fr6lin5ni';
+const PHOTO_CID = 'bafkreihnbre4v4i7wpwxsepdmxbm6dy7zhyb5cw7dds6x6jz7fr6lin5ni';
 const FACE_SVG =
   `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">` +
   `<rect width="8" height="8" fill="#36c"/></svg>`;
@@ -230,7 +229,7 @@ test.describe('drawer smooth scroll (Lenis)', () => {
     const face = page.locator('[data-os-slide-over="true"]').first();
     await expect(face).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await face
-      .getByRole('button', { name: 'Reply to this post' })
+      .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
       .first()
       .click();
 
@@ -250,10 +249,9 @@ test.describe('drawer smooth scroll (Lenis)', () => {
       '#post-quotes-page-quotes .post-quotes-page-scroll'
     );
     await expect(
-      page.locator('.post-quotes-root-context').getByText(
-        'Root post for the quotes drawer.',
-        { exact: true }
-      )
+      page
+        .locator('.post-quotes-root-context')
+        .getByText('Root post for the quotes drawer.', { exact: true })
     ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(
       quotesScroll.getByText('Quoted take 1', { exact: true })

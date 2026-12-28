@@ -20,7 +20,6 @@ describe('emptyCopy', () => {
     expect(emptyCopy.couldntLoadQuotes).toBe("Couldn't load quotes.");
     expect(emptyCopy.noQuotesYet).toBe('No quotes yet.');
     expect(emptyCopy.noRepostsYet).toBe('No reposts yet.');
-    expect(emptyCopy.threadLandEnd).toBe('End of thread.');
     expect(emptyCopy.noActiveListingsSalesBelow).toMatch(/recent sales/);
     for (const line of [
       emptyCopy.noMatches,
@@ -40,7 +39,6 @@ describe('emptyCopy', () => {
       emptyCopy.couldntLoadQuotes,
       emptyCopy.noQuotesYet,
       emptyCopy.noRepostsYet,
-      emptyCopy.threadLandEnd,
       emptyCopy.noActiveListingsSalesBelow,
     ]) {
       expect(line.includes('\n')).toBe(false);

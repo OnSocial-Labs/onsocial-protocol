@@ -32,10 +32,7 @@ const writeDockSource = readFileSync(
 );
 const globalsCss = readFileSync(join(here, '../app/globals.css'), 'utf8');
 const mediaDismissCss = readFileSync(
-  join(
-    here,
-    '../../../onsocial-ui/profile-editor-media.css'
-  ),
+  join(here, '../../../onsocial-ui/profile-editor-media.css'),
   'utf8'
 );
 
@@ -46,6 +43,12 @@ describe('os write dock helpers', () => {
     expect(writeDockCanSend('hi', 0)).toBe(true);
     expect(writeDockCanSend('', 1)).toBe(true);
     expect(writeDockCanSend('hi', 1, true)).toBe(false);
+  });
+
+  it('counts stored size for posts and characters for messages', () => {
+    const wide = '你'.repeat(2000);
+    expect(writeDockCanSend(wide, 0)).toBe(false);
+    expect(writeDockCanSend(wide, 0, false, true)).toBe(true);
   });
 
   it('shows send only when there is something to send or a send is pending', () => {
@@ -95,18 +98,18 @@ describe('os write dock helpers', () => {
   });
 
   it('clears an empty reply on dismiss, and keeps a draft', () => {
-    expect(
-      writeDockShouldClearReplyOnDismiss({ text: '', fileCount: 0 })
-    ).toBe(true);
+    expect(writeDockShouldClearReplyOnDismiss({ text: '', fileCount: 0 })).toBe(
+      true
+    );
     expect(
       writeDockShouldClearReplyOnDismiss({ text: '   ', fileCount: 0 })
     ).toBe(true);
     expect(
       writeDockShouldClearReplyOnDismiss({ text: 'hi', fileCount: 0 })
     ).toBe(false);
-    expect(
-      writeDockShouldClearReplyOnDismiss({ text: '', fileCount: 1 })
-    ).toBe(false);
+    expect(writeDockShouldClearReplyOnDismiss({ text: '', fileCount: 1 })).toBe(
+      false
+    );
     expect(
       writeDockShouldClearReplyOnDismiss({
         text: '',

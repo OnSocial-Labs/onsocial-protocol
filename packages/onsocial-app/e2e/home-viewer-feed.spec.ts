@@ -5,6 +5,10 @@ import {
   E2E_CHROME_TIMEOUT_MS,
   gotoApp,
 } from './helpers';
+import {
+  ACCOUNT_MENU_BUTTON,
+  openWalletFromDock,
+} from './helpers/account-customize';
 import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
 
 const HOME_FEED_SESSION_STORAGE_KEY = 'onsocial.home-feed-session';
@@ -163,6 +167,80 @@ test.describe('home feed viewer', () => {
     ).toBeVisible();
   });
 
+  test('a remembered wallet skips the public feed and loads Pulse once', async ({
+    page,
+    baseURL,
+  }) => {
+    await page
+      .context()
+      .addCookies([{ name: 'os-wallet-account', value: ALICE, url: baseURL! }]);
+    await seedE2eMockSigner(page, ALICE);
+    await stubPulseFeed(page, [
+      feedRow({
+        accountId: ALICE,
+        postId: 'live-1',
+        text: ALICE_LIVE_PULSE_MARKER,
+      }),
+    ]);
+    const fields: string[] = [];
+    page.on('request', (request) => {
+      if (!request.url().includes('/api/onapi/graph/query')) return;
+      const field = graphField(request.postData() ?? '');
+      if (field) fields.push(field);
+    });
+
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await expect(page.locator('.home-feed-list')).toContainText(
+      ALICE_LIVE_PULSE_MARKER
+    );
+    await expect(page.getByRole('tab', { name: 'Pulse' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(fields.filter((field) => field === 'feedPulse')).toHaveLength(1);
+    expect(fields).not.toContain('postsFeed');
+
+    const wallet = await openWalletFromDock(page);
+    await expect(
+      wallet.getByRole('button', { name: ACCOUNT_MENU_BUTTON })
+    ).toBeVisible();
+  });
+
+  test('keeps the signed-in feed place across a reload', async ({ page }) => {
+    await seedE2eMockSigner(page, ALICE);
+    await stubPulseFeed(
+      page,
+      Array.from({ length: 24 }, (_, i) => ({
+        ...feedRow({
+          accountId: ALICE,
+          postId: `place-${i}`,
+          text: `Place row ${i} `.repeat(12),
+        }),
+        blockHeight: 400 - i,
+      }))
+    );
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    const body = page.locator('.os-app-screen-body').first();
+    await expect(page.locator('.home-feed-list')).toContainText('Place row 0');
+    await body.evaluate((el) => {
+      el.scrollTop = 900;
+    });
+    await expect
+      .poll(() => body.evaluate((el) => Math.round(el.scrollTop)))
+      .toBeGreaterThan(800);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await dismissNextDevOverlay(page);
+    await expect(page.locator('[data-feed-key]').first()).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect
+      .poll(() => body.evaluate((el) => Math.round(el.scrollTop)))
+      .toBeGreaterThan(800);
+  });
+
   test('reloads Pulse for the new wallet without the previous account posts', async ({
     page,
   }) => {
@@ -183,7 +261,8 @@ test.describe('home feed viewer', () => {
       ALICE_LIVE_PULSE_MARKER
     );
 
-    await page.evaluate(
+    // Runs after the first seed, which would otherwise put Alice back.
+    await page.addInitScript(
       ([walletKey, bob]) => {
         window.localStorage.setItem(walletKey, bob);
       },

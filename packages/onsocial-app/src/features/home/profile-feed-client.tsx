@@ -291,6 +291,10 @@ export function ProfileFeedClient({
 }: ProfileFeedClientProps) {
   const { accountId: viewerId, isConnected } = useAppWallet();
   const { setTxResult } = useAppTransactionFeedback();
+  const onEngagementError = useCallback(
+    (message: string) => setTxResult({ type: 'error', msg: message }),
+    [setTxResult]
+  );
   const { getClient } = useAppOnSocialClient();
   const placeDepth = usePlaceDepth();
   const { openPostThread } = usePostThreadLayer();
@@ -1210,6 +1214,7 @@ export function ProfileFeedClient({
       windowSizeCache={windowSizeCache}
       pinnedFeedKey={trimAnchor?.key ?? null}
       onBlockKeyState={onBlockKeyState}
+      onEngagementError={onEngagementError}
     />
   );
 

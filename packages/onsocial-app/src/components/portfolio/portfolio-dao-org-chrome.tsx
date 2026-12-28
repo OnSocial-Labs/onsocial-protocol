@@ -5,6 +5,7 @@
  * Replaces the separate `/dao` workspace shell.
  */
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { replaceSheet } from '@onsocial/ui';
@@ -386,10 +387,7 @@ function PortfolioDaoOrgChromeInner({
       } else if (!isWalletUserCancellation(cause)) {
         setTxResult({
           type: 'error',
-          msg:
-            cause instanceof Error
-              ? cause.message
-              : txToastGovError.actionFailed('Claim'),
+          msg: plainCaughtFailure(txToastGovError.actionFailed('Claim')),
         });
       }
     } finally {

@@ -1,14 +1,17 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CopyIcon,
+  ExternalLinkIcon,
   DotsVerticalIcon,
   DownloadIcon,
   EditPenIcon,
   GiftIcon,
   NoteTextIcon,
   PinIcon,
+  TagIcon,
   TrashIcon,
   UserCheckIcon,
   UserCrossIcon,
@@ -40,6 +43,7 @@ import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-c
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { accountIdsEqual } from '@/lib/account-match';
 import { portfolioPath } from '@/lib/overlay-routes';
+import { postChainExplorerHref } from '@/lib/post-tx-hash';
 import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
 import { isBlockEitherWay } from '@/lib/viewer-mute-block-filter';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
@@ -75,8 +79,12 @@ import { postContentPath, type PostRow } from '@onsocial/sdk';
 /** Identity + cancel-scarce wiring every menu on the card shares. */
 export type PostCardMenuPostProps = {
   href?: string;
+  postId?: string;
+  receiptId?: string | null;
   accountId: string;
   authorProfile?: PostAuthorProfile;
+  canCreateDrop?: boolean;
+  onCreateDrop?: () => void;
   canCancelScarce?: boolean;
   onCancelScarce?: () => void;
   cancelScarcePending?: boolean;
@@ -110,6 +118,8 @@ export type PostCardMenuProps = PostCardMenuPostProps & {
 
 export const PostCardMenu = memo(function PostCardMenu({
   href,
+  postId,
+  receiptId,
   openPostHref,
   onOpenPost,
   onOpenPostHref,
@@ -117,6 +127,8 @@ export const PostCardMenu = memo(function PostCardMenu({
   onDownload,
   accountId,
   authorProfile,
+  canCreateDrop = false,
+  onCreateDrop,
   canCancelScarce = false,
   onCancelScarce,
   cancelScarcePending = false,
@@ -182,6 +194,7 @@ export const PostCardMenu = memo(function PostCardMenu({
   const isSelf =
     Boolean(viewerAccountId) && accountIdsEqual(viewerAccountId!, accountId);
   const showGestures = isConnected && !isSelf;
+  const showCreateDrop = isConnected && isSelf && canCreateDrop && onCreateDrop;
   const showCancelScarce =
     isConnected && isSelf && canCancelScarce && onCancelScarce;
   const showDelete =
@@ -212,13 +225,18 @@ export const PostCardMenu = memo(function PostCardMenu({
   const copyLink = async () => {
     if (!href || typeof window === 'undefined') return;
     const url = new URL(href, window.location.origin).toString();
+    let copied = false;
     try {
       if (!document.hasFocus()) window.focus?.();
       if (document.hasFocus()) {
         await navigator.clipboard.writeText(url);
+        copied = true;
       }
     } catch {
       // Clipboard can fail when unfocused or insecure — still close the menu.
+    }
+    if (copied) {
+      setTxResult({ type: 'success', msg: txToastSuccess.linkCopied });
     }
     close();
   };
@@ -245,7 +263,7 @@ export const PostCardMenu = memo(function PostCardMenu({
     if (isBlockEitherWay(accountId)) {
       setTxResult({
         type: 'error',
-        msg: 'Standing is unavailable while a block is in place.',
+        msg: 'Unblock to stand.',
       });
       close();
       return;
@@ -266,10 +284,7 @@ export const PostCardMenu = memo(function PostCardMenu({
         if (isWalletUserCancellation(error)) return;
         setTxResult({
           type: 'error',
-          msg:
-            error instanceof Error
-              ? error.message
-              : 'Could not update standing.',
+          msg: plainCaughtFailure('Could not update standing.'),
         });
       } finally {
         close();
@@ -295,8 +310,7 @@ export const PostCardMenu = memo(function PostCardMenu({
       if (isWalletUserCancellation(error)) return;
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error ? error.message : 'Could not update standing.',
+        msg: plainCaughtFailure('Could not update standing.'),
       });
     } finally {
       close();
@@ -317,12 +331,8 @@ export const PostCardMenu = memo(function PostCardMenu({
       if (isWalletUserCancellation(error)) return;
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error
-            ? error.message
-            : shouldMute
-              ? txToastError.muteAccountFailed
-              : txToastError.unmuteAccountFailed,
+        msg: plainCaughtFailure(shouldMute ? txToastError.muteAccountFailed
+              : txToastError.unmuteAccountFailed),
       });
     } finally {
       setConfirmMute(false);
@@ -373,12 +383,8 @@ export const PostCardMenu = memo(function PostCardMenu({
       if (isWalletUserCancellation(error)) return;
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error
-            ? error.message
-            : shouldBlock
-              ? txToastError.blockAccountFailed
-              : txToastError.unblockAccountFailed,
+        msg: plainCaughtFailure(shouldBlock ? txToastError.blockAccountFailed
+              : txToastError.unblockAccountFailed),
       });
     } finally {
       setConfirmBlock(false);
@@ -471,7 +477,7 @@ export const PostCardMenu = memo(function PostCardMenu({
           if (isBlockEitherWay(accountId)) {
             setTxResult({
               type: 'error',
-              msg: 'Endorsement is unavailable while a block is in place.',
+              msg: 'Unblock to endorse.',
             });
             requestClose();
             return;
@@ -530,8 +536,19 @@ export const PostCardMenu = memo(function PostCardMenu({
         },
       });
     }
-    // List is a primary card CTA (Buy · List · Amplify) — keep Cancel
-    // in the ⋮ menu for managing an active listing.
+    if (showCreateDrop) {
+      items.push({
+        id: 'create-drop',
+        label: 'Create Drop',
+        leading: <TagIcon className="os-action-drawer-icon" aria-hidden />,
+        onSelect: () => {
+          replaceSheet();
+          setClosing(false);
+          setOpen(false);
+          onCreateDrop();
+        },
+      });
+    }
     if (showCancelScarce) {
       items.push({
         id: 'cancel-scarce',
@@ -593,6 +610,23 @@ export const PostCardMenu = memo(function PostCardMenu({
         onSelect: () => void copyLink(),
       });
     }
+    const txHref =
+      postId != null
+        ? postChainExplorerHref({ accountId, postId, receiptId })
+        : null;
+    if (txHref) {
+      items.push({
+        id: 'view-transaction',
+        label: 'View on chain',
+        leading: (
+          <ExternalLinkIcon className="os-action-drawer-icon" aria-hidden />
+        ),
+        onSelect: () => {
+          requestClose();
+          window.open(txHref, '_blank', 'noopener,noreferrer');
+        },
+      });
+    }
     if (onDownload) {
       items.push({
         id: 'download',
@@ -617,9 +651,15 @@ export const PostCardMenu = memo(function PostCardMenu({
     blocked,
     mutePending,
     blockPending,
+    showCreateDrop,
+    onCreateDrop,
     showCancelScarce,
+    onCancelScarce,
     cancelScarcePending,
     href,
+    postId,
+    receiptId,
+    accountId,
     profileHref,
     besideStand,
     openPostHref,

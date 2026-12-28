@@ -25,8 +25,10 @@ import {
   orderProfileSearchByPosterIds,
   recentPosterIds,
   selectHotPosts,
+  talkedAboutKey,
   type MovingActivePeek,
 } from '@/lib/discover-moving';
+import type { AnsweredPostRow } from '@/lib/thread-page';
 import { MOVING_STRIP_EMPTY_HOLD_POLLS } from '@/lib/discover-moving-live';
 
 const SCAN_POOL = 12;
@@ -37,7 +39,9 @@ const ACTIVE_HYDRATE = 12;
 /** One Moving board — every strip, ready to paint together. */
 export type MovingBoard = {
   posts: PostRow[];
-  talkedAbout: PostRow[];
+  talkedAbout: AnsweredPostRow[];
+  /** The Talked about read failed and nothing is painted for it. */
+  talkedAboutFailed?: boolean;
   justSold: DiscoverScarcePeek[];
   tickers: TickerCount[];
   topics: HashtagCount[];
@@ -69,7 +73,8 @@ export function movingBoardFromSeed(
   seed:
     | {
         posts?: PostRow[] | null;
-        talkedAbout?: PostRow[] | null;
+        talkedAbout?: AnsweredPostRow[] | null;
+        talkedAboutFailed?: boolean;
         justSold?: DiscoverScarcePeek[] | null;
         movingTickers?: TickerCount[] | null;
         movingTopics?: HashtagCount[] | null;
@@ -93,6 +98,7 @@ export function movingBoardFromSeed(
   return {
     posts: seed.posts ?? [],
     talkedAbout: seed.talkedAbout ?? [],
+    talkedAboutFailed: Boolean(seed.talkedAboutFailed),
     justSold: seed.justSold ?? [],
     tickers: seed.movingTickers ?? [],
     topics: seed.movingTopics ?? [],
@@ -175,12 +181,21 @@ export function mergeMovingBoardSoft(
     (row) => `${row.accountId}\0${row.postId}`,
     emptyStreaks.posts
   );
-  const talkedAbout = mergeMovingStripSoftHold(
-    prev.talkedAbout,
-    next.talkedAbout,
-    (row) => `${row.accountId}\0${row.postId}`,
-    emptyStreaks.talkedAbout
-  );
+  const talkedAbout = next.talkedAboutFailed
+    ? { rows: prev.talkedAbout, emptyStreak: emptyStreaks.talkedAbout }
+    : mergeMovingStripSoftHold(
+        prev.talkedAbout,
+        next.talkedAbout.map((row) => {
+          if (row.answered) return row;
+          const key = talkedAboutKey(row);
+          const answered = prev.talkedAbout.find(
+            (prior) => talkedAboutKey(prior) === key
+          )?.answered;
+          return answered ? { ...row, answered } : row;
+        }),
+        talkedAboutKey,
+        emptyStreaks.talkedAbout
+      );
   const justSold = mergeMovingStripSoftHold(
     prev.justSold,
     next.justSold,
@@ -221,6 +236,8 @@ export function mergeMovingBoardSoft(
     board: {
       posts: posts.rows,
       talkedAbout: talkedAbout.rows,
+      talkedAboutFailed:
+        Boolean(next.talkedAboutFailed) && talkedAbout.rows.length === 0,
       justSold: justSold.rows,
       tickers: tickers.rows,
       topics: topics.rows,
@@ -292,7 +309,7 @@ export async function loadMovingBoard(os: OnSocial): Promise<MovingBoard> {
   const [posts, talkedAbout, justSold, mentions, hubs, active] =
     await Promise.all([
       loadHotPosts(os),
-      fetchTalkedAboutPosts(os, MOVING_SECTION_LIMIT),
+      fetchTalkedAboutPosts(os, MOVING_SECTION_LIMIT).catch(() => null),
       fetchJustSoldScarcePeeks(os, MOVING_SECTION_LIMIT),
       fetchMovingMentionRows(os.query, MOVING_SECTION_LIMIT),
       rankHubPeeks(os, { peekLimit: SCAN_POOL }).catch(
@@ -303,7 +320,8 @@ export async function loadMovingBoard(os: OnSocial): Promise<MovingBoard> {
 
   return {
     posts,
-    talkedAbout,
+    talkedAbout: talkedAbout ?? [],
+    talkedAboutFailed: talkedAbout == null,
     justSold,
     tickers: mentions.tickers,
     topics: mentions.topics,

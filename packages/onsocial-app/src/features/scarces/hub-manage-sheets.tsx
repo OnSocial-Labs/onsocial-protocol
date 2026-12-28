@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useCallback,
   useEffect,
@@ -399,10 +400,7 @@ export function HubLookSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastGovError.actionFailed('Hub look'),
+        msg: plainCaughtFailure(txToastGovError.actionFailed('Hub look')),
       });
     } finally {
       setPending(false);
@@ -445,8 +443,7 @@ export function HubLookSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error ? cause.message : txToastError.updateAppFailed,
+        msg: plainCaughtFailure(txToastError.updateAppFailed),
       });
     } finally {
       setPending(false);
@@ -710,10 +707,7 @@ export function HubAccessSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastGovError.actionFailed('Hub access'),
+        msg: plainCaughtFailure(txToastGovError.actionFailed('Hub access')),
       });
     } finally {
       setPending(false);
@@ -753,8 +747,7 @@ export function HubAccessSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error ? cause.message : txToastError.updateAppFailed,
+        msg: plainCaughtFailure(txToastError.updateAppFailed),
       });
     } finally {
       setPending(false);
@@ -1023,10 +1016,7 @@ export function HubTransferSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastGovError.actionFailed('Hub transfer'),
+        msg: plainCaughtFailure(txToastGovError.actionFailed('Hub transfer')),
       });
     } finally {
       setPending(false);
@@ -1063,10 +1053,7 @@ export function HubTransferSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.transferAppOwnershipFailed,
+        msg: plainCaughtFailure(txToastError.transferAppOwnershipFailed),
       });
     } finally {
       setPending(false);

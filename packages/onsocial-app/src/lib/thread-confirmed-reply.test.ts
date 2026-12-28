@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { PostRow, ThreadNode } from '@onsocial/sdk';
-import { postKey } from '@/features/home/post-card';
+import { postKey } from '@/lib/post-display';
 import { buildReplyRows, leafThreadNode } from '@/lib/thread-display';
 import {
   feedOriginSeedLocalReplies,
   graftConfirmedReply,
-  paintedReplyPosts,
+  replyBelongsToThread,
   threadHasConfirmedReply,
-  withConfirmedLocalReplyRows,
   withConfirmedLocalsInThreadPage,
+  withIndexedTimestamp,
 } from '@/lib/thread-confirmed-reply';
 
 function post(
@@ -31,9 +31,7 @@ describe('graftConfirmedReply', () => {
 
   it('appends a root-targeted reply at the tail (dock seat)', () => {
     const bob = post('bob.near', 'reply-one');
-    const tree: ThreadNode[] = [
-      leafThreadNode(bob, 'bob.near/post/reply-one'),
-    ];
+    const tree: ThreadNode[] = [leafThreadNode(bob, 'bob.near/post/reply-one')];
     const reply = post('dave.near', 'r1', {
       parentPath: rootPath,
       parentAuthor: 'alice.near',
@@ -46,9 +44,7 @@ describe('graftConfirmedReply', () => {
 
   it('grafts a nested reply under its painted parent', () => {
     const bob = post('bob.near', 'reply-one');
-    const tree: ThreadNode[] = [
-      leafThreadNode(bob, 'bob.near/post/reply-one'),
-    ];
+    const tree: ThreadNode[] = [leafThreadNode(bob, 'bob.near/post/reply-one')];
     const nested = post('dave.near', 'nested', {
       parentPath: 'bob.near/post/reply-one',
       parentAuthor: 'bob.near',
@@ -56,6 +52,17 @@ describe('graftConfirmedReply', () => {
     const next = graftConfirmedReply(tree, nested, rootPath);
     expect(next[0]!.replies).toHaveLength(1);
     expect(postKey(next[0]!.replies[0]!.post)).toBe(postKey(nested));
+  });
+
+  it('counts the new reply on its parent', () => {
+    const bob = post('bob.near', 'reply-one', { replyCount: 2 });
+    const tree: ThreadNode[] = [leafThreadNode(bob, 'bob.near/post/reply-one')];
+    const nested = post('dave.near', 'nested', {
+      parentPath: 'bob.near/post/reply-one',
+    });
+    expect(
+      graftConfirmedReply(tree, nested, rootPath)[0]!.post.replyCount
+    ).toBe(3);
   });
 
   it('does not remount identity when the same reply is grafted again', () => {
@@ -70,68 +77,50 @@ describe('graftConfirmedReply', () => {
   });
 });
 
-describe('withConfirmedLocalReplyRows', () => {
+describe('confirmed reply placement', () => {
   const rootPath = 'alice.near/post/root';
+  const bob = post('bob.near', 'reply-one');
+  const tree = () => [leafThreadNode(bob, 'bob.near/post/reply-one')];
 
-  it('splices a nested local under its painted parent', () => {
-    const bob = post('bob.near', 'reply-one');
+  it('leaves out a reply that belongs to another thread', () => {
+    const current = tree();
+    const foreign = post('dave.near', 'r1', {
+      parentPath: 'carol.near/post/other',
+    });
+    expect(replyBelongsToThread(current, foreign, rootPath)).toBe(false);
+    expect(graftConfirmedReply(current, foreign, rootPath)).toBe(current);
+  });
+
+  it('leads a Newest list', () => {
+    const reply = post('dave.near', 'r1', { parentPath: rootPath });
+    const next = graftConfirmedReply(tree(), reply, rootPath, 'newest');
+    expect(next.map((node) => node.post.postId)).toEqual(['r1', 'reply-one']);
+  });
+
+  it('keeps the viewer nested reply visible under its parent', () => {
+    const nested = post('dave.near', 'nested', {
+      parentPath: 'bob.near/post/reply-one',
+      parentAuthor: 'bob.near',
+      blockHeight: 0,
+    });
     const rows = buildReplyRows(
-      [leafThreadNode(bob, 'bob.near/post/reply-one')],
-      'alice.near'
-    );
-    const nested = post('dave.near', 'nested', {
-      parentPath: 'bob.near/post/reply-one',
-      parentAuthor: 'bob.near',
-      blockHeight: 0,
-    });
-    const next = withConfirmedLocalReplyRows(rows, [nested], [], rootPath);
-    expect(next.map((row) => (row.kind === 'post' ? row.post.postId : 'more')))
-      .toEqual(['reply-one', 'nested']);
-    expect(next[1]).toMatchObject({
-      kind: 'post',
-      connectedToPrevious: true,
-    });
-  });
-
-  it('keeps nested locals when the fold model would hide them in the tree', () => {
-    const bob = post('bob.near', 'reply-one');
-    const nested = post('dave.near', 'nested', {
-      parentPath: 'bob.near/post/reply-one',
-      parentAuthor: 'bob.near',
-      blockHeight: 0,
-    });
-    const tree = graftConfirmedReply(
-      [leafThreadNode(bob, 'bob.near/post/reply-one')],
-      nested,
-      rootPath
-    );
-    const rows = buildReplyRows(tree, 'alice.near');
-    // Fold model paints Bob only — Dave is in the tree but not in rows.
-    expect(paintedReplyPosts(rows).map((p) => p.postId)).toEqual(['reply-one']);
-    const next = withConfirmedLocalReplyRows(rows, [nested], paintedReplyPosts(rows), rootPath);
-    expect(next.some((row) => row.kind === 'post' && row.post.postId === 'nested')).toBe(
-      true
-    );
-  });
-
-  it('keeps a feed-origin seed visible after first-page wipe', () => {
-    const seed = post('dave.near', 'mine', {
-      parentPath: rootPath,
-      parentAuthor: 'alice.near',
-      blockHeight: 0,
-    });
-    const bob = post('bob.near', 'older');
-    const wipedTree = [leafThreadNode(bob, 'bob.near/post/older')];
-    const wipedRows = buildReplyRows(wipedTree, 'alice.near');
-    const next = withConfirmedLocalReplyRows(
-      wipedRows,
-      [seed],
-      paintedReplyPosts(wipedRows),
-      rootPath
+      graftConfirmedReply(tree(), nested, rootPath),
+      'alice.near',
+      { viewer: 'dave.near' }
     );
     expect(
-      next.map((row) => (row.kind === 'post' ? row.post.postId : 'more'))
-    ).toEqual(['older', 'mine']);
+      rows.map((row) => (row.kind === 'post' ? row.post.postId : 'more'))
+    ).toEqual(['reply-one', 'nested']);
+    expect(rows[1]).toMatchObject({ kind: 'post', connectedToPrevious: true });
+  });
+
+  it('stores an optimistic time in nanoseconds', () => {
+    const ms = 1_790_000_000_000;
+    const reply = withIndexedTimestamp(
+      post('dave.near', 'r1', { blockTimestamp: ms })
+    );
+    expect(reply.blockTimestamp).toBe(ms * 1_000_000);
+    expect(withIndexedTimestamp(reply)).toBe(reply);
   });
 });
 
@@ -142,7 +131,7 @@ describe('feedOriginSeedLocalReplies', () => {
       feedOriginSeedLocalReplies({
         replies: [seed],
       })
-    ).toEqual([seed]);
+    ).toEqual([withIndexedTimestamp(seed)]);
     expect(
       feedOriginSeedLocalReplies({
         replies: [seed],

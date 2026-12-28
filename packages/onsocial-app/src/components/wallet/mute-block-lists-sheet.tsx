@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useCallback,
   useMemo,
@@ -119,10 +120,7 @@ export function MuteBlockListsSheet({
                 if (isWalletUserCancellation(error)) return;
                 setTxResult({
                   type: 'error',
-                  msg:
-                    error instanceof Error
-                      ? error.message
-                      : txToastError.unmuteAccountFailed,
+                  msg: plainCaughtFailure(txToastError.unmuteAccountFailed),
                 });
               } finally {
                 setRowMenuAccountId(null);
@@ -157,10 +155,7 @@ export function MuteBlockListsSheet({
               if (isWalletUserCancellation(error)) return;
               setTxResult({
                 type: 'error',
-                msg:
-                  error instanceof Error
-                    ? error.message
-                    : txToastError.unblockAccountFailed,
+                msg: plainCaughtFailure(txToastError.unblockAccountFailed),
               });
             } finally {
               setRowMenuAccountId(null);

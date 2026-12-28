@@ -642,6 +642,9 @@ describe('submitPersonalRepost', () => {
     expect(finalToast?.actionHref).toBeUndefined();
     expect(finalToast?.silent).toBeUndefined();
     expect(finalToast?.txHashes).toEqual(['thread-tx']);
+    expect(finalToast?.describeFailure('Smart contract panicked', false)).toBe(
+      'Could not post.'
+    );
     expect(result.txHashes).toEqual(['thread-tx']);
   });
 
@@ -680,8 +683,38 @@ describe('submitPersonalRepost', () => {
     expect(silentCalls.length).toBeGreaterThanOrEqual(2);
     const finalToast = trackTransaction.mock.calls.at(-1)?.[0];
     expect(finalToast?.successMessage).toBe('Thread posted.');
+    expect(finalToast?.toastKind).toBe('success');
     expect(finalToast?.txHashes).toEqual([]);
     expect(finalToast?.explorerHash).toBe('reply-tx');
+  });
+
+  it('keeps the reason when the first sequential beat fails', async () => {
+    const create = vi
+      .fn()
+      .mockRejectedValue(new Error('Required: 10, available: 2'));
+    const client = mockClient({ create, reply: vi.fn() });
+    const trackTransaction = vi.fn().mockResolvedValue(false);
+
+    await submitPersonalPost({
+      client,
+      accountId: 'alice.testnet',
+      mode: 'post',
+      target: null,
+      payload: {
+        text: 'one',
+        thread: [
+          {
+            text: 'two',
+            files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })],
+          },
+        ],
+      },
+      trackTransaction,
+    });
+
+    expect(trackTransaction.mock.calls.at(-1)?.[0]?.failureMessage).toBe(
+      'Not enough storage. Add storage to post.'
+    );
   });
 
   it('says posted N of M when a later sequential beat fails', async () => {

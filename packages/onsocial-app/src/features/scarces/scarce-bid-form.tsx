@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import {
   indexerTimestampMs,
@@ -459,12 +460,8 @@ export function ScarceBidForm({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : settlesImmediately
-              ? txToastError.buyScarceNowFailed
-              : txToastError.bidScarceFailed,
+        msg: plainCaughtFailure(settlesImmediately ? txToastError.buyScarceNowFailed
+              : txToastError.bidScarceFailed),
       });
     } finally {
       setPending(null);
@@ -540,10 +537,7 @@ export function ScarceBidForm({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.settleScarceAuctionFailed,
+        msg: plainCaughtFailure(txToastError.settleScarceAuctionFailed),
       });
     } finally {
       setPending(null);

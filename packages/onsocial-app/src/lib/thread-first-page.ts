@@ -6,46 +6,18 @@ import {
 } from '@onsocial/sdk';
 import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
-import { postKey } from '@/lib/post-display';
+import { boundWriteDockViewer } from '@/lib/os-write-dock';
 import { invalidateQuotesSession } from '@/lib/quotes-session-cache';
 import { leafThreadNode } from '@/lib/thread-display';
+import { loadThreadPage, type LoadedThreadPage } from '@/lib/thread-page';
 import {
-  invalidateGuildThreadSession,
   invalidateThreadSession,
+  THREAD_SESSION_STALE_MS,
+  threadSessionIsFresh,
 } from '@/lib/thread-session-cache';
 
-/**
- * Direct replies that fill the post sheet and the reply drawer.
- * The full tree still walks after this page is on screen.
- */
-export const THREAD_REPLY_FIRST_PAGE = 12;
-
-/** Settled direct-reply first pages kept this session. */
+/** Settled first pages kept this session. */
 const THREAD_FIRST_PAGE_LIMIT = 15;
-
-export type ThreadFirstPage = {
-  replies: PostRow[];
-  hasMore: boolean;
-};
-
-export function directReplyPageHasMore(
-  count: number,
-  pageSize = THREAD_REPLY_FIRST_PAGE
-): boolean {
-  return count >= pageSize;
-}
-
-/**
- * A cached thread already shows replies. A paged list must not be replaced
- * by page one. A permalink that already fetched this page waits on the walk.
- */
-export function shouldPaintDirectReplies(input: {
-  fromCache: boolean;
-  paginated: boolean;
-  directRepliesResolved?: boolean;
-}): boolean {
-  return !input.fromCache && !input.paginated && !input.directRepliesResolved;
-}
 
 /**
  * Soft refresh must not replace quotes/reposters after load-more — a slow
@@ -59,107 +31,8 @@ export function shouldReplacePaginatedList(input: {
   return true;
 }
 
-/**
- * Soft refresh must not replace a painted reply tree with a thinner first
- * page — that drops nested / load-more rows until soft-fill (Send flicker).
- * Cold first paint and foreground Retry may still replace.
- */
-export function shouldReplacePaintedFirstPage(input: {
-  background: boolean;
-  firstPagePainted: boolean;
-}): boolean {
-  if (input.firstPagePainted && input.background) return false;
-  return true;
-}
-
-/**
- * Fold a first-page refetch into the painted list without dropping rows.
- * New directs append at the tail (same seat as compose graft).
- */
-export function mergePaintedDirectReplies(
-  painted: readonly PostRow[],
-  firstPage: readonly PostRow[]
-): PostRow[] {
-  if (firstPage.length === 0) return [...painted];
-  if (painted.length === 0) return [...firstPage];
-  const seen = new Set(painted.map((row) => postKey(row)));
-  const additions = firstPage.filter((row) => !seen.has(postKey(row)));
-  return additions.length === 0 ? [...painted] : [...painted, ...additions];
-}
-
-/**
- * Fold a first-page tree into the painted tree without wiping extras.
- * Keeps painted order; appends new directs; enriches children under matches.
- */
-export function mergePaintedReplyTreeWithFirstPage(
-  painted: ThreadNode[],
-  firstPage: ThreadNode[]
-): ThreadNode[] {
-  if (painted.length === 0) return firstPage;
-  if (firstPage.length === 0) return painted;
-  const seen = new Set(painted.map((node) => postKey(node.post)));
-  const additions = firstPage.filter((node) => !seen.has(postKey(node.post)));
-  const base = additions.length === 0 ? painted : [...painted, ...additions];
-  return enrichPaintedReplyTree(base, firstPage);
-}
-
 export function directRepliesToTree(replies: PostRow[]): ThreadNode[] {
   return replies.map((post) => leafThreadNode(post, postContentPath(post)));
-}
-
-/** Content paths for the direct-reply page passed to `visibleReplies`. */
-export function visibleReplyPaths(replies: PostRow[]): string[] {
-  const paths: string[] = [];
-  for (const post of replies) {
-    const path = postContentPath(post).trim();
-    if (path) paths.push(path);
-  }
-  return paths;
-}
-
-/**
- * Attach the one visible reply under each direct reply that does not already
- * have children. A finished walk is left as it is.
- */
-export function graftVisibleReplies(
-  nodes: ThreadNode[],
-  children: PostRow[]
-): ThreadNode[] {
-  const byParent = new Map<string, PostRow>();
-  for (const child of children) {
-    const parent = child.parentPath?.trim();
-    if (!parent || byParent.has(parent)) continue;
-    byParent.set(parent, child);
-  }
-  if (byParent.size === 0) return nodes;
-  return nodes.map((node) => {
-    if (node.replies.length > 0) return node;
-    const child = byParent.get(node.path);
-    if (!child) return node;
-    return {
-      ...node,
-      replies: [leafThreadNode(child, postContentPath(child))],
-    };
-  });
-}
-
-/**
- * After the first direct page is on screen, the full walk must not replace
- * it — that reshuffles visible rows after appear. Keep painted order; attach
- * richer walked children under matching paths.
- */
-export function enrichPaintedReplyTree(
-  painted: ThreadNode[],
-  walked: ThreadNode[]
-): ThreadNode[] {
-  if (painted.length === 0) return walked;
-  if (walked.length === 0) return painted;
-  const walkedByPath = new Map(walked.map((node) => [node.path, node]));
-  return painted.map((node) => {
-    const richer = walkedByPath.get(node.path);
-    if (!richer || richer.replies.length === 0) return node;
-    return { ...node, replies: richer.replies };
-  });
 }
 
 export function threadContentPath(input: {
@@ -171,36 +44,6 @@ export function threadContentPath(input: {
     return `${input.accountId}/groups/${input.groupId}/content/post/${input.postId}`;
   }
   return `${input.accountId}/post/${input.postId}`;
-}
-
-/**
- * Load-more cursor for ascending reply pages. Prefer the last confirmed
- * composite keyset (height + account + post); fall back to offset when only
- * optimistic rows (`blockHeight: 0`) sit at the tail.
- */
-export function replyLoadMoreCursor(replies: readonly PostRow[]): {
-  afterBlockHeight?: number;
-  afterAccountId?: string;
-  afterPostId?: string;
-  offset?: number;
-} {
-  for (let index = replies.length - 1; index >= 0; index -= 1) {
-    const row = replies[index];
-    const height = row?.blockHeight;
-    if (
-      typeof height === 'number' &&
-      height > 0 &&
-      row.accountId &&
-      row.postId
-    ) {
-      return {
-        afterBlockHeight: height,
-        afterAccountId: row.accountId,
-        afterPostId: row.postId,
-      };
-    }
-  }
-  return { offset: replies.length };
 }
 
 /**
@@ -249,59 +92,64 @@ export function reposterLoadMoreCursor(
   return { offset: reposters.length };
 }
 
-const firstPages = createAppCache<ThreadFirstPage>({
+const firstPages = createAppCache<LoadedThreadPage>({
   name: 'thread-first-page',
   max: THREAD_FIRST_PAGE_LIMIT,
+  ttlMs: THREAD_SESSION_STALE_MS,
+  viewer: true,
 });
 
-async function fetchThreadFirstPage(
-  rootPath: string
-): Promise<ThreadFirstPage> {
-  const client = createReadOnlyOnSocialClient();
-  const replies = await client.query.threads.repliesByPath(rootPath, {
-    limit: THREAD_REPLY_FIRST_PAGE,
-  });
-  return {
-    replies,
-    hasMore: directReplyPageHasMore(replies.length),
-  };
-}
-
 /**
- * One direct-reply page for this thread. Repeat calls share the in-flight
- * request, and a finished page is reused until the session cap drops it.
+ * The first reply page for this thread. Repeat calls share the in-flight
+ * request, and a finished page is reused while it is fresh.
  */
 export function startThreadFirstPage(
-  rootPath: string
-): Promise<ThreadFirstPage> {
+  rootPath: string,
+  viewer: string | null = boundWriteDockViewer()
+): Promise<LoadedThreadPage> {
   const path = rootPath.trim();
   const cached = firstPages.get(path);
   if (cached) return Promise.resolve(cached);
-  return firstPages.load(path, () => fetchThreadFirstPage(path));
+  return firstPages.load(path, () =>
+    loadThreadPage(createReadOnlyOnSocialClient(), path, { viewer })
+  );
 }
 
-const postPanelChunkReadyBySurface = {
-  personal: false,
-  guild: false,
+type ThreadPanelChunks = {
+  personal: typeof import('@/features/home/live-personal-post-panel').LivePersonalPostPanel;
+  guild: typeof import('@/features/guilds/live-guild-post-panel').LiveGuildPostPanel;
+  quotes: typeof import('@/features/home/post-quotes-panel').PostQuotesPanel;
+  drop: typeof import('@/features/scarces/collection-page-panel').CollectionPagePanel;
 };
+
+const loadedThreadPanels: Partial<ThreadPanelChunks> = {};
+
+/** A sheet component already loaded in this tab, ready to render this frame. */
+export function loadedThreadPanel<K extends keyof ThreadPanelChunks>(
+  kind: K
+): ThreadPanelChunks[K] | null {
+  return loadedThreadPanels[kind] ?? null;
+}
 
 /** True after that sheet chunk has finished loading in this tab. */
 export function postPanelChunkReady(
   surface: 'personal' | 'guild' = 'personal'
 ): boolean {
-  return postPanelChunkReadyBySurface[surface];
+  return loadedThreadPanels[surface] != null;
 }
 
 /** Personal / guild post sheet chunks (dynamic, ssr: false). */
 export function ensurePostPanelChunk(
   surface: 'personal' | 'guild' = 'personal'
 ): Promise<unknown> {
-  const loaded =
-    surface === 'guild'
-      ? import('@/features/guilds/live-guild-post-panel')
-      : import('@/features/home/live-personal-post-panel');
-  return loaded.then((mod) => {
-    postPanelChunkReadyBySurface[surface] = true;
+  if (surface === 'guild') {
+    return import('@/features/guilds/live-guild-post-panel').then((mod) => {
+      loadedThreadPanels.guild = mod.LiveGuildPostPanel;
+      return mod;
+    });
+  }
+  return import('@/features/home/live-personal-post-panel').then((mod) => {
+    loadedThreadPanels.personal = mod.LivePersonalPostPanel;
     return mod;
   });
 }
@@ -315,7 +163,7 @@ export function warmPostPanels(): Promise<unknown> {
   return Promise.all([
     ensurePostPanelChunk('personal'),
     ensurePostPanelChunk('guild'),
-    import('@/features/home/post-quotes-panel'),
+    warmQuotesOpen(),
   ]);
 }
 
@@ -325,7 +173,10 @@ export function warmPostPanels(): Promise<unknown> {
  * first tap. Returns the import so open can await a cold chunk (no blank sheet).
  */
 export function warmDropPanel(): Promise<unknown> {
-  return import('@/features/scarces/collection-page-panel');
+  return import('@/features/scarces/collection-page-panel').then((mod) => {
+    loadedThreadPanels.drop = mod.CollectionPagePanel;
+    return mod;
+  });
 }
 
 /**
@@ -334,24 +185,30 @@ export function warmDropPanel(): Promise<unknown> {
  * and the sheet appears with the seeded row. Idle-only warm delayed first tap.
  */
 export function warmFeedOpenChunks(): void {
-  void warmPostPanels();
-  void warmDropPanel();
+  // A failed warm is retried by the open that needs the chunk.
+  warmPostPanels().catch(() => undefined);
+  warmDropPanel().catch(() => undefined);
 }
 
-/** Start the direct-reply page and the thread panel chunk on the tap. */
+/** Start the first reply page and the thread panel chunk on the tap. */
 export function warmThreadOpen(
   rootPath: string,
   surface: 'personal' | 'guild' = 'personal'
 ): Promise<unknown> {
   const path = rootPath.trim();
   if (!path) return Promise.resolve();
-  void startThreadFirstPage(path);
-  return ensurePostPanelChunk(surface);
+  if (!threadSessionIsFresh(path)) {
+    startThreadFirstPage(path).catch(() => undefined);
+  }
+  return ensurePostPanelChunk(surface).catch(() => undefined);
 }
 
 /** Prefetch the quotes panel chunk on View quotes intent. */
 export function warmQuotesOpen(): Promise<unknown> {
-  return import('@/features/home/post-quotes-panel');
+  return import('@/features/home/post-quotes-panel').then((mod) => {
+    loadedThreadPanels.quotes = mod.PostQuotesPanel;
+    return mod;
+  });
 }
 
 /**
@@ -390,7 +247,6 @@ export function invalidateThreadOpenCaches(rootPath: string): void {
   if (!path) return;
   invalidateThreadFirstPage(path);
   invalidateThreadSession(path);
-  invalidateGuildThreadSession(path);
   invalidateQuotesSession(path);
 }
 

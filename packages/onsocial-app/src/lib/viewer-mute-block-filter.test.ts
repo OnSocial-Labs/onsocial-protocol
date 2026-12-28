@@ -131,9 +131,9 @@ describe('isBlockEitherWay / stand guard helpers', () => {
     const shouldStand = true;
     const blocked =
       shouldStand && isBlockEitherWay('bob.near')
-        ? 'Standing is unavailable while a block is in place.'
+        ? 'Unblock to stand.'
         : null;
-    expect(blocked).toBe('Standing is unavailable while a block is in place.');
+    expect(blocked).toBe('Unblock to stand.');
     clearGlobalViewerBlockState();
   });
 });

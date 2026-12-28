@@ -35,6 +35,7 @@ import {
 import {
   WRITE_DOCK_MEDIA_ACCEPT,
   writeDockCanSend,
+  writeDockDraftPostKey,
   writeDockFooterOpen,
   writeDockInputHeightPx,
   writeDockInputLineHeightPx,
@@ -63,8 +64,10 @@ import {
   clearWriteDockDraft,
   emptyWriteDockDraft,
   readWriteDockDraft,
+  subscribeWriteDockDraft,
   writeWriteDockDraft,
 } from '@/lib/os-write-dock-draft';
+import { queryPostCard } from '@/lib/thread-open';
 import {
   dockRisePx,
   isScrolledToEnd,
@@ -106,7 +109,7 @@ export function OsWriteDockReplyChip({
   preview?: string | null;
   onCancel: () => void;
 }) {
-  const dismiss = () => onCancel();
+  const pointerDismissedRef = useRef(false);
 
   return (
     <div className="os-write-dock-reply">
@@ -128,17 +131,19 @@ export function OsWriteDockReplyChip({
           // post or article sitting under the dock. Swallow that click.
           event.preventDefault();
           event.stopPropagation();
+          pointerDismissedRef.current = true;
           swallowFollowingPointerClick(window);
-          dismiss();
+          onCancel();
         }}
         onClick={(event) => {
+          // Keyboard, switch and screen-reader activation arrive as a click.
           event.preventDefault();
           event.stopPropagation();
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' && event.key !== ' ') return;
-          event.preventDefault();
-          dismiss();
+          if (pointerDismissedRef.current) {
+            pointerDismissedRef.current = false;
+            return;
+          }
+          onCancel();
         }}
       >
         <MultiplyIcon className="glass-sheet-close-icon" aria-hidden />
@@ -191,45 +196,55 @@ export function OsWriteDock({
     setWriteDockTighten,
   } = useWriteDockChrome();
   const { accountId, isConnected, connect } = useAppWallet();
-  const initialDraft = draftKey
-    ? readWriteDockDraft(draftKey)
-    : emptyWriteDockDraft();
+  const [initialDraft] = useState(() =>
+    draftKey ? readWriteDockDraft(draftKey) : emptyWriteDockDraft()
+  );
   const [text, setText] = useState(() =>
     initialDraft.text.slice(0, POST_TEXT_MAX_LENGTH)
   );
   const [mediaFiles, setMediaFiles] = useState<File[]>(() => [
     ...initialDraft.files,
   ]);
+  const [mediaError, setMediaError] = useState<string | null>(null);
   const mediaFilesRef = useRef(mediaFiles);
-  mediaFilesRef.current = mediaFiles;
-  const draftKeyRef = useRef(draftKey);
+  const seatKeyRef = useRef(draftKey);
   /* Reply target swaps keep this shell mounted — reload the draft seat. */
-  useLayoutEffect(() => {
-    if (draftKeyRef.current === draftKey) return;
-    draftKeyRef.current = draftKey;
+  const [seatKey, setSeatKey] = useState(draftKey);
+  if (seatKey !== draftKey) {
+    setSeatKey(draftKey);
     const next = draftKey
       ? readWriteDockDraft(draftKey)
       : emptyWriteDockDraft();
     setText(next.text.slice(0, POST_TEXT_MAX_LENGTH));
     setMediaFiles([...next.files]);
     setMediaError(null);
+  }
+  useEffect(() => {
+    if (!draftKey) return;
+    return subscribeWriteDockDraft((key) => {
+      if (key !== draftKey) return;
+      const next = readWriteDockDraft(key);
+      setText(next.text.slice(0, POST_TEXT_MAX_LENGTH));
+      setMediaFiles([...next.files]);
+      setMediaError(null);
+    });
   }, [draftKey]);
-
-  const [mediaError, setMediaError] = useState<string | null>(null);
   const [fieldFocused, setFieldFocused] = useState(false);
   /** Keep vv tracking until keys finish closing after blur. */
   const [trackKeyboard, setTrackKeyboard] = useState(false);
   const submitLockRef = useRef(false);
   const onClearReplyRef = useRef(onClearReply);
-  onClearReplyRef.current = onClearReply;
   const pendingRef = useRef(pending);
-  pendingRef.current = pending;
   const accessPendingRef = useRef(accessPending);
-  accessPendingRef.current = accessPending;
   const dismissErrorRef = useRef(false);
-  const replyDismissRef = useRef<(focusInsideDock: boolean) => boolean>(
-    () => false
-  );
+  const replyDismissWouldClear = (focusInsideDock: boolean) =>
+    writeDockShouldClearReplyOnDismiss({
+      text: textRef.current?.value ?? '',
+      fileCount: mediaFilesRef.current.length,
+      pending: pendingRef.current,
+      hasError: dismissErrorRef.current,
+      focusInsideDock,
+    });
   const viewport = useVisualViewportSheetMetrics(trackKeyboard);
   const hasContent = Boolean(text.trim() || mediaFiles.length);
   const hasReplyChrome = Boolean(above);
@@ -246,7 +261,8 @@ export function OsWriteDock({
   });
   /* Chip alone stays one line; tools/footer track keyboard or draft. */
   const toolsOpen = footerOpen || hasReplyChrome;
-  const [isTall, setIsTall] = useState(hasErrorChrome || keyboardOpen);
+  // `is-expanded` is keyboard / error chrome only (same steadiness as reply).
+  const isTall = hasErrorChrome || keyboardOpen;
   const nextMorph: WriteDockMorph = isTall
     ? 'expanded'
     : toolsOpen
@@ -256,12 +272,12 @@ export function OsWriteDock({
      Keyboard or draft opens the footer row with media left. */
   const showCompactBarTools =
     writeDockShowCompactBarTools(footerOpen) && !accessPending;
-  const showCompactMedia = showCompactBarTools;
   const showCompactExpand = showCompactBarTools && Boolean(onExpand);
   const showMedia = writeDockShowMedia(footerOpen) && !accessPending;
   const showExpand =
     writeDockShowExpand(Boolean(onExpand), footerOpen) && !accessPending;
-  const textRemaining = writeDockTextRemaining(text);
+  const directMessage = Boolean(draftKey?.startsWith('dm:'));
+  const textRemaining = writeDockTextRemaining(text, directMessage);
   const showTextCount = writeDockShowTextCount(text);
 
   const persistDraft = (nextText: string, nextFiles: File[]) => {
@@ -288,16 +304,18 @@ export function OsWriteDock({
   const canSend = writeDockCanSend(
     text,
     mediaFiles.length,
-    fieldLocked || accessPending
+    fieldLocked,
+    directMessage
   );
   const showSend = writeDockShowSend(canSend, pending) && !accessPending;
   const showTighten = tighten.show && !accessPending;
 
-  useEffect(() => {
-    if (!showTighten || tightenBusy || tighten.phase === 'applied') {
-      setCraftFanOpen(false);
-    }
-  }, [showTighten, tighten.phase, tightenBusy]);
+  if (
+    craftFanOpen &&
+    (!showTighten || tightenBusy || tighten.phase === 'applied')
+  ) {
+    setCraftFanOpen(false);
+  }
 
   const currentPayload = (): WriteDockSubmit => ({
     text,
@@ -322,15 +340,10 @@ export function OsWriteDock({
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  useEffect(() => {
-    if (fieldFocused) {
-      setTrackKeyboard(true);
-      return;
-    }
-    if (viewport.lift <= 0) {
-      setTrackKeyboard(false);
-    }
-  }, [fieldFocused, viewport.lift]);
+  if (fieldFocused && !trackKeyboard) setTrackKeyboard(true);
+  else if (!fieldFocused && trackKeyboard && viewport.lift <= 0) {
+    setTrackKeyboard(false);
+  }
 
   /* Empty reply — tap outside, blur, or feed scroll drops the chip.
      A draft keeps the chip. */
@@ -351,7 +364,7 @@ export function OsWriteDock({
       ) {
         return;
       }
-      if (!replyDismissRef.current(false)) return;
+      if (!replyDismissWouldClear(false)) return;
       field.blur();
       onClearReplyRef.current?.();
     };
@@ -440,14 +453,11 @@ export function OsWriteDock({
     const field = textRef.current;
     if (!field) return;
     field.focus();
-    setFieldFocused(true);
-    setTrackKeyboard(true);
   }, [accessPending, disabled]);
 
   useLayoutEffect(() => {
     const el = textRef.current;
     if (!el) return;
-    const tallChrome = hasErrorChrome || keyboardOpen;
     const rootFontSize = parseFloat(
       getComputedStyle(document.documentElement).fontSize || '16'
     );
@@ -467,11 +477,7 @@ export function OsWriteDock({
     el.style.maxHeight = `${maxPx}px`;
     el.style.height = `${nextHeight}px`;
     el.style.overflowY = nextHeight >= maxPx ? 'auto' : 'hidden';
-    // Growing lines must keep first-line + avatar fixed — never morph on wrap.
-    // `is-expanded` is keyboard / error chrome only (same steadiness as reply).
-    const dockExpanded = tallChrome;
-    setIsTall((current) => (current === dockExpanded ? current : dockExpanded));
-  }, [hasErrorChrome, hasReplyChrome, keyboardOpen, text]);
+  }, [hasReplyChrome, isTall, text]);
 
   /*
    * The launcher and the feed move by the same pixels in one frame.
@@ -543,13 +549,13 @@ export function OsWriteDock({
   }, [viewport.isMobile, keysChromeOpen, viewport.lift]);
 
   const removeMediaAt = (index: number) => {
-    setMediaFiles((current) => {
-      const removed = current[index];
-      if (removed) postMediaRevokeLocalPreviewUrl(removed);
-      const next = current.filter((_, i) => i !== index);
-      persistDraft(text, next);
-      return next;
-    });
+    const current = mediaFilesRef.current;
+    const removed = current[index];
+    if (removed) postMediaRevokeLocalPreviewUrl(removed);
+    const next = current.filter((_, i) => i !== index);
+    mediaFilesRef.current = next;
+    setMediaFiles(next);
+    persistDraft(text, next);
     setMediaError(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -570,13 +576,16 @@ export function OsWriteDock({
         files: outgoingMedia,
       });
       if (result !== false) {
-        tighten.reset();
-        setText('');
         for (const file of outgoingMedia) postMediaRevokeLocalPreviewUrl(file);
-        setMediaFiles([]);
-        if (fileInputRef.current) fileInputRef.current.value = '';
         if (draftKey) clearWriteDockDraft(draftKey);
-        setMediaError(null);
+        // Confirming can move the dock to another target's draft.
+        if (seatKeyRef.current === draftKey) {
+          tighten.reset();
+          setText('');
+          setMediaFiles([]);
+          if (fileInputRef.current) fileInputRef.current.value = '';
+          setMediaError(null);
+        }
         setFieldFocused(false);
       }
     } finally {
@@ -584,21 +593,31 @@ export function OsWriteDock({
     }
   };
 
+  const replyPostKey = writeDockDraftPostKey(draftKey);
+  const closeReply = () => {
+    if (pending) return;
+    const card = replyPostKey ? queryPostCard(replyPostKey) : null;
+    const icon = card?.querySelector<HTMLElement>(
+      'button.post-card-stat--reply'
+    );
+    if (icon) icon.focus({ preventScroll: true });
+    else textRef.current?.blur();
+    setFieldFocused(false);
+    onClearReplyRef.current?.();
+  };
+
   const mediaAtMax = mediaFiles.length >= POST_MEDIA_MAX_FILES;
   const chromeError = error ?? mediaError;
   const craftPending = Boolean(tighten.pendingMode);
   const aboveOpen = Boolean(above || chromeError || craftPending);
-  dismissErrorRef.current = Boolean(chromeError);
-
-  const replyDismissWouldClear = (focusInsideDock: boolean) =>
-    writeDockShouldClearReplyOnDismiss({
-      text: textRef.current?.value ?? '',
-      fileCount: mediaFilesRef.current.length,
-      pending: pendingRef.current,
-      hasError: dismissErrorRef.current,
-      focusInsideDock,
-    });
-  replyDismissRef.current = replyDismissWouldClear;
+  useLayoutEffect(() => {
+    mediaFilesRef.current = mediaFiles;
+    seatKeyRef.current = draftKey;
+    onClearReplyRef.current = onClearReply;
+    pendingRef.current = pending;
+    accessPendingRef.current = accessPending;
+    dismissErrorRef.current = Boolean(chromeError);
+  });
 
   const mediaButton = (
     <button
@@ -693,6 +712,13 @@ export function OsWriteDock({
     <form
       className={`os-write-dock${toolsOpen ? ' is-tools-open' : ''}${isTall ? ' is-expanded' : ''}${footerOpen ? ' is-compose-open' : ''}${showCompactBarTools ? ' is-compact-bar-tools' : ''}`}
       onSubmit={(event) => void handleSubmit(event)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !replyPostKey) return;
+        if (event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeReply();
+      }}
       aria-label={ariaLabel}
     >
       {/* Always mounted — the shell collapses to 0fr so reply / craft /
@@ -731,7 +757,9 @@ export function OsWriteDock({
         tabIndex={-1}
         aria-hidden
         multiple
-        disabled={disabled || pending || tightenBusy || craftFanOpen || mediaAtMax}
+        disabled={
+          disabled || pending || tightenBusy || craftFanOpen || mediaAtMax
+        }
         onChange={(event) => {
           void attachMediaFiles(event.target.files);
         }}
@@ -744,9 +772,9 @@ export function OsWriteDock({
               className="os-write-dock-access-pending"
               role="status"
               aria-live="polite"
-              aria-label="Checking reply"
+              aria-label="Checking access"
             >
-              <PulsingDots size="sm" label="Checking reply" />
+              <PulsingDots size="sm" label="Checking access" />
             </div>
           ) : (
             <>
@@ -772,9 +800,13 @@ export function OsWriteDock({
                 autoCorrect="on"
                 rows={1}
                 onChange={(event) => {
-                  const next = event.target.value.slice(0, POST_TEXT_MAX_LENGTH);
+                  const next = event.target.value.slice(
+                    0,
+                    POST_TEXT_MAX_LENGTH
+                  );
                   tighten.onTextChange(text, next);
                   setText(next);
+                  if (mediaError) setMediaError(null);
                   persistDraft(next, mediaFiles);
                 }}
                 onFocus={() => {
@@ -818,8 +850,8 @@ export function OsWriteDock({
             role="group"
             aria-label="Compose shortcuts"
           >
-            {showCompactMedia ? mediaButton : null}
-            {showCompactMedia && showCompactExpand ? (
+            {mediaButton}
+            {showCompactExpand ? (
               <Divider
                 orientation="vertical"
                 variant="detail"
@@ -850,7 +882,7 @@ export function OsWriteDock({
             <div
               className="os-write-dock-footer-tools"
               role="group"
-              aria-label="Add to message"
+              aria-label={directMessage ? 'Add to message' : 'Reply tools'}
             >
               {showMedia ? mediaButton : null}
               {showMedia && mediaPreviews ? (

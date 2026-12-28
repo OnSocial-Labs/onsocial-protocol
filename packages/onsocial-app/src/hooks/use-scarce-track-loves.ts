@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -452,10 +453,7 @@ export function useScarceTrackLoves(opts: {
         if (!isWalletUserCancellation(cause)) {
           setTxResult({
             type: 'error',
-            msg:
-              cause instanceof Error
-                ? cause.message
-                : txToastError.loveTrackFailed,
+            msg: plainCaughtFailure(txToastError.loveTrackFailed),
           });
         }
       } finally {

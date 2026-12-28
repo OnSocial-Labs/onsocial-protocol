@@ -6,14 +6,8 @@ import {
   indexedPostRefKey,
 } from '@/lib/fetch-personal-post';
 import { parsePostPollEmbed, postKey } from '@/lib/post-display';
-import {
-  emptyPollTally,
-  POLL_VOTE_DATA_TYPE,
-  pollVoteStateKey,
-  tallyPollVotes,
-  type PollTally,
-  type PollVoteRow,
-} from '@/lib/poll-votes';
+import { loadIndexedPollTallies } from '@/lib/poll-vote-cache';
+import { pollVoteStateKey, type PollTally } from '@/lib/poll-votes';
 import {
   EMPTY_PROTOCOL_DAO_MEMBERSHIPS,
   type ProtocolDaoMemberships,
@@ -23,6 +17,13 @@ const GROUP_POST_PATH = /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
 const PERSONAL_POST_PATH = /^([^/]+)\/post\/(.+)$/;
 
 export type FeedQuoteSeed = Record<string, PostRow | null>;
+
+/** Quotes, poll tallies and DAO roles that paint beside a page of posts. */
+export type FeedSidePaint = {
+  quoted: FeedQuoteSeed;
+  tallies: Record<string, PollTally>;
+  memberships: Record<string, ProtocolDaoMemberships>;
+};
 
 export function feedAuthorIds(
   posts: PostRow[],
@@ -106,7 +107,8 @@ async function quotedByPaths(
   return quoted;
 }
 
-async function loadPollTallies(
+/** Poll tallies for a page. A failed read leaves the poll pending. */
+export async function loadFeedPollTallies(
   posts: PostRow[],
   client: OnSocial
 ): Promise<Record<string, PollTally>> {
@@ -123,61 +125,11 @@ async function loadPollTallies(
     ];
   });
   if (polls.length === 0) return {};
-
-  const pathLikes = polls.map(
-    (poll) => `%${POLL_VOTE_DATA_TYPE}/${poll.owner}/post/${poll.postId}`
-  );
-  const pathParams = pathLikes
-    .map((_, index) => `$p${index}: String!`)
-    .join(', ');
-  const pathOr = pathLikes
-    .map((_, index) => `{path: {_like: $p${index}}}`)
-    .join(', ');
-  let rows: PollVoteRow[] = [];
-  try {
-    const res = await client.query.graphql<{ dataUpdates: PollVoteRow[] }>({
-      query: `query PollVotesForPosts($dataType: String!, $owners: [String!]!, ${pathParams}) {
-        dataUpdates(
-          where: {
-            _and: [
-              {dataType: {_eq: $dataType}}
-              {targetAccount: {_in: $owners}}
-              {_or: [${pathOr}]}
-            ]
-          }
-          limit: 1000
-          orderBy: [{blockHeight: DESC}]
-        ) {
-          path value accountId blockHeight operation
-        }
-      }`,
-      variables: {
-        dataType: POLL_VOTE_DATA_TYPE,
-        owners: [...new Set(polls.map((poll) => poll.owner))],
-        ...Object.fromEntries(
-          pathLikes.map((path, index) => [`p${index}`, path])
-        ),
-      },
-    });
-    rows = res.data?.dataUpdates ?? [];
-  } catch {
-    rows = [];
-  }
-
-  const byState = tallyPollVotes(
-    rows,
-    polls.map((poll) => ({
-      owner: poll.owner,
-      postId: poll.postId,
-      optionCount: poll.optionCount,
-    })),
-    null
-  );
+  const byState = await loadIndexedPollTallies(client, polls);
   const out: Record<string, PollTally> = {};
   for (const poll of polls) {
-    out[poll.key] =
-      byState[pollVoteStateKey(poll.owner, poll.postId)] ??
-      emptyPollTally(poll.optionCount);
+    const tally = byState[pollVoteStateKey(poll.owner, poll.postId)];
+    if (tally) out[poll.key] = tally;
   }
   return out;
 }
@@ -283,14 +235,6 @@ export async function loadFeedQuotes(
   ].filter((path) => !(path in first));
   const second = await quotedByPaths(secondPaths, client);
   return { ...second, ...first };
-}
-
-/** Poll tallies for a page. */
-export async function loadFeedPollTallies(
-  posts: PostRow[],
-  client: OnSocial
-): Promise<Record<string, PollTally>> {
-  return loadPollTallies(posts, client);
 }
 
 /**

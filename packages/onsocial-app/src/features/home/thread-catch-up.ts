@@ -2,15 +2,15 @@ import type { PostRow } from '@onsocial/sdk';
 import { splitPostRichText } from '@/features/home/post-rich-segments';
 import { parsePostText } from '@/lib/post-display';
 import { summaryAuthorizationHeaders } from '@/lib/summary-viewer-auth';
-import { replyLoadMoreCursor } from '@/lib/thread-first-page';
+import { emptyCopy } from '@/lib/empty-copy';
 
 const GROUP_POST_PATH = /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
 
 export const THREAD_CATCH_UP_ERROR = "Couldn't summarize right now";
 export const THREAD_CATCH_UP_LOADING = 'Catching up\u2026';
-export const THREAD_CATCH_UP_HEADING = 'Catch up';
+export const THREAD_CATCH_UP_HEADING = 'Catch me up';
 export const THREAD_CATCH_UP_AI_LABEL = 'AI-written';
-export const THREAD_CATCH_UP_CLOSE = 'Close catch up';
+export const THREAD_CATCH_UP_CLOSE = 'Close Catch me up';
 export const THREAD_CATCH_UP_POST_SCOPE = 'from this post';
 export const THREAD_CATCH_UP_PIECE_SCOPE = 'from this piece';
 
@@ -103,21 +103,8 @@ export function readCatchUpReplyCount(body: unknown): number | null {
   }
   return Math.trunc(value);
 }
-export const REPLY_UNAVAILABLE = 'Reply no longer available';
-export const REPLY_UNREACHABLE = "Couldn't reach that reply";
-export const REPLY_PAGE_ERROR = 'Could not load more replies.';
+export const REPLY_PAGE_ERROR = emptyCopy.couldntLoadMoreReplies;
 export const THREAD_CATCH_UP_REGION_ID = 'thread-catch-up';
-
-/** Same query as load-more, in larger steps so a cited reply is one or two pages away. */
-export const THREAD_CITE_PAGE_SIZE = 100;
-export const CITE_PAGE_BUDGET = 40;
-
-export type CiteExpandStatus =
-  | 'present'
-  | 'expanded'
-  | 'missing'
-  | 'unreachable'
-  | 'error';
 
 /** Opened post and already painted replies focus immediately. */
 export function citeNeedsPaging(input: {
@@ -318,60 +305,6 @@ export function isPieceSummaryPayload(input: {
   const rootId = input.postId.trim();
   if (!rootId || input.bullets.length === 0) return false;
   return input.bullets.every((bullet) => bullet.replyId === rootId);
-}
-
-type ReplyCursor = ReturnType<typeof replyLoadMoreCursor>;
-
-/**
- * Walk the existing reply keyset until `replyId` is in the loaded pages.
- * A short page means the thread ended without that reply.
- */
-export async function expandRepliesToTarget(input: {
-  replyId: string;
-  loaded: readonly PostRow[];
-  pageSize: number;
-  fetchPage: (cursor: ReplyCursor) => Promise<PostRow[]>;
-  maxPages?: number;
-}): Promise<{
-  status: CiteExpandStatus;
-  replies: PostRow[];
-  hasMore: boolean;
-}> {
-  const replyId = input.replyId.trim();
-  if (input.loaded.some((post) => post.postId === replyId)) {
-    return {
-      status: 'present',
-      replies: [...input.loaded],
-      hasMore: false,
-    };
-  }
-
-  const replies = [...input.loaded];
-  const seen = new Set(
-    replies.map((post) => `${post.accountId}\0${post.postId}`)
-  );
-  const maxPages = input.maxPages ?? CITE_PAGE_BUDGET;
-  for (let page = 0; page < maxPages; page += 1) {
-    let next: PostRow[];
-    try {
-      next = await input.fetchPage(replyLoadMoreCursor(replies));
-    } catch {
-      return { status: 'error', replies, hasMore: false };
-    }
-    const fresh = next.filter((post) => {
-      const key = `${post.accountId}\0${post.postId}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-    replies.push(...fresh);
-    const hasMore = next.length >= input.pageSize;
-    if (replies.some((post) => post.postId === replyId)) {
-      return { status: 'expanded', replies, hasMore };
-    }
-    if (!hasMore) return { status: 'missing', replies, hasMore: false };
-  }
-  return { status: 'unreachable', replies, hasMore: true };
 }
 
 export async function requestThreadSummary(
