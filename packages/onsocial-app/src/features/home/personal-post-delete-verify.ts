@@ -207,6 +207,53 @@ async function graphqlData<T>(
   return res.data;
 }
 
+/**
+ * Earliest `set` height for this post path. `posts_current.block_height` is
+ * overwritten on every later `set`, so it cannot be the scarce lower bound.
+ * data_updates.path is `${accountId}/post/${postId}`; block_height is BIGINT.
+ */
+async function earliestPostSetHeight(
+  client: OnSocial,
+  path: string
+): Promise<bigint | null> {
+  const data = await graphqlData<{
+    dataUpdates: Array<{ blockHeight?: number | string | null }>;
+  }>(
+    client,
+    `query DeleteGuardPostEarliestSet($path: String!) {
+        dataUpdates(
+          where: {
+            _and: [
+              { path: { _eq: $path } },
+              { operation: { _eq: "set" } }
+            ]
+          },
+          orderBy: [{ blockHeight: ASC }],
+          limit: 1
+        ) {
+          blockHeight
+        }
+      }`,
+    { path }
+  );
+  if (!Array.isArray(data.dataUpdates)) {
+    throw new Error('Post creation lookup returned no data.');
+  }
+  const row = data.dataUpdates[0];
+  if (!row) return null;
+  return parsePositiveBlockHeight(row.blockHeight);
+}
+
+function scarceMinBlockHeight(
+  earliestSetHeight: bigint | null,
+  postBlockHeight: unknown
+): bigint | null {
+  if (earliestSetHeight == null) return null;
+  const postHeight = parsePositiveBlockHeight(postBlockHeight);
+  if (postHeight != null && postHeight < earliestSetHeight) return postHeight;
+  return earliestSetHeight;
+}
+
 async function paginateEvents(
   client: OnSocial,
   author: string,
@@ -493,7 +540,7 @@ async function paginateListings(
 /**
  * Fail-closed scarce / collection / listing check for personal post delete.
  * Any query error or incomplete walk means the post is not eligible.
- * Reads only Hasura-exposed scarces tables.
+ * Reads Hasura-exposed dataUpdates plus scarces tables.
  */
 export async function verifyPersonalPostScarceClear(
   client: OnSocial,
@@ -509,11 +556,14 @@ export async function verifyPersonalPostScarceClear(
   const postId = post.postId.trim();
   if (!author || !postId) return false;
   const wantPath = `${author}/post/${postId}`;
-  // Creation height scopes scarce history. When Post Edit lands, keep using
-  // the original creation blockHeight here, not the edit height.
-  const minBlockHeight = parsePositiveBlockHeight(post.blockHeight);
 
   try {
+    // Earliest set is the creation height. posts_current.block_height moves
+    // on overwrite, and Post Edit must keep using that original set height.
+    const minBlockHeight = scarceMinBlockHeight(
+      await earliestPostSetHeight(client, wantPath),
+      post.blockHeight
+    );
     const events = await paginateEvents(client, author, minBlockHeight);
     if (
       events.some((row) =>

@@ -15,10 +15,85 @@ function clientWith(
   } as unknown as OnSocial;
 }
 
-function emptyGraphql() {
-  return vi.fn(async ({ query }: { query: string }) => {
+type GraphqlRequest = {
+  query: string;
+  variables?: {
+    minBlockHeight?: string | number | null;
+    offset?: number;
+    sourcePostPath?: string | null;
+    path?: string | null;
+  };
+};
+
+type GraphqlMockOpts = {
+  events?: unknown[];
+  earliestSetHeight?: number | string | null;
+  dataUpdates?: unknown[];
+  dataUpdatesError?: boolean;
+};
+
+function eventBlockHeight(row: unknown): bigint | null {
+  if (!row || typeof row !== 'object') return null;
+  const value = (row as { blockHeight?: unknown }).blockHeight;
+  if (typeof value === 'bigint') return value > 0n ? value : null;
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
+    return BigInt(value);
+  }
+  if (typeof value === 'string' && /^[1-9]\d*$/.test(value.trim())) {
+    return BigInt(value.trim());
+  }
+  return null;
+}
+
+function filterEventsByMinBlockHeight(
+  events: unknown[],
+  minBlockHeight: string | number | null | undefined
+): unknown[] {
+  if (minBlockHeight == null || minBlockHeight === '') return events;
+  const min = BigInt(String(minBlockHeight));
+  return events.filter((row) => {
+    const height = eventBlockHeight(row);
+    return height != null && height >= min;
+  });
+}
+
+function dataUpdatesResponse(opts: GraphqlMockOpts) {
+  if (opts.dataUpdatesError) {
+    throw new Error('dataUpdates 500');
+  }
+  if (opts.dataUpdates) {
+    return { data: { dataUpdates: opts.dataUpdates } };
+  }
+  if (opts.earliestSetHeight == null) {
+    return { data: { dataUpdates: [] } };
+  }
+  return {
+    data: {
+      dataUpdates: [
+        {
+          path: 'alice.near/post/root',
+          operation: 'set',
+          blockHeight: opts.earliestSetHeight,
+        },
+      ],
+    },
+  };
+}
+
+function emptyGraphql(opts: GraphqlMockOpts = {}) {
+  return vi.fn(async ({ query, variables }: GraphqlRequest) => {
+    if (query.includes('dataUpdates')) {
+      return dataUpdatesResponse(opts);
+    }
     if (query.includes('scarcesEvents')) {
-      return { data: { scarcesEvents: [] } };
+      return {
+        data: {
+          scarcesEvents: filterEventsByMinBlockHeight(
+            opts.events ?? [],
+            variables?.minBlockHeight
+          ),
+        },
+      };
     }
     if (query.includes('scarcesCollectionsCurrent')) {
       return { data: { scarcesCollectionsCurrent: [] } };
@@ -80,18 +155,52 @@ function matchingToken(tokenId: string) {
   };
 }
 
-function graphqlWithEvents(events: unknown[]) {
-  return vi.fn(async ({ query }: { query: string }) => {
-    if (query.includes('scarcesEvents')) {
-      return { data: { scarcesEvents: events } };
+function graphqlWithEvents(
+  events: unknown[],
+  opts: Omit<GraphqlMockOpts, 'events'> = {}
+) {
+  return emptyGraphql({ ...opts, events });
+}
+
+function earliestSetCall(graphql: ReturnType<typeof vi.fn>) {
+  return graphql.mock.calls
+    .map((call) => call[0] as GraphqlRequest)
+    .find((request) => String(request.query ?? '').includes('dataUpdates'));
+}
+
+function scarcesEventsCall(graphql: ReturnType<typeof vi.fn>) {
+  return graphql.mock.calls
+    .map((call) => call[0] as GraphqlRequest)
+    .find((request) => String(request.query ?? '').includes('scarcesEvents'));
+}
+
+function withDataUpdates(
+  handler: (request: GraphqlRequest) => Promise<unknown> | unknown,
+  opts: GraphqlMockOpts = {}
+) {
+  return vi.fn(async (request: GraphqlRequest) => {
+    if (String(request.query ?? '').includes('dataUpdates')) {
+      return dataUpdatesResponse(opts);
     }
-    if (query.includes('scarcesCollectionsCurrent')) {
-      return { data: { scarcesCollectionsCurrent: [] } };
+    const result = (await handler(request)) as {
+      data?: { scarcesEvents?: unknown[] };
+    };
+    if (
+      String(request.query ?? '').includes('scarcesEvents') &&
+      Array.isArray(result?.data?.scarcesEvents)
+    ) {
+      return {
+        ...result,
+        data: {
+          ...result.data,
+          scarcesEvents: filterEventsByMinBlockHeight(
+            result.data.scarcesEvents,
+            request.variables?.minBlockHeight
+          ),
+        },
+      };
     }
-    if (query.includes('scarcesActiveListings')) {
-      return { data: { scarcesActiveListings: [] } };
-    }
-    throw new Error(`unexpected query: ${query}`);
+    return result;
   });
 }
 
@@ -230,7 +339,7 @@ describe('verifyPersonalPostScarceClear', () => {
   });
 
   it('lets an author with unrelated token events delete a plain post', async () => {
-    const graphql = vi.fn(async ({ query }: { query: string }) => {
+    const graphql = withDataUpdates(async ({ query }: GraphqlRequest) => {
       if (query.includes('scarcesEvents')) {
         return {
           data: {
@@ -266,7 +375,7 @@ describe('verifyPersonalPostScarceClear', () => {
   });
 
   it('blocks delete when lazy-create extra is a nested JSON string', async () => {
-    const graphql = vi.fn(async ({ query }: { query: string }) => {
+    const graphql = withDataUpdates(async ({ query }: GraphqlRequest) => {
       if (query.includes('scarcesEvents')) {
         return {
           data: {
@@ -293,7 +402,7 @@ describe('verifyPersonalPostScarceClear', () => {
   });
 
   it('blocks delete when metadata.extra names the source post', async () => {
-    const graphql = vi.fn(async ({ query }: { query: string }) => {
+    const graphql = withDataUpdates(async ({ query }: GraphqlRequest) => {
       if (query.includes('scarcesEvents')) {
         return {
           data: {
@@ -321,14 +430,8 @@ describe('verifyPersonalPostScarceClear', () => {
   });
 
   it('blocks delete when a third-party active listing references this post', async () => {
-    const graphql = vi.fn(
-      async ({
-        query,
-        variables,
-      }: {
-        query: string;
-        variables: { sourcePostPath?: string | null };
-      }) => {
+    const graphql = withDataUpdates(
+      async ({ query, variables }: GraphqlRequest) => {
         if (query.includes('scarcesEvents')) {
           return { data: { scarcesEvents: [] } };
         }
@@ -336,7 +439,7 @@ describe('verifyPersonalPostScarceClear', () => {
           return { data: { scarcesCollectionsCurrent: [] } };
         }
         if (query.includes('scarcesActiveListings')) {
-          if (variables.sourcePostPath === 'alice.near/post/root') {
+          if (variables?.sourcePostPath === 'alice.near/post/root') {
             return {
               data: {
                 scarcesActiveListings: [
@@ -359,7 +462,7 @@ describe('verifyPersonalPostScarceClear', () => {
   });
 
   it('fails closed when the active listing query fails', async () => {
-    const graphql = vi.fn(async ({ query }: { query: string }) => {
+    const graphql = withDataUpdates(async ({ query }: GraphqlRequest) => {
       if (query.includes('scarcesActiveListings')) {
         throw new Error('500');
       }
@@ -374,7 +477,7 @@ describe('verifyPersonalPostScarceClear', () => {
   });
 
   it('reads ids-only quick_mint tokens and blocks a matching source post', async () => {
-    const graphql = vi.fn(async ({ query }: { query: string }) => {
+    const graphql = withDataUpdates(async ({ query }: GraphqlRequest) => {
       if (query.includes('scarcesEvents')) {
         return {
           data: {
@@ -430,7 +533,7 @@ describe('verifyPersonalPostScarceClear', () => {
   });
 
   it('blocks delete when an active listing sourcePostPath matches', async () => {
-    const graphql = vi.fn(async ({ query }: { query: string }) => {
+    const graphql = withDataUpdates(async ({ query }: GraphqlRequest) => {
       if (query.includes('scarcesEvents')) {
         return { data: { scarcesEvents: [] } };
       }
@@ -457,16 +560,10 @@ describe('verifyPersonalPostScarceClear', () => {
   });
 
   it('paginates past 50 author events and matches a later nested source post', async () => {
-    const graphql = vi.fn(
-      async ({
-        query,
-        variables,
-      }: {
-        query: string;
-        variables: { offset?: number };
-      }) => {
+    const graphql = withDataUpdates(
+      async ({ query, variables }: GraphqlRequest) => {
         if (query.includes('scarcesEvents')) {
-          if ((variables.offset ?? 0) === 0) {
+          if ((variables?.offset ?? 0) === 0) {
             return {
               data: {
                 scarcesEvents: Array.from({ length: 50 }, (_, i) => ({
@@ -521,7 +618,7 @@ describe('verifyPersonalPostScarceClear', () => {
   });
 
   it('fails closed when the event walk hits the safety cap', async () => {
-    const graphql = vi.fn(async ({ query }: { query: string }) => {
+    const graphql = withDataUpdates(async ({ query }: GraphqlRequest) => {
       if (query.includes('scarcesEvents')) {
         return {
           data: {
@@ -550,7 +647,7 @@ describe('verifyPersonalPostScarceClear', () => {
         post
       )
     ).resolves.toBe(false);
-    const graphql = vi.fn(async ({ query }: { query: string }) => {
+    const graphql = withDataUpdates(async ({ query }: GraphqlRequest) => {
       if (query.includes('scarcesCollectionsCurrent')) {
         throw new Error('500');
       }
@@ -589,30 +686,12 @@ describe('verifyPersonalPostScarceClear', () => {
   it('clears a new post when >32 historical ids-only quick_mint events predate post.blockHeight', async () => {
     const postBlockHeight = 284_150_400;
     const historicalMintHeight = 247_720_669;
-    const graphql = vi.fn(async ({ query }: { query: string }) => {
-      if (query.includes('scarcesEvents')) {
-        return {
-          data: {
-            scarcesEvents: Array.from({ length: 40 }, (_, i) => ({
-              id: `evt-hist-${i}`,
-              eventType: 'SCARCE_UPDATE',
-              operation: 'quick_mint',
-              tokenId: `s:hist-${i}`,
-              blockHeight: historicalMintHeight,
-              extraData: JSON.stringify({
-                operation: 'quick_mint',
-                author: 'alice.near',
-                token_id: `s:hist-${i}`,
-              }),
-            })),
-          },
-        };
-      }
-      if (query.includes('scarcesCollectionsCurrent')) {
-        return { data: { scarcesCollectionsCurrent: [] } };
-      }
-      return { data: { scarcesActiveListings: [] } };
-    });
+    const graphql = graphqlWithEvents(
+      Array.from({ length: 40 }, (_, i) =>
+        idsOnlyQuickMintEvent(`s:hist-${i}`, historicalMintHeight)
+      ),
+      { earliestSetHeight: postBlockHeight }
+    );
     const getToken = vi.fn().mockResolvedValue({
       token_id: 's:hist',
       owner_id: 'alice.near',
@@ -654,13 +733,19 @@ describe('verifyPersonalPostScarceClear', () => {
       offset: 0,
       minBlockHeight: String(postBlockHeight),
     });
+    expect(earliestSetCall(graphql)?.variables).toEqual({
+      path: 'alice.near/post/root',
+    });
   });
 
   it('still checks and blocks ids-only quick_mint events at or after post.blockHeight', async () => {
-    const graphql = graphqlWithEvents([
-      idsOnlyQuickMintEvent('s:hist', HISTORICAL_MINT_HEIGHT),
-      idsOnlyQuickMintEvent('s:new', POST_BLOCK_HEIGHT),
-    ]);
+    const graphql = graphqlWithEvents(
+      [
+        idsOnlyQuickMintEvent('s:hist', HISTORICAL_MINT_HEIGHT),
+        idsOnlyQuickMintEvent('s:new', POST_BLOCK_HEIGHT),
+      ],
+      { earliestSetHeight: POST_BLOCK_HEIGHT }
+    );
     const getToken = vi.fn(async (tokenId: string) => matchingToken(tokenId));
     await expect(
       verifyPersonalPostScarceClear(clientWith(graphql, getToken), {
@@ -705,7 +790,9 @@ describe('verifyPersonalPostScarceClear', () => {
     const events = Array.from({ length: 129 }, (_, i) =>
       idsOnlyQuickMintEvent(`s:new-${i}`, POST_BLOCK_HEIGHT + i)
     );
-    const graphql = graphqlWithEvents(events);
+    const graphql = graphqlWithEvents(events, {
+      earliestSetHeight: POST_BLOCK_HEIGHT,
+    });
     const getToken = vi.fn(async (tokenId: string) => unrelatedToken(tokenId));
     await expect(
       verifyPersonalPostScarceClear(clientWith(graphql, getToken), {
@@ -720,7 +807,9 @@ describe('verifyPersonalPostScarceClear', () => {
     const events = Array.from({ length: 20 }, (_, i) =>
       idsOnlyQuickMintEvent(`s:new-${i}`, POST_BLOCK_HEIGHT)
     );
-    const graphql = graphqlWithEvents(events);
+    const graphql = graphqlWithEvents(events, {
+      earliestSetHeight: POST_BLOCK_HEIGHT,
+    });
     let inFlight = 0;
     let maxInFlight = 0;
     const getToken = vi.fn(async (tokenId: string) => {
@@ -758,14 +847,22 @@ describe('verifyPersonalPostScarceClear', () => {
 
     await expect(
       verifyPersonalPostScarceClear(
-        clientWith(graphqlWithEvents([mint, burned]), getToken),
+        clientWith(
+          graphqlWithEvents([mint, burned], {
+            earliestSetHeight: POST_BLOCK_HEIGHT,
+          }),
+          getToken
+        ),
         { ...post, blockHeight: POST_BLOCK_HEIGHT }
       )
     ).resolves.toBe(true);
 
     await expect(
       verifyPersonalPostScarceClear(
-        clientWith(graphqlWithEvents([mint]), getToken),
+        clientWith(
+          graphqlWithEvents([mint], { earliestSetHeight: POST_BLOCK_HEIGHT }),
+          getToken
+        ),
         { ...post, blockHeight: POST_BLOCK_HEIGHT }
       )
     ).resolves.toBe(false);
@@ -773,13 +870,16 @@ describe('verifyPersonalPostScarceClear', () => {
     await expect(
       verifyPersonalPostScarceClear(
         clientWith(
-          graphqlWithEvents([
-            mint,
-            {
-              ...burned,
-              tokenId: 's:other',
-            },
-          ]),
+          graphqlWithEvents(
+            [
+              mint,
+              {
+                ...burned,
+                tokenId: 's:other',
+              },
+            ],
+            { earliestSetHeight: POST_BLOCK_HEIGHT }
+          ),
           getToken
         ),
         { ...post, blockHeight: POST_BLOCK_HEIGHT }
@@ -788,7 +888,9 @@ describe('verifyPersonalPostScarceClear', () => {
   });
 
   it('declares only used GraphQL vars on the height-filtered event walk', async () => {
-    const graphql = emptyGraphql();
+    const graphql = emptyGraphql({
+      earliestSetHeight: POST_BLOCK_HEIGHT,
+    });
     await expect(
       verifyPersonalPostScarceClear(clientWith(graphql), {
         ...post,
@@ -814,6 +916,121 @@ describe('verifyPersonalPostScarceClear', () => {
       offset: 0,
       minBlockHeight: String(POST_BLOCK_HEIGHT),
     });
+    expect(earliestSetCall(graphql)?.variables).toEqual({
+      path: 'alice.near/post/root',
+    });
     assertGraphqlVarsMatch(graphql);
+  });
+
+  it('keeps delete blocked after a later post overwrite past a linked scarce mint', async () => {
+    const createdAt = POST_BLOCK_HEIGHT;
+    const mintAt = POST_BLOCK_HEIGHT + 10;
+    const overwrittenAt = POST_BLOCK_HEIGHT + 50;
+    const provenance = {
+      id: 'evt-prov',
+      eventType: 'SCARCE_UPDATE',
+      operation: 'quick_mint',
+      tokenId: 's:prov',
+      blockHeight: mintAt,
+      extraData: JSON.stringify({
+        extra: {
+          sourcePost: {
+            author: 'alice.near',
+            postId: 'root',
+            path: 'alice.near/post/root',
+          },
+        },
+      }),
+    };
+    const idsOnly = idsOnlyQuickMintEvent('s:ids', mintAt);
+
+    const provenanceGraphql = graphqlWithEvents([provenance], {
+      earliestSetHeight: createdAt,
+    });
+    await expect(
+      verifyPersonalPostScarceClear(clientWith(provenanceGraphql), {
+        ...post,
+        blockHeight: overwrittenAt,
+      })
+    ).resolves.toBe(false);
+    expect(scarcesEventsCall(provenanceGraphql)?.variables).toEqual({
+      author: 'alice.near',
+      limit: 50,
+      offset: 0,
+      minBlockHeight: String(createdAt),
+    });
+
+    const idsGraphql = graphqlWithEvents([idsOnly], {
+      earliestSetHeight: createdAt,
+    });
+    const getToken = vi.fn(async (tokenId: string) => matchingToken(tokenId));
+    await expect(
+      verifyPersonalPostScarceClear(clientWith(idsGraphql, getToken), {
+        ...post,
+        blockHeight: overwrittenAt,
+      })
+    ).resolves.toBe(false);
+    expect(getToken).toHaveBeenCalledWith('s:ids');
+    expect(scarcesEventsCall(idsGraphql)?.variables?.minBlockHeight).toBe(
+      String(createdAt)
+    );
+  });
+
+  it('falls back to the unfiltered walk when dataUpdates returns no earliest set', async () => {
+    const events = Array.from({ length: 40 }, (_, i) =>
+      idsOnlyQuickMintEvent(`s:hist-${i}`, HISTORICAL_MINT_HEIGHT)
+    );
+    const graphql = graphqlWithEvents(events, { dataUpdates: [] });
+    const getToken = vi.fn(async (tokenId: string) => unrelatedToken(tokenId));
+    await expect(
+      verifyPersonalPostScarceClear(clientWith(graphql, getToken), {
+        ...post,
+        blockHeight: POST_BLOCK_HEIGHT,
+      })
+    ).resolves.toBe(false);
+    expect(scarcesEventsCall(graphql)?.query).toContain(
+      'DeleteGuardScarcesEvents('
+    );
+    expect(scarcesEventsCall(graphql)?.query).not.toContain('$minBlockHeight');
+    expect(scarcesEventsCall(graphql)?.variables).toEqual({
+      author: 'alice.near',
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it('fails closed when the dataUpdates earliest-set query errors', async () => {
+    const graphql = emptyGraphql({ dataUpdatesError: true });
+    await expect(
+      verifyPersonalPostScarceClear(clientWith(graphql), {
+        ...post,
+        blockHeight: POST_BLOCK_HEIGHT,
+      })
+    ).resolves.toBe(false);
+    expect(
+      graphql.mock.calls.some((call) =>
+        String(call[0]?.query ?? '').includes('scarcesEvents')
+      )
+    ).toBe(false);
+  });
+
+  it('filters >32 historical ids-only quick_mint events strictly before the earliest set height', async () => {
+    const graphql = graphqlWithEvents(
+      Array.from({ length: 40 }, (_, i) =>
+        idsOnlyQuickMintEvent(`s:hist-${i}`, HISTORICAL_MINT_HEIGHT)
+      ),
+      { earliestSetHeight: POST_BLOCK_HEIGHT }
+    );
+    const getToken = vi.fn(async (tokenId: string) => unrelatedToken(tokenId));
+    await expect(
+      verifyPersonalPostScarceClear(clientWith(graphql, getToken), {
+        ...post,
+        blockHeight: POST_BLOCK_HEIGHT + 80,
+      })
+    ).resolves.toBe(true);
+    expect(getToken).not.toHaveBeenCalled();
+    expect(scarcesEventsCall(graphql)?.variables?.minBlockHeight).toBe(
+      String(POST_BLOCK_HEIGHT)
+    );
   });
 });
