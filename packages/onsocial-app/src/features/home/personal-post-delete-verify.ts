@@ -20,9 +20,14 @@ type ScarceEventLite = {
   tokenId?: string | null;
   collectionId?: string | null;
   extraData?: string | null;
+  blockHeight?: number | string | null;
 };
 
+/** Unscoped walk (no post height): keep the historical fail-closed cap. */
 const TOKEN_READ_CAP = 32;
+/** Post-creation ids-only mints only; still bounded. */
+const POST_CREATION_TOKEN_READ_CAP = 128;
+const TOKEN_READ_CONCURRENCY = 8;
 
 type CollectionLite = {
   collectionId?: string | null;
@@ -61,6 +66,41 @@ function jsonString(
 ): string | undefined {
   const value = obj[key];
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * Positive integer height from a number, digit string, or bigint.
+ * Zero, negative, fractional, and junk values are invalid.
+ */
+function parsePositiveBlockHeight(value: unknown): bigint | null {
+  if (typeof value === 'bigint') return value > 0n ? value : null;
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value) || value <= 0) return null;
+    return BigInt(value);
+  }
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) return null;
+  try {
+    const height = BigInt(trimmed);
+    return height > 0n ? height : null;
+  } catch {
+    return null;
+  }
+}
+
+function isScarceBurnEvent(row: ScarceEventLite, tokenId: string): boolean {
+  // scarces-onsocial emits SCARCE_UPDATE/burn (plus NEP-171 nft_burn);
+  // scarces_events indexes eventType SCARCE_UPDATE and operation burn.
+  return (
+    row.eventType === 'SCARCE_UPDATE' &&
+    row.operation === 'burn' &&
+    row.tokenId?.trim() === tokenId
+  );
+}
+
+function tokenBurnProven(events: ScarceEventLite[], tokenId: string): boolean {
+  return events.some((row) => isScarceBurnEvent(row, tokenId));
 }
 
 /**
@@ -167,16 +207,83 @@ async function graphqlData<T>(
   return res.data;
 }
 
+/**
+ * Earliest `set` height for this post path. `posts_current.block_height` is
+ * overwritten on every later `set`, so it cannot be the scarce lower bound.
+ * data_updates.path is `${accountId}/post/${postId}`; block_height is BIGINT.
+ */
+async function earliestPostSetHeight(
+  client: OnSocial,
+  path: string
+): Promise<bigint | null> {
+  const data = await graphqlData<{
+    dataUpdates: Array<{ blockHeight?: number | string | null }>;
+  }>(
+    client,
+    `query DeleteGuardPostEarliestSet($path: String!) {
+        dataUpdates(
+          where: {
+            _and: [
+              { path: { _eq: $path } },
+              { operation: { _eq: "set" } }
+            ]
+          },
+          orderBy: [{ blockHeight: ASC }],
+          limit: 1
+        ) {
+          blockHeight
+        }
+      }`,
+    { path }
+  );
+  if (!Array.isArray(data.dataUpdates)) {
+    throw new Error('Post creation lookup returned no data.');
+  }
+  const row = data.dataUpdates[0];
+  if (!row) return null;
+  return parsePositiveBlockHeight(row.blockHeight);
+}
+
+function scarceMinBlockHeight(
+  earliestSetHeight: bigint | null,
+  postBlockHeight: unknown
+): bigint | null {
+  if (earliestSetHeight == null) return null;
+  const postHeight = parsePositiveBlockHeight(postBlockHeight);
+  if (postHeight != null && postHeight < earliestSetHeight) return postHeight;
+  return earliestSetHeight;
+}
+
 async function paginateEvents(
   client: OnSocial,
-  author: string
+  author: string,
+  minBlockHeight: bigint | null
 ): Promise<ScarceEventLite[]> {
   const rows: ScarceEventLite[] = [];
   let offset = 0;
-  while (offset < EVENT_SAFETY_CAP) {
-    const data = await graphqlData<{ scarcesEvents: ScarceEventLite[] }>(
-      client,
-      `query DeleteGuardScarcesEvents($author: String!, $limit: Int!, $offset: Int!) {
+  const fromBlock = minBlockHeight != null;
+  // scarces_events.block_height is Postgres BIGINT; Hasura scalar is bigint.
+  const query = fromBlock
+    ? `query DeleteGuardScarcesEventsFromBlock($author: String!, $limit: Int!, $offset: Int!, $minBlockHeight: bigint!) {
+        scarcesEvents(
+          where: {
+            author: { _eq: $author },
+            blockHeight: { _gte: $minBlockHeight }
+          },
+          limit: $limit,
+          offset: $offset,
+          orderBy: [{blockHeight: DESC}, {id: DESC}]
+        ) {
+          id
+          eventType
+          operation
+          tokenId
+          collectionId
+          extraData
+          blockHeight
+        }
+      }`
+    : `query DeleteGuardScarcesEvents($author: String!, $limit: Int!, $offset: Int!) {
         scarcesEvents(
           where: { author: { _eq: $author } },
           limit: $limit,
@@ -189,9 +296,21 @@ async function paginateEvents(
           tokenId
           collectionId
           extraData
+          blockHeight
         }
-      }`,
-      { author, limit: EVENT_PAGE, offset }
+      }`;
+  while (offset < EVENT_SAFETY_CAP) {
+    const data = await graphqlData<{ scarcesEvents: ScarceEventLite[] }>(
+      client,
+      query,
+      fromBlock
+        ? {
+            author,
+            limit: EVENT_PAGE,
+            offset,
+            minBlockHeight: minBlockHeight.toString(),
+          }
+        : { author, limit: EVENT_PAGE, offset }
     );
     const page = data.scarcesEvents;
     if (!Array.isArray(page)) {
@@ -279,46 +398,77 @@ function eventOmitsProvenance(extraData: string | null | undefined): boolean {
   return !hasExtra && !hasMetadata;
 }
 
+function idsOnlyQuickMintOnOrAfter(
+  row: ScarceEventLite,
+  minBlockHeight: bigint | null
+): boolean {
+  if (
+    row.eventType !== 'SCARCE_UPDATE' ||
+    row.operation !== 'quick_mint' ||
+    !row.tokenId?.trim() ||
+    !eventOmitsProvenance(row.extraData)
+  ) {
+    return false;
+  }
+  if (minBlockHeight == null) return true;
+  const eventHeight = parsePositiveBlockHeight(row.blockHeight);
+  // Filtering requires a valid event height; missing/invalid stays in the walk.
+  if (eventHeight == null) return true;
+  return eventHeight >= minBlockHeight;
+}
+
 async function idsOnlyQuickMintBlocks(
   client: OnSocial,
   events: ScarceEventLite[],
   author: string,
   postId: string,
-  wantPath: string
+  wantPath: string,
+  minBlockHeight: bigint | null
 ): Promise<boolean> {
   const tokenIds = [
     ...new Set(
       events
-        .filter(
-          (row) =>
-            row.eventType === 'SCARCE_UPDATE' &&
-            row.operation === 'quick_mint' &&
-            Boolean(row.tokenId?.trim()) &&
-            eventOmitsProvenance(row.extraData)
-        )
+        .filter((row) => idsOnlyQuickMintOnOrAfter(row, minBlockHeight))
         .map((row) => row.tokenId!.trim())
     ),
   ];
-  if (tokenIds.length > TOKEN_READ_CAP) {
+  const cap =
+    minBlockHeight != null ? POST_CREATION_TOKEN_READ_CAP : TOKEN_READ_CAP;
+  if (tokenIds.length > cap) {
     throw new Error('Scarce token lookup hit the safety cap.');
   }
-  for (const tokenId of tokenIds) {
-    const token = await client.scarces.tokens.get(tokenId);
-    if (!token) {
-      throw new Error('Scarce token lookup returned no token.');
+  if (tokenIds.length === 0) return false;
+
+  let next = 0;
+  let blocked = false;
+  const workers = Array.from(
+    { length: Math.min(TOKEN_READ_CONCURRENCY, tokenIds.length) },
+    async () => {
+      while (!blocked) {
+        const index = next++;
+        if (index >= tokenIds.length) return;
+        const tokenId = tokenIds[index]!;
+        const token = await client.scarces.tokens.get(tokenId);
+        if (!token) {
+          if (tokenBurnProven(events, tokenId)) continue;
+          throw new Error('Scarce token lookup returned no token.');
+        }
+        if (
+          sourcePostMatches(
+            sourcePostFromUnknown(token.metadata ?? token),
+            author,
+            postId,
+            wantPath
+          )
+        ) {
+          blocked = true;
+          return;
+        }
+      }
     }
-    if (
-      sourcePostMatches(
-        sourcePostFromUnknown(token.metadata ?? token),
-        author,
-        postId,
-        wantPath
-      )
-    ) {
-      return true;
-    }
-  }
-  return false;
+  );
+  await Promise.all(workers);
+  return blocked;
 }
 
 async function paginateListings(
@@ -390,11 +540,16 @@ async function paginateListings(
 /**
  * Fail-closed scarce / collection / listing check for personal post delete.
  * Any query error or incomplete walk means the post is not eligible.
- * Reads only Hasura-exposed scarces tables.
+ * Reads Hasura-exposed dataUpdates plus scarces tables.
  */
 export async function verifyPersonalPostScarceClear(
   client: OnSocial,
-  post: { accountId: string; postId: string; value: string }
+  post: {
+    accountId: string;
+    postId: string;
+    value: string;
+    blockHeight?: number | string | null;
+  }
 ): Promise<boolean> {
   if (postValueHasScarceMarker(post.value)) return false;
   const author = post.accountId.trim();
@@ -403,7 +558,13 @@ export async function verifyPersonalPostScarceClear(
   const wantPath = `${author}/post/${postId}`;
 
   try {
-    const events = await paginateEvents(client, author);
+    // Earliest set is the creation height. posts_current.block_height moves
+    // on overwrite, and Post Edit must keep using that original set height.
+    const minBlockHeight = scarceMinBlockHeight(
+      await earliestPostSetHeight(client, wantPath),
+      post.blockHeight
+    );
+    const events = await paginateEvents(client, author, minBlockHeight);
     if (
       events.some((row) =>
         rowSourcesPost(null, [row.extraData], author, postId, wantPath)
@@ -462,7 +623,14 @@ export async function verifyPersonalPostScarceClear(
       return false;
     }
     if (
-      await idsOnlyQuickMintBlocks(client, events, author, postId, wantPath)
+      await idsOnlyQuickMintBlocks(
+        client,
+        events,
+        author,
+        postId,
+        wantPath,
+        minBlockHeight
+      )
     ) {
       return false;
     }
