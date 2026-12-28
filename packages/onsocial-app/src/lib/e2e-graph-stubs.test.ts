@@ -644,4 +644,17 @@ describe('thread=alpha reply stub', () => {
       })
     ).toBeNull();
   });
+
+  it('returns thread_page rows for the alpha cookie', () => {
+    const stub = resolveE2eGraphStub({
+      query: 'query ThreadPage($anchor: String!) { threadPage(args: {anchor_path: $anchor}) { postId } }',
+      variables: { anchor: 'alice.near/post/alpha-post' },
+      cookieValue: 'thread=alpha',
+    });
+    const rows = stub?.data.threadPage as Array<{ postId: string }>;
+    expect(rows.map((row) => row.postId)).toEqual([
+      'alpha-post',
+      'nested-reply',
+    ]);
+  });
 });

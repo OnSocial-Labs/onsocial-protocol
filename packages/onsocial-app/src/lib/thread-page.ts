@@ -420,6 +420,38 @@ export function threadPageCarriesRoot(): boolean {
   return threadPageSingleRead;
 }
 
+const ANCESTOR_HOP_CAP = 12;
+
+/**
+ * True when the opened post still names a parent and the loaded chain
+ * stopped before that parent, below the hop cap. A full 12-hop chain is
+ * truncated, not missing.
+ */
+export function missingAncestorFromChain(
+  root: Pick<PostRow, 'parentPath'> | null | undefined,
+  ancestors: readonly Pick<PostRow, 'parentPath'>[] | null | undefined
+): boolean {
+  if (ancestors == null) return false;
+  if (!root?.parentPath?.trim()) return false;
+  if (ancestors.length >= ANCESTOR_HOP_CAP) return false;
+  if (ancestors.length === 0) return true;
+  return Boolean(ancestors[0]?.parentPath?.trim());
+}
+
+async function withPermalinkActorId(
+  root: PostRow,
+  fetchRoot: () => Promise<PostRow | null>
+): Promise<PostRow> {
+  if (root.actorId?.trim()) return root;
+  try {
+    const full = await fetchRoot();
+    const actorId = full?.actorId?.trim();
+    return actorId ? { ...root, actorId } : root;
+  } catch {
+    return root;
+  }
+}
+
 /** A page of replies with nested lines and full post fields. */
 export async function loadThreadPage(
   client: OnSocial,
@@ -480,7 +512,9 @@ export async function loadThreadWithRoot(
     null
   );
   if (isThreadPage(single) && single.anchor) {
-    return { root: single.anchor, page: { ...single, viewer: null } };
+    // `thread_page` reads `posts_feed`, which has no `actorId`.
+    const root = await withPermalinkActorId(single.anchor, fetchRoot);
+    return { root, page: { ...single, viewer: null, anchor: root } };
   }
   const [root, legacy] = await Promise.all([
     fetchRoot(),

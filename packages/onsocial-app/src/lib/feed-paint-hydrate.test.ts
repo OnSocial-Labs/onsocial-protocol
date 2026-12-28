@@ -406,6 +406,41 @@ describe('feed-paint-hydrate', () => {
     expect(map['alice.near/post/p2']).toEqual({ status: 'none', events: [] });
     expect(embedHistory).toHaveBeenCalledTimes(1);
 
+    collectionsCurrent.mockImplementation(
+      async (opts: { sourcePostPaths?: string[]; creatorId?: string }) => {
+        if (opts.creatorId === 'alice.near') {
+          return [
+            {
+              collectionId: 'legacy-drop',
+              creatorId: 'alice.near',
+              sourcePostPath: null,
+              extraJson: JSON.stringify({
+                sourcePost: { path: 'alice.near/post/p2' },
+              }),
+              metadataTemplate: null,
+              cancelled: false,
+              banned: false,
+              paused: false,
+              remaining: 2,
+              totalSupply: 4,
+              price: ONE_NEAR,
+              createdBlockTimestamp: 3,
+            },
+          ];
+        }
+        return [];
+      }
+    );
+    const legacy = await hydrateLazyScarceEmbedsForPosts(os as never, [
+      post('alice.near', 'p2'),
+    ]);
+    expect(legacy['alice.near/post/p2']).toMatchObject({
+      status: 'drop',
+      collectionId: 'legacy-drop',
+    });
+
+    collectionsCurrent.mockReset();
+    collectionsCurrent.mockResolvedValue([]);
     embedHistory.mockRejectedValueOnce(new Error('down'));
     const partial = await hydrateLazyScarceEmbedsForPosts(os as never, [
       post('alice.near', 'p1'),

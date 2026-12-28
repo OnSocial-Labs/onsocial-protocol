@@ -58,6 +58,7 @@ import {
   hydrateThreadRows,
   loadThreadPage,
   refreshThreadTreePosts,
+  missingAncestorFromChain,
   threadPageCarriesRoot,
   threadPageData,
   threadPostAt,
@@ -198,7 +199,9 @@ export function useThreadData({
   const [ancestors, setAncestors] = useState<PostRow[] | null>(
     seeded?.ancestors ?? null
   );
-  const [missingAncestor, setMissingAncestor] = useState(false);
+  const [missingAncestor, setMissingAncestor] = useState(() =>
+    missingAncestorFromChain(seeded?.root, seeded?.ancestors)
+  );
   /** Cold permalink: `postsCurrent` miss proven by latest `operation === "remove"`. */
   const [coldDeletedRoot, setColdDeletedRoot] = useState(false);
   const [list, setListState] = useState<ReplyList>(() => listFrom(seeded));
@@ -369,16 +372,14 @@ export function useThreadData({
       });
       if (page.anchor && !ancestorsRef.current) {
         const parentPath = page.anchor.parentPath?.trim();
-        if (page.ancestors.length > 0) {
+        if (page.ancestors.length > 0 || !parentPath) {
           ancestorsRef.current = page.ancestors;
           setAncestors(page.ancestors);
-          setMissingAncestor(false);
-        } else if (parentPath) {
-          void chainFor(parentPath);
+          setMissingAncestor(
+            missingAncestorFromChain(page.anchor, page.ancestors)
+          );
         } else {
-          ancestorsRef.current = page.ancestors;
-          setAncestors(page.ancestors);
-          setMissingAncestor(false);
+          void chainFor(parentPath);
         }
       }
       setLoadMoreError(null);
@@ -425,6 +426,12 @@ export function useThreadData({
           ? (await pagePromise)?.anchor
           : null;
         root = carried ?? (await current.fetchRoot(client));
+        // `thread_page` rows come from `posts_feed`, which omits `actorId`.
+        if (root && carried && !root.actorId?.trim()) {
+          const full = await current.fetchRoot(client).catch(() => null);
+          const actorId = full?.actorId?.trim();
+          if (actorId) root = { ...root, actorId };
+        }
       } catch {
         if (!live()) return;
         if (background) {

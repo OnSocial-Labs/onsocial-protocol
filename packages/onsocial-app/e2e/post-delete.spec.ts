@@ -294,6 +294,14 @@ async function stubGraph(
       });
       return;
     }
+    if (query.includes('ThreadPage') || query.includes('threadPage')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { threadPage: [] } }),
+      });
+      return;
+    }
     await route.continue();
   });
 }
@@ -598,7 +606,7 @@ test.describe('post delete', () => {
     await expect(page.locator('.guild-state-card.is-error')).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.getByText('HTTP 500')).toBeVisible();
+    await expect(page.getByText("Couldn't load this post.")).toBeVisible();
     await expect(page.getByText('This post was deleted')).toHaveCount(0);
     await expect(page.getByText('Post not found yet.')).toHaveCount(0);
   });

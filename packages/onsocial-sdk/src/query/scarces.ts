@@ -682,14 +682,14 @@ export class ScarcesQuery {
    */
   async sourcePostEvents(
     accounts: readonly string[],
-    opts: { limit?: number } = {}
+    opts: { limit?: number; offset?: number } = {}
   ): Promise<ScarcesEventRow[]> {
     const ids = [...new Set(accounts.map((id) => id.trim()).filter(Boolean))];
     if (ids.length === 0) return [];
     const res = await this._q.graphql<{
       scarcesEvents: ScarcesEventRow[];
     }>({
-      query: `query ScarcesEventsForSourcePosts($ids: [String!]!, $drop: String!, $limit: Int!) {
+      query: `query ScarcesEventsForSourcePosts($ids: [String!]!, $drop: String!, $limit: Int!, $offset: Int!) {
         scarcesEvents(
           where: {
             _and: [
@@ -699,6 +699,7 @@ export class ScarcesQuery {
             ]
           },
           limit: $limit,
+          offset: $offset,
           orderBy: [{blockHeight: DESC}]
         ) { ${SCARCES_EVENT_FIELDS} }
       }`,
@@ -706,6 +707,7 @@ export class ScarcesQuery {
         ids,
         drop: SCARCES_EVENT_TYPES.COLLECTION,
         limit: opts.limit ?? 100,
+        offset: opts.offset ?? 0,
       },
     });
     return res.data?.scarcesEvents ?? [];
@@ -715,7 +717,7 @@ export class ScarcesQuery {
   async eventsForScarces(
     tokenIds: readonly string[],
     listingIds: readonly string[],
-    opts: { limit?: number } = {}
+    opts: { limit?: number; offset?: number } = {}
   ): Promise<ScarcesEventRow[]> {
     const tokens = [...new Set(tokenIds.filter(Boolean))];
     const listings = [...new Set(listingIds.filter(Boolean))];
@@ -723,14 +725,20 @@ export class ScarcesQuery {
     const res = await this._q.graphql<{
       scarcesEvents: ScarcesEventRow[];
     }>({
-      query: `query ScarcesEventsForScarces($tokens: [String!]!, $listings: [String!]!, $limit: Int!) {
+      query: `query ScarcesEventsForScarces($tokens: [String!]!, $listings: [String!]!, $limit: Int!, $offset: Int!) {
         scarcesEvents(
           where: {_or: [{tokenId: {_in: $tokens}}, {listingId: {_in: $listings}}]},
           limit: $limit,
+          offset: $offset,
           orderBy: [{blockHeight: DESC}]
         ) { ${SCARCES_EVENT_FIELDS} }
       }`,
-      variables: { tokens, listings, limit: opts.limit ?? 100 },
+      variables: {
+        tokens,
+        listings,
+        limit: opts.limit ?? 100,
+        offset: opts.offset ?? 0,
+      },
     });
     return res.data?.scarcesEvents ?? [];
   }

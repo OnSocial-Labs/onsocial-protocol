@@ -260,6 +260,21 @@ function sourcePostMatches(
   return sourcePost.author === author && sourcePost.postId === postId;
 }
 
+const EVENT_PAGE = 100;
+const EVENT_PAGE_CAP = 20;
+
+async function readEventPages(
+  read: (offset: number) => Promise<ScarcesEventRow[]>
+): Promise<ScarcesEventRow[]> {
+  const out: ScarcesEventRow[] = [];
+  for (let page = 0; page < EVENT_PAGE_CAP; page += 1) {
+    const rows = await read(page * EVENT_PAGE);
+    out.push(...rows);
+    if (rows.length < EVENT_PAGE) break;
+  }
+  return out;
+}
+
 function tokenSourcePost(token: ScarceTokenView | null): SourcePostLink | null {
   return sourcePostFromJson(token?.metadata?.extra ?? null);
 }
@@ -883,9 +898,9 @@ export class ScarcesFromPostApi {
 
   /**
    * Settled scarce history for a page of posts, keyed by `author/post/id`.
-   * Two batched event reads at most. Posts with no scarce are absent.
-   * Live asks come from the listing and Drop catalogs, so this only reports
-   * `sold` or `minted`.
+   * Batched event reads, paged past the 100-row graph cap. Posts with no
+   * scarce are absent. Live asks come from the listing and Drop catalogs,
+   * so this only reports `sold` or `minted`.
    */
   async embedHistory(
     posts: readonly PostSource[]
@@ -896,8 +911,11 @@ export class ScarcesFromPostApi {
     const coords = posts.map((post) => postCoords(post));
     const wanted = new Set(coords.map((c) => `${c.author}/post/${c.postId}`));
     if (wanted.size === 0) return {};
-    const linked = await this._query.scarces.sourcePostEvents(
-      coords.map((c) => c.author)
+    const linked = await readEventPages((offset) =>
+      this._query!.scarces.sourcePostEvents(
+        coords.map((c) => c.author),
+        { limit: EVENT_PAGE, offset }
+      )
     );
     const byToken = new Map<string, string>();
     const byListing = new Map<string, string>();
@@ -910,9 +928,12 @@ export class ScarcesFromPostApi {
       if (row.listingId) byListing.set(row.listingId, path);
     }
     if (origin.size === 0) return {};
-    const history = await this._query.scarces.eventsForScarces(
-      [...byToken.keys()],
-      [...byListing.keys()]
+    const history = await readEventPages((offset) =>
+      this._query!.scarces.eventsForScarces(
+        [...byToken.keys()],
+        [...byListing.keys()],
+        { limit: EVENT_PAGE, offset }
+      )
     );
     const out: Record<string, PostScarceEmbed> = {};
     for (const [path, first] of origin) {
@@ -954,7 +975,7 @@ export class ScarcesFromPostApi {
         const source = collectionSourcePost(row);
         return sourcePostMatches(source, author, postId, wantPath);
       });
-      return pathHit ? embedFromCollectionRow(pathHit) : null;
+      if (pathHit) return embedFromCollectionRow(pathHit);
     } catch {
       /* column / Hasura may not expose sourcePostPath yet */
     }

@@ -207,6 +207,9 @@ describe('reopened and filled thread roots', () => {
     expect(filled.channel).toBe('general');
     expect(filled.blockHeight).toBe(210);
     expect(filled.receiptId).toBe('receipt-row');
+    expect(
+      fillThreadRootSeed(painted, row({ actorId: 'delegate.near' })).actorId
+    ).toBe('delegate.near');
     expect(filled.value).toBe(painted.value);
     expect(fillThreadRootSeed(filled, row())).toBe(filled);
   });

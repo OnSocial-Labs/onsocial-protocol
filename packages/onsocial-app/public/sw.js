@@ -1,5 +1,7 @@
 /* OnSocial app shell — installable PWA + Collectibles offline chrome + Web Push. */
 const CACHE_NAME = 'onsocial-app-shell-v5';
+const HTML_NAV_MAX = 8;
+const HTML_NAV_CLEAR = 'onsocial-clear-html-navigations';
 const PRECACHE = [
   '/',
   '/manifest.webmanifest',
@@ -107,12 +109,46 @@ function offlineAppResponse() {
  * Offline keeps the last good page for this URL, otherwise a Home shell
  * with Try again. The marketing gate is not the offline Home fallback.
  */
+function isHtmlResponse(response) {
+  return (response.headers.get('content-type') || '').includes('text/html');
+}
+
+function isPrecacheRequest(request) {
+  return PRECACHE.includes(new URL(request.url).pathname);
+}
+
+async function htmlNavigationKeys(cache) {
+  const keys = await cache.keys();
+  const html = [];
+  for (const key of keys) {
+    if (isPrecacheRequest(key)) continue;
+    const cached = await cache.match(key);
+    if (cached && isHtmlResponse(cached)) html.push(key);
+  }
+  return html;
+}
+
+async function rememberHtmlNavigation(request, response) {
+  const cache = await caches.open(CACHE_NAME);
+  await cache.put(request, response.clone());
+  const html = await htmlNavigationKeys(cache);
+  const extra = html.length - HTML_NAV_MAX;
+  for (let i = 0; i < extra; i += 1) {
+    await cache.delete(html[i]);
+  }
+}
+
+async function clearHtmlNavigations() {
+  const cache = await caches.open(CACHE_NAME);
+  const html = await htmlNavigationKeys(cache);
+  await Promise.all(html.map((key) => cache.delete(key)));
+}
+
 async function networkOnlyNavigate(request) {
   try {
     const response = await fetch(request);
     if (response.ok) {
-      const cache = await caches.open(CACHE_NAME);
-      await cache.put(request, response.clone());
+      await rememberHtmlNavigation(request, response);
     }
     return response;
   } catch {
@@ -155,6 +191,12 @@ self.addEventListener('fetch', (event) => {
 
   if (collectiblesPath) {
     event.respondWith(networkFirstCollectibles(request));
+  }
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === HTML_NAV_CLEAR || event.data?.type === HTML_NAV_CLEAR) {
+    event.waitUntil(clearHtmlNavigations());
   }
 });
 

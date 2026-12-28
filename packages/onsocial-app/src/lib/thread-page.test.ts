@@ -6,6 +6,7 @@ import {
   graftThreadChildren,
   loadThreadPage,
   loadThreadWithRoot,
+  missingAncestorFromChain,
   refreshThreadTreePosts,
   threadPageCarriesRoot,
   threadPageData,
@@ -194,7 +195,7 @@ describe('loadThreadPage', () => {
 
 describe('loadThreadWithRoot', () => {
   it('skips the separate post read when the page carries it', async () => {
-    const anchor = row('alice.near', 'root');
+    const anchor = row('alice.near', 'root', { actorId: 'alice.near' });
     const fetchRoot = vi.fn();
     const result = await loadThreadWithRoot(
       client({
@@ -213,6 +214,28 @@ describe('loadThreadWithRoot', () => {
     expect(threadPageData(anchor, result.page).ancestors).toEqual([]);
   });
 
+  it('copies actorId from the post read when the page omits it', async () => {
+    const anchor = row('alice.near', 'root');
+    const fetchRoot = vi.fn(async () =>
+      row('alice.near', 'root', { actorId: 'delegate.near' })
+    );
+    const result = await loadThreadWithRoot(
+      client({
+        pageByPath: async () => ({
+          anchor,
+          ancestors: [],
+          replies: [],
+          hasMore: false,
+          next: null,
+        }),
+      }),
+      ROOT,
+      fetchRoot
+    );
+    expect(fetchRoot).toHaveBeenCalledTimes(1);
+    expect(result.root?.actorId).toBe('delegate.near');
+  });
+
   it('leaves replies unresolved when only they fail', async () => {
     const root = row('alice.near', 'root');
     const result = await loadThreadWithRoot(
@@ -226,6 +249,34 @@ describe('loadThreadWithRoot', () => {
     );
     expect(result.root).toBe(root);
     expect(threadPageData(root, result.page).directRepliesResolved).toBe(false);
+  });
+});
+
+describe('missingAncestorFromChain', () => {
+  it('marks a deleted parent and leaves a truncated chain alone', () => {
+    expect(
+      missingAncestorFromChain({ parentPath: 'alice.near/post/gone' }, [])
+    ).toBe(true);
+    expect(
+      missingAncestorFromChain({ parentPath: 'alice.near/post/gone' }, [
+        { parentPath: 'top.near/post/top' },
+      ])
+    ).toBe(true);
+    expect(
+      missingAncestorFromChain({ parentPath: 'alice.near/post/parent' }, [
+        { parentPath: '' },
+      ])
+    ).toBe(false);
+    expect(
+      missingAncestorFromChain(
+        { parentPath: 'alice.near/post/parent' },
+        Array.from({ length: 12 }, () => ({ parentPath: 'up' }))
+      )
+    ).toBe(false);
+    expect(missingAncestorFromChain({ parentPath: '' }, [])).toBe(false);
+    expect(
+      missingAncestorFromChain({ parentPath: 'alice.near/post/parent' }, null)
+    ).toBe(false);
   });
 });
 

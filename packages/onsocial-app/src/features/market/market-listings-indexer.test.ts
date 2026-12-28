@@ -32,8 +32,12 @@ vi.mock('@/lib/app-near-rpc', async () => {
   };
 });
 
+const resolvePostThreadHrefsFromSourcePaths = vi.hoisted(() =>
+  vi.fn(async () => new Map<string, string>())
+);
+
 vi.mock('@/lib/post-routes', () => ({
-  resolvePostThreadHrefsFromSourcePaths: async () => new Map(),
+  resolvePostThreadHrefsFromSourcePaths,
 }));
 
 import {
@@ -61,6 +65,8 @@ describe('indexer-first market listings', () => {
     tokensCurrentByIds.mockReset();
     tokensCurrentByIds.mockResolvedValue([]);
     viewNearContract.mockReset();
+    resolvePostThreadHrefsFromSourcePaths.mockReset();
+    resolvePostThreadHrefsFromSourcePaths.mockResolvedValue(new Map());
   });
 
   afterEach(() => {
@@ -203,6 +209,50 @@ describe('indexer-first market listings', () => {
       title: 'Onsocial music album #1',
     });
     expect(page.items[0]?.artistId).toBeUndefined();
+  });
+
+  it('keeps listing rows when post href lookup fails', async () => {
+    activeListings.mockResolvedValue([
+      {
+        listingKey: 'native:drop-1:2',
+        kind: 'native',
+        tokenId: 'drop-1:2',
+        sellerId: 'bob.near',
+        creatorId: 'alice.near',
+        appId: null,
+        price: ONE_NEAR_YOCTO,
+        priceNumeric: '1',
+        reservePrice: null,
+        buyNowPrice: null,
+        highestBid: null,
+        bidCount: null,
+        copies: null,
+        remaining: null,
+        mintedCount: null,
+        expiresAt: null,
+        title: 'Night Drive #2',
+        media: null,
+        sourcePostPath: 'alice.near/post/p1',
+        cardBg: null,
+        extraJson: null,
+        listedBlockHeight: 1,
+        listedBlockTimestamp: Date.now(),
+        updatedBlockHeight: 1,
+        updatedBlockTimestamp: Date.now(),
+      },
+    ]);
+    resolvePostThreadHrefsFromSourcePaths.mockRejectedValue(
+      new Error('Authentication required')
+    );
+
+    const page = await fetchMarketListings({ limit: 10 });
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
+      kind: 'native',
+      title: 'Night Drive #2',
+      sourcePostPath: 'alice.near/post/p1',
+    });
+    expect(page.items[0]?.postHref).toBeUndefined();
   });
 
   it('fetchOwnedScarcesPage uses ownedBy + collectionsCurrentByIds without nft_tokens_for_owner', async () => {

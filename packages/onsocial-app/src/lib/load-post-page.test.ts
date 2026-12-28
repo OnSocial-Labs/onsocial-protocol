@@ -175,7 +175,10 @@ describe('permalink first page', () => {
   });
 
   it('reads the post and its replies in one call when available', async () => {
-    const anchor = post('single', { accountId: 'alice.near' });
+    const anchor = post('single', {
+      accountId: 'alice.near',
+      actorId: 'alice.near',
+    });
     const parent = post('parent', { accountId: 'cara.near' });
     mocks.pageByPath.mockResolvedValue({
       anchor,
@@ -190,6 +193,26 @@ describe('permalink first page', () => {
     expect(page?.root).toBe(anchor);
     expect(page?.ancestors).toEqual([parent]);
     expect(mocks.fetchPersonalPost).not.toHaveBeenCalled();
+    expect(mocks.repliesByPath).not.toHaveBeenCalled();
+  });
+
+  it('fills actorId from the post read when thread_page omits it', async () => {
+    const anchor = post('single', { accountId: 'alice.near' });
+    mocks.pageByPath.mockResolvedValue({
+      anchor,
+      ancestors: [],
+      replies: [],
+      hasMore: false,
+      next: null,
+    });
+    mocks.fetchPersonalPost.mockResolvedValue(
+      post('single', { accountId: 'alice.near', actorId: 'delegate.near' })
+    );
+
+    const page = await loadPersonalPostPageData('alice.near', 'single');
+
+    expect(page?.root.actorId).toBe('delegate.near');
+    expect(mocks.fetchPersonalPost).toHaveBeenCalled();
     expect(mocks.repliesByPath).not.toHaveBeenCalled();
   });
 });

@@ -20,7 +20,12 @@ test.use({
 
 type GraphBody = {
   query?: string;
-  variables?: { parentPath?: string; author?: string; postId?: string };
+  variables?: {
+    parentPath?: string;
+    author?: string;
+    postId?: string;
+    anchor?: string;
+  };
 };
 
 function feedRow(opts: {
@@ -165,6 +170,43 @@ async function stubGraph(page: Page): Promise<void> {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ data: { threadReplies: replies } }),
+      });
+      return;
+    }
+
+    if (query.includes('ThreadPage') || query.includes('threadPage')) {
+      const anchor =
+        typeof vars.anchor === 'string' && vars.anchor.length > 0
+          ? vars.anchor
+          : '';
+      const postId = anchor.includes('/post/')
+        ? anchor.slice(anchor.lastIndexOf('/post/') + 6)
+        : '';
+      const root = FEED.find((item) => item.postId === postId) ?? null;
+      const rows = root
+        ? [
+            root,
+            ...(postId === ALPHA.postId
+              ? [
+                  feedRow({
+                    accountId: NESTED.accountId,
+                    postId: NESTED.postId,
+                    text: NESTED.text,
+                    authorName: 'Cara',
+                  }),
+                ].map((item) => ({
+                  ...item,
+                  parentPath: NESTED.parentPath,
+                  parentAuthor: NESTED.parentAuthor,
+                  parentType: 'post',
+                }))
+              : []),
+          ]
+        : [];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { threadPage: rows } }),
       });
       return;
     }

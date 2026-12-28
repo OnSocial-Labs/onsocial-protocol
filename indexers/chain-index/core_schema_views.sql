@@ -2022,8 +2022,9 @@ $$;
 --       top (most liked), newest.
 -- Keyset for conversation and newest is the previous page's last
 -- (block_height, content_path). top pages by row_offset.
--- Output stays within 100 rows, direct replies first, so a tier row limit
--- never cuts the page itself. Fold counts are each row's reply_count.
+-- Output stays within 100 rows. Direct replies, the opened post, and
+-- ancestors stay; nested lines take whatever seats remain. Fold counts
+-- are each row's reply_count.
 CREATE OR REPLACE FUNCTION thread_page(
   anchor_path text,
   row_limit integer,
@@ -2217,15 +2218,27 @@ AS $$
     UNION ALL
     SELECT account_id, post_id, 3, depth FROM lines WHERE depth > 1
   ),
+  kept AS MATERIALIZED (
+    SELECT DISTINCT ON (account_id, post_id) account_id, post_id, part, seq
+    FROM picked
+    ORDER BY account_id, post_id, part, seq
+  ),
   bounded AS MATERIALIZED (
     SELECT account_id, post_id, part, seq
+    FROM kept
+    WHERE part < 3
+    UNION ALL
+    SELECT account_id, post_id, part, seq
     FROM (
-      SELECT DISTINCT ON (account_id, post_id) account_id, post_id, part, seq
-      FROM picked
-      ORDER BY account_id, post_id, part, seq
-    ) u
-    ORDER BY part, seq
-    LIMIT 100
+      SELECT account_id, post_id, part, seq
+      FROM kept
+      WHERE part = 3
+      ORDER BY seq
+      LIMIT GREATEST(
+        0,
+        100 - (SELECT COUNT(*)::int FROM kept WHERE part < 3)
+      )
+    ) nested
   )
   SELECT f.*
   FROM bounded b

@@ -161,9 +161,12 @@ body[data-os-chrome~='wallet-popup'][data-os-chrome~='wallet-popup']
 }
 
 .app-tx-toast-action {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  min-width: 1.5rem;
   margin-top: 0.125rem;
-  padding: 0;
+  padding: 0.25rem 0;
   border: 0;
   background: transparent;
   font: inherit;
@@ -173,7 +176,6 @@ body[data-os-chrome~='wallet-popup'][data-os-chrome~='wallet-popup']
   color: rgb(var(--fg-rgb) / 0.88);
   text-decoration: underline;
   text-align: left;
-  text-decoration: none;
   cursor: pointer;
 }
 

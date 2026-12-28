@@ -53,6 +53,7 @@ const FILLABLE_ROOT_FIELDS = [
   'refType',
   'rootPath',
   'rootAuthor',
+  'actorId',
   'authorName',
   'authorAvatar',
   'groupName',

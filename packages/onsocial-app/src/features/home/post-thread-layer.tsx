@@ -482,7 +482,11 @@ const NOOP_LAYER: PostThreadLayerValue = {
   leaveToProfile: () => false,
 };
 
-/** Mounted place screens, including one that is still closing. */
+/**
+ * Place screens that still cover the column underneath.
+ * A sheet playing its close is leaving and no longer takes taps, so the
+ * column can open the next post while that exit finishes.
+ */
 export function usePlaceDepth(): number {
   return useContext(PlaceDepthContext);
 }
@@ -2843,7 +2847,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         fallbackHref={underlayPath ?? '/home'}
         onBack={closePostThread}
       />
-      <PlaceDepthContext.Provider value={onProfileHop ? 0 : stack.length}>
+      <PlaceDepthContext.Provider
+        value={onProfileHop ? 0 : withoutClosingLayer(stack, closingId).length}
+      >
         {children}
       </PlaceDepthContext.Provider>
       {stack.map((entry) => {

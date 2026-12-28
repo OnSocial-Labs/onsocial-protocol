@@ -258,6 +258,17 @@ const THREAD_PAGE_FALLBACK_MS = 5 * 60 * 1000;
 /** Shared by every client: the app makes a new one per read. */
 let threadPageMissingUntil = 0;
 
+function threadPageUnavailable(err: unknown): boolean {
+  return (
+    err instanceof GraphQLValidationError && /threadPage/i.test(err.message)
+  );
+}
+
+/** Test-only: drop the missing-function latch between cases. */
+export function resetThreadPageAvailabilityForTests(): void {
+  threadPageMissingUntil = 0;
+}
+
 function heightOf(row: PostRow): number {
   const height = Number(row.blockHeight);
   return Number.isFinite(height) ? height : 0;
@@ -562,7 +573,7 @@ export class ThreadsQuery {
       });
       rows = res.data?.threadPage;
     } catch (err) {
-      if (err instanceof GraphQLValidationError) {
+      if (threadPageUnavailable(err)) {
         threadPageMissingUntil = Date.now() + THREAD_PAGE_FALLBACK_MS;
         return null;
       }

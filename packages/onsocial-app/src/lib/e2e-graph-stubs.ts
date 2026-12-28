@@ -1536,6 +1536,64 @@ export function resolveE2eGraphStub(opts: {
   const parsed = parseE2eGraphCookie(opts.cookieValue);
   const variables = opts.variables ?? {};
 
+  if (
+    parsed.thread === 'alpha' &&
+    (opts.query.includes('ThreadPage') || opts.query.includes('threadPage'))
+  ) {
+    const anchor =
+      typeof variables.anchor === 'string' && variables.anchor
+        ? variables.anchor
+        : 'alice.near/post/alpha-post';
+    const postId = anchor.includes('/post/')
+      ? anchor.slice(anchor.lastIndexOf('/post/') + 6)
+      : 'alpha-post';
+    const root = {
+      accountId: postId === 'beta-post' ? 'bob.near' : 'alice.near',
+      postId,
+      value: JSON.stringify({
+        v: 1,
+        text:
+          postId === 'beta-post'
+            ? 'Beta feed post opened after back'
+            : 'Alpha feed post for the scroll lock',
+      }),
+      blockHeight: postId === 'beta-post' ? 399 : 400,
+      blockTimestamp: 1_700_000_000,
+      receiptId: `receipt-${postId}`,
+      parentPath: '',
+      parentAuthor: '',
+      parentType: '',
+      refPath: '',
+      refAuthor: '',
+      refType: '',
+      channel: '',
+      kind: 'post',
+      audiences: '',
+      groupId: '',
+      isGroupContent: false,
+    };
+    const rows =
+      postId === 'alpha-post'
+        ? [
+            root,
+            {
+              ...root,
+              accountId: 'cara.near',
+              postId: 'nested-reply',
+              value: JSON.stringify({
+                v: 1,
+                text: 'Nested reply opened from alpha',
+              }),
+              parentPath: 'alice.near/post/alpha-post',
+              parentAuthor: 'alice.near',
+              parentType: 'post',
+              blockHeight: 180,
+            },
+          ]
+        : [root];
+    return { data: { threadPage: rows } };
+  }
+
   if (parsed.thread === 'alpha' && opts.query.includes('RepliesByPath')) {
     const parentPath =
       typeof variables.parentPath === 'string' && variables.parentPath

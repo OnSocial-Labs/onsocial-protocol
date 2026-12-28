@@ -15,5 +15,7 @@ describe('app shell service worker', () => {
     expect(sw).toContain('offlineAppResponse');
     expect(sw).toContain('/_next/static/');
     expect(sw).not.toMatch(/networkOnlyNavigate[\s\S]*caches\.match\('\/'\)/);
+    expect(sw).toContain('HTML_NAV_MAX');
+    expect(sw).toContain('onsocial-clear-html-navigations');
   });
 });

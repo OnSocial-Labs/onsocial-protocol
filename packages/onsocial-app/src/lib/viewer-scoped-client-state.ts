@@ -47,6 +47,13 @@ export function resetViewerScopedClientState(input: {
   clearGlobalViewerEndorsement();
   bindScarceCollectionSavesViewer(input.nextAccountId);
   bindViewerScopedDrafts(input.nextAccountId);
+  clearAppShellHtmlCache();
+}
+
+function clearAppShellHtmlCache(): void {
+  if (typeof navigator === 'undefined') return;
+  const worker = navigator.serviceWorker?.controller;
+  worker?.postMessage({ type: 'onsocial-clear-html-navigations' });
 }
 
 /** Bind draft keys to this viewer and take any unscoped compose leftover with them. */

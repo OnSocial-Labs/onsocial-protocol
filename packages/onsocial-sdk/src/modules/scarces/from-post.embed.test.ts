@@ -439,6 +439,56 @@ describe('ScarcesFromPostApi.embed', () => {
     expect(embed.usdE6).toBe('2500000');
   });
 
+  it('falls back to the creator catalog when the path query misses', async () => {
+    const eventsFn = vi.fn(async () => []);
+    const collectionsCurrent = vi.fn(
+      async (opts: { sourcePostPath?: string; creatorId?: string }) => {
+        if (opts.sourcePostPath) return [];
+        if (opts.creatorId === 'alice.near') {
+          return [
+            {
+              collectionId: 'sunset',
+              appId: 'hub.near',
+              price: '1000000000000000000000000',
+              usdE6: '2500000',
+              remaining: 4,
+              totalSupply: 10,
+              cancelled: false,
+              banned: false,
+              paused: false,
+              media: '',
+              mediumKind: 'art',
+              sourcePostPath: null,
+              extraJson: JSON.stringify({
+                sourcePost: { path: 'alice.near/post/42' },
+              }),
+              metadata: null,
+              metadataTemplate: null,
+            },
+          ];
+        }
+        return [];
+      }
+    );
+    const query = {
+      scarces: { events: eventsFn, collectionsCurrent },
+    } as unknown as QueryModule;
+    const api = new ScarcesFromPostApi(
+      {} as ScarcesTokensApi,
+      {} as ScarcesLazyApi,
+      undefined,
+      query
+    );
+
+    const embed = await api.embed(POST);
+
+    expect(embed.status).toBe('drop');
+    expect(embed.collectionId).toBe('sunset');
+    expect(collectionsCurrent).toHaveBeenCalledWith(
+      expect.objectContaining({ creatorId: 'alice.near' })
+    );
+  });
+
   it('reads settled history for a page of posts in two batched reads', async () => {
     const created = row({
       eventType: 'LAZY_LISTING_UPDATE',
@@ -472,10 +522,63 @@ describe('ScarcesFromPostApi.embed', () => {
       { author: 'bob.near', postId: '7' },
     ]);
     expect(sourcePostEvents).toHaveBeenCalledTimes(1);
-    expect(eventsForScarces).toHaveBeenCalledWith([], ['ll:1']);
+    expect(eventsForScarces).toHaveBeenCalledWith([], ['ll:1'], {
+      limit: 100,
+      offset: 0,
+    });
     expect(tokenGetFn).not.toHaveBeenCalled();
     expect(map).toEqual({
       'alice.near/post/42': { status: 'sold', tokenId: 's:2', events: [] },
+    });
+  });
+
+  it('pages source-post events past the 100-row cap', async () => {
+    const filler = Array.from({ length: 100 }, (_, i) =>
+      row({
+        eventType: 'LAZY_LISTING_UPDATE',
+        listingId: `ll:other-${i}`,
+        extraData: JSON.stringify({
+          extra: JSON.stringify({
+            sourcePost: { path: `other.near/post/${i}` },
+          }),
+        }),
+      })
+    );
+    const created = row({
+      eventType: 'LAZY_LISTING_UPDATE',
+      operation: 'created',
+      listingId: 'll:1',
+      extraData: JSON.stringify({
+        extra: JSON.stringify({
+          sourcePost: { path: 'alice.near/post/42' },
+        }),
+      }),
+    });
+    const bought = row({
+      eventType: 'LAZY_LISTING_UPDATE',
+      operation: 'purchased',
+      listingId: 'll:1',
+      tokenId: 's:2',
+    });
+    const sourcePostEvents = vi.fn(
+      async (_accounts: readonly string[], opts?: { offset?: number }) =>
+        (opts?.offset ?? 0) === 0 ? filler : [created]
+    );
+    const eventsForScarces = vi.fn(async () => [bought, created]);
+    const api = new ScarcesFromPostApi(
+      { get: vi.fn() } as unknown as ScarcesTokensApi,
+      {} as ScarcesLazyApi,
+      undefined,
+      {
+        scarces: { sourcePostEvents, eventsForScarces },
+      } as unknown as QueryModule
+    );
+    const map = await api.embedHistory([POST]);
+    expect(sourcePostEvents).toHaveBeenCalledTimes(2);
+    expect(map['alice.near/post/42']).toEqual({
+      status: 'sold',
+      tokenId: 's:2',
+      events: [],
     });
   });
 

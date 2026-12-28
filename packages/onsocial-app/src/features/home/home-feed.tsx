@@ -31,7 +31,6 @@ import { ListLoadError } from '@/components/panels/list-load-error';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { feedColumnSession } from '@/components/providers/feed-column-session';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
-import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { HomeFeedChipBar } from '@/features/home/home-feed-chip-bar';
 import { HomeFeedNewPostsChip } from '@/features/home/home-feed-new-posts-chip';
@@ -403,11 +402,10 @@ export const HomePagePanel = memo(function HomePagePanel({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const { setTxResult } = useAppTransactionFeedback();
-  const onEngagementError = useCallback(
-    (message: string) => setTxResult({ type: 'error', msg: message }),
-    [setTxResult]
-  );
+  const [engagementError, setEngagementError] = useState<string | null>(null);
+  const onEngagementError = useCallback((message: string) => {
+    setEngagementError(message);
+  }, []);
   const [hiddenWalkGaveUp, setHiddenWalkGaveUp] = useState(false);
   const hiddenWalksRef = useRef(0);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -2076,6 +2074,9 @@ export const HomePagePanel = memo(function HomePagePanel({
             ) : (
               <ListLoadError message={loadError} onRetry={retryLoad} />
             )
+          ) : null}
+          {engagementError ? (
+            <OsChromeListAlert message={engagementError} />
           ) : null}
 
           <HomeFeedReveal

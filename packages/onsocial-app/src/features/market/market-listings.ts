@@ -1009,14 +1009,18 @@ function isLiveLazyListing(item: MarketListingItem): boolean {
 async function withResolvedPostHrefs(
   items: MarketListingItem[]
 ): Promise<MarketListingItem[]> {
-  const hrefByPath = await resolvePostThreadHrefsFromSourcePaths(
-    items.map((item) => item.sourcePostPath)
-  );
-  return items.map((item) => {
-    if (item.postHref || !item.sourcePostPath) return item;
-    const postHref = hrefByPath.get(item.sourcePostPath);
-    return postHref ? { ...item, postHref } : item;
-  });
+  try {
+    const hrefByPath = await resolvePostThreadHrefsFromSourcePaths(
+      items.map((item) => item.sourcePostPath)
+    );
+    return items.map((item) => {
+      if (item.postHref || !item.sourcePostPath) return item;
+      const postHref = hrefByPath.get(item.sourcePostPath);
+      return postHref ? { ...item, postHref } : item;
+    });
+  } catch {
+    return items;
+  }
 }
 
 /** Account shown on a Market row — the seller. */
@@ -1122,14 +1126,18 @@ async function withResolvedOwnedPostHrefs(
 async function withResolvedSalePostHrefs(
   items: MarketSaleItem[]
 ): Promise<MarketSaleItem[]> {
-  const hrefByPath = await resolvePostThreadHrefsFromSourcePaths(
-    items.map((item) => item.sourcePostPath)
-  );
-  return items.map((item) => {
-    if (item.postHref || !item.sourcePostPath) return item;
-    const postHref = hrefByPath.get(item.sourcePostPath);
-    return postHref ? { ...item, postHref } : item;
-  });
+  try {
+    const hrefByPath = await resolvePostThreadHrefsFromSourcePaths(
+      items.map((item) => item.sourcePostPath)
+    );
+    return items.map((item) => {
+      if (item.postHref || !item.sourcePostPath) return item;
+      const postHref = hrefByPath.get(item.sourcePostPath);
+      return postHref ? { ...item, postHref } : item;
+    });
+  } catch {
+    return items;
+  }
 }
 
 async function fetchSaleByTokenId(

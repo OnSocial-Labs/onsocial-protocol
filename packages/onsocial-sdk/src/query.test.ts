@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { OnSocial } from './client.js';
 import { escapeLike, normalizeAppPrefix } from './query/raw.js';
+import { resetThreadPageAvailabilityForTests } from './query/threads.js';
 
 // ── Stub fetch ─────────────────────────────────────────────────────────────
 
@@ -2848,6 +2849,9 @@ describe('QueryModule', () => {
   });
 
   describe('thread page reads', () => {
+    beforeEach(() => {
+      resetThreadPageAvailabilityForTests();
+    });
     const row = (
       accountId: string,
       postId: string,
@@ -2906,6 +2910,42 @@ describe('QueryModule', () => {
       await expect(
         missing.os.query.threads.pageByPath('alice.near/post/root')
       ).resolves.toBeNull();
+    });
+
+    it('does not latch thread_page off for an unrelated validation error', async () => {
+      const broken = makeOs({
+        errors: [{ message: "field 'postsFeed' not found in type: 'query_root'" }],
+      });
+      await expect(
+        broken.os.query.threads.pageByPath('alice.near/post/root')
+      ).rejects.toThrow(/postsFeed/);
+
+      const { os } = makeOs({
+        data: {
+          threadPage: [row('alice.near', 'root')],
+        },
+      });
+      const page = await os.query.threads.pageByPath('alice.near/post/root');
+      expect(page?.anchor?.postId).toBe('root');
+    });
+
+    it('latches only when threadPage itself is missing', async () => {
+      const missing = makeOs({
+        errors: [
+          { message: "field 'threadPage' not found in type: 'query_root'" },
+        ],
+      });
+      await expect(
+        missing.os.query.threads.pageByPath('alice.near/post/root')
+      ).resolves.toBeNull();
+
+      const { os, fetch } = makeOs({
+        data: { threadPage: [row('alice.near', 'root')] },
+      });
+      await expect(
+        os.query.threads.pageByPath('alice.near/post/root')
+      ).resolves.toBeNull();
+      expect(fetch).not.toHaveBeenCalled();
     });
 
     it('finds a reply inside its conversation', async () => {

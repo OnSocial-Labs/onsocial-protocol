@@ -720,38 +720,11 @@ export async function hydrateLazyScarceEmbedsForPosts(
     }
   }
 
-  for (const row of dropRows) {
-    const source =
-      row.sourcePostPath?.trim() ||
-      (() => {
-        try {
-          const extra = row.extraJson ? JSON.parse(row.extraJson) : null;
-          const nested =
-            extra && typeof extra === 'object' && !Array.isArray(extra)
-              ? (extra as Record<string, unknown>).sourcePost
-              : null;
-          if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-            const path = (nested as Record<string, unknown>).path;
-            if (typeof path === 'string' && path.trim()) return path.trim();
-            const author = (nested as Record<string, unknown>).author;
-            const postId = (nested as Record<string, unknown>).postId;
-            if (
-              typeof author === 'string' &&
-              typeof postId === 'string' &&
-              author.trim() &&
-              postId.trim()
-            ) {
-              return `${author.trim()}/post/${postId.trim()}`;
-            }
-          }
-        } catch {
-          /* ignore */
-        }
-        return '';
-      })();
-    if (!source) continue;
+  const takeDrop = (row: ScarcesCollectionCurrentRow) => {
+    const source = collectionSourcePath(row);
+    if (!source) return;
     const embed = dropEmbedFromCollectionRow(row);
-    if (!embed) continue;
+    if (!embed) return;
     const prev = bySourcePath.get(source);
     const nextTs = row.createdBlockTimestamp ?? row.createdAt ?? 0;
     // Drop is the primary product — prefer it over a lazy listing.
@@ -762,6 +735,40 @@ export async function hydrateLazyScarceEmbedsForPosts(
     ) {
       bySourcePath.set(source, { embed, ts: nextTs });
     }
+  };
+
+  for (const row of dropRows) takeDrop(row);
+
+  // Path filter only returns rows whose `sourcePostPath` column is set.
+  // Older drops keep the link in extra / template, so unmatched posts
+  // still need the creator catalog.
+  const unmatchedAuthors = [
+    ...new Set(
+      posts
+        .filter((post) => {
+          const key = postScarceKey(post.accountId, post.postId);
+          return !bySourcePath.has(key) && !history[key];
+        })
+        .map((post) => post.accountId.trim())
+        .filter(Boolean)
+    ),
+  ];
+  if (unmatchedAuthors.length > 0) {
+    const creatorPages = await Promise.all(
+      unmatchedAuthors.map((creatorId) =>
+        os.query.scarces
+          .collectionsCurrent({
+            creatorId,
+            includeUnavailable: true,
+            limit: 40,
+          })
+          .catch(() => miss([] as ScarcesCollectionCurrentRow[]))
+      )
+    );
+    for (const rows of creatorPages) {
+      if (rows.length >= 40) complete = false;
+      for (const row of rows) takeDrop(row);
+    }
   }
 
   const out: PostScarceEmbedMap = {};
@@ -771,6 +778,45 @@ export async function hydrateLazyScarceEmbedsForPosts(
     else if (complete) out[key] = { status: 'none', events: [] };
   }
   return out;
+}
+
+function sourcePathFromJson(raw: string | null | undefined): string {
+  if (!raw) return '';
+  try {
+    const extra = JSON.parse(raw) as unknown;
+    if (!extra || typeof extra !== 'object' || Array.isArray(extra)) return '';
+    const nested = (extra as Record<string, unknown>).sourcePost;
+    const bag =
+      nested && typeof nested === 'object' && !Array.isArray(nested)
+        ? (nested as Record<string, unknown>)
+        : (extra as Record<string, unknown>);
+    const path = bag.path;
+    if (typeof path === 'string' && path.trim()) return path.trim();
+    const author = bag.author;
+    const postId = bag.postId;
+    if (
+      typeof author === 'string' &&
+      typeof postId === 'string' &&
+      author.trim() &&
+      postId.trim()
+    ) {
+      return `${author.trim()}/post/${postId.trim()}`;
+    }
+    const inner = bag.extra;
+    if (typeof inner === 'string') return sourcePathFromJson(inner);
+  } catch {
+    /* ignore */
+  }
+  return '';
+}
+
+function collectionSourcePath(row: ScarcesCollectionCurrentRow): string {
+  return (
+    row.sourcePostPath?.trim() ||
+    sourcePathFromJson(row.extraJson) ||
+    sourcePathFromJson(row.metadataTemplate) ||
+    ''
+  );
 }
 
 /** Empty engagement row so icons paint immediately while counts hydrate. */
