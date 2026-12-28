@@ -9,6 +9,7 @@ import type { GuildPostPageData } from '@/lib/load-guild-post-page';
 
 const groupsPost = vi.hoisted(() => vi.fn());
 const threads = vi.hoisted(() => ({
+  pageByPath: vi.fn(),
   repliesByPath: vi.fn(),
   visibleReplies: vi.fn(),
   repliesUnder: vi.fn(),
@@ -151,6 +152,7 @@ describe('useThreadData', () => {
       read.mockReset();
       read.mockResolvedValue([]);
     }
+    threads.pageByPath.mockResolvedValue(null);
     threads.findReply.mockResolvedValue(null);
     statesByIds.mockReset();
     statesByIds.mockResolvedValue([]);
@@ -195,6 +197,29 @@ describe('useThreadData', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
   }
+
+  it('keeps the delegate signer when a cold client load replaces the root', async () => {
+    const anchor = fetchedRow({ replyCount: 0 });
+    groupsPost.mockResolvedValue(
+      fetchedRow({ replyCount: 0, actorId: 'delegate.near' })
+    );
+    threads.pageByPath.mockResolvedValue({
+      anchor,
+      ancestors: [],
+      replies: [],
+      hasMore: false,
+      next: null,
+    });
+    await paint(null);
+    expect(latest.loadState).toBe('ready');
+    expect(latest.root?.actorId).toBe('delegate.near');
+    expect(latest.root?.value).toContain('from the refetch');
+    // `thread_page` now carries the root, so the next cold load copies
+    // `actorId` onto that anchor and must keep it when the page replaces.
+    await paint(null);
+    expect(latest.loadState).toBe('ready');
+    expect(latest.root?.actorId).toBe('delegate.near');
+  });
 
   it('keeps the feed row object after the background read', async () => {
     const painted = indexedRow();

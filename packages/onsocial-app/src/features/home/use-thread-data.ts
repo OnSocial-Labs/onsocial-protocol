@@ -509,8 +509,15 @@ export function useThreadData({
         if (root) {
           const page = await pagePromise;
           if (!live()) return;
-          const full =
-            page?.anchor ?? (await hydrateThreadRows(client, [root]))[0]!;
+          const anchor = page?.anchor;
+          // `thread_page` anchors come from `posts_feed`, which omits `actorId`.
+          // Keep the signer already copied onto this root.
+          const carriedActor = root.actorId?.trim();
+          const full = anchor
+            ? carriedActor && !anchor.actorId?.trim()
+              ? { ...anchor, actorId: carriedActor }
+              : anchor
+            : (await hydrateThreadRows(client, [root]))[0]!;
           if (!live()) return;
           root = full;
           arriving = full;
