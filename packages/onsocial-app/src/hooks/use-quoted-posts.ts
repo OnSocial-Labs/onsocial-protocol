@@ -25,9 +25,28 @@ const quotedPostCache = createAppCache<PostRow | null>({
   max: QUOTED_POST_CACHE_CAP,
 });
 
-/** True once a path has finished a resolve attempt (hit or miss). */
+/** True once a path has finished a successful resolve (hit or verified miss). */
 export function hasQuotedPostCacheEntry(refPath: string): boolean {
   return quotedPostCache.has(refPath);
+}
+
+/** Test hook — drop the quote/ancestor cache between specs. */
+export function clearQuotedPostCache(): void {
+  quotedPostCache.clear();
+}
+
+/** After a local delete, quote/ancestor lookups should settle as missing. */
+export function rememberQuotedPostMissing(refPath: string): void {
+  const path = refPath.trim();
+  if (!path) return;
+  quotedPostCache.set(path, null);
+}
+
+/** Undo a local missing mark when the delete write fails. */
+export function forgetQuotedPostLookup(refPath: string): void {
+  const path = refPath.trim();
+  if (!path) return;
+  quotedPostCache.delete(path);
 }
 
 /** Parse an indexed group content path into a typed post reference. */
@@ -59,33 +78,32 @@ async function fetchQuotedPost(refPath: string): Promise<PostRow | null> {
   }
 
   // Same indexed batch helpers as quote insets — one code path, shared cache.
-  // A failure stays uncached so a later render can retry.
-  return quotedPostCache
-    .load(refPath, () =>
-      groupRef
-        ? fetchIndexedGroupPostsByRefs([groupRef]).then(
-            (map) =>
-              map.get(
-                indexedGroupPostRefKey(
-                  groupRef.author,
-                  groupRef.groupId,
-                  groupRef.postId
-                )
-              ) ?? null
-          )
-        : fetchIndexedPostsByRefs([personalRef!]).then(
-            (map) =>
-              map.get(
-                indexedPostRefKey(personalRef!.author, personalRef!.postId)
-              ) ?? null
-          )
-    )
-    .catch(() => null);
+  // A failure stays uncached so a later render can retry. Callers must not
+  // treat a thrown lookup as a verified miss.
+  return quotedPostCache.load(refPath, () =>
+    groupRef
+      ? fetchIndexedGroupPostsByRefs([groupRef]).then(
+          (map) =>
+            map.get(
+              indexedGroupPostRefKey(
+                groupRef.author,
+                groupRef.groupId,
+                groupRef.postId
+              )
+            ) ?? null
+        )
+      : fetchIndexedPostsByRefs([personalRef!]).then(
+          (map) =>
+            map.get(
+              indexedPostRefKey(personalRef!.author, personalRef!.postId)
+            ) ?? null
+        )
+  );
 }
 
 /*
  * Personal + group refs each batch into one postsCurrent query. A failed
- * query settles its paths as misses, unlike the single-path walk above.
+ * query leaves those paths unset so the cache does not record a miss.
  */
 async function fetchQuotedPostsBatch(
   paths: string[]
@@ -104,27 +122,41 @@ async function fetchQuotedPostsBatch(
     else next[path] = null;
   }
 
-  const [byRef, byGroup] = await Promise.all([
+  const [personalResult, groupResult] = await Promise.all([
     personalMisses.size > 0
-      ? fetchIndexedPostsByRefs([...personalMisses.values()]).catch(
-          () => new Map<string, PostRow>()
+      ? fetchIndexedPostsByRefs([...personalMisses.values()]).then(
+          (map) => ({ ok: true as const, map }),
+          () => ({ ok: false as const, map: new Map<string, PostRow>() })
         )
-      : new Map<string, PostRow>(),
+      : Promise.resolve({
+          ok: true as const,
+          map: new Map<string, PostRow>(),
+        }),
     groupMisses.size > 0
-      ? fetchIndexedGroupPostsByRefs([...groupMisses.values()]).catch(
-          () => new Map<string, PostRow>()
+      ? fetchIndexedGroupPostsByRefs([...groupMisses.values()]).then(
+          (map) => ({ ok: true as const, map }),
+          () => ({ ok: false as const, map: new Map<string, PostRow>() })
         )
-      : new Map<string, PostRow>(),
+      : Promise.resolve({
+          ok: true as const,
+          map: new Map<string, PostRow>(),
+        }),
   ]);
 
-  for (const [path, ref] of personalMisses) {
-    next[path] = byRef.get(indexedPostRefKey(ref.author, ref.postId)) ?? null;
+  if (personalResult.ok) {
+    for (const [path, ref] of personalMisses) {
+      next[path] =
+        personalResult.map.get(indexedPostRefKey(ref.author, ref.postId)) ??
+        null;
+    }
   }
-  for (const [path, ref] of groupMisses) {
-    next[path] =
-      byGroup.get(
-        indexedGroupPostRefKey(ref.author, ref.groupId, ref.postId)
-      ) ?? null;
+  if (groupResult.ok) {
+    for (const [path, ref] of groupMisses) {
+      next[path] =
+        groupResult.map.get(
+          indexedGroupPostRefKey(ref.author, ref.groupId, ref.postId)
+        ) ?? null;
+    }
   }
   return next;
 }
@@ -222,6 +254,8 @@ const NO_ANCESTORS: PostRow[] = [];
 export type AncestorChainState = {
   ancestors: PostRow[];
   ready: boolean;
+  /** A parent hop settled missing — paint the quiet deleted placeholder. */
+  missingAncestor: boolean;
 };
 
 /** Normalize hook result (and a stale HMR array) into a stable chain state. */
@@ -229,12 +263,16 @@ export function asAncestorChainState(
   value: AncestorChainState | PostRow[] | null | undefined
 ): AncestorChainState {
   if (Array.isArray(value)) {
-    return { ancestors: value, ready: true };
+    return { ancestors: value, ready: true, missingAncestor: false };
   }
   if (value && Array.isArray(value.ancestors)) {
-    return { ancestors: value.ancestors, ready: Boolean(value.ready) };
+    return {
+      ancestors: value.ancestors,
+      ready: Boolean(value.ready),
+      missingAncestor: Boolean(value.missingAncestor),
+    };
   }
-  return { ancestors: NO_ANCESTORS, ready: false };
+  return { ancestors: NO_ANCESTORS, ready: false, missingAncestor: false };
 }
 
 /**
@@ -250,6 +288,7 @@ export function useAncestorChain(
     path: string;
     posts: PostRow[];
     ready: boolean;
+    missingAncestor: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -260,17 +299,37 @@ export function useAncestorChain(
     void (async () => {
       const ancestors: PostRow[] = [];
       let cursor: string | undefined = parentPath;
-      let ready = false;
+      let missingAncestor = false;
       while (cursor && ancestors.length < ANCESTOR_CHAIN_CAP) {
-        const post: PostRow | null = await fetchQuotedPost(cursor);
-        if (!post || cancelled) break;
+        let post: PostRow | null;
+        try {
+          post = await fetchQuotedPost(cursor);
+        } catch {
+          // Lookup failed — do not claim the parent was deleted.
+          missingAncestor = false;
+          break;
+        }
+        if (cancelled) break;
+        if (!post) {
+          missingAncestor = true;
+          break;
+        }
         ancestors.unshift(post);
-        ready = true;
-        setResolved({ path: parentPath, posts: [...ancestors], ready: true });
+        setResolved({
+          path: parentPath,
+          posts: [...ancestors],
+          ready: true,
+          missingAncestor: false,
+        });
         cursor = post.parentPath;
       }
-      if (!cancelled && !ready) {
-        setResolved({ path: parentPath, posts: [], ready: true });
+      if (!cancelled) {
+        setResolved({
+          path: parentPath,
+          posts: [...ancestors],
+          ready: true,
+          missingAncestor,
+        });
       }
     })();
 
@@ -279,12 +338,15 @@ export function useAncestorChain(
     };
   }, [parentPath]);
 
-  if (!parentPath) return { ancestors: NO_ANCESTORS, ready: true };
+  if (!parentPath) {
+    return { ancestors: NO_ANCESTORS, ready: true, missingAncestor: false };
+  }
   if (resolved?.path !== parentPath) {
-    return { ancestors: NO_ANCESTORS, ready: false };
+    return { ancestors: NO_ANCESTORS, ready: false, missingAncestor: false };
   }
   return {
     ancestors: Array.isArray(resolved.posts) ? resolved.posts : NO_ANCESTORS,
     ready: resolved.ready,
+    missingAncestor: Boolean(resolved.missingAncestor),
   };
 }

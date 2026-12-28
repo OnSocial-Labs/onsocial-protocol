@@ -7,6 +7,9 @@ import type {
   ComposerSubmit,
 } from '@/features/guilds/guild-composer-sheet';
 import { assertCanReplyToGuildPost } from '@/features/home/assert-can-reply-to-guild-post';
+import { isPersonalDeletablePost } from '@/features/home/personal-post-delete';
+import { verifyPersonalPostScarceClear } from '@/features/home/personal-post-delete-verify';
+import { accountIdsEqual } from '@/lib/account-match';
 import { postMetaFromText } from '@/features/home/post-mentions';
 import { placesMetaFromComposer } from '@/lib/post-place';
 import {
@@ -738,6 +741,43 @@ export async function submitPersonalUnrepost(params: {
     submittedMessage: txToastConfirming.unreposting,
     successMessage: txToastSuccess.unrepostPublished,
     failureMessage: txToastError.unrepostFailed,
+  });
+
+  return { confirmed, optimisticPost: null };
+}
+
+/** Delete the author's own personal post or reply (`post/{id}` → null). */
+export async function submitPersonalPostDelete(params: {
+  client: OnSocial;
+  post: PostRow;
+  viewerAccountId: string;
+  trackTransaction: TrackTransaction;
+}): Promise<PersonalPostSubmitResult> {
+  const { client, post, viewerAccountId, trackTransaction } = params;
+  const postId = post.postId?.trim() ?? '';
+  if (
+    !viewerAccountId.trim() ||
+    !accountIdsEqual(viewerAccountId, post.accountId)
+  ) {
+    throw new Error('Only the author can delete this post.');
+  }
+  if (!postId || postId.includes('/')) {
+    throw new Error('This post cannot be deleted.');
+  }
+  if (!isPersonalDeletablePost(post)) {
+    throw new Error('Guild posts cannot be deleted here.');
+  }
+  const scarceClear = await verifyPersonalPostScarceClear(client, post);
+  if (!scarceClear) {
+    throw new Error('This post cannot be deleted.');
+  }
+  const path = `post/${postId}`;
+  const response = await client.social.set(path, null, { wait: true });
+  const confirmed = await trackTransaction({
+    txHashes: collectRelayTxHashes(response),
+    submittedMessage: txToastConfirming.deletingPost,
+    successMessage: txToastSuccess.postDeleted,
+    failureMessage: txToastError.deletePostFailed,
   });
 
   return { confirmed, optimisticPost: null };

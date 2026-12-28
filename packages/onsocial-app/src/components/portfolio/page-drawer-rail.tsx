@@ -25,6 +25,10 @@ import {
   listBufferedPersonalPostsConfirmed,
   subscribePersonalPostConfirmed,
 } from '@/features/scarces/drop-compose-host';
+import {
+  subscribePersonalPostDeleted,
+  subscribePersonalPostDeleteFailed,
+} from '@/features/home/personal-post-delete';
 import type { ProfileCreatedPeek } from '@/lib/fetch-profile-peeks';
 import type { PortfolioHoldingPeek } from '@/lib/portfolio-holdings';
 import type { ProfileStoreShelf as ProfileStoreShelfData } from '@/lib/profile-store-types';
@@ -94,6 +98,26 @@ export function PageDrawerRailPanels({
         applyConfirmedPersonalPostToProfileFeed(current, post, pageAccountId)
       );
     });
+  }, [pageAccountId]);
+
+  useEffect(() => {
+    const stopDeleted = subscribePersonalPostDeleted((post) => {
+      setConfirmedPosts((current) =>
+        current.filter(
+          (row) =>
+            !(row.accountId === post.accountId && row.postId === post.postId)
+        )
+      );
+    });
+    const stopFailed = subscribePersonalPostDeleteFailed((post) => {
+      setConfirmedPosts((current) =>
+        applyConfirmedPersonalPostToProfileFeed(current, post, pageAccountId)
+      );
+    });
+    return () => {
+      stopDeleted();
+      stopFailed();
+    };
   }, [pageAccountId]);
 
   return (

@@ -11,6 +11,10 @@ import {
   clearPersonalPostConfirmedBuffer,
   dispatchPersonalPostConfirmed,
 } from '@/features/scarces/drop-compose-host';
+import {
+  clearDeletedPersonalPosts,
+  dispatchPersonalPostDeleted,
+} from '@/features/home/personal-post-delete';
 
 function row(
   accountId: string,
@@ -29,6 +33,7 @@ function row(
 
 afterEach(() => {
   clearPersonalPostConfirmedBuffer();
+  clearDeletedPersonalPosts();
 });
 
 describe('profile feed confirmed personal posts', () => {
@@ -131,6 +136,18 @@ describe('profile feed confirmed personal posts', () => {
       'alice.near'
     );
     expect(next.map((post) => post.postId)).toEqual(['fresh']);
+  });
+
+  it('does not replay a confirmed post after it was deleted', () => {
+    const confirmed = row('alice.near', 'fresh');
+    dispatchPersonalPostConfirmed(confirmed);
+    dispatchPersonalPostDeleted(confirmed);
+    const merged = mergeProfileFeedReadySeed(
+      [confirmed],
+      [row('alice.near', 'seed-a')],
+      'alice.near'
+    );
+    expect(merged.map((post) => post.postId)).toEqual(['seed-a']);
   });
 });
 

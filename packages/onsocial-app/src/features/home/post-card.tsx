@@ -23,6 +23,7 @@ import { RepeatIcon, UsersFillIcon } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import {
   QuotedPostInset,
+  QuotedPostInsetDeleted,
   QuotedPostInsetPending,
 } from '@/features/home/post-card-quote';
 import {
@@ -109,6 +110,7 @@ import {
   type ScarcePlayableMedia,
 } from '@/features/market/market-listings';
 import {
+  getScarceEmbedSeed,
   postScarceKey,
   scarceEmbedFetchSettled,
   setScarceEmbedOverride,
@@ -143,6 +145,12 @@ import {
 import { usePostCollectionEmbed } from '@/features/scarces/use-post-collection-embed';
 import { usePostScarceEmbed } from '@/features/scarces/use-post-scarce-embed';
 import { usePostTokenEmbed } from '@/features/scarces/use-post-token-embed';
+import {
+  peekPersonalPostDeleteFailure,
+  personalPostDeleteEligible,
+  subscribePersonalPostDeleteFailed,
+} from '@/features/home/personal-post-delete';
+import { hasQuotedPostCacheEntry } from '@/hooks/use-quoted-posts';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { useSheetMounted } from '@/hooks/use-sheet-mounted';
@@ -564,11 +572,32 @@ function PostCardImpl({
   const {
     rootRef: scarceEmbedRef,
     embed: fromPostScarceEmbed,
+    status: fromPostScarceStatus,
     retry: retryFromPostScarceEmbed,
   } = usePostScarceEmbed(post, {
     enabled: !hasCollectionEmbed && !hasTokenEmbed,
     force: isSelf || menuForceEmbed,
   });
+  const fetchedScarceEmbed = getScarceEmbedSeed(
+    postScarceKey(post.accountId, post.postId)
+  );
+  const deleteEligible = personalPostDeleteEligible({
+    isSelf,
+    isConnected,
+    post,
+    scarceStatus: fromPostScarceStatus,
+    scarceEmbedStatus: fetchedScarceEmbed?.status,
+    scarceTokenId: fetchedScarceEmbed?.tokenId,
+    scarceCollectionId: fetchedScarceEmbed?.collectionId,
+  });
+  const [, setDeleteErrorEpoch] = useState(0);
+  const deleteError = peekPersonalPostDeleteFailure(post);
+  useEffect(() => {
+    return subscribePersonalPostDeleteFailed((failed) => {
+      if (postKey(failed) !== postKey(post)) return;
+      setDeleteErrorEpoch((value) => value + 1);
+    });
+  }, [post]);
   const scarceEmbed = collectionEmbed ?? tokenEmbed ?? fromPostScarceEmbed;
   const articleRef = useRef<HTMLElement | null>(null);
   const scarceEmbedMergedRef = (node: HTMLElement | null) => {
@@ -1602,6 +1631,8 @@ function PostCardImpl({
       canCancelScarce,
       onCancelScarce: cancelScarceFromMenu,
       cancelScarcePending,
+      deleteEligible,
+      deletePost: post,
     }),
     [
       shareHref,
@@ -1610,6 +1641,8 @@ function PostCardImpl({
       canCancelScarce,
       cancelScarceFromMenu,
       cancelScarcePending,
+      deleteEligible,
+      post,
     ]
   );
 
@@ -1956,8 +1989,16 @@ function PostCardImpl({
             expanded={detailLayout}
             sheetContext={sheetContext}
           />
-        ) : postNeedsQuoteSeat(post) && !quoteSettled ? (
+        ) : postNeedsQuoteSeat(post) &&
+          !(
+            quoteSettled ||
+            Boolean(
+              post.refPath?.trim() && hasQuotedPostCacheEntry(post.refPath)
+            )
+          ) ? (
           <QuotedPostInsetPending />
+        ) : postNeedsQuoteSeat(post) && !quotedPost ? (
+          <QuotedPostInsetDeleted />
         ) : null}
         {detailLayout ? (
           <div className="post-card-detail-meta">
@@ -1994,6 +2035,11 @@ function PostCardImpl({
             ? { shareDrawerZIndex: resolvedMenuZ }
             : {})}
         />
+        {deleteError ? (
+          <p className="post-card-delete-error" role="alert">
+            {deleteError}
+          </p>
+        ) : null}
       </div>
       {amplifySheet.mounted ? (
         <PostAmplifySheet
@@ -2353,4 +2399,4 @@ function postCardPropsEqual(prev: PostCardProps, next: PostCardProps): boolean {
 export const PostCard = memo(PostCardImpl, postCardPropsEqual);
 
 export { postKey };
-export { QuotedPostInset, QuotedPostInsetPending };
+export { QuotedPostInset, QuotedPostInsetDeleted, QuotedPostInsetPending };

@@ -7,6 +7,7 @@ import {
 import {
   submitPersonalPost,
   submitPersonalRepost,
+  submitPersonalPostDelete,
   submitPersonalUnrepost,
   viewerRepostWritePath,
 } from '@/features/home/submit-personal-post';
@@ -14,6 +15,16 @@ import type { OnSocial, PostRow } from '@onsocial/sdk';
 
 vi.mock('@/features/home/assert-can-reply-to-guild-post', () => ({
   assertCanReplyToGuildPost: vi.fn().mockResolvedValue(undefined),
+}));
+
+const verifyPersonalPostScarceClear = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(true)
+);
+
+vi.mock('@/features/home/personal-post-delete-verify', () => ({
+  verifyPersonalPostScarceClear: (...args: unknown[]) =>
+    verifyPersonalPostScarceClear(...args),
+  postValueHasScarceMarker: () => false,
 }));
 
 function mockClient(overrides: {
@@ -819,5 +830,89 @@ describe('submitPersonalUnrepost', () => {
     expect(socialSet).toHaveBeenCalledWith('post/88', null, { wait: true });
     expect(result.confirmed).toBe(true);
     expect(result.optimisticPost).toBeNull();
+  });
+});
+
+describe('submitPersonalPostDelete', () => {
+  it('nulls the author personal post path', async () => {
+    const socialSet = vi.fn().mockResolvedValue({ txHash: 'del-tx' });
+    const client = mockClient({ socialSet });
+    const trackTransaction = vi.fn().mockResolvedValue(true);
+    const post: PostRow = {
+      accountId: 'alice.testnet',
+      postId: '42',
+      value: '{"v":1,"text":"bye"}',
+      blockHeight: 1,
+      blockTimestamp: 1,
+    };
+
+    const result = await submitPersonalPostDelete({
+      client,
+      post,
+      viewerAccountId: 'alice.testnet',
+      trackTransaction,
+    });
+
+    expect(socialSet).toHaveBeenCalledWith('post/42', null, { wait: true });
+    expect(result.confirmed).toBe(true);
+  });
+
+  it('refuses a guild post', async () => {
+    const socialSet = vi.fn();
+    await expect(
+      submitPersonalPostDelete({
+        client: mockClient({ socialSet }),
+        post: {
+          accountId: 'alice.testnet',
+          postId: '42',
+          value: '{"v":1,"text":"bye"}',
+          blockHeight: 1,
+          blockTimestamp: 1,
+          groupId: 'builders',
+        },
+        viewerAccountId: 'alice.testnet',
+        trackTransaction: vi.fn(),
+      })
+    ).rejects.toThrow(/Guild posts/);
+    expect(socialSet).not.toHaveBeenCalled();
+  });
+
+  it('refuses a delegate viewer before signing', async () => {
+    const socialSet = vi.fn();
+    await expect(
+      submitPersonalPostDelete({
+        client: mockClient({ socialSet }),
+        post: {
+          accountId: 'alice.testnet',
+          postId: '42',
+          value: '{"v":1,"text":"bye"}',
+          blockHeight: 1,
+          blockTimestamp: 1,
+        },
+        viewerAccountId: 'bob.testnet',
+        trackTransaction: vi.fn(),
+      })
+    ).rejects.toThrow(/Only the author/);
+    expect(socialSet).not.toHaveBeenCalled();
+  });
+
+  it('aborts before signing when the fresh scarce verifier is not clear', async () => {
+    verifyPersonalPostScarceClear.mockResolvedValueOnce(false);
+    const socialSet = vi.fn();
+    await expect(
+      submitPersonalPostDelete({
+        client: mockClient({ socialSet }),
+        post: {
+          accountId: 'alice.testnet',
+          postId: '42',
+          value: '{"v":1,"text":"bye"}',
+          blockHeight: 1,
+          blockTimestamp: 1,
+        },
+        viewerAccountId: 'alice.testnet',
+        trackTransaction: vi.fn(),
+      })
+    ).rejects.toThrow(/cannot be deleted/);
+    expect(socialSet).not.toHaveBeenCalled();
   });
 });

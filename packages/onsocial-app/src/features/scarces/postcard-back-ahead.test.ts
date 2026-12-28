@@ -234,4 +234,4 @@ afterEach(async () => {
     '@/features/scarces/postcard-back-ahead'
   );
   clearPostcardBackAhead();
-});
+}, 60_000);

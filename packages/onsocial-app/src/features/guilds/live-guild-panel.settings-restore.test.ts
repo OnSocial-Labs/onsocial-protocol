@@ -5,7 +5,15 @@ import {
   type ReactTestInstance,
   type ReactTestRenderer,
 } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import {
   guildPath,
   guildSheetPath,
@@ -727,6 +735,10 @@ describe('guild settings restore when a successor push has not landed', () => {
     globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
   ).IS_REACT_ACT_ENVIRONMENT = true;
   let renderer: ReactTestRenderer | undefined;
+
+  beforeAll(async () => {
+    await import('@/features/guilds/live-guild-panel');
+  }, 60_000);
 
   beforeEach(() => {
     harness.installWindow();

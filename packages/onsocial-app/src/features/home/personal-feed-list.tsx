@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Divider } from '@onsocial/ui';
 import {
   postContentPath,
@@ -34,7 +28,10 @@ import { usePollVotes } from '@/hooks/use-poll-votes';
 import { FeedDaoMembershipsProvider } from '@/hooks/use-protocol-dao-memberships';
 import type { ProtocolDaoMemberships } from '@/lib/protocol-dao-memberships';
 import type { PollTally } from '@/lib/poll-votes';
-import { useQuotedPosts } from '@/hooks/use-quoted-posts';
+import {
+  hasQuotedPostCacheEntry,
+  useQuotedPosts,
+} from '@/hooks/use-quoted-posts';
 import {
   coalesceFeedThreads,
   type FeedBlockKeyState,
@@ -255,7 +252,7 @@ export function PersonalFeedList({
       ) {
         return true;
       }
-      return Boolean(quotedPosts[path]);
+      return Boolean(quotedPosts[path]) || hasQuotedPostCacheEntry(path);
     },
     [quotedPosts, quotedSeed]
   );
@@ -270,10 +267,7 @@ export function PersonalFeedList({
   }, [engagement]);
 
   const handleAmplifyConfirmed = useCallback(
-    (
-      post: PostRow,
-      detail: { signerId: string }
-    ) => {
+    (post: PostRow, detail: { signerId: string }) => {
       confirmAmplify(post, detail);
     },
     [confirmAmplify]
