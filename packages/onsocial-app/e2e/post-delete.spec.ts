@@ -81,6 +81,27 @@ async function stubGraph(
     const query = body.query ?? '';
     const vars = body.variables ?? {};
 
+    if (
+      query.includes('dataUpdates') ||
+      query.includes('DeleteGuardPostEarliestSet')
+    ) {
+      const path = typeof vars.path === 'string' ? vars.path : '';
+      const matchedRow = rows.find(
+        (row) => path === `${row.accountId}/post/${row.postId}`
+      );
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            dataUpdates: matchedRow
+              ? [{ blockHeight: matchedRow.blockHeight }]
+              : [],
+          },
+        }),
+      });
+      return;
+    }
     if (query.includes('scarcesEvents') || query.includes('ScarcesEvents')) {
       if (opts.scarceDelayMs) {
         await new Promise((resolve) => setTimeout(resolve, opts.scarceDelayMs));
