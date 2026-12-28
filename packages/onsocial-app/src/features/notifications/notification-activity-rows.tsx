@@ -398,7 +398,9 @@ export function NotificationActivityRows({
           );
         }
 
-        const aria = when.label ? `${ariaLead}, ${when.label}` : ariaLead;
+        const aria = [unread ? 'Unread' : null, ariaLead, when.label || null]
+          .filter(Boolean)
+          .join(', ');
 
         return (
           <div

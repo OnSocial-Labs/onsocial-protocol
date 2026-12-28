@@ -13,6 +13,9 @@ describe('os chip action', () => {
     expect(source).toContain('size="sm"');
     expect(source).toContain('borderless');
     expect(source).toContain('OsSheetAction');
+    expect(source).toContain('inertSlot');
+    expect(source).toContain('pendingLabel');
+    expect(source).toContain('osSheetActionInertSlotClassName');
   });
 
   it('wires guild structure chips to OsChipAction', () => {
@@ -55,5 +58,6 @@ describe('os chip action', () => {
   it('drops structure-only secondary chip CSS leftovers', () => {
     const css = readFileSync(join(appSrc, 'app/globals.css'), 'utf8');
     expect(css).not.toContain('.guild-structure-discovery-chip');
+    expect(css).not.toContain('.notifications-mark-all');
   });
 });

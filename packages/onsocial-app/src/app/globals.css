@@ -22881,12 +22881,6 @@ a.os-surface-row,
     z-index: 1;
   }
 
-  .notifications-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
-  }
-
   .guilds-page {
     display: flex;
     flex-direction: column;
@@ -48220,37 +48214,6 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   background: transparent;
   cursor: pointer;
   appearance: none;
-}
-
-.notifications-mark-all {
-  margin: 0;
-  padding: 0.35rem 0.15rem;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: var(--os-stamp-size, 0.75rem);
-  font-weight: 650;
-  color: rgb(var(--fg-rgb) / 0.72);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.notifications-mark-all:hover,
-.notifications-mark-all:focus-visible {
-  color: rgb(var(--fg-rgb) / 0.96);
-  outline: none;
-}
-
-.notifications-mark-all:disabled {
-  opacity: 1;
-  color: rgb(var(--fg-rgb) / 0.26);
-  cursor: default;
-}
-
-/* Keep the actions slot width stable when there is nothing to mark. */
-.notifications-mark-all.is-slot-reserved {
-  visibility: hidden;
-  pointer-events: none;
 }
 
 .os-launcher-item-badge {

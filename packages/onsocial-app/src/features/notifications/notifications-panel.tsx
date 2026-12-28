@@ -20,9 +20,14 @@ import {
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
-import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
+import { ListLoadError } from '@/components/panels/list-load-error';
+import {
+  AppSocialSessionRequiredError,
+  useAppOnSocialClient,
+} from '@/hooks/use-app-onsocial-client';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useAppAccountSheet } from '@/contexts/app-account-sheet-context';
+import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useActivityPostSnippets } from '@/hooks/use-activity-post-snippets';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
 import { useListScrollRestore } from '@/hooks/use-list-scroll-restore';
@@ -34,11 +39,9 @@ import {
   useNotificationsUnreadCount,
 } from '@/components/providers/notifications-host';
 import { APP_ACCESS_COPY } from '@/lib/app-access-copy';
-import {
-  ensureAppGatewayAuth,
-  getCachedAppGatewayAuth,
-} from '@/lib/app-gateway-auth';
 import { getAppLenis } from '@/lib/app-lenis-registry';
+import { OsChipAction } from '@/lib/os-chip-action';
+import { OsEmptyAction } from '@/lib/os-empty-action';
 import { useSlidingTabThumb } from '@/hooks/use-sliding-tab-thumb';
 import {
   APP_HOME_PATH,
@@ -80,6 +83,10 @@ import type { ActivityInboxTab } from '@/lib/notification-display';
 
 const PAGE_SIZE = 40;
 
+const ACTIVITY_LOAD_ERROR = "Activity didn't load.";
+const ACTIVITY_MORE_ERROR = "More activity didn't load.";
+const ACTIVITY_MARK_READ_ERROR = "Couldn't mark activity read.";
+
 /**
  * Activity inbox — standard `OsAppScreen` + connected viewer mood.
  */
@@ -93,9 +100,12 @@ export function NotificationsPanel() {
     hasSocialSession,
     isLoading,
     isBootstrappingSession,
+    connect,
+    resumeSocialSession,
   } = useAppWallet();
   const authPending = isLoading || isBootstrappingSession;
-  const { getClient } = useAppOnSocialClient();
+  const { getViewerClient } = useAppOnSocialClient();
+  const { setTxResult } = useAppTransactionFeedback();
   const activityUnread = useNotificationsUnreadCount();
   const restoredSessionRef = useRef(peekActivityInboxSession());
   const [items, setItems] = useState<Notification[] | null>(null);
@@ -103,9 +113,9 @@ export function NotificationsPanel() {
   const [loadingInitial, setLoadingInitial] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [errorSource, setErrorSource] = useState<
-    'initial' | 'append' | 'action' | null
-  >(null);
+  const [errorSource, setErrorSource] = useState<'initial' | 'append' | null>(
+    null
+  );
   const [markingAll, setMarkingAll] = useState(false);
   const [tab, setTab] = useState<ActivityInboxTab>('all');
   const [mentionsUnread, setMentionsUnread] = useState(0);
@@ -206,20 +216,10 @@ export function NotificationsPanel() {
   const postSnippets = useActivityPostSnippets(snippetRefs);
 
   const withAuth = useCallback(async () => {
-    const { client, session, wallet, accountId: id } = await getClient();
-    if (!session) throw new Error('Session required');
-    let token = getCachedAppGatewayAuth(id);
-    if (!token) {
-      token = await ensureAppGatewayAuth({
-        accountId: id,
-        wallet,
-        session,
-        allowWalletFallback: true,
-      });
-    }
-    client.auth.setToken(token);
-    return { client, accountId: id };
-  }, [getClient]);
+    const viewer = await getViewerClient();
+    if (!viewer) throw new AppSocialSessionRequiredError();
+    return viewer;
+  }, [getViewerClient]);
 
   const loadMentionsUnread = useCallback(async () => {
     if (!accountId) return;
@@ -312,11 +312,9 @@ export function NotificationsPanel() {
         setErrorSource(null);
         requestNotificationsUnreadRefresh();
         if (forTab === 'all') void prefetchMentions();
-      } catch (cause) {
+      } catch {
         if (!isLive()) return;
-        setError(
-          cause instanceof Error ? cause.message : 'Could not load activity.'
-        );
+        setError(ACTIVITY_LOAD_ERROR);
         setErrorSource('initial');
         setItems((current) => current ?? []);
       } finally {
@@ -458,11 +456,9 @@ export function NotificationsPanel() {
       setNextCursor(result.nextCursor);
       setError(null);
       setErrorSource(null);
-    } catch (cause) {
+    } catch {
       if (!isLive()) return;
-      setError(
-        cause instanceof Error ? cause.message : 'Could not load more activity.'
-      );
+      setError(ACTIVITY_MORE_ERROR);
       setErrorSource('append');
     } finally {
       if (isLive()) {
@@ -487,8 +483,6 @@ export function NotificationsPanel() {
   const markAllRead = useCallback(async () => {
     if (!accountId || markingAll) return;
     setMarkingAll(true);
-    setError(null);
-    setErrorSource(null);
     try {
       const { client, accountId: id } = await withAuth();
       const type = activityTabTypeParam(tabRef.current);
@@ -514,15 +508,12 @@ export function NotificationsPanel() {
       mentionsCountReqRef.current += 1;
       setMentionsUnread(0);
       requestNotificationsUnreadRefresh();
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : 'Could not mark activity read.'
-      );
-      setErrorSource('action');
+    } catch {
+      setTxResult({ type: 'error', msg: ACTIVITY_MARK_READ_ERROR });
     } finally {
       setMarkingAll(false);
     }
-  }, [accountId, markingAll, withAuth]);
+  }, [accountId, markingAll, setTxResult, withAuth]);
 
   const openItem = useCallback(
     (group: Notification[]) => {
@@ -591,18 +582,14 @@ export function NotificationsPanel() {
   const showActivityChrome = authPending || (isConnected && hasSocialSession);
 
   const markAllAction = showActivityChrome ? (
-    <button
-      type="button"
-      className={`notifications-mark-all${
-        unreadCount > 0 ? '' : ' is-slot-reserved'
-      }`}
-      disabled={markingAll || unreadCount === 0}
-      tabIndex={unreadCount > 0 ? undefined : -1}
-      aria-hidden={unreadCount > 0 ? undefined : true}
+    <OsChipAction
+      inertSlot={unreadCount === 0}
+      pending={markingAll}
+      pendingLabel="Marking all read"
       onClick={() => void markAllRead()}
     >
-      {markingAll ? 'Marking…' : 'Mark all read'}
-    </button>
+      Mark all read
+    </OsChipAction>
   ) : null;
 
   const showActivityTabs = showActivityChrome;
@@ -675,8 +662,6 @@ export function NotificationsPanel() {
   const retryError = () => {
     if (errorSource === 'append') {
       void loadMore();
-    } else if (errorSource === 'action') {
-      void markAllRead();
     } else {
       void loadInitial(tabRef.current);
     }
@@ -702,9 +687,7 @@ export function NotificationsPanel() {
           errorPresentation === 'overlay' ? (
             <OsChromeListAlert message={error} onRetry={retryError} />
           ) : (
-            <OsAppChromePageStatus error role="alert">
-              {error}
-            </OsAppChromePageStatus>
+            <ListLoadError message={error} onRetry={retryError} />
           )
         ) : null}
 
@@ -753,13 +736,25 @@ export function NotificationsPanel() {
     body = <NotificationActivitySkeleton />;
   } else if (!isConnected || !accountId) {
     body = (
-      <OsAppChromePageStatus>Connect to see activity.</OsAppChromePageStatus>
+      <>
+        <OsAppChromePageStatus>
+          Connect to see your activity.
+        </OsAppChromePageStatus>
+        <div className="standing-panel-empty-actions">
+          <OsEmptyAction onClick={() => void connect()}>Connect</OsEmptyAction>
+        </div>
+      </>
     );
   } else {
     body = (
-      <OsAppChromePageStatus>
-        {APP_ACCESS_COPY.sessionRequired}
-      </OsAppChromePageStatus>
+      <>
+        <OsAppChromePageStatus>{APP_ACCESS_COPY.missing}</OsAppChromePageStatus>
+        <div className="standing-panel-empty-actions">
+          <OsEmptyAction onClick={() => void resumeSocialSession()}>
+            {APP_ACCESS_COPY.allowAccessLabel}
+          </OsEmptyAction>
+        </div>
+      </>
     );
   }
 
