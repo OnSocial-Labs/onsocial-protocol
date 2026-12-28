@@ -191,14 +191,27 @@ function iconSvg(width, height, d, scale, nudgeX, nudgeY, cx, cy) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="#000000"/><g transform="translate(${width / 2 + nudgeX} ${height / 2 + nudgeY}) scale(${scale}) translate(${-cx} ${-cy})"><path fill="#ffffff" d="${d}"/></g></svg>`;
 }
 
-async function renderTuned(width, height, fraction, basis, glyph, d) {
+/** Android status-bar badge: white glyph, transparent field. */
+function badgeSvg(width, height, d, scale, nudgeX, nudgeY, cx, cy) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><g transform="translate(${width / 2 + nudgeX} ${height / 2 + nudgeY}) scale(${scale}) translate(${-cx} ${-cy})"><path fill="#ffffff" d="${d}"/></g></svg>`;
+}
+
+async function renderTuned(
+  width,
+  height,
+  fraction,
+  basis,
+  glyph,
+  d,
+  svgFor = iconSvg
+) {
   let scale = (basis * fraction) / Math.max(glyph.bw, glyph.bh);
   let nudgeX = 0;
   let nudgeY = 0;
   let png;
   for (let pass = 0; pass < 3; pass += 1) {
     const raster = await rasterSvg(
-      iconSvg(width, height, d, scale, nudgeX, nudgeY, glyph.cx, glyph.cy)
+      svgFor(width, height, d, scale, nudgeX, nudgeY, glyph.cx, glyph.cy)
     );
     if (raster.info.width !== width || raster.info.height !== height) {
       throw new Error(
@@ -258,6 +271,9 @@ async function main() {
     writeFileSync(join(publicDir, name), png);
     console.log(name, size, fraction);
   }
+  const badge = await renderTuned(96, 96, ANY_FRACTION, 96, glyph, d, badgeSvg);
+  writeFileSync(join(publicDir, 'onsocial_badge_96.png'), badge);
+  console.log('onsocial_badge_96.png', 96, ANY_FRACTION);
 
   const splashDir = join(publicDir, 'apple-splash');
   mkdirSync(splashDir, { recursive: true });

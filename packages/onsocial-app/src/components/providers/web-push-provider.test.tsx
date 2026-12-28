@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const harness = vi.hoisted(() => ({
   push: vi.fn(),
   getPushStatus: vi.fn(),
+  markRead: vi.fn(),
+  refreshUnread: vi.fn(),
   permission: 'default' as NotificationPermission,
 }));
 
@@ -25,7 +27,12 @@ vi.mock('@/hooks/use-app-onsocial-client', () => ({
   useAppOnSocialClient: () => ({
     getClient: vi.fn(),
     getViewerClient: async () => ({
-      client: { notifications: { getPushStatus: harness.getPushStatus } },
+      client: {
+        notifications: {
+          getPushStatus: harness.getPushStatus,
+          markRead: harness.markRead,
+        },
+      },
       accountId: 'alice.testnet',
     }),
   }),
@@ -33,6 +40,10 @@ vi.mock('@/hooks/use-app-onsocial-client', () => ({
 
 vi.mock('@/components/providers/pwa-provider', () => ({
   usePwa: () => ({ isIos: false, isInstalled: true }),
+}));
+
+vi.mock('@/components/providers/notifications-host', () => ({
+  requestNotificationsUnreadRefresh: () => harness.refreshUnread(),
 }));
 
 vi.mock('@/lib/web-push-device', async (importOriginal) => ({
@@ -72,6 +83,9 @@ function postFromWorker(data: unknown) {
 describe('WebPushProvider', () => {
   beforeEach(() => {
     harness.push.mockReset();
+    harness.markRead.mockReset();
+    harness.refreshUnread.mockReset();
+    harness.markRead.mockResolvedValue(1);
     harness.getPushStatus.mockReset();
     harness.getPushStatus.mockResolvedValue({
       configured: true,
@@ -126,6 +140,25 @@ describe('WebPushProvider', () => {
         url: 'https://evil.example/notifications',
       });
     });
+    expect(harness.push).not.toHaveBeenCalled();
+  });
+
+  it('marks a tapped alert read when the page is open', async () => {
+    const latest = mount();
+    await vi.waitFor(() => expect(latest.state?.configured).toBe(true));
+
+    act(() => {
+      postFromWorker({
+        type: 'onsocial:push-mark-read',
+        notificationId: 'note-1',
+      });
+    });
+    await vi.waitFor(() => {
+      expect(harness.markRead).toHaveBeenCalledWith('alice.testnet', {
+        ids: ['note-1'],
+      });
+    });
+    expect(harness.refreshUnread).toHaveBeenCalled();
     expect(harness.push).not.toHaveBeenCalled();
   });
 

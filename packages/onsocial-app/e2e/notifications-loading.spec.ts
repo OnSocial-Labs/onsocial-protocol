@@ -182,7 +182,9 @@ async function stubNotifications(
 }
 
 async function expectAuthenticatedActivity(page: Page): Promise<void> {
-  await expect(page.getByText('Activity', { exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByText('Activity', { exact: true }).first()
+  ).toBeVisible();
   await expect(page.getByText('First update', { exact: true })).toBeVisible({
     timeout: 30_000,
   });
@@ -206,9 +208,7 @@ test.describe('authenticated notifications loading', () => {
       page.getByRole('tab', { name: 'All', exact: true })
     ).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Mentions' })).toBeVisible();
-    await expect(
-      page.locator('.notifications-activity-row')
-    ).toHaveCount(0);
+    await expect(page.locator('.notifications-activity-row')).toHaveCount(0);
     await expect(
       page.locator('.notifications-activity-row--skeleton')
     ).toHaveCount(6);
@@ -242,7 +242,9 @@ test.describe('authenticated notifications loading', () => {
     ).toHaveCount(0);
 
     stub.releaseRefresh();
-    await expect(page.getByText('Refreshed update', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Refreshed update', { exact: true })
+    ).toBeVisible();
     await expect(
       page.locator('.notifications-activity-list--refreshing')
     ).toHaveCount(0);
@@ -266,7 +268,9 @@ test.describe('authenticated notifications loading', () => {
     ).toHaveCount(0);
 
     stub.releaseAppend();
-    await expect(page.getByText('Earlier update', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Earlier update', { exact: true })
+    ).toBeVisible();
   });
 
   test('shows append errors over painted activity and retries pagination', async ({
@@ -279,15 +283,63 @@ test.describe('authenticated notifications loading', () => {
     // The sentinel fires the append on its own (short list); it fails.
     const appendError = page
       .getByRole('alert')
-      .filter({ hasText: 'Notifications unavailable' });
+      .filter({ hasText: "More activity didn't load." });
     await expect(appendError).toBeVisible();
     await expect(page.getByText('First update', { exact: true })).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: 'Try again' })
-    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByText('Earlier update', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('Earlier update', { exact: true })
+    ).toBeVisible();
     await expect(appendError).toHaveCount(0);
+  });
+
+  test('offers Try again when the first load fails', async ({ page }) => {
+    const stub = await stubNotifications(page, {
+      failInitial: true,
+      delayRefresh: true,
+    });
+    await page.goto('/notifications', { waitUntil: 'domcontentloaded' });
+
+    const coldError = page
+      .getByRole('alert')
+      .filter({ hasText: "Activity didn't load." });
+    await expect(coldError).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Notifications unavailable')).toHaveCount(0);
+    await expect(page.getByText('No activity yet.')).toHaveCount(0);
+
+    await coldError.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(stub.listCalls).toBe(2);
+    await expect(page.getByText('No activity yet.')).toHaveCount(0);
+    await expect(page.getByText('No mentions yet.')).toHaveCount(0);
+    await expect(
+      page.locator('.notifications-activity-list.standing-list-skeleton')
+    ).toBeVisible();
+    await expect(
+      page.locator('.notifications-activity-row--skeleton')
+    ).toHaveCount(6);
+
+    stub.releaseRefresh();
+    await expect(
+      page.getByText('Refreshed update', { exact: true })
+    ).toBeVisible();
+    await expect(coldError).toHaveCount(0);
+    await expect(page.getByText('No activity yet.')).toHaveCount(0);
+  });
+});
+
+test.describe('signed-out notifications', () => {
+  test('names the Connect action', async ({ page }) => {
+    await page.goto('/notifications', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('Connect to see your activity.')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(
+      page
+        .locator('.notifications-panel')
+        .getByRole('button', { name: 'Connect' })
+    ).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Mentions' })).toHaveCount(0);
   });
 });

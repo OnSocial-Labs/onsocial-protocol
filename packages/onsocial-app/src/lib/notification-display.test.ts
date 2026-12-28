@@ -76,6 +76,27 @@ describe('notification display', () => {
     expect(
       notificationVerb('scarces_received', { gift: false, count: 1 })
     ).toBe('sent you a scarce');
+    expect(
+      notificationVerb('scarces_received', {
+        gift: false,
+        count: 1,
+        mediumKind: 'ticket',
+      })
+    ).toBe('sent you a ticket');
+    expect(
+      notificationVerb('scarces_received', {
+        gift: false,
+        count: 1,
+        mediumKind: 'postcard',
+      })
+    ).toBe('sent you a postcard');
+    expect(
+      notificationVerb('scarces_received', {
+        gift: false,
+        count: 1,
+        mediumKind: 'art',
+      })
+    ).toBe('sent you an edition');
     expect(notificationVerb('scarces_received', { gift: true, count: 1 })).toBe(
       'gifted you 1 scarce'
     );

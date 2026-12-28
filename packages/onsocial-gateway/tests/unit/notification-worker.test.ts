@@ -1499,6 +1499,62 @@ describe('mapScarcesEventNotifications', () => {
     });
   });
 
+  it('stores a scarce medium kind from the token or collection view', async () => {
+    const transfer = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'transfer',
+        author: 'sender.testnet',
+        sender_id: 'sender.testnet',
+        receiver_id: 'receiver.testnet',
+        buyer_id: null,
+        seller_id: null,
+        collection_id: 'collection-1',
+        token_id: 'scarce-1',
+        memo: null,
+        price: null,
+        amount: null,
+      }),
+      {
+        ...scarcesDirectory(),
+        async mediumKindByToken() {
+          return 'ticket';
+        },
+        async mediumKindByCollection() {
+          return 'postcard';
+        },
+      }
+    );
+    expect(transfer[0]?.context).toMatchObject({ mediumKind: 'ticket' });
+
+    const fromCollection = await mapScarcesEventNotifications(
+      makeScarcesEvent({
+        operation: 'transfer',
+        author: 'sender.testnet',
+        sender_id: 'sender.testnet',
+        receiver_id: 'receiver.testnet',
+        buyer_id: null,
+        seller_id: null,
+        collection_id: 'collection-1',
+        token_id: 'scarce-1',
+        memo: null,
+        price: null,
+        amount: null,
+      }),
+      {
+        ...scarcesDirectory(),
+        async mediumKindByToken() {
+          return null;
+        },
+        async mediumKindByCollection() {
+          return 'postcard';
+        },
+      }
+    );
+    expect(fromCollection[0]?.context).toMatchObject({
+      mediumKind: 'postcard',
+    });
+  });
+
   it('skips a purchase the buyer made and a mint or transfer to self', async () => {
     const purchase = await mapScarcesEventNotifications(
       makeScarcesEvent({

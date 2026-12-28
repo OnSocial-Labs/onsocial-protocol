@@ -19,7 +19,11 @@ import {
 import { SHEET_Z } from '@/lib/sheet-z';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
-function fallbackAccount(accountId: string): ProfileListAccount {
+/** Skeleton until the batch lands; after a failed batch, the bare id row. */
+function fallbackAccount(
+  accountId: string,
+  loaded: boolean
+): ProfileListAccount {
   return {
     accountId,
     name: null,
@@ -33,7 +37,7 @@ function fallbackAccount(accountId: string): ProfileListAccount {
     theyStandWithViewer: false,
     targetEndorsedViewer: false,
     viewerEndorsed: false,
-    rowHydrated: true,
+    rowHydrated: loaded,
   };
 }
 
@@ -57,10 +61,13 @@ export function ActivityStandGroupSheet({
     'activity-stand-group'
   );
   const idsKey = people.map((item) => item.actor?.trim() ?? '').join('\n');
-  const [hydrated, setHydrated] = useState<Record<
-    string,
-    ProfileListAccount
-  > | null>(null);
+  const loadKey = `${viewerAccountId ?? ''}\n${idsKey}`;
+  const [loadedRows, setLoadedRows] = useState<{
+    key: string;
+    rows: Record<string, ProfileListAccount>;
+  } | null>(null);
+  // Another group or viewer must not paint the previous batch as loaded.
+  const hydrated = loadedRows?.key === loadKey ? loadedRows.rows : null;
 
   useEffect(() => {
     if (!open) return;
@@ -71,15 +78,15 @@ export function ActivityStandGroupSheet({
         if (cancelled) return;
         const next: Record<string, ProfileListAccount> = {};
         for (const row of rows) next[row.accountId] = row;
-        setHydrated(next);
+        setLoadedRows({ key: loadKey, rows: next });
       })
       .catch(() => {
-        if (!cancelled) setHydrated({});
+        if (!cancelled) setLoadedRows({ key: loadKey, rows: {} });
       });
     return () => {
       cancelled = true;
     };
-  }, [idsKey, open, viewerAccountId]);
+  }, [idsKey, loadKey, open, viewerAccountId]);
 
   const handleUpdateStanding = useCallback(
     async (account: ProfileListAccount, shouldStand: boolean) => {
@@ -88,13 +95,16 @@ export function ActivityStandGroupSheet({
           profileListAccountToStandingSummary(account),
           shouldStand
         );
-        setHydrated((current) =>
+        setLoadedRows((current) =>
           current
             ? {
                 ...current,
-                [account.accountId]: {
-                  ...(current[account.accountId] ?? account),
-                  viewerStanding: shouldStand,
+                rows: {
+                  ...current.rows,
+                  [account.accountId]: {
+                    ...(current.rows[account.accountId] ?? account),
+                    viewerStanding: shouldStand,
+                  },
                 },
               }
             : current
@@ -133,7 +143,9 @@ export function ActivityStandGroupSheet({
       >
         {people.map((item, index) => {
           const accountId = item.actor?.trim() ?? '';
-          const account = hydrated?.[accountId] ?? fallbackAccount(accountId);
+          const account =
+            hydrated?.[accountId] ??
+            fallbackAccount(accountId, hydrated !== null);
           const when = formatNotificationTime(item.createdAt);
           const isSelf =
             Boolean(viewerAccountId) &&
