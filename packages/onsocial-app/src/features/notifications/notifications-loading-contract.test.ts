@@ -54,7 +54,13 @@ describe('notifications loading contract', () => {
     );
 
     expect(source).toContain('setItems((current) => current ?? [])');
+    expect(source).toContain('setItems(null)');
+    expect(source).toContain("errorSourceRef.current === 'initial'");
     expect(source).toContain('refreshing={showActivityRefreshing}');
+    expect(rowsSource).toContain('useListScrollRestore(');
+    expect(rowsSource.indexOf('useListScrollRestore(')).toBeLessThan(
+      rowsSource.indexOf('useFeedWindow({')
+    );
     expect(source).toContain('list-append-pending');
     expect(source).toContain('errorSource');
     expect(rowsSource).not.toContain('data-notifications-append-skeleton');

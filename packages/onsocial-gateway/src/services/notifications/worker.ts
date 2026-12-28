@@ -178,6 +178,13 @@ export interface ScarcesDirectory {
    * Tests stub it; the worker fills it from listings and `list_native`.
    */
   sourcePostByToken?(tokenId: string): Promise<string | null>;
+  /**
+   * Item kind from `scarces_tokens_current.medium_kind`. `scarces_events`
+   * does not carry this field.
+   */
+  mediumKindByToken?(tokenId: string): Promise<string | null>;
+  /** Item kind from `scarces_collections_current.medium_kind`. */
+  mediumKindByCollection?(collectionId: string): Promise<string | null>;
 }
 
 const NO_SCARCES_DIRECTORY: ScarcesDirectory = {
@@ -879,6 +886,45 @@ async function sourcePostForToken(
 }
 
 /**
+ * One kind for the arrival line. A missing or mixed kind stays unset so
+ * Activity and push fall back to "scarce".
+ */
+async function mediumKindForReceived(
+  tokenIds: Array<string | null>,
+  collectionId: string | null,
+  directory: ScarcesDirectory
+): Promise<string | null> {
+  const ids = tokenIds.filter((id): id is string => Boolean(id));
+  if (ids.length === 0) {
+    if (!collectionId || !directory.mediumKindByCollection) return null;
+    return (
+      normalizeText(
+        await directory.mediumKindByCollection(collectionId)
+      )?.toLowerCase() ?? null
+    );
+  }
+  const kinds = new Set<string>();
+  for (const tokenId of ids) {
+    let kind = directory.mediumKindByToken
+      ? normalizeText(await directory.mediumKindByToken(tokenId))
+      : null;
+    if (!kind) {
+      const record = await directory.ownerByToken(tokenId);
+      const cid = isPostScarceToken(tokenId)
+        ? null
+        : (collectionId ?? record?.collectionId ?? null);
+      if (cid && directory.mediumKindByCollection) {
+        kind = normalizeText(await directory.mediumKindByCollection(cid));
+      }
+    }
+    if (!kind) return null;
+    kinds.add(kind.toLowerCase());
+    if (kinds.size > 1) return null;
+  }
+  return [...kinds][0] ?? null;
+}
+
+/**
  * First-party Scarces Activity uses `appId: 'default'`, same as rewards.
  * A resolved on-chain `app_id` stays in context so a native secondary sale
  * is not dropped by the developer-app owner lookup.
@@ -1005,6 +1051,7 @@ function receivedNotification(
     sourcePostPath: string | null;
     count: number;
     gift: boolean;
+    mediumKind: string | null;
   }
 ): NotificationInsert | null {
   return scarceNotification(row, {
@@ -1019,6 +1066,7 @@ function receivedNotification(
       count: input.count > 0 ? input.count : 1,
       gift: input.gift,
       memo: input.gift ? 'gift' : null,
+      mediumKind: input.mediumKind,
     },
   });
 }
@@ -1066,6 +1114,11 @@ async function mapScarcesReceived(
       sourcePostPath: await sourcePostForToken(tokenId, directory),
       count: 1,
       gift,
+      mediumKind: await mediumKindForReceived(
+        [tokenId],
+        collectionId,
+        directory
+      ),
     });
     return notification ? [notification] : [];
   }
@@ -1097,6 +1150,11 @@ async function mapScarcesReceived(
         sourcePostPath: await sourcePostForToken(tokenId, directory),
         count: tokens.length,
         gift: false,
+        mediumKind: await mediumKindForReceived(
+          tokens,
+          collectionId,
+          directory
+        ),
       });
       if (notification) notifications.push(notification);
     }
@@ -1119,6 +1177,11 @@ async function mapScarcesReceived(
       sourcePostPath: await sourcePostForToken(tokenId, directory),
       count,
       gift: false,
+      mediumKind: await mediumKindForReceived(
+        tokenIds,
+        collectionId,
+        directory
+      ),
     });
     return notification ? [notification] : [];
   }
@@ -1137,6 +1200,11 @@ async function mapScarcesReceived(
       sourcePostPath: await sourcePostForToken(tokenId, directory),
       count: 1,
       gift: false,
+      mediumKind: await mediumKindForReceived(
+        [tokenId],
+        collectionId,
+        directory
+      ),
     });
     return notification ? [notification] : [];
   }
@@ -1613,6 +1681,8 @@ export class NotificationWorker {
   private tokenCache = new Map<string, ScarcesTokenRecord | null>();
   private sourcePostCache = new Map<string, string | null>();
   private collectionCreatorCache = new Map<string, string | null>();
+  private tokenMediumKindCache = new Map<string, string | null>();
+  private collectionMediumKindCache = new Map<string, string | null>();
   private settlementReceipts = new Set<string>();
   private sourceRetryAt = new Map<
     SourceTable,
@@ -1648,6 +1718,8 @@ export class NotificationWorker {
     this.tokenCache.clear();
     this.sourcePostCache.clear();
     this.collectionCreatorCache.clear();
+    this.tokenMediumKindCache.clear();
+    this.collectionMediumKindCache.clear();
     this.settlementReceipts.clear();
     const results: SourceProcessingResult[] = [];
     for (const sourceTable of SOURCE_TABLES) {
@@ -1973,6 +2045,10 @@ export class NotificationWorker {
         this.collectionCreatorCache.get(collectionId) ?? null,
       receiptHasSettlement: async (receiptId) =>
         this.settlementReceipts.has(receiptId),
+      mediumKindByToken: async (tokenId) =>
+        this.tokenMediumKindCache.get(tokenId) ?? null,
+      mediumKindByCollection: async (collectionId) =>
+        this.collectionMediumKindCache.get(collectionId) ?? null,
     };
   }
 
@@ -2077,9 +2153,89 @@ export class NotificationWorker {
           }
         }
       }
+      await this.rememberMediumKinds(wanted, [...collectionIds]);
     } catch (error) {
       if (error instanceof ScarceDirectoryError) throw error;
       throw new ScarceDirectoryError(wanted, error);
+    }
+  }
+
+  /**
+   * `scarces_events` has no item kind. Tokens and collections current do.
+   * A missing table or column leaves the kind empty so copy falls back to
+   * "scarce". Any other lookup error fails the batch.
+   */
+  private async rememberMediumKinds(
+    tokenIds: string[],
+    collectionIds: string[]
+  ): Promise<void> {
+    if (tokenIds.length > 0) {
+      try {
+        const tokens = await this.client.query<{
+          token_id: string;
+          medium_kind: string | null;
+        }>(
+          `
+            SELECT token_id, NULLIF(btrim(medium_kind), '') AS medium_kind
+            FROM scarces_tokens_current
+            WHERE token_id = ANY($1::text[])
+          `,
+          [tokenIds]
+        );
+        const found = new Set<string>();
+        for (const row of tokens.rows) {
+          const tokenId = normalizeText(row.token_id);
+          if (!tokenId) continue;
+          found.add(tokenId);
+          this.tokenMediumKindCache.set(
+            tokenId,
+            normalizeText(row.medium_kind)?.toLowerCase() ?? null
+          );
+        }
+        for (const tokenId of tokenIds) {
+          if (!found.has(tokenId)) this.tokenMediumKindCache.set(tokenId, null);
+        }
+      } catch (error) {
+        if (!isOptionalLookupError(error)) throw error;
+        for (const tokenId of tokenIds) {
+          this.tokenMediumKindCache.set(tokenId, null);
+        }
+      }
+    }
+    if (collectionIds.length > 0) {
+      try {
+        const collections = await this.client.query<{
+          collection_id: string;
+          medium_kind: string | null;
+        }>(
+          `
+            SELECT collection_id, NULLIF(btrim(medium_kind), '') AS medium_kind
+            FROM scarces_collections_current
+            WHERE collection_id = ANY($1::text[])
+          `,
+          [collectionIds]
+        );
+        const found = new Set<string>();
+        for (const row of collections.rows) {
+          const collectionId = normalizeText(row.collection_id);
+          if (!collectionId) continue;
+          found.add(collectionId);
+          this.collectionMediumKindCache.set(
+            collectionId,
+            normalizeText(row.medium_kind)?.toLowerCase() ?? null
+          );
+        }
+        for (const collectionId of collectionIds) {
+          if (!found.has(collectionId)) {
+            this.collectionMediumKindCache.set(collectionId, null);
+          }
+        }
+      } catch (error) {
+        if (!isOptionalLookupError(error)) throw error;
+        for (const collectionId of collectionIds) {
+          this.collectionMediumKindCache.set(collectionId, null);
+        }
+      }
     }
   }
 

@@ -9,6 +9,7 @@
 import {
   ACTIVITY_EXCLUDE_TYPES,
   SELF_CONFIRMED_NOTIFICATION_TYPES,
+  extractPostMedia,
 } from '@onsocial/sdk';
 import { Pool } from 'pg';
 import webpush from 'web-push';
@@ -44,6 +45,11 @@ export interface PushStatus {
   deviceEnabled: boolean;
 }
 
+export interface WebPushAction {
+  action: 'open' | 'mark-read';
+  title: string;
+}
+
 export interface WebPushPayload {
   title: string;
   body: string;
@@ -52,6 +58,9 @@ export interface WebPushPayload {
   notificationId: string;
   /** DMs alert again when the same thread replaces. Activity replaces quietly. */
   renotify: boolean;
+  icon?: string;
+  image?: string;
+  actions: WebPushAction[];
 }
 
 export interface PushError {
@@ -440,6 +449,36 @@ function numberField(
   return null;
 }
 
+function pushReactionVerb(
+  context: Record<string, unknown> | null | undefined
+): string {
+  const raw = textField(context, 'reactionValue');
+  if (!raw) return 'reacted to your post';
+  try {
+    const parsed = JSON.parse(raw) as { type?: unknown };
+    if (parsed?.type === 'like') return 'liked your post';
+  } catch {
+    // Plain emoji / short token from older writers.
+    if (raw.length <= 8 && !raw.includes('{')) {
+      return `reacted ${raw} to your post`;
+    }
+  }
+  return 'reacted to your post';
+}
+
+function pushDaoVoteVerb(vote: string | null | undefined): string {
+  switch ((vote ?? '').trim()) {
+    case 'Approve':
+      return 'approved your proposal';
+    case 'Reject':
+      return 'rejected your proposal';
+    case 'Remove':
+      return 'voted to remove your proposal';
+    default:
+      return 'voted on your proposal';
+  }
+}
+
 /** Compact verb for OS notification body (mirrors app Activity copy). */
 export function pushNotificationVerb(
   type: string,
@@ -453,7 +492,7 @@ export function pushNotificationVerb(
     case 'repost':
       return 'reposted your post';
     case 'reaction':
-      return 'reacted to your post';
+      return pushReactionVerb(_context);
     case 'mention':
       return 'mentioned you';
     case 'standing_new':
@@ -496,7 +535,7 @@ export function pushNotificationVerb(
       }
     }
     case 'dao_proposal_vote':
-      return 'voted on your proposal';
+      return pushDaoVoteVerb(textField(_context, 'vote'));
     case 'scarces_sold':
       return 'bought this';
     case 'royalty_paid':
@@ -765,16 +804,72 @@ function receivedCount(
   return 1;
 }
 
+const SCARCE_RECEIVED_NOUNS: Record<string, { one: string; many: string }> = {
+  ticket: { one: 'ticket', many: 'tickets' },
+  postcard: { one: 'postcard', many: 'postcards' },
+  coupon: { one: 'coupon', many: 'coupons' },
+  membership: { one: 'pass', many: 'passes' },
+  pass: { one: 'pass', many: 'passes' },
+  art: { one: 'edition', many: 'editions' },
+  writing: { one: 'copy', many: 'copies' },
+  audio: { one: 'edition', many: 'editions' },
+  music: { one: 'edition', many: 'editions' },
+  video: { one: 'edition', many: 'editions' },
+  thought: { one: 'copy', many: 'copies' },
+  custom: { one: 'edition', many: 'editions' },
+};
+
+function pushScarceReceivedNoun(
+  mediumKind: string | null,
+  count: number
+): string {
+  const entry = mediumKind ? SCARCE_RECEIVED_NOUNS[mediumKind] : undefined;
+  if (!entry) return count === 1 ? 'scarce' : 'scarces';
+  return count === 1 ? entry.one : entry.many;
+}
+
+function pushScarceReceivedArticle(noun: string): string {
+  return /^[aeiou]/i.test(noun) ? 'an' : 'a';
+}
+
 /** Mirrors Activity copy for a scarce landing in your wallet. */
 function pushScarcesReceivedVerb(
   context: Record<string, unknown> | null | undefined
 ): string {
   const count = receivedCount(context);
-  const noun = count === 1 ? 'scarce' : 'scarces';
+  const mediumKind = textField(context, 'mediumKind')?.toLowerCase() ?? null;
+  const noun = pushScarceReceivedNoun(mediumKind, count);
   if (context?.gift === true) {
     return `gifted you ${count} ${noun}`;
   }
-  return count === 1 ? 'sent you a scarce' : `sent you ${count} ${noun}`;
+  return count === 1
+    ? `sent you ${pushScarceReceivedArticle(noun)} ${noun}`
+    : `sent you ${count} ${noun}`;
+}
+
+/** Absolute https URL a service worker can show. Anything else is dropped. */
+export function pushSafeHttpsUrl(
+  value: string | null | undefined
+): string | null {
+  const cleaned = value?.trim();
+  if (!cleaned) return null;
+  let candidate = cleaned;
+  if (/^ipfs:\/\//i.test(cleaned)) {
+    const cid = cleaned.slice('ipfs://'.length).replace(/^ipfs\//, '');
+    if (!cid) return null;
+    candidate = `${config.lighthouseGatewayBase.replace(/\/+$/, '')}/${cid}`;
+  } else if (/^[a-z0-9]+$/i.test(cleaned)) {
+    candidate = `${config.lighthouseGatewayBase.replace(/\/+$/, '')}/${cleaned}`;
+  }
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
 }
 
 function postCollapseTarget(
@@ -881,6 +976,11 @@ export function pushNotificationBody(
   return money ? `${verb} · ${money}` : verb;
 }
 
+const PUSH_ACTIONS: WebPushAction[] = [
+  { action: 'open', title: 'Open' },
+  { action: 'mark-read', title: 'Mark read' },
+];
+
 export function buildWebPushPayload(row: NotificationRow): WebPushPayload {
   const type = row.notification_type;
   const body = pushNotificationBody(type, row.context);
@@ -890,6 +990,7 @@ export function buildWebPushPayload(row: NotificationRow): WebPushPayload {
     tag: pushCollapseTag(row),
     notificationId: row.id,
     renotify: type === 'dm',
+    actions: PUSH_ACTIONS,
   };
   if (type === 'profile_anniversary') {
     return { title: 'OnSocial', ...shared };
@@ -1038,6 +1139,149 @@ async function activityBadgeCount(
   }
 }
 
+function pushUsesActorFace(row: NotificationRow): boolean {
+  const type = row.notification_type;
+  if (type === 'profile_anniversary') return false;
+  if (type.startsWith('reward_') || type === 'season_claim_open') return false;
+  if (type.startsWith('boost_') && type !== 'boost_post') return false;
+  if (type === 'royalty_paid' && row.context?.buyback === true) return false;
+  return Boolean(row.actor?.trim());
+}
+
+function pushPostRef(
+  row: NotificationRow
+): { author: string; postId: string } | null {
+  const type = row.notification_type;
+  const context = row.context;
+  if (type === 'reaction') {
+    return (
+      parsePushPostPath(textField(context, 'reactionTargetPath')) ??
+      parsePushReactionPath(textField(context, 'path'))
+    );
+  }
+  if (
+    type === 'reply' ||
+    type === 'quote' ||
+    type === 'repost' ||
+    type === 'mention' ||
+    type === 'boost_post'
+  ) {
+    return (
+      parsePushPostPath(textField(context, 'parentPath')) ??
+      parsePushPostPath(textField(context, 'refPath')) ??
+      parsePushPostPath(textField(context, 'path')) ??
+      parsePushPostPath(textField(context, 'targetId'))
+    );
+  }
+  if (
+    type === 'scarces_sold' ||
+    type === 'royalty_paid' ||
+    type === 'scarces_offer' ||
+    type === 'scarces_received'
+  ) {
+    return (
+      parsePushPostPath(textField(context, 'sourcePostPath')) ??
+      parsePushPostPath(textField(context, 'postPath')) ??
+      parsePushPostPath(textField(context, 'path'))
+    );
+  }
+  return null;
+}
+
+async function lookupActorAvatar(actor: string): Promise<string | null> {
+  if (!pool) return null;
+  try {
+    const result = await pool.query<{ avatar: string | null }>(
+      `SELECT avatar FROM profile_search WHERE account_id = $1`,
+      [actor]
+    );
+    return pushSafeHttpsUrl(result.rows[0]?.avatar ?? null);
+  } catch (error) {
+    logger.warn({ error, actor }, 'Web Push avatar lookup failed');
+    return null;
+  }
+}
+
+async function lookupPostImage(
+  author: string,
+  postId: string
+): Promise<string | null> {
+  if (!pool) return null;
+  try {
+    const result = await pool.query<{ value: string | null }>(
+      `SELECT value FROM posts_current WHERE account_id = $1 AND post_id = $2`,
+      [author, postId]
+    );
+    const mediaCid = extractPostMedia(result.rows[0]?.value ?? null).mediaCid;
+    return pushSafeHttpsUrl(mediaCid ?? null);
+  } catch (error) {
+    logger.warn({ error, author, postId }, 'Web Push post image lookup failed');
+    return null;
+  }
+}
+
+async function lookupScarceImage(
+  tokenId: string | null,
+  collectionId: string | null
+): Promise<string | null> {
+  if (!pool) return null;
+  try {
+    if (tokenId) {
+      const token = await pool.query<{ media: string | null }>(
+        `SELECT media FROM scarces_tokens_current WHERE token_id = $1`,
+        [tokenId]
+      );
+      const tokenImage = pushSafeHttpsUrl(token.rows[0]?.media ?? null);
+      if (tokenImage) return tokenImage;
+    }
+    if (collectionId) {
+      const collection = await pool.query<{ media: string | null }>(
+        `SELECT media FROM scarces_collections_current WHERE collection_id = $1`,
+        [collectionId]
+      );
+      return pushSafeHttpsUrl(collection.rows[0]?.media ?? null);
+    }
+  } catch (error) {
+    logger.warn(
+      { error, tokenId, collectionId },
+      'Web Push scarce image lookup failed'
+    );
+  }
+  return null;
+}
+
+async function loadPushVisuals(row: NotificationRow): Promise<{
+  icon?: string;
+  image?: string;
+}> {
+  const visuals: { icon?: string; image?: string } = {};
+  if (pushUsesActorFace(row) && row.actor?.trim()) {
+    const icon = await lookupActorAvatar(row.actor.trim().toLowerCase());
+    if (icon) visuals.icon = icon;
+  }
+  const post = pushPostRef(row);
+  if (post) {
+    const image = await lookupPostImage(post.author, post.postId);
+    if (image) visuals.image = image;
+  }
+  if (!visuals.image) {
+    const type = row.notification_type;
+    if (
+      type === 'scarces_sold' ||
+      type === 'royalty_paid' ||
+      type === 'scarces_offer' ||
+      type === 'scarces_received'
+    ) {
+      const image = await lookupScarceImage(
+        textField(row.context, 'tokenId'),
+        textField(row.context, 'collectionId')
+      );
+      if (image) visuals.image = image;
+    }
+  }
+  return visuals;
+}
+
 async function loadNotification(
   notificationId: string
 ): Promise<StoredNotificationRow | null> {
@@ -1078,8 +1322,10 @@ export async function deliverWebPushForNotificationId(
   if (subscriptions.length === 0) return;
 
   const badge = await activityBadgeCount(row);
+  const visuals = await loadPushVisuals(row);
   const payload = JSON.stringify({
     ...buildWebPushPayload(row),
+    ...visuals,
     ...(badge == null ? {} : { badge }),
   });
   const urgency = pushUrgency(row.notification_type);

@@ -20,6 +20,7 @@ import { useRouter } from 'next/navigation';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { usePwa } from '@/components/providers/pwa-provider';
+import { requestNotificationsUnreadRefresh } from '@/components/providers/notifications-host';
 import {
   ensureAppGatewayAuth,
   getCachedAppGatewayAuth,
@@ -54,6 +55,8 @@ const WebPushContext = createContext<WebPushContextValue | null>(null);
 
 /** Posted by `public/sw.js` when an alert is tapped while the app is open. */
 const PUSH_OPEN_MESSAGE = 'onsocial:push-open';
+/** Posted by `public/sw.js` when Mark read is tapped and a page is open. */
+const PUSH_MARK_READ_MESSAGE = 'onsocial:push-mark-read';
 
 function readPermission(): PushPermission {
   return webPushSupported() ? Notification.permission : 'unsupported';
@@ -121,7 +124,28 @@ export function WebPushProvider({ children }: { children: ReactNode }) {
     if (!webPushSupported()) return;
     const container = navigator.serviceWorker;
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: unknown; url?: unknown } | null;
+      const data = event.data as {
+        type?: unknown;
+        url?: unknown;
+        notificationId?: unknown;
+      } | null;
+      if (
+        data?.type === PUSH_MARK_READ_MESSAGE &&
+        typeof data.notificationId === 'string' &&
+        data.notificationId.trim()
+      ) {
+        const notificationId = data.notificationId.trim();
+        void (async () => {
+          const viewer = await getViewerClient();
+          const id = accountRef.current;
+          if (!viewer || !id) return;
+          await viewer.client.notifications.markRead(id, {
+            ids: [notificationId],
+          });
+          requestNotificationsUnreadRefresh();
+        })().catch(() => undefined);
+        return;
+      }
       if (data?.type !== PUSH_OPEN_MESSAGE || typeof data.url !== 'string') {
         return;
       }
@@ -131,7 +155,7 @@ export function WebPushProvider({ children }: { children: ReactNode }) {
     };
     container.addEventListener('message', onMessage);
     return () => container.removeEventListener('message', onMessage);
-  }, [router]);
+  }, [getViewerClient, router]);
 
   const authedClient = useCallback(async () => {
     const { client, session, wallet, accountId: id } = await getClient();

@@ -5,6 +5,7 @@ import {
   pushNotificationBody,
   pushNotificationUrl,
   pushNotificationVerb,
+  pushSafeHttpsUrl,
 } from '../../src/services/notifications/web-push.js';
 
 describe('pushNotificationVerb', () => {
@@ -42,12 +43,43 @@ describe('pushNotificationVerb', () => {
       pushNotificationVerb('scarces_received', { gift: false, count: 1 })
     ).toBe('sent you a scarce');
     expect(
+      pushNotificationVerb('scarces_received', {
+        gift: false,
+        count: 1,
+        mediumKind: 'ticket',
+      })
+    ).toBe('sent you a ticket');
+    expect(
+      pushNotificationVerb('scarces_received', {
+        gift: false,
+        count: 1,
+        mediumKind: 'postcard',
+      })
+    ).toBe('sent you a postcard');
+    expect(
       pushNotificationVerb('scarces_received', { gift: true, count: 3 })
     ).toBe('gifted you 3 scarces');
     expect(pushNotificationVerb('dao_proposal')).toBe('opened a proposal');
     expect(
       pushNotificationVerb('dao_proposal_resolved', { status: 'Approved' })
     ).toBe('Proposal approved');
+    expect(
+      pushNotificationVerb('reaction', {
+        reactionValue: JSON.stringify({ type: 'like' }),
+      })
+    ).toBe('liked your post');
+    expect(pushNotificationVerb('reaction', { reactionValue: '🔥' })).toBe(
+      'reacted 🔥 to your post'
+    );
+    expect(pushNotificationVerb('dao_proposal_vote', { vote: 'Approve' })).toBe(
+      'approved your proposal'
+    );
+    expect(pushNotificationVerb('dao_proposal_vote', { vote: 'Reject' })).toBe(
+      'rejected your proposal'
+    );
+    expect(pushNotificationVerb('dao_proposal_vote', { vote: 'Remove' })).toBe(
+      'voted to remove your proposal'
+    );
   });
 });
 
@@ -213,6 +245,10 @@ describe('buildWebPushPayload', () => {
       tag: 'onsocial:mention:alice.near',
       notificationId: '11111111-1111-1111-1111-111111111111',
       renotify: false,
+      actions: [
+        { action: 'open', title: 'Open' },
+        { action: 'mark-read', title: 'Mark read' },
+      ],
     });
   });
 
@@ -231,6 +267,10 @@ describe('buildWebPushPayload', () => {
       tag: 'onsocial:season_claim_open:season-one',
       notificationId: '33333333-3333-3333-3333-333333333333',
       renotify: false,
+      actions: [
+        { action: 'open', title: 'Open' },
+        { action: 'mark-read', title: 'Mark read' },
+      ],
     });
   });
 
@@ -249,6 +289,10 @@ describe('buildWebPushPayload', () => {
       tag: 'onsocial:profile_anniversary:alice.near',
       notificationId: '22222222-2222-2222-2222-222222222222',
       renotify: false,
+      actions: [
+        { action: 'open', title: 'Open' },
+        { action: 'mark-read', title: 'Mark read' },
+      ],
     });
   });
 
@@ -423,5 +467,25 @@ describe('buildWebPushPayload', () => {
       title: 'Boost',
       body: 'boost collected',
     });
+  });
+
+  it('offers Open and Mark read, and keeps only https media urls', () => {
+    expect(
+      buildWebPushPayload({
+        id: '55555555-5555-5555-5555-555555555555',
+        recipient: 'alice.near',
+        actor: 'bob.near',
+        notification_type: 'reaction',
+        context: { reactionValue: JSON.stringify({ type: 'like' }) },
+      }).actions
+    ).toEqual([
+      { action: 'open', title: 'Open' },
+      { action: 'mark-read', title: 'Mark read' },
+    ]);
+    expect(pushSafeHttpsUrl('https://cdn.example/face.png')).toBe(
+      'https://cdn.example/face.png'
+    );
+    expect(pushSafeHttpsUrl('http://cdn.example/face.png')).toBeNull();
+    expect(pushSafeHttpsUrl('javascript:alert(1)')).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 /* OnSocial app shell — installable PWA + Collectibles offline chrome + Web Push. */
-const CACHE_NAME = 'onsocial-app-shell-v5';
+const CACHE_NAME = 'onsocial-app-shell-v6';
 const HTML_NAV_MAX = 8;
 const HTML_NAV_CLEAR = 'onsocial-clear-html-navigations';
 const PRECACHE = [
@@ -9,6 +9,7 @@ const PRECACHE = [
   '/onsocial_icon_512.png',
   '/onsocial_icon_maskable_192.png',
   '/onsocial_icon_maskable_512.png',
+  '/onsocial_badge_96.png',
   '/apple-touch-icon.png',
   '/collectibles',
   '/collectibles/play',
@@ -219,6 +220,41 @@ function writeAppBadge(count) {
   return Promise.resolve(write).catch(() => undefined);
 }
 
+/** Absolute https only. Relative app icons stay on the fallback path. */
+function safePushHttpsUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+function openPushTarget(rawUrl) {
+  const targetUrl = new URL(rawUrl, self.location.origin).href;
+  return self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((clientList) => {
+      const client = clientList.find((entry) => 'focus' in entry);
+      if (client) {
+        return client.focus().then((focused) =>
+          (focused ?? client).postMessage({
+            type: 'onsocial:push-open',
+            url: targetUrl,
+          })
+        );
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    });
+}
+
 /** Activity Web Push — payload from gateway `deliverWebPushForNotificationId`. */
 self.addEventListener('push', (event) => {
   let data = {
@@ -259,6 +295,10 @@ self.addEventListener('push', (event) => {
     typeof data.tag === 'string' && data.tag.trim()
       ? data.tag.trim()
       : 'onsocial-activity';
+  const notificationId =
+    typeof data.notificationId === 'string' && data.notificationId.trim()
+      ? data.notificationId.trim()
+      : '';
 
   event.waitUntil(
     Promise.all([
@@ -274,10 +314,22 @@ self.addEventListener('push', (event) => {
       const options = {
         body,
         tag,
-        icon: '/onsocial_icon_192.png',
-        badge: '/onsocial_icon_192.png',
-        data: { url },
+        icon: safePushHttpsUrl(data.icon) || '/onsocial_icon_192.png',
+        badge: '/onsocial_badge_96.png',
+        data: { url, notificationId },
       };
+      const image = safePushHttpsUrl(data.image);
+      if (image) options.image = image;
+      if (Array.isArray(data.actions) && data.actions.length > 0) {
+        options.actions = data.actions
+          .filter(
+            (entry) =>
+              entry &&
+              typeof entry.action === 'string' &&
+              typeof entry.title === 'string'
+          )
+          .slice(0, 2);
+      }
       // Activity replaces the same tag quietly. A new DM on that thread alerts.
       if (data.renotify === true) options.renotify = true;
       return self.registration.showNotification(title, options);
@@ -291,28 +343,36 @@ self.addEventListener('notificationclick', (event) => {
     event.notification?.data && typeof event.notification.data.url === 'string'
       ? event.notification.data.url
       : '/notifications';
-  const targetUrl = new URL(rawUrl, self.location.origin).href;
+  const notificationId =
+    event.notification?.data &&
+    typeof event.notification.data.notificationId === 'string'
+      ? event.notification.data.notificationId
+      : '';
+
+  // Mark read needs the signed-in page: the service worker has no Bearer JWT.
+  // An open client marks the row. With no client, open Activity instead.
+  if (event.action === 'mark-read') {
+    event.waitUntil(
+      self.clients
+        .matchAll({ type: 'window', includeUncontrolled: true })
+        .then((clientList) => {
+          const client = clientList.find((entry) => 'focus' in entry);
+          if (client && notificationId) {
+            return Promise.resolve(
+              client.postMessage({
+                type: 'onsocial:push-mark-read',
+                notificationId,
+              })
+            );
+          }
+          return openPushTarget(rawUrl);
+        })
+    );
+    return;
+  }
 
   // An open app routes in place (`web-push-provider`) instead of reloading.
-  event.waitUntil(
-    self.clients
-      .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((clientList) => {
-        const client = clientList.find((entry) => 'focus' in entry);
-        if (client) {
-          return client.focus().then((focused) =>
-            (focused ?? client).postMessage({
-              type: 'onsocial:push-open',
-              url: targetUrl,
-            })
-          );
-        }
-        if (self.clients.openWindow) {
-          return self.clients.openWindow(targetUrl);
-        }
-        return undefined;
-      })
-  );
+  event.waitUntil(openPushTarget(rawUrl));
 });
 
 /**

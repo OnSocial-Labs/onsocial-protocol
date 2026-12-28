@@ -146,6 +146,30 @@ describe('installed app icons', () => {
     expectOpaqueBlack(box);
   });
 
+  it('keeps the Android badge a white glyph on a transparent field', async () => {
+    const file = join(publicDir, 'onsocial_badge_96.png');
+    const box = await measureIcon(file);
+    expect(box.width).toBe(96);
+    expect(box.height).toBe(96);
+    expect(box.transparent).toBeGreaterThan(0);
+    expect(box.corner.a).toBe(0);
+    expectCentred(box);
+    const { data, info } = await sharp(file)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let colored = 0;
+    for (let i = 0; i < data.length; i += info.channels) {
+      const r = data[i] ?? 0;
+      const g = data[i + 1] ?? 0;
+      const b = data[i + 2] ?? 0;
+      const a = data[i + 3] ?? 0;
+      if (a < GLYPH_MIN) continue;
+      if (r < 240 || g < 240 || b < 240) colored += 1;
+    }
+    expect(colored).toBe(0);
+  });
+
   it('matches manifest theme_color to the black splash', () => {
     const source = readFileSync(join(appRoot, 'src/app/manifest.ts'), 'utf8');
     expect(source).toContain("background_color: '#000000'");

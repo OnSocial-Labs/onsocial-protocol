@@ -449,16 +449,44 @@ function scarceCount(
   return 1;
 }
 
+const SCARCE_RECEIVED_NOUNS: Record<string, { one: string; many: string }> = {
+  ticket: { one: 'ticket', many: 'tickets' },
+  postcard: { one: 'postcard', many: 'postcards' },
+  coupon: { one: 'coupon', many: 'coupons' },
+  membership: { one: 'pass', many: 'passes' },
+  pass: { one: 'pass', many: 'passes' },
+  art: { one: 'edition', many: 'editions' },
+  writing: { one: 'copy', many: 'copies' },
+  audio: { one: 'edition', many: 'editions' },
+  music: { one: 'edition', many: 'editions' },
+  video: { one: 'edition', many: 'editions' },
+  thought: { one: 'copy', many: 'copies' },
+  custom: { one: 'edition', many: 'editions' },
+};
+
+function scarceReceivedNoun(mediumKind: string | null, count: number): string {
+  const entry = mediumKind ? SCARCE_RECEIVED_NOUNS[mediumKind] : undefined;
+  if (!entry) return count === 1 ? 'scarce' : 'scarces';
+  return count === 1 ? entry.one : entry.many;
+}
+
+function scarceReceivedArticle(noun: string): string {
+  return /^[aeiou]/i.test(noun) ? 'an' : 'a';
+}
+
 /** One scarce arrival, or a same-sender group summed into one line. */
 export function scarcesReceivedVerb(
   context: Record<string, unknown> | null | undefined,
   count = scarceCount(context)
 ): string {
-  const noun = count === 1 ? 'scarce' : 'scarces';
+  const mediumKind = textField(context, 'mediumKind')?.toLowerCase() ?? null;
+  const noun = scarceReceivedNoun(mediumKind, count);
   if (context?.gift === true) {
     return `gifted you ${count} ${noun}`;
   }
-  return count === 1 ? 'sent you a scarce' : `sent you ${count} ${noun}`;
+  return count === 1
+    ? `sent you ${scarceReceivedArticle(noun)} ${noun}`
+    : `sent you ${count} ${noun}`;
 }
 
 export function scarcesReceivedGroupVerb(
@@ -466,12 +494,20 @@ export function scarcesReceivedGroupVerb(
 ): string {
   let total = 0;
   let gift = items.length > 0;
+  const kinds = new Set<string>();
   for (const item of items) {
     total += scarceCount(item.context);
     if (item.context?.gift !== true) gift = false;
+    const kind = textField(item.context, 'mediumKind')?.toLowerCase();
+    if (kind) kinds.add(kind);
+    else kinds.add('');
   }
   if (total < 1) total = 1;
-  return scarcesReceivedVerb(gift ? { gift: true } : {}, total);
+  const mediumKind = kinds.size === 1 ? [...kinds][0] || undefined : undefined;
+  return scarcesReceivedVerb(
+    gift ? { gift: true, mediumKind } : { mediumKind },
+    total
+  );
 }
 
 function scarceCollectionHref(

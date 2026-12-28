@@ -18,4 +18,15 @@ describe('app shell service worker', () => {
     expect(sw).toContain('HTML_NAV_MAX');
     expect(sw).toContain('onsocial-clear-html-navigations');
   });
+
+  it('shows a sender icon, a monochrome badge, and Open / Mark read', () => {
+    expect(sw).toContain('/onsocial_badge_96.png');
+    expect(sw).toContain("badge: '/onsocial_badge_96.png'");
+    expect(sw).toContain("'/onsocial_icon_192.png'");
+    expect(sw).toContain("event.action === 'mark-read'");
+    expect(sw).toContain('onsocial:push-mark-read');
+    expect(sw).toContain('safePushHttpsUrl(data.icon)');
+    expect(sw).toContain('safePushHttpsUrl(data.image)');
+    expect(sw).not.toContain("badge: '/onsocial_icon_192.png'");
+  });
 });

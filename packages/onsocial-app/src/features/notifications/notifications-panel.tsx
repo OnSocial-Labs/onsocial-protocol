@@ -30,7 +30,6 @@ import { useAppAccountSheet } from '@/contexts/app-account-sheet-context';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useActivityPostSnippets } from '@/hooks/use-activity-post-snippets';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
-import { useListScrollRestore } from '@/hooks/use-list-scroll-restore';
 import { useCollectionDisplayNames } from '@/hooks/use-collection-display-names';
 import { useGuildDisplayNames } from '@/hooks/use-guild-display-names';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
@@ -116,6 +115,7 @@ export function NotificationsPanel() {
   const [errorSource, setErrorSource] = useState<'initial' | 'append' | null>(
     null
   );
+  const errorSourceRef = useRef(errorSource);
   const [markingAll, setMarkingAll] = useState(false);
   const [tab, setTab] = useState<ActivityInboxTab>('all');
   const [mentionsUnread, setMentionsUnread] = useState(0);
@@ -156,7 +156,8 @@ export function NotificationsPanel() {
     nextCursorRef.current = nextCursor;
     accountIdRef.current = accountId;
     tabRef.current = tab;
-  }, [accountId, items, nextCursor, tab]);
+    errorSourceRef.current = errorSource;
+  }, [accountId, errorSource, items, nextCursor, tab]);
 
   useEffect(() => {
     const node = scrollRootRef.current;
@@ -174,13 +175,6 @@ export function NotificationsPanel() {
       });
     };
   }, []);
-
-  // Revision keys on the tab too: equal-length tab swaps must still restore.
-  useListScrollRestore(
-    scrollRootRef,
-    scrollMemoryRef,
-    `${tab}:${items?.length ?? 'cold'}`
-  );
 
   useEffect(() => {
     accountGenRef.current += 1;
@@ -293,8 +287,18 @@ export function NotificationsPanel() {
         accountGenRef.current === gen &&
         isCurrentAccount(expected) &&
         tabRef.current === forTab;
+      // A failed cold load stores `[]`. That empty list is not painted
+      // content — retrying it must return to the cold skeleton, not flash
+      // "No activity yet." while the next read is in flight.
+      if (
+        errorSourceRef.current === 'initial' &&
+        !(itemsRef.current && itemsRef.current.length > 0)
+      ) {
+        setItems(null);
+      }
       setError(null);
       setErrorSource(null);
+      errorSourceRef.current = null;
       setLoadingInitial(true);
       try {
         const { client, accountId: id } = await withAuth();
@@ -316,6 +320,7 @@ export function NotificationsPanel() {
         if (!isLive()) return;
         setError(ACTIVITY_LOAD_ERROR);
         setErrorSource('initial');
+        errorSourceRef.current = 'initial';
         setItems((current) => current ?? []);
       } finally {
         if (isLive()) {
@@ -714,6 +719,9 @@ export function NotificationsPanel() {
               postSnippets={postSnippets}
               onOpen={openItem}
               refreshing={showActivityRefreshing}
+              scrollRootRef={scrollRootRef}
+              scrollMemoryRef={scrollMemoryRef}
+              scrollRevision={`${tab}:${items.length}`}
             />
             {showAppendPending ? (
               <div className="list-append-pending">

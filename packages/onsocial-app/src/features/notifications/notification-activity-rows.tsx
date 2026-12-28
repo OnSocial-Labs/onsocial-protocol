@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, type RefObject } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import {
   Divider,
@@ -48,6 +48,8 @@ import {
 } from '@/lib/notification-day-rows';
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { NOTIFICATION_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
+import { useListScrollRestore } from '@/hooks/use-list-scroll-restore';
+import type { ListScrollMemory } from '@/lib/list-scroll-restore';
 import { displayName } from '@/lib/profile-display';
 import './notification-activity-badges.css';
 
@@ -231,6 +233,9 @@ export function NotificationActivityRows({
   postSnippets,
   onOpen,
   refreshing = false,
+  scrollRootRef,
+  scrollMemoryRef,
+  scrollRevision,
 }: {
   items: Notification[];
   profiles: Record<string, PostAuthorProfile>;
@@ -239,7 +244,15 @@ export function NotificationActivityRows({
   postSnippets?: Record<string, string>;
   onOpen: (items: Notification[]) => void;
   refreshing?: boolean;
+  scrollRootRef: RefObject<HTMLElement | null>;
+  scrollMemoryRef: RefObject<ListScrollMemory>;
+  scrollRevision: string;
 }) {
+  // Restore before the window records a line. The rows are children of the
+  // panel, and a parent layout effect runs after this list has already
+  // captured the pre-restore scroll.
+  useListScrollRestore(scrollRootRef, scrollMemoryRef, scrollRevision);
+
   const rows = useMemo(
     () =>
       buildNotificationDayRows(

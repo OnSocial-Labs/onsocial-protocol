@@ -296,7 +296,10 @@ test.describe('authenticated notifications loading', () => {
   });
 
   test('offers Try again when the first load fails', async ({ page }) => {
-    const stub = await stubNotifications(page, { failInitial: true });
+    const stub = await stubNotifications(page, {
+      failInitial: true,
+      delayRefresh: true,
+    });
     await page.goto('/notifications', { waitUntil: 'domcontentloaded' });
 
     const coldError = page
@@ -308,10 +311,21 @@ test.describe('authenticated notifications loading', () => {
 
     await coldError.getByRole('button', { name: 'Try again' }).click();
     await expect.poll(stub.listCalls).toBe(2);
+    await expect(page.getByText('No activity yet.')).toHaveCount(0);
+    await expect(page.getByText('No mentions yet.')).toHaveCount(0);
+    await expect(
+      page.locator('.notifications-activity-list.standing-list-skeleton')
+    ).toBeVisible();
+    await expect(
+      page.locator('.notifications-activity-row--skeleton')
+    ).toHaveCount(6);
+
+    stub.releaseRefresh();
     await expect(
       page.getByText('Refreshed update', { exact: true })
     ).toBeVisible();
     await expect(coldError).toHaveCount(0);
+    await expect(page.getByText('No activity yet.')).toHaveCount(0);
   });
 });
 
