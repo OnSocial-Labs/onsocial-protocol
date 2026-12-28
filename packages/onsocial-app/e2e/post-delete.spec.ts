@@ -71,6 +71,12 @@ async function stubGraph(
     missingQuote?: boolean;
     missingParent?: boolean;
     replies?: boolean;
+    /** Cold permalink: `postsCurrent` miss for the opened root. */
+    missingRoot?: boolean;
+    /** Latest `dataUpdates.operation` for the opened root path. */
+    tombstone?: 'remove' | 'set' | 'none' | 'error';
+    /** `postsCurrent` for the opened root returns HTTP 500. */
+    rootError?: boolean;
   } = {}
 ) {
   const rows = opts.rows ?? [
@@ -85,7 +91,46 @@ async function stubGraph(
       query.includes('dataUpdates') ||
       query.includes('DeleteGuardPostEarliestSet')
     ) {
+      if (opts.tombstone === 'error') {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            errors: [{ message: 'tombstone lookup failed' }],
+          }),
+        });
+        return;
+      }
       const path = typeof vars.path === 'string' ? vars.path : '';
+      const rootPath = `${AUTHOR}/post/${ROOT_ID}`;
+      if (opts.tombstone === 'none') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: { dataUpdates: [] } }),
+        });
+        return;
+      }
+      if (
+        (opts.tombstone === 'remove' || opts.tombstone === 'set') &&
+        (!path || path === rootPath)
+      ) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              dataUpdates: [
+                {
+                  blockHeight: 220,
+                  operation: opts.tombstone,
+                },
+              ],
+            },
+          }),
+        });
+        return;
+      }
       const matchedRow = rows.find(
         (row) => path === `${row.accountId}/post/${row.postId}`
       );
@@ -95,7 +140,7 @@ async function stubGraph(
         body: JSON.stringify({
           data: {
             dataUpdates: matchedRow
-              ? [{ blockHeight: matchedRow.blockHeight }]
+              ? [{ blockHeight: matchedRow.blockHeight, operation: 'set' }]
               : [],
           },
         }),
@@ -201,6 +246,24 @@ async function stubGraph(
           : typeof vars.accountId === 'string'
             ? vars.accountId
             : '';
+      if (opts.rootError && (!postId || postId === ROOT_ID)) {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            errors: [{ message: 'postsCurrent failed' }],
+          }),
+        });
+        return;
+      }
+      if (opts.missingRoot && (!postId || postId === ROOT_ID)) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: { [field]: [] } }),
+        });
+        return;
+      }
       if (opts.missingParent && postId === 'missing-parent') {
         await route.fulfill({
           status: 200,
@@ -448,6 +511,132 @@ test.describe('post delete', () => {
     await expect(page.getByText(ROOT_TEXT)).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('This post was deleted')).toBeVisible();
     await expect(page.getByText(REPLY_TEXT).first()).toBeVisible();
+  });
+
+  test('cold deleted root permalink shows the deleted seat and surviving replies', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubGraph(page, {
+      missingRoot: true,
+      tombstone: 'remove',
+      replies: true,
+      rows: [],
+    });
+    await gotoApp(page, `/@${AUTHOR}/posts/${ROOT_ID}`);
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText('This post was deleted')).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.locator('.post-thread-deleted')).toBeVisible();
+    await expect(page.getByText(REPLY_TEXT).first()).toBeVisible();
+    await expect(page.getByText('Post not found yet.')).toHaveCount(0);
+    await expect(page.locator('.os-write-dock')).toHaveCount(0);
+  });
+
+  test('cold missing post with no tombstone stays Post not found yet', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubGraph(page, {
+      missingRoot: true,
+      tombstone: 'none',
+      rows: [],
+    });
+    await gotoApp(page, `/@${AUTHOR}/posts/${ROOT_ID}`);
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText('Post not found yet.')).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByText('This post was deleted')).toHaveCount(0);
+  });
+
+  test('cold missing post whose latest update is set stays Post not found yet', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubGraph(page, {
+      missingRoot: true,
+      tombstone: 'set',
+      rows: [],
+    });
+    await gotoApp(page, `/@${AUTHOR}/posts/${ROOT_ID}`);
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText('Post not found yet.')).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByText('This post was deleted')).toHaveCount(0);
+  });
+
+  test('cold missing post whose tombstone query errors stays Post not found yet', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubGraph(page, {
+      missingRoot: true,
+      tombstone: 'error',
+      rows: [],
+    });
+    await gotoApp(page, `/@${AUTHOR}/posts/${ROOT_ID}`);
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText('Post not found yet.')).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByText('This post was deleted')).toHaveCount(0);
+    await expect(page.locator('.guild-state-card.is-error')).toHaveCount(0);
+  });
+
+  test('cold root 500 stays the error state', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubGraph(page, {
+      rootError: true,
+      tombstone: 'remove',
+      rows: [],
+    });
+    await gotoApp(page, `/@${AUTHOR}/posts/${ROOT_ID}`);
+    await dismissNextDevOverlay(page);
+    await expect(page.locator('.guild-state-card.is-error')).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByText('HTTP 500')).toBeVisible();
+    await expect(page.getByText('This post was deleted')).toHaveCount(0);
+    await expect(page.getByText('Post not found yet.')).toHaveCount(0);
+  });
+
+  test('surviving reply keeps the deleted ancestor below the sticky header on first land', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubGraph(page, {
+      missingParent: true,
+      rows: [
+        feedRow({
+          accountId: AUTHOR,
+          postId: ROOT_ID,
+          text: ROOT_TEXT,
+          parentPath: MISSING_PARENT,
+          parentAuthor: AUTHOR,
+        }),
+      ],
+    });
+    await gotoApp(page, `/@${AUTHOR}/posts/${ROOT_ID}`);
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText(ROOT_TEXT)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-thread-deleted-ancestor]')).toBeVisible();
+    await page.waitForTimeout(1_400);
+    const header = page.locator('.os-app-screen-header');
+    const ancestor = page.locator('[data-thread-deleted-ancestor]');
+    const headerBox = await header.boundingBox();
+    const ancestorBox = await ancestor.boundingBox();
+    expect(headerBox).toBeTruthy();
+    expect(ancestorBox).toBeTruthy();
+    expect(ancestorBox!.y).toBeGreaterThanOrEqual(
+      headerBox!.y + headerBox!.height - 1
+    );
+    const opened = page.locator('[data-thread-opened-post]');
+    const openedBox = await opened.boundingBox();
+    expect(openedBox).toBeTruthy();
+    expect(ancestorBox!.y).toBeLessThan(openedBox!.y);
   });
 
   test('shows a quiet deleted inset when a quoted post settles missing', async ({

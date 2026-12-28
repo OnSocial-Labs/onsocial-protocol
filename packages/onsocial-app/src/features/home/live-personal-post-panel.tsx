@@ -113,6 +113,7 @@ import {
   subscribePersonalPostDeleted,
   subscribePersonalPostDeleteFailed,
 } from '@/features/home/personal-post-delete';
+import { personalPostLatestOperationIsRemove } from '@/features/home/personal-post-tombstone';
 import {
   directRepliesToTree,
   enrichPaintedReplyTree,
@@ -371,6 +372,7 @@ export function LivePersonalPostPanel({
   const refreshRequestIdRef = useRef(0);
   const reconcileTimersRef = useRef<number[]>([]);
   const openedPostRef = useRef<HTMLDivElement>(null);
+  const deletedAncestorRef = useRef<HTMLDivElement>(null);
   const threadHostRef = useRef<HTMLDivElement | null>(null);
   const threadScrollRef = useRef<HTMLElement | null>(null);
   const replyLoadMoreRef = useRef<HTMLDivElement | null>(null);
@@ -406,6 +408,8 @@ export function LivePersonalPostPanel({
     return Boolean(searchParams.get(THREAD_FOCUS_REPLY_QUERY));
   });
   const [deleteEpoch, setDeleteEpoch] = useState(0);
+  /** Cold permalink: `postsCurrent` miss proven by latest `operation === "remove"`. */
+  const [coldDeletedRoot, setColdDeletedRoot] = useState(false);
   const replyRows = useMemo(() => {
     const rows = buildReplyRows(replyTree, conversation.root?.accountId);
     // Index against painted rows only — nested locals stay until the fold
@@ -583,8 +587,9 @@ export function LivePersonalPostPanel({
     solidRoot ||
     (!rootFromFeed && Boolean(conversation.root));
   const feedRootReady = rootFromFeed && solidRoot;
+  const pinDeletedAncestor = showMissingAncestor && landSeat && !replyFocusLand;
   const { landSettled, releaseSeatGuard } = useThreadLandAppear({
-    openedPostRef,
+    openedPostRef: pinDeletedAncestor ? deletedAncestorRef : openedPostRef,
     postId: conversation.root?.postId,
     hasParent,
     ancestorsReady,
@@ -815,6 +820,7 @@ export function LivePersonalPostPanel({
       if (!options.background) {
         setLoadState('loading');
         setError(null);
+        setColdDeletedRoot(false);
       }
       let replyPageFailed = false;
 
@@ -964,6 +970,14 @@ export function LivePersonalPostPanel({
             return;
           }
         }
+        let provenDeletedRoot = false;
+        if (!root && !options.background) {
+          provenDeletedRoot = await personalPostLatestOperationIsRemove({
+            author,
+            postId,
+          });
+          if (refreshRequestIdRef.current !== requestId) return;
+        }
         // Soft refresh must not blank a painted thread on a null miss.
         // A solid feed-row open keeps that row and only notes a tombstone.
         // Thin Talked about shells soft-fill the fetched root (keepRow false).
@@ -1026,6 +1040,7 @@ export function LivePersonalPostPanel({
         }
         setRepliesResolved(true);
         if (!options.background) {
+          setColdDeletedRoot(Boolean(!root && provenDeletedRoot));
           setLoadState(root ? 'ready' : 'missing');
         }
         setSoftListAlert(null);
@@ -1154,6 +1169,7 @@ export function LivePersonalPostPanel({
   useEffect(() => {
     setRootRevision(null);
     setSoftListAlert(null);
+    setColdDeletedRoot(false);
   }, [rootPath]);
 
   useEffect(() => {
@@ -1556,7 +1572,7 @@ export function LivePersonalPostPanel({
 
   const hrefForPost = (target: PostRow) => postThreadPath(target);
 
-  const writeTarget = dockTarget ?? root;
+  const writeTarget = coldDeletedRoot ? null : (dockTarget ?? root);
   const nestedDockReply = Boolean(
     root && writeTarget && postKey(writeTarget) !== postKey(root)
   );
@@ -1854,7 +1870,7 @@ export function LivePersonalPostPanel({
           onCite={focusCitedReply}
         />
       ) : null}
-      {loadState === 'missing' ? (
+      {loadState === 'missing' && !coldDeletedRoot ? (
         <section className="guild-state-card">
           <p>{emptyCopyWhenOffline(emptyCopy.postNotFound)}</p>
           <OsEmptyAction onClick={() => void refresh()}>Retry</OsEmptyAction>
@@ -1868,7 +1884,8 @@ export function LivePersonalPostPanel({
         </section>
       ) : null}
 
-      {loadState === 'ready' && conversation.root ? (
+      {(loadState === 'ready' && conversation.root) ||
+      (loadState === 'missing' && coldDeletedRoot) ? (
         <section
           className={`guild-thread-column${rootContinued ? ' is-continued' : ''}`}
         >
@@ -1877,6 +1894,7 @@ export function LivePersonalPostPanel({
               <div className="guild-thread-ancestors">
                 {showMissingAncestor ? (
                   <div
+                    ref={deletedAncestorRef}
                     className="guild-thread-ancestor post-thread-item post-thread-item--down"
                     data-thread-deleted-ancestor=""
                   >
@@ -1926,14 +1944,19 @@ export function LivePersonalPostPanel({
 
             <div
               ref={openedPostRef}
-              data-thread-opened-post={conversation.root.postId}
-              data-thread-focus-reply={conversation.root.postId}
-              data-thread-focus-key={postKey(conversation.root)}
+              data-thread-opened-post={conversation.root?.postId ?? postId}
+              data-thread-focus-reply={conversation.root?.postId ?? postId}
+              data-thread-focus-key={
+                conversation.root
+                  ? postKey(conversation.root)
+                  : `${author}:${postId}`
+              }
               className={[
                 'guild-thread-root',
                 hasParent || rootContinued ? 'post-thread-item' : '',
                 hasParent ? 'post-thread-item--up' : '',
                 rootContinued ? 'post-thread-item--down' : '',
+                conversation.root &&
                 threadFocus.isHighlighted(conversation.root)
                   ? 'post-thread-item--focus-reply'
                   : '',
@@ -1942,7 +1965,8 @@ export function LivePersonalPostPanel({
                 .join(' ')}
             >
               <ThreadRail up={hasAncestorRows} down={rootContinued} />
-              {isPersonalPostDeleted(conversation.root) ? (
+              {!conversation.root ||
+              isPersonalPostDeleted(conversation.root) ? (
                 <DeletedPostPlaceholder />
               ) : (
                 <ResolvedFeedPostCard
