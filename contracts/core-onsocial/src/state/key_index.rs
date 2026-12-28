@@ -54,7 +54,7 @@ impl SocialPlatform {
             locked_balance: storage.locked_balance,
             storage_tracker: Default::default(),
         };
-        self.user_storage.insert(account_id, record);
+        self.user_storage_insert(account_id, record);
         self.user_storage.flush();
     }
 

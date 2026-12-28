@@ -28,6 +28,14 @@ const ED25519_KEY: &str = "ed25519:DcA2MzgpJbrUATQLLceocVckhhAqrkingax4oJ9kZ847"
 const SECP256K1_KEY: &str =
     "secp256k1:4S55ApgNWn8YKQL5J2uuxtfZrYXQZqBs8BUJTqGv3us4cAefggxxMLavbor7u47x4BfUhDRkfFBpW2rJTU6YMxux";
 
+/// Step 1 stores `DataEntry` keys as `0x20` plus the original raw key.
+fn v1_data_entry_key(expected: &[u8]) -> Vec<u8> {
+    let mut key = Vec::with_capacity(1 + expected.len());
+    key.push(0x20);
+    key.extend_from_slice(expected);
+    key
+}
+
 fn wasm_candidates() -> Vec<(&'static str, PathBuf)> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     vec![
@@ -213,7 +221,11 @@ async fn exercise(
     let expected_mldsa = format!("{alice_id}/key_permissions/{handle}/profile/");
     let expected_ed = format!("{alice_id}/key_permissions/{ED25519_KEY}/profile/");
     let expected_secp = format!("{alice_id}/key_permissions/{SECP256K1_KEY}/profile/");
+    let expected_mldsa_v1 = v1_data_entry_key(expected_mldsa.as_bytes());
+    let expected_ed_v1 = v1_data_entry_key(expected_ed.as_bytes());
+    let expected_secp_v1 = v1_data_entry_key(expected_secp.as_bytes());
     assert!(expected_mldsa.len() < MAX_STORAGE_KEY_LEN);
+    assert!(expected_mldsa_v1.len() <= MAX_STORAGE_KEY_LEN);
     assert!(
         expected_mldsa.len() < 512,
         "{label}: handle key {}",
@@ -240,13 +252,19 @@ async fn exercise(
             !key.contains(body),
             "{label}: raw ML-DSA public key leaked into a storage key"
         );
-        if key_bytes.as_slice() == expected_mldsa.as_bytes() {
+        assert!(
+            key_bytes.as_slice() != expected_mldsa.as_bytes()
+                && key_bytes.as_slice() != expected_ed.as_bytes()
+                && key_bytes.as_slice() != expected_secp.as_bytes(),
+            "{label}: legacy unprefixed DataEntry key was written"
+        );
+        if key_bytes.as_slice() == expected_mldsa_v1.as_slice() {
             saw_mldsa = true;
         }
-        if key_bytes.as_slice() == expected_ed.as_bytes() {
+        if key_bytes.as_slice() == expected_ed_v1.as_slice() {
             saw_ed = true;
         }
-        if key_bytes.as_slice() == expected_secp.as_bytes() {
+        if key_bytes.as_slice() == expected_secp_v1.as_slice() {
             saw_secp = true;
         }
     }

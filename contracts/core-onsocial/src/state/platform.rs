@@ -1,7 +1,15 @@
 use crate::events::{EventBatch, EventBuilder};
 use crate::state::models::{ContractStatus, DataEntry, SocialPlatform};
 use crate::{
-    config::GovernanceConfig, errors::*, invalid_input, storage::StorageKey, unauthorized,
+    config::GovernanceConfig,
+    errors::*,
+    invalid_input,
+    storage::{
+        PREFIX_GROUP_POOL_USAGE_BYTES, PREFIX_KEY_INDEX_BYTES,
+        PREFIX_V1_GROUP_SPONSOR_DEFAULTS_BYTES, PREFIX_V1_GROUP_SPONSOR_QUOTAS_BYTES,
+        PREFIX_V1_SHARED_STORAGE_POOLS_BYTES, PREFIX_V1_USER_STORAGE_BYTES,
+    },
+    unauthorized,
 };
 use near_sdk::store::TreeMap;
 use near_sdk::{AccountId, NearToken, Promise, env, serde_json::Value, store::LookupMap};
@@ -32,12 +40,12 @@ impl SocialPlatform {
             status: ContractStatus::Genesis,
             manager,
             config: config.clone(),
-            shared_storage_pools: LookupMap::new(StorageKey::SharedStoragePools),
-            user_storage: LookupMap::new(StorageKey::UserStorage),
-            group_pool_usage: LookupMap::new(StorageKey::GroupPoolUsage),
-            group_sponsor_quotas: LookupMap::new(StorageKey::GroupSponsorQuotas),
-            group_sponsor_defaults: LookupMap::new(StorageKey::GroupSponsorDefaults),
-            key_index: TreeMap::new(StorageKey::KeyIndex),
+            shared_storage_pools: LookupMap::new(PREFIX_V1_SHARED_STORAGE_POOLS_BYTES),
+            user_storage: LookupMap::new(PREFIX_V1_USER_STORAGE_BYTES),
+            group_pool_usage: LookupMap::new(PREFIX_GROUP_POOL_USAGE_BYTES),
+            group_sponsor_quotas: LookupMap::new(PREFIX_V1_GROUP_SPONSOR_QUOTAS_BYTES),
+            group_sponsor_defaults: LookupMap::new(PREFIX_V1_GROUP_SPONSOR_DEFAULTS_BYTES),
+            key_index: TreeMap::new(PREFIX_KEY_INDEX_BYTES),
             execution_payer: None,
         }
     }
@@ -170,20 +178,16 @@ impl SocialPlatform {
     pub fn get_account_storage(&self, account_id: &str) -> Option<crate::storage::Storage> {
         let account_id_parsed: near_sdk::AccountId =
             crate::validation::parse_account_id_str_opt(account_id)?;
-        self.user_storage.get(&account_id_parsed).cloned()
+        self.user_storage_get(&account_id_parsed)
     }
 
     pub fn credit_storage_balance(&mut self, account_id: &near_sdk::AccountId, amount: u128) {
         if amount == 0 {
             return;
         }
-        let mut storage = self
-            .user_storage
-            .get(account_id)
-            .cloned()
-            .unwrap_or_default();
+        let mut storage = self.user_storage_get(account_id).unwrap_or_default();
         storage.balance.0 = storage.balance.0.saturating_add(amount);
-        self.user_storage.insert(account_id.clone(), storage);
+        self.user_storage_insert(account_id.clone(), storage);
     }
 
     /// Locked balance is reserved and excluded from available balance.
@@ -192,20 +196,16 @@ impl SocialPlatform {
         account_id: &AccountId,
         amount: u128,
     ) -> Result<(), SocialError> {
-        let mut storage = self
-            .user_storage
-            .get(account_id)
-            .cloned()
-            .unwrap_or_default();
+        let mut storage = self.user_storage_get(account_id).unwrap_or_default();
         storage.lock_balance(amount)?;
-        self.user_storage.insert(account_id.clone(), storage);
+        self.user_storage_insert(account_id.clone(), storage);
         Ok(())
     }
 
     pub fn unlock_storage_balance(&mut self, account_id: &AccountId, amount: u128) {
-        if let Some(mut storage) = self.user_storage.get(account_id).cloned() {
+        if let Some(mut storage) = self.user_storage_get(account_id) {
             storage.unlock_balance(amount);
-            self.user_storage.insert(account_id.clone(), storage);
+            self.user_storage_insert(account_id.clone(), storage);
         }
     }
 
@@ -244,17 +244,13 @@ impl SocialPlatform {
 
             builder.emit(event_batch);
         } else {
-            let mut storage = self
-                .user_storage
-                .get(deposit_owner)
-                .cloned()
-                .unwrap_or_default();
+            let mut storage = self.user_storage_get(deposit_owner).unwrap_or_default();
 
             let previous_balance = storage.balance.0;
             storage.balance.0 = storage.balance.0.saturating_add(amount);
             let new_balance = storage.balance.0;
 
-            self.user_storage.insert(deposit_owner.clone(), storage);
+            self.user_storage_insert(deposit_owner.clone(), storage);
 
             let mut builder = EventBuilder::new(
                 crate::constants::EVENT_TYPE_STORAGE_UPDATE,

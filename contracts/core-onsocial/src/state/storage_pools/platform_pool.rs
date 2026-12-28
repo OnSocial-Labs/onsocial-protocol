@@ -41,23 +41,15 @@ impl SocialPlatform {
         let platform_account = Self::platform_pool_account();
 
         self.flush_accounting_maps();
-        let mut storage = self
-            .user_storage
-            .get(&platform_account)
-            .cloned()
-            .unwrap_or_default();
+        self.ensure_v1_before_track(&[&platform_account], &[&platform_account]);
+        let mut storage = self.user_storage_get(&platform_account).unwrap_or_default();
         storage.storage_tracker.start_tracking();
 
-        let mut pool = self
-            .shared_storage_pools
-            .get(&platform_account)
-            .cloned()
-            .unwrap_or_default();
+        let mut pool = self.shared_pool_get(&platform_account).unwrap_or_default();
         let previous_pool_balance = pool.storage_balance;
         pool.storage_balance = pool.storage_balance.saturating_add(amount);
         let new_pool_balance = pool.storage_balance;
-        self.shared_storage_pools
-            .insert(platform_account.clone(), pool);
+        self.shared_pool_insert(platform_account.clone(), pool);
 
         storage.storage_tracker.stop_tracking();
         let delta = storage.storage_tracker.delta();

@@ -114,7 +114,8 @@ mod wnear_tests {
         let ctx = get_context(current);
         testing_env!(ctx.build());
 
-        let refund = contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount));
+        let refund =
+            contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount), Some(user_a()));
         assert_eq!(refund.0, amount);
     }
 
@@ -127,10 +128,27 @@ mod wnear_tests {
         let ctx = get_context(current);
         testing_env!(ctx.build());
 
-        contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount));
+        contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount), Some(user_a()));
 
-        let storage = contract.platform.user_storage.get(&user_a());
+        let storage = contract.platform.user_storage_get(&user_a());
         assert!(storage.is_none() || storage.unwrap().balance.0 == 0);
+    }
+
+    #[test]
+    fn ft_on_transfer_refunds_when_not_live() {
+        let mut contract = setup_with_wnear();
+        contract.platform.status = crate::state::models::ContractStatus::ReadOnly;
+        let amount = 5_000_000_000_000_000_000_000_000u128;
+
+        let ctx = get_context(wnear());
+        testing_env!(ctx.build());
+        let result = contract.ft_on_transfer(user_a(), U128(amount), String::new());
+        match result {
+            near_sdk::PromiseOrValue::Value(refund) => assert_eq!(refund.0, amount),
+            near_sdk::PromiseOrValue::Promise(_) => {
+                panic!("ReadOnly must refund wNEAR, not unwrap")
+            }
+        }
     }
 
     #[test]
@@ -142,9 +160,59 @@ mod wnear_tests {
         let ctx = get_context(current);
         testing_env!(ctx.build());
 
-        let refund =
-            contract.on_wnear_unwrapped(format!("platform_pool:{}", user_a()), U128(amount));
+        let refund = contract.on_wnear_unwrapped(
+            format!("platform_pool:{}", user_a()),
+            U128(amount),
+            Some(user_a()),
+        );
         assert_eq!(refund.0, amount);
+    }
+
+    #[test]
+    fn on_wnear_unwrapped_accepts_pre_upgrade_callback_without_refund_account() {
+        let mut contract = setup_with_wnear();
+        let amount = 5_000_000_000_000_000_000_000_000u128;
+
+        let current = near_sdk::env::current_account_id();
+        let ctx = get_context(current);
+        testing_env!(ctx.build());
+
+        let refund = contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount), None);
+        assert_eq!(refund.0, amount);
+    }
+
+    fn readonly_unwrap_refund(refund_account: Option<AccountId>) {
+        let mut contract = setup_with_wnear();
+        contract.platform.status = crate::state::models::ContractStatus::ReadOnly;
+        let amount = 5_000_000_000_000_000_000_000_000u128;
+        let current = near_sdk::env::current_account_id();
+        let ctx = get_context(current).build();
+        testing_env!(
+            ctx,
+            near_sdk::test_vm_config(),
+            near_sdk::RuntimeFeesConfig::test(),
+            Default::default(),
+            vec![near_sdk::PromiseResult::Successful(vec![])]
+        );
+
+        let refund = contract.on_wnear_unwrapped(
+            format!("user:{}", user_a()),
+            U128(amount),
+            refund_account,
+        );
+        assert_eq!(refund.0, 0, "ReadOnly unwrap must return 0 after native refund");
+        let storage = contract.platform.user_storage_get(&user_a());
+        assert!(storage.is_none() || storage.unwrap().balance.0 == 0);
+    }
+
+    #[test]
+    fn on_wnear_unwrapped_readonly_refunds_without_refund_account() {
+        readonly_unwrap_refund(None);
+    }
+
+    #[test]
+    fn on_wnear_unwrapped_readonly_refunds_with_refund_account() {
+        readonly_unwrap_refund(Some(user_a()));
     }
 
     // ══════════════════════════════════════════════════════════════════════
@@ -156,11 +224,11 @@ mod wnear_tests {
         let mut contract = setup_with_wnear();
         let amount = 3_000_000_000_000_000_000_000_000u128;
 
-        assert!(contract.platform.user_storage.get(&user_a()).is_none());
+        assert!(contract.platform.user_storage_get(&user_a()).is_none());
 
         contract.platform.credit_storage_balance(&user_a(), amount);
 
-        let storage = contract.platform.user_storage.get(&user_a()).unwrap();
+        let storage = contract.platform.user_storage_get(&user_a()).unwrap();
         assert_eq!(storage.balance.0, amount);
         assert_eq!(storage.used_bytes, 0);
         assert_eq!(storage.locked_balance.0, 0);
@@ -177,7 +245,7 @@ mod wnear_tests {
             .platform
             .credit_storage_balance(&user_a(), additional);
 
-        let storage = contract.platform.user_storage.get(&user_a()).unwrap();
+        let storage = contract.platform.user_storage_get(&user_a()).unwrap();
         assert_eq!(storage.balance.0, initial + additional);
     }
 
@@ -187,7 +255,7 @@ mod wnear_tests {
 
         contract.platform.credit_storage_balance(&user_a(), 0);
 
-        assert!(contract.platform.user_storage.get(&user_a()).is_none());
+        assert!(contract.platform.user_storage_get(&user_a()).is_none());
     }
 
     #[test]
@@ -206,8 +274,7 @@ mod wnear_tests {
         assert_eq!(
             contract
                 .platform
-                .user_storage
-                .get(&user_a())
+                .user_storage_get(&user_a())
                 .unwrap()
                 .balance
                 .0,
@@ -216,8 +283,7 @@ mod wnear_tests {
         assert_eq!(
             contract
                 .platform
-                .user_storage
-                .get(&user_b())
+                .user_storage_get(&user_b())
                 .unwrap()
                 .balance
                 .0,
@@ -247,8 +313,7 @@ mod wnear_tests {
         let platform_account = crate::state::models::SocialPlatform::platform_pool_account();
         let pool = contract
             .platform
-            .shared_storage_pools
-            .get(&platform_account)
+            .shared_pool_get(&platform_account)
             .unwrap();
         assert_eq!(pool.storage_balance, amount);
     }
@@ -272,8 +337,7 @@ mod wnear_tests {
         let platform_account = crate::state::models::SocialPlatform::platform_pool_account();
         let pool = contract
             .platform
-            .shared_storage_pools
-            .get(&platform_account)
+            .shared_pool_get(&platform_account)
             .unwrap();
         assert_eq!(pool.storage_balance, first + second);
     }

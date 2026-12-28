@@ -20,8 +20,7 @@ impl SocialPlatform {
 
     fn require_proposal_storage_deposit(&self, actor_id: &AccountId) -> Result<(), SocialError> {
         let available = self
-            .user_storage
-            .get(actor_id)
+            .user_storage_get(actor_id)
             .map(|s| s.available_balance())
             .unwrap_or(0);
 

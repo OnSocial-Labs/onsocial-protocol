@@ -21,9 +21,7 @@ impl SocialPlatform {
             .and_then(|s| s.parse::<u128>().ok());
 
         let mut storage = self
-            .user_storage
-            .get(account_id)
-            .cloned()
+            .user_storage_get(account_id)
             .ok_or_else(|| crate::invalid_input!("Account not registered"))?;
 
         let previous_balance = storage.balance.0;
@@ -59,7 +57,7 @@ impl SocialPlatform {
 
         storage.balance.0 = storage.balance.0.saturating_sub(withdraw_amount);
 
-        self.user_storage.insert(account_id.clone(), storage);
+        self.user_storage_insert(account_id.clone(), storage);
 
         // Transfer to actor (the caller) - detached since NEAR transfers to existing accounts always succeed
         if withdraw_amount > 0 {

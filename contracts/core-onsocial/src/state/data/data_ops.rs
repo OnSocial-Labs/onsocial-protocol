@@ -253,11 +253,7 @@ impl SocialPlatform {
         // `ensure_storage_covered` takes only the shortfall, and unused
         // remainder is refunded or credited to `deposit_owner`.
         if !ctx.processed_accounts.contains(account_id) {
-            let storage = self
-                .user_storage
-                .get(account_id)
-                .cloned()
-                .unwrap_or_default();
+            let storage = self.user_storage_get(account_id).unwrap_or_default();
 
             if !storage.platform_sponsored {
                 self.activate_platform_sponsorship_if_available(account_id, ctx.event_batch);

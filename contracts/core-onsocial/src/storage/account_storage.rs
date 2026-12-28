@@ -171,6 +171,49 @@ pub struct AccountSharedStorage {
     pub pool_id: AccountId,
 }
 
+/// Versioned Borsh envelope for [`Storage`]. JSON views still return bare [`Storage`].
+#[derive(BorshDeserialize, BorshSerialize, Clone, Debug)]
+pub enum StorageV1 {
+    V1(Storage),
+}
+
+impl Default for StorageV1 {
+    fn default() -> Self {
+        Self::V1(Storage::default())
+    }
+}
+
+impl StorageV1 {
+    pub fn into_inner(self) -> Storage {
+        match self {
+            Self::V1(storage) => storage,
+        }
+    }
+}
+
+impl std::ops::Deref for StorageV1 {
+    type Target = Storage;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::V1(storage) => storage,
+        }
+    }
+}
+
+impl std::ops::DerefMut for StorageV1 {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::V1(storage) => storage,
+        }
+    }
+}
+
+impl From<Storage> for StorageV1 {
+    fn from(storage: Storage) -> Self {
+        Self::V1(storage)
+    }
+}
+
 impl AccountSharedStorage {
     #[inline(always)]
     pub fn can_use_additional_bytes(&self, additional_bytes: u64) -> bool {

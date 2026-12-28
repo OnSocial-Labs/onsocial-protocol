@@ -174,6 +174,7 @@ impl Contract {
         let mut contract: Self = env::state_read().expect("State read failed");
         let old_version = contract.platform.version.clone();
         contract.platform.version = env!("CARGO_PKG_VERSION").to_string();
+        contract.platform.rewrite_step1_lookup_prefixes();
 
         let caller = SocialPlatform::current_caller();
         let path = format!(
@@ -194,5 +195,24 @@ impl Contract {
         let _ = batch.emit();
 
         contract
+    }
+
+    /// Temporary Step 1 batch migrator. Manager-only, `ReadOnly`, 1 yoctoNEAR.
+    /// Accepts only legacy `0x00`/`0x01`/`0x03`/`0x04` map keys and UTF-8
+    /// `DataEntry` keys that contain `/`. Destination-wins and retry-safe.
+    #[payable]
+    pub fn migrate_legacy_keys(
+        &mut self,
+        args: crate::state::migrate_legacy::MigrateLegacyKeysArgs,
+    ) -> u32 {
+        near_sdk::assert_one_yocto();
+        if self.platform.status != ContractStatus::ReadOnly {
+            env::panic_str("migrate_legacy_keys requires ReadOnly status");
+        }
+        self.platform
+            .require_manager_one_yocto()
+            .unwrap_or_else(|err| env::panic_str(&err.to_string()));
+        let keys = crate::state::migrate_legacy::decode_keys(&args.keys);
+        crate::state::migrate_legacy::migrate_legacy_key_batch(&keys)
     }
 }

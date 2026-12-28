@@ -29,11 +29,8 @@ impl SocialPlatform {
         *ctx.attached_balance = ctx.attached_balance.saturating_sub(amount);
 
         self.flush_accounting_maps();
-        let mut storage = self
-            .user_storage
-            .get(account_id)
-            .cloned()
-            .unwrap_or_default();
+        self.ensure_user_storage_v1(account_id);
+        let mut storage = self.user_storage_get(account_id).unwrap_or_default();
 
         let previous_balance = storage.balance.0;
 

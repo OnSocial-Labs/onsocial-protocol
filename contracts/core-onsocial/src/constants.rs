@@ -72,3 +72,10 @@ pub const PROPOSAL_EXECUTION_LOCK: u128 = 50_000_000_000_000_000_000_000;
 pub const WNEAR_STORAGE_KEY: &[u8] = b"w";
 pub const GAS_NEAR_WITHDRAW_TGAS: u64 = 15;
 pub const GAS_UNWRAP_CALLBACK_TGAS: u64 = 20;
+
+// --- Step 1 Borsh migration ---
+
+/// Root contract state key. The batch migrator must never touch this.
+pub const STATE_STORAGE_KEY: &[u8] = b"STATE";
+/// Maximum keys accepted by one `migrate_legacy_keys` call (fits in 300 TGas).
+pub const MIGRATE_LEGACY_KEYS_MAX_BATCH: u32 = 32;

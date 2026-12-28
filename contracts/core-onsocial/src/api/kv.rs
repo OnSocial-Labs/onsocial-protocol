@@ -20,8 +20,7 @@ impl Contract {
     pub fn get_platform_pool(&self) -> Option<PlatformPoolInfo> {
         let platform_account = SocialPlatform::platform_pool_account();
         self.platform
-            .shared_storage_pools
-            .get(&platform_account)
+            .shared_pool_get(&platform_account)
             .map(|pool| {
                 let total_capacity_u128 =
                     pool.storage_balance / near_sdk::env::storage_byte_cost().as_yoctonear();
@@ -39,7 +38,7 @@ impl Contract {
     pub fn get_group_pool_info(&self, group_id: String) -> Option<Value> {
         // Avoid panicking on invalid `group_id` in a view method.
         let pool_key = crate::state::models::SharedStoragePool::group_pool_key(&group_id).ok()?;
-        let pool = self.platform.shared_storage_pools.get(&pool_key)?;
+        let pool = self.platform.shared_pool_get(&pool_key)?;
 
         let available_bytes = pool.available_bytes();
         let total_capacity_u128 =
@@ -57,7 +56,7 @@ impl Contract {
     }
 
     pub fn get_shared_pool(&self, pool_id: AccountId) -> Option<Value> {
-        let pool = self.platform.shared_storage_pools.get(&pool_id)?;
+        let pool = self.platform.shared_pool_get(&pool_id)?;
 
         let available_bytes = pool.available_bytes();
         let total_capacity_u128 =
@@ -75,10 +74,11 @@ impl Contract {
     }
 
     pub fn get_platform_allowance(&self, account_id: AccountId) -> Value {
-        let storage = self.platform.user_storage.get(&account_id);
+        let storage = self.platform.user_storage_get(&account_id);
         let config = &self.platform.config;
 
         let (allowance, first_write) = storage
+            .as_ref()
             .map(|s| (s.platform_allowance, s.platform_first_write_ns))
             .unwrap_or((0, None));
 
@@ -102,14 +102,10 @@ impl Contract {
     /// refill on a clone only (view is read-only).
     pub fn get_group_sponsor_quota(&self, group_id: String, target_id: AccountId) -> Option<Value> {
         let quota_key = SocialPlatform::group_sponsor_quota_key(&target_id, &group_id);
-        let mut quota = self
-            .platform
-            .group_sponsor_quotas
-            .get(&quota_key)
-            .cloned()?;
+        let mut quota = self.platform.group_sponsor_quota_get(&quota_key)?;
 
         if !quota.is_override
-            && let Some(default_policy) = self.platform.group_sponsor_defaults.get(&group_id)
+            && let Some(default_policy) = self.platform.group_sponsor_default_get(&group_id)
             && quota.applied_default_version != default_policy.version
         {
             quota.enabled = default_policy.enabled;
@@ -143,7 +139,7 @@ impl Contract {
     ///
     /// Returns `null` when no default has been set.
     pub fn get_group_sponsor_default(&self, group_id: String) -> Option<Value> {
-        let default_policy = self.platform.group_sponsor_defaults.get(&group_id)?;
+        let default_policy = self.platform.group_sponsor_default_get(&group_id)?;
         Some(serde_json::json!({
             "group_id": group_id,
             "enabled": default_policy.enabled,

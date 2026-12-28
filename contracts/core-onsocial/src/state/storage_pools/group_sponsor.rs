@@ -63,11 +63,7 @@ impl SocialPlatform {
         let quota_key =
             crate::state::models::SocialPlatform::group_sponsor_quota_key(&target_id, &group_id);
 
-        let mut quota = self
-            .group_sponsor_quotas
-            .get(&quota_key)
-            .cloned()
-            .unwrap_or_default();
+        let mut quota = self.group_sponsor_quota_get(&quota_key).unwrap_or_default();
         let was_enabled = quota.enabled;
         quota.is_override = true;
         quota.enabled = enabled;
@@ -82,8 +78,7 @@ impl SocialPlatform {
             quota.last_refill_ns = now;
         }
 
-        self.group_sponsor_quotas
-            .insert(quota_key.clone(), quota.clone());
+        self.group_sponsor_quota_insert(quota_key.clone(), quota.clone());
 
         crate::events::EventBuilder::new(
             crate::constants::EVENT_TYPE_GROUP_UPDATE,
@@ -145,9 +140,7 @@ impl SocialPlatform {
         self.require_group_owner_or_manage(&group_id, account_id, "group_sponsor_default_set")?;
 
         let previous = self
-            .group_sponsor_defaults
-            .get(&group_id)
-            .cloned()
+            .group_sponsor_default_get(&group_id)
             .unwrap_or_default();
         let updated = crate::state::models::GroupSponsorDefault {
             enabled,
@@ -155,8 +148,7 @@ impl SocialPlatform {
             allowance_max_bytes,
             version: previous.version.saturating_add(1),
         };
-        self.group_sponsor_defaults
-            .insert(group_id.clone(), updated.clone());
+        self.group_sponsor_default_insert(group_id.clone(), updated.clone());
 
         crate::events::EventBuilder::new(
             crate::constants::EVENT_TYPE_GROUP_UPDATE,

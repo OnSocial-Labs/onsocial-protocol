@@ -1,3 +1,5 @@
+pub(crate) mod maps;
+pub(crate) mod migrate_legacy;
 pub(crate) mod models;
 pub(crate) mod operations;
 pub(crate) mod platform;
