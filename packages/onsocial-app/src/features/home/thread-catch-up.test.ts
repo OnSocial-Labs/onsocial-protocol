@@ -9,12 +9,9 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PostRow } from '@onsocial/sdk';
 import {
   CATCH_UP_POST_SUMMARY_MIN_CHARS,
   REPLY_PAGE_ERROR,
-  REPLY_UNAVAILABLE,
-  REPLY_UNREACHABLE,
   THREAD_CATCH_UP_ERROR,
   THREAD_CATCH_UP_LOADING,
   THREAD_CATCH_UP_PIECE_SCOPE,
@@ -28,7 +25,6 @@ import {
   catchUpScopeLabel,
   catchUpUsesPostSummary,
   citeNeedsPaging,
-  expandRepliesToTarget,
   isCatchUpEligibleRoot,
   isPieceSummaryPayload,
   readCatchUpBullets,
@@ -68,11 +64,9 @@ const {
     actual: null as null | RequestThreadSummary,
   },
   openPersonPeek: vi.fn(),
-    ensureAppGatewayAuthMock: vi.fn(
-      async (_input: unknown): Promise<string> => {
-        throw new Error('no session');
-      }
-    ),
+  ensureAppGatewayAuthMock: vi.fn(async (_input: unknown): Promise<string> => {
+    throw new Error('no session');
+  }),
   cachedSession: {
     current: null as null | {
       key: { publicKey: string; sign: () => Promise<Uint8Array> };
@@ -591,16 +585,6 @@ describe('catch up visibility', () => {
   });
 });
 
-function reply(postId: string, blockHeight: number): PostRow {
-  return {
-    accountId: 'bob.near',
-    postId,
-    value: '{}',
-    blockHeight,
-    blockTimestamp: 1,
-  };
-}
-
 describe('citeNeedsPaging', () => {
   it('focuses the opened post without paging', () => {
     expect(
@@ -620,124 +604,29 @@ describe('citeNeedsPaging', () => {
   });
 });
 
-describe('expandRepliesToTarget', () => {
-  it('focuses a reply that is already loaded without another page', async () => {
-    const fetchPage = vi.fn(async () => []);
-    const result = await expandRepliesToTarget({
-      replyId: 'r1',
-      loaded: [reply('r1', 2)],
-      pageSize: 2,
-      fetchPage,
-    });
-    expect(result.status).toBe('present');
-    expect(fetchPage).not.toHaveBeenCalled();
-  });
-
-  it('loads the later page that contains an unloaded reply', async () => {
-    const fetchPage = vi
-      .fn()
-      .mockResolvedValueOnce([reply('r2', 3), reply('r3', 4)])
-      .mockResolvedValueOnce([reply('r4', 5)]);
-    const result = await expandRepliesToTarget({
-      replyId: 'r4',
-      loaded: [reply('r1', 2)],
-      pageSize: 2,
-      fetchPage,
-    });
-    expect(result.status).toBe('expanded');
-    expect(result.replies.map((post) => post.postId)).toEqual([
-      'r1',
-      'r2',
-      'r3',
-      'r4',
-    ]);
-    expect(fetchPage).toHaveBeenCalledTimes(2);
-    expect(fetchPage.mock.calls[0]?.[0]).toMatchObject({
-      afterBlockHeight: 2,
-      afterPostId: 'r1',
-    });
-  });
-
-  it('reports a missing reply when the thread ends without it', async () => {
-    const fetchPage = vi.fn(async () => [reply('r2', 3)]);
-    const result = await expandRepliesToTarget({
-      replyId: 'gone',
-      loaded: [reply('r1', 2)],
-      pageSize: 2,
-      fetchPage,
-    });
-    expect(result.status).toBe('missing');
-    expect(result.replies.map((post) => post.postId)).toEqual(['r1', 'r2']);
-  });
-
-  it('reports a page failure instead of a missing reply', async () => {
-    const fetchPage = vi.fn(async () => {
-      throw new Error('indexer down');
-    });
-    const result = await expandRepliesToTarget({
-      replyId: 'r2',
-      loaded: [reply('r1', 2)],
-      pageSize: 2,
-      fetchPage,
-    });
-    expect(result.status).toBe('error');
-  });
-
-  it('stops after the page budget without calling the reply gone', async () => {
-    const fetchPage = vi.fn(async () => [reply('r2', 3), reply('r3', 4)]);
-    const result = await expandRepliesToTarget({
-      replyId: 'r9',
-      loaded: [reply('r1', 2)],
-      pageSize: 2,
-      maxPages: 1,
-      fetchPage,
-    });
-    expect(result.status).toBe('unreachable');
-    expect(fetchPage).toHaveBeenCalledOnce();
-  });
-});
-
 describe('ThreadCatchUpPanel', () => {
-  it('exposes the chip as an expanded disclosure', () => {
+  it('exposes the chip as a disclosure', () => {
     const onToggle = vi.fn();
-    render(createElement(ThreadCatchUpChip, { expanded: true, onToggle }));
+    render(createElement(ThreadCatchUpChip, { expanded: false, onToggle }));
     const chip = screen.getByRole('button', { name: 'Catch me up' });
-    expect(chip.getAttribute('aria-expanded')).toBe('true');
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
     expect(chip.getAttribute('aria-controls')).toBe('thread-catch-up');
     expect(chip.classList.contains('os-sheet-action--primary')).toBe(true);
     expect(chip.classList.contains('is-ready')).toBe(true);
     expect(chip.closest('.os-header-commit')).toBeTruthy();
     expect(chip.closest('.guild-composer-header-post')).toBeTruthy();
     fireEvent.click(chip);
-    expect(onToggle).toHaveBeenCalledOnce();
+    expect(onToggle).toHaveBeenCalledWith(chip);
   });
 
-  it('uses the publish pending dots and stays quiet when disabled', () => {
+  it('steps aside while the panel is open', () => {
     const onToggle = vi.fn();
-    const { rerender } = render(
-      createElement(ThreadCatchUpChip, {
-        expanded: false,
-        pending: true,
-        onToggle,
-      })
-    );
-    const pending = screen.getByRole('button');
-    expect(pending.getAttribute('aria-busy')).toBe('true');
-    expect(pending.hasAttribute('disabled')).toBe(true);
-    expect(pending.querySelector('.os-sheet-action__pending')).toBeTruthy();
-    fireEvent.click(pending);
-    expect(onToggle).not.toHaveBeenCalled();
-    rerender(
-      createElement(ThreadCatchUpChip, {
-        expanded: false,
-        disabled: true,
-        onToggle,
-      })
-    );
-    const disabled = screen.getByRole('button', { name: 'Catch me up' });
-    expect(disabled.hasAttribute('disabled')).toBe(true);
-    expect(disabled.classList.contains('is-ready')).toBe(false);
-    fireEvent.click(disabled);
+    render(createElement(ThreadCatchUpChip, { expanded: true, onToggle }));
+    const chip = screen.getByRole('button', { hidden: true });
+    expect(chip.getAttribute('aria-expanded')).toBe('true');
+    expect(chip.hasAttribute('disabled')).toBe(true);
+    expect(chip.classList.contains('is-ready')).toBe(false);
+    fireEvent.click(chip);
     expect(onToggle).not.toHaveBeenCalled();
   });
 
@@ -787,9 +676,9 @@ describe('ThreadCatchUpPanel', () => {
     expect(status.textContent).toBe(THREAD_CATCH_UP_LOADING);
     expect(status.classList.contains('sr-only')).toBe(true);
     expect(status.classList.contains('thread-catch-up-status')).toBe(false);
-    expect(screen.getByRole('heading', { name: 'Catch up' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Catch me up' })).toBeTruthy();
     expect(container.querySelector('.thread-catch-up-main')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close catch up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close Catch me up' }));
     expect(onCollapse).toHaveBeenCalledOnce();
   });
 
@@ -813,22 +702,9 @@ describe('ThreadCatchUpPanel', () => {
     expect(result.current.open).toBe(false);
   });
 
-  it('shows a note when the cited reply is gone', () => {
-    render(
-      createElement(ThreadCatchUpPanel, {
-        phase: 'ready',
-        bullets: [{ text: 'A point.', replyId: 'gone', author: 'bob.near' }],
-        onCollapse: () => undefined,
-        onCite: () => undefined,
-        citeNote: 'unavailable',
-      })
-    );
-    expect(screen.getByText(REPLY_UNAVAILABLE)).toBeTruthy();
-  });
-
-  it('shows a retry when paging fails and a different note when the walk stops', () => {
+  it('shows a retry when finding the reply fails', () => {
     const onCiteRetry = vi.fn();
-    const { rerender } = render(
+    render(
       createElement(ThreadCatchUpPanel, {
         phase: 'ready',
         bullets: [{ text: 'A point.', replyId: 'r2', author: 'bob.near' }],
@@ -841,17 +717,6 @@ describe('ThreadCatchUpPanel', () => {
     expect(screen.getByText(REPLY_PAGE_ERROR)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onCiteRetry).toHaveBeenCalledOnce();
-    rerender(
-      createElement(ThreadCatchUpPanel, {
-        phase: 'ready',
-        bullets: [{ text: 'A point.', replyId: 'r2', author: 'bob.near' }],
-        onCollapse: () => undefined,
-        onCite: () => undefined,
-        citeNote: 'unreachable',
-      })
-    );
-    expect(screen.getByText(REPLY_UNREACHABLE)).toBeTruthy();
-    expect(screen.queryByText(REPLY_UNAVAILABLE)).toBeNull();
   });
 
   it('shows a spinner on the bullet while its page is loading', () => {
@@ -939,7 +804,7 @@ describe('ThreadCatchUpPanel', () => {
 
   it('renders at most three bullets with an avatar, name, and @id', () => {
     const onCite = vi.fn();
-    const { container } = render(
+    render(
       createElement(ThreadCatchUpPanel, {
         phase: 'ready',
         replyCount: 2,
@@ -979,7 +844,7 @@ describe('ThreadCatchUpPanel', () => {
     expect(
       screen.queryByText('This fourth bullet stays off the page.')
     ).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Catch up' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Catch me up' })).toBeTruthy();
     expect(screen.getByText('Robert')).toBeTruthy();
     expect(screen.getByText('Cara')).toBeTruthy();
     expect(screen.getByText('from 2 replies')).toBeTruthy();
@@ -1057,7 +922,6 @@ describe('ThreadCatchUpPanel', () => {
     rerender(
       createElement(ThreadCatchUpChip, {
         expanded: true,
-        hidden: true,
         onToggle: () => undefined,
       })
     );
@@ -1094,7 +958,7 @@ describe('ThreadCatchUpPanel', () => {
     );
     expect(catchUpCoverageLabel(1)).toBe('from 1 reply');
     const cite = screen.getByRole('button', {
-      name: 'Open reply from @bob.near',
+      name: 'Open reply from Robert: They agreed to ship Friday.',
     });
     expect(cite.className).toContain('thread-catch-up-cite');
     const point = cite.closest('li');

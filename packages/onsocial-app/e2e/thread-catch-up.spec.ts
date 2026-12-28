@@ -3,7 +3,7 @@ import { dismissNextDevOverlay, gotoApp } from './helpers';
 
 type GraphBody = {
   query?: string;
-  variables?: { parentPath?: string; afterBlockHeight?: number };
+  variables?: { parentPath?: string; replyId?: string };
 };
 
 const AUTHOR = 'alice.near';
@@ -107,16 +107,17 @@ async function stubThread(
     if (query.includes('threadReplies')) {
       const parentPath = body.variables?.parentPath ?? '';
       const onRoot = replies && parentPath === ROOT_PATH;
-      const rows = !onRoot
-        ? []
-        : lateReply && body.variables?.afterBlockHeight != null
-          ? [
-              replyRow({
-                accountId: 'bob.near',
-                postId: 'reply-late',
-                text: 'The later page settles it.',
-              }),
-            ]
+      const findLate = lateReply && body.variables?.replyId === 'reply-late';
+      const rows = findLate
+        ? [
+            replyRow({
+              accountId: 'bob.near',
+              postId: 'reply-late',
+              text: 'The later page settles it.',
+            }),
+          ]
+        : !onRoot
+          ? []
           : [
               replyRow({
                 accountId: 'bob.near',
@@ -181,8 +182,12 @@ test('Catch me up opens under the header and cites a reply', async ({
 
   const panel = page.getByRole('region', { name: 'Catch me up' });
   await expect(panel).toBeVisible();
-  await expect(chip).toHaveAttribute('aria-expanded', 'true');
-  await expect(panel.getByRole('heading', { name: 'Catch up' })).toBeVisible();
+  const seat = page.locator('.thread-catch-up-chip button');
+  await expect(seat).toHaveAttribute('aria-expanded', 'true');
+  await expect(seat).toBeHidden();
+  await expect(
+    panel.getByRole('heading', { name: 'Catch me up' })
+  ).toBeVisible();
   await expect(panel.getByText('Wants to ship Friday.')).toBeVisible();
   await expect(panel.getByText('Robert')).toBeVisible();
   await expect(panel.getByText('from 2 replies')).toBeVisible();
@@ -190,8 +195,12 @@ test('Catch me up opens under the header and cites a reply', async ({
   await expect(
     panel.locator('.thread-catch-up-item .profile-avatar')
   ).toHaveCount(2);
-  const cite = panel.getByRole('button', { name: '@bob.near' });
-  const longCite = panel.getByRole('button', { name: `@${LONG_AUTHOR}` });
+  const cite = panel.getByRole('button', {
+    name: 'Open reply from Robert: Wants to ship Friday.',
+  });
+  const longCite = panel.getByRole('button', {
+    name: /A later note stays on the card\./,
+  });
   const citeBox = await cite.boundingBox();
   const longBox = await longCite.boundingBox();
   const panelBox = await panel.boundingBox();
@@ -206,9 +215,10 @@ test('Catch me up opens under the header and cites a reply', async ({
     page.locator('[data-thread-focus-reply="reply-one"]')
   ).toHaveClass(/post-thread-item--focus-reply/, { timeout: 5_000 });
 
-  await chip.click();
+  await panel.getByRole('button', { name: 'Close Catch me up' }).click();
   await expect(panel).toBeHidden();
   await expect(chip).toHaveAttribute('aria-expanded', 'false');
+  await expect(chip).toBeFocused();
 });
 
 test('Catch me up jumps to a reply that was not on the first page', async ({
@@ -236,7 +246,10 @@ test('Catch me up jumps to a reply that was not on the first page', async ({
   const chip = page.getByRole('button', { name: 'Catch me up' });
   await expect(chip).toBeVisible({ timeout: 30_000 });
   await chip.click();
-  await page.getByRole('button', { name: '@bob.near' }).click();
+  await page
+    .getByRole('region', { name: 'Catch me up' })
+    .getByRole('button', { name: /The later page settles it\./ })
+    .click();
   await expect(
     page.locator('[data-thread-focus-reply="reply-late"]')
   ).toHaveClass(/post-thread-item--focus-reply/, { timeout: 10_000 });
@@ -268,11 +281,13 @@ test('Catch me up focuses the opened post without calling it missing', async ({
   await expect(chip).toBeVisible({ timeout: 30_000 });
   await chip.click();
   const panel = page.getByRole('region', { name: 'Catch me up' });
-  await panel.getByRole('button', { name: `@${AUTHOR}` }).click();
+  await panel
+    .getByRole('button', { name: /The original post asked about Friday\./ })
+    .click();
   await expect(
     page.locator(`[data-thread-focus-reply="${POST_ID}"]`)
   ).toHaveClass(/post-thread-item--focus-reply/, { timeout: 5_000 });
-  await expect(page.getByText('Reply no longer available')).toHaveCount(0);
+  await expect(page.getByText("Couldn't load more replies.")).toHaveCount(0);
 });
 
 test('Catch me up opens from the in-app post sheet', async ({ page }) => {
@@ -436,11 +451,10 @@ test('Catch me up shows shimmer while summarizing and settles after growth', asy
   await expect(status).toHaveText('Catching up\u2026');
   await expect(status).toHaveClass(/sr-only/);
   await expect(panel.locator('.thread-catch-up-shimmer')).toBeVisible();
-  await expect(panel.getByRole('heading', { name: 'Catch up' })).toBeVisible();
-  await expect(page.locator('.thread-catch-up-chip button')).toHaveAttribute(
-    'aria-busy',
-    'true'
-  );
+  await expect(
+    panel.getByRole('heading', { name: 'Catch me up' })
+  ).toBeVisible();
+  await expect(panel).toHaveAttribute('aria-busy', 'true');
 
   await page.evaluate(() => document.fonts.ready);
   const beforeY = await documentTop(page);

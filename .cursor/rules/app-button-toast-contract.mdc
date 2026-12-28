@@ -54,6 +54,8 @@ Field validation is never a toast. In order:
 1. **Prevent.** Pickers and inputs refuse what the contract refuses — file `accept`, digits only, caps clamped as typed, schedule pickers with min/max and no past times. Done stays disabled while a sheet's draft is invalid.
 2. **Mark what's missing.** The commit button stays tappable (dim while incomplete, never a dead button). A tap marks every required-but-empty field red on its own word (`Required`, the placeholder, the empty tile). Inputs also get `aria-invalid`; a tile or button cannot carry it, so its label says what is missing (`Cover required`, `File required`). Then it moves focus to the first problem and scrolls it into view (instant under reduced motion). Marks clear as each field fills; a red line clears when its field is edited. Never red on first paint or while typing. A value needed only in some modes (royalty while resellable) is required only then.3. **Say why only when the field can't.** A rejected file, a past time, a range, a too-short value: one quiet red line (`profile-support-error`, `role="alert"`) at that field — not a card at the bottom of the form, and no catch-all "add X, Y, and Z" message.
 
+Posts, replies, quotes, and reposts toast through `useComposeFailure` and `withComposeFailures` (`lib/compose-failure.ts`): one plain line per action, keeping only reasons the viewer can act on. The draft stays. A slow confirmation says to check before sending again.
+
 Never mount a local `TransactionFeedbackToast` — root provider only.
 
 ## Rewards
@@ -168,10 +170,13 @@ Prefer `OsSheetAction` / `OsSheetPrimaryAction`:
 ## Toast chrome
 
 - One global status lane (bottom, above dock) — OS-column centered like preview bars
+- Stays above open sheets, lifted clear of their action buttons (and above a short sheet whose header it would cover); only the wallet-setup note steps under a sheet or wallet popup
 - Readable overlay fill (`--glass-surface-solid` / `--surface-solid`, blur 32, `--os-chrome-elev-shadow`) — mood-neutral, not `--os-dock-fill`; **stable fill** (never retint on success/error)
 - Soft chip radius (`~1.15rem`), not a capsule (capsule = controls)
 - Color on the status icon + dismiss hairline (green/red); glass fill stays stable
-- One-line body; **green/red icon only** — no pending/blue state
+- One-line body; **green/red icon only** — no pending/blue state. Wallet setup may use the pending dots.
+- A reply that lands on screen is the confirmation. The success toast stays for a result the person cannot see, and for failures.
+- **View on chain** lives on the post menu, under Copy link, for every post that has a receipt or a write this browser remembers. The toast keeps **View transaction** for failures and for money or ownership.
 - Copy from `@/lib/transaction-toast-copy`
 - DAO `add_proposal` success: short `txToastGovSuccess.actionProposed(label)` (`Hub proposed.`) — Proposals owns approve; never append `Approve to …`
 

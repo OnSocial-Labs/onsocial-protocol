@@ -13,7 +13,7 @@ import { createAppCache } from '@/lib/app-cache';
 import { resolveFeedRepostCard } from '@/lib/feed-repost-card';
 import { peekGuildChannelTitle } from '@/lib/guild-channel-titles';
 import type { PollTally } from '@/lib/poll-votes';
-import { displayName } from '@/lib/profile-display';
+import { displayName, resolveProfileMediaUrl } from '@/lib/profile-display';
 
 type PostCardProps = ComponentProps<typeof PostCard>;
 
@@ -35,10 +35,10 @@ export function profileOnRow(
 ): PostAuthorProfile | undefined {
   if (fetched?.displayName || fetched?.avatarUrl) return fetched;
   let displayName = row.authorName?.trim() ?? '';
-  let avatarUrl = row.authorAvatar?.trim() || null;
+  let avatarUrl = resolveProfileMediaUrl(row.authorAvatar);
   if (!displayName && !avatarUrl && shell.refAuthor === row.accountId) {
     displayName = shell.refAuthorName?.trim() ?? '';
-    avatarUrl = shell.refAuthorAvatar?.trim() || null;
+    avatarUrl = resolveProfileMediaUrl(shell.refAuthorAvatar);
   }
   if (!displayName && !avatarUrl) return undefined;
   const key = `${row.accountId}\0${displayName}\0${avatarUrl ?? ''}`;
@@ -179,7 +179,9 @@ function ResolvedFeedPostCardImpl({
   );
 }
 
-type ResolvedFeedPostCardProps = ComponentProps<typeof ResolvedFeedPostCardImpl>;
+type ResolvedFeedPostCardProps = ComponentProps<
+  typeof ResolvedFeedPostCardImpl
+>;
 
 function sameResolvedCard(
   prev: ResolvedFeedPostCardProps,
@@ -227,7 +229,8 @@ function sameResolvedCard(
       return false;
     }
     if (
-      Boolean(prev.isSavePending?.(post)) !== Boolean(next.isSavePending?.(post))
+      Boolean(prev.isSavePending?.(post)) !==
+      Boolean(next.isSavePending?.(post))
     ) {
       return false;
     }
@@ -261,7 +264,10 @@ function sameResolvedCard(
       }
     }
   }
-  if (quotedPath && prev.quotedPosts[quotedPath] !== next.quotedPosts[quotedPath]) {
+  if (
+    quotedPath &&
+    prev.quotedPosts[quotedPath] !== next.quotedPosts[quotedPath]
+  ) {
     return false;
   }
   return true;

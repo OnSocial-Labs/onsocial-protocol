@@ -108,7 +108,7 @@ describe('keyboard dock chrome', () => {
 
   it('zeros post keepDock root pad so reply does not sit on a second footer band', () => {
     expect(globalsCss).toMatch(
-      /\.glass-sheet-root\[data-keep-dock='true'\]:has\(\.drop-sheet-panel\),\s*\.glass-sheet-root\[data-keep-dock='true'\]:has\(\.post-thread-sheet-panel\) \{\s*padding-bottom: 0;/
+      /\.glass-sheet-root\[data-keep-dock='true'\]\[data-os-chrome~='drop-panel'\],\s*\.glass-sheet-root\[data-keep-dock='true'\]\[data-os-chrome~='post-panel'\] \{\s*padding-bottom: 0;/
     );
   });
 

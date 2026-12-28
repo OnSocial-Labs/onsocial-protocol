@@ -6,6 +6,7 @@ import { clearHomeFeedSession } from '@/lib/home-feed-session';
 import { rebindUnscopedComposerThreadDrafts } from '@/lib/composer-thread-draft';
 import { bindWriteDockDraftViewer } from '@/lib/os-write-dock';
 import { clearGlobalPostEngagement } from '@/lib/post-engagement-global';
+import { clearThreadSessionCache } from '@/lib/thread-session-cache';
 import { bindScarceCollectionSavesViewer } from '@/lib/scarce-collection-saves-global';
 import { clearGlobalViewerBlockState } from '@/lib/viewer-block-global';
 import { clearGlobalViewerEndorsement } from '@/lib/viewer-endorsement-global';
@@ -34,6 +35,7 @@ export function resetViewerScopedClientState(input: {
     }
   }
   clearViewerAppCaches();
+  clearThreadSessionCache();
   clearHomeFeedSession();
   clearDiscoverListSession();
   clearHiddenOwnedTokens();
@@ -45,6 +47,13 @@ export function resetViewerScopedClientState(input: {
   clearGlobalViewerEndorsement();
   bindScarceCollectionSavesViewer(input.nextAccountId);
   bindViewerScopedDrafts(input.nextAccountId);
+  clearAppShellHtmlCache();
+}
+
+function clearAppShellHtmlCache(): void {
+  if (typeof navigator === 'undefined') return;
+  const worker = navigator.serviceWorker?.controller;
+  worker?.postMessage({ type: 'onsocial-clear-html-navigations' });
 }
 
 /** Bind draft keys to this viewer and take any unscoped compose leftover with them. */

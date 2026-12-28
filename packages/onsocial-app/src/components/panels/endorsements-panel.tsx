@@ -472,7 +472,7 @@ export function EndorsementsPanel({
     if (endorseBlocked) {
       setTxResult({
         type: 'error',
-        msg: 'Endorsement is unavailable while a block is in place.',
+        msg: 'Unblock to endorse.',
       });
       return;
     }
@@ -490,7 +490,7 @@ export function EndorsementsPanel({
     if (endorseBlocked) {
       setTxResult({
         type: 'error',
-        msg: 'Endorsement is unavailable while a block is in place.',
+        msg: 'Unblock to endorse.',
       });
       return;
     }

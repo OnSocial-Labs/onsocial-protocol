@@ -224,7 +224,7 @@ test.describe('thread reply dock', () => {
 
     // Rest icons must never overlay the write seat.
     await feed
-      .getByRole('button', { name: 'Reply to this post' })
+      .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
       .first()
       .click();
     await expect(page.locator('.os-dock-pill-swap-out')).toHaveCount(0);
@@ -256,7 +256,7 @@ test.describe('thread reply dock', () => {
     const feed = page.locator('.home-feed-list');
     await expect(feed).toContainText('Root post');
     await feed
-      .getByRole('button', { name: 'Reply to this post' })
+      .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
       .first()
       .click();
 
@@ -290,7 +290,7 @@ test.describe('thread reply dock', () => {
 
     // Click Reply on Bob's reply inside the drawer.
     await drawer
-      .getByRole('button', { name: 'Reply to this post' })
+      .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
       .nth(1)
       .click();
 
@@ -308,6 +308,63 @@ test.describe('thread reply dock', () => {
     // Empty reply — blurring the field returns the dock to the root target.
     await page.locator('.os-write-dock-input').blur();
     await expect(page.locator('.os-write-dock-reply')).toHaveCount(0);
+  });
+
+  test('each reply target keeps its own draft', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, 'dave.near', { succeed: true });
+    await stubThreadGraph(page);
+    const drawer = await openThreadDrawer(page);
+    const field = page.getByRole('textbox', { name: 'Add a reply…' });
+    await field.fill('Draft for the root');
+
+    const bob = drawer
+      .locator('[data-thread-focus-reply="reply-one"]')
+      .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ });
+    await bob.click();
+    const chip = page.locator('.os-write-dock-reply');
+    await expect(chip).toBeVisible({ timeout: 10_000 });
+    await expect(field).toHaveValue('');
+    await field.fill('Draft for Bob');
+
+    await page.getByRole('button', { name: 'Cancel reply' }).press('Enter');
+    await expect(chip).toHaveCount(0);
+    await expect(field).toHaveValue('Draft for the root');
+
+    await bob.click();
+    await expect(field).toHaveValue('Draft for Bob');
+
+    // Escape closes the reply box, keeps the thread, and returns focus.
+    await field.press('Escape');
+    await expect(chip).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await expect(bob).toBeFocused();
+  });
+
+  test('a cancelled feed reply keeps its draft', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, 'dave.near', { succeed: true });
+    await stubThreadGraph(page);
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    const globalTab = page.getByRole('tab', { name: 'Global' });
+    if ((await globalTab.count()) > 0) {
+      await globalTab.click();
+    }
+    const feed = page.locator('.home-feed-list');
+    await expect(feed).toContainText('Root post');
+    const reply = feed.locator('button.post-card-stat--reply').first();
+    await reply.click();
+    const field = page.getByRole('textbox', { name: 'Add a reply…' });
+    await field.fill('Kept feed draft');
+    await page.getByRole('button', { name: 'Cancel reply' }).press('Enter');
+    await expect(page.locator('.os-write-dock-reply')).toHaveCount(0);
+
+    await reply.click();
+    await expect(field).toHaveValue('Kept feed draft');
+    await field.press('Escape');
+    await expect(page.locator('.os-write-dock-reply')).toHaveCount(0);
+    await expect(reply).toBeFocused();
   });
 
   test('dock reply send records the write and paints the optimistic reply', async ({
@@ -343,6 +400,65 @@ test.describe('thread reply dock', () => {
     });
     await expect(page.locator('.os-write-dock-reply')).toHaveCount(0);
     await expect(field).toHaveValue('');
+    await expect(drawer.locator('.post-thread-item--sending')).toHaveCount(0);
+  });
+
+  test('a failed reply toasts above the dock and keeps the draft', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, 'dave.near', { succeed: true });
+    await page.route('**/compose/prepare/**', (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'upstream exploded' }),
+      })
+    );
+    await stubThreadGraph(page);
+    await openThreadDrawer(page);
+
+    const field = page.getByRole('textbox', { name: 'Add a reply…' });
+    await field.fill('Reply that fails');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+
+    const toast = page.locator('.app-tx-toast');
+    await expect(toast).toContainText('Could not post reply.', {
+      timeout: 15_000,
+    });
+    await expect(page.locator('.os-write-dock-error')).toHaveCount(0);
+    await expect(field).toHaveValue('Reply that fails');
+    const dock = page.locator('.os-write-dock');
+    await expect
+      .poll(async () => {
+        const [above, below] = await Promise.all([
+          toast.boundingBox(),
+          dock.boundingBox(),
+        ]);
+        return above && below ? above.y + above.height <= below.y : false;
+      })
+      .toBe(true);
+    await page.locator('.app-tx-toast-close').click();
+
+    await page.locator('button:has(.os-write-dock-expand-icon)').click();
+    const sheet = page.locator('.guild-composer-sheet-panel');
+    const draft = sheet.locator('textarea').first();
+    await expect(draft).toHaveValue('Reply that fails');
+    await sheet.locator('input[type="file"][multiple]').setInputFiles({
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('notes'),
+    });
+    const line = sheet.locator('.guild-composer-sheet-footer [role="alert"]');
+    await expect(line).toBeVisible();
+    await draft.fill('Reply that fails again');
+    await expect(line).toHaveCount(0);
+
+    await sheet.locator('button[type="submit"]').click();
+    await expect(toast).toContainText('Could not post reply.', {
+      timeout: 15_000,
+    });
+    await expect(draft).toHaveValue('Reply that fails again');
   });
 
   test('nested reply send parents the write under the picked reply', async ({
@@ -358,7 +474,7 @@ test.describe('thread reply dock', () => {
 
     // Pick Bob's reply — the chip names the nested target.
     await drawer
-      .getByRole('button', { name: 'Reply to this post' })
+      .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
       .nth(1)
       .click();
     const chip = page.locator('.os-write-dock-reply');
@@ -418,7 +534,9 @@ test.describe('thread reply dock over the media face', () => {
 
   async function stubMediaThreadGraph(page: Page): Promise<void> {
     await page.route('**/api/onapi/graph/query', async (route: Route) => {
-      const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody & {
+      const body = JSON.parse(
+        route.request().postData() ?? '{}'
+      ) as GraphBody & {
         variables?: { parentPath?: string; postId?: string };
       };
       const query = body.query ?? '';
@@ -522,9 +640,7 @@ test.describe('thread reply dock over the media face', () => {
     });
   }
 
-  test('a reply in the media drawer opens above the film', async ({
-    page,
-  }) => {
+  test('a reply in the media drawer opens above the film', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await stubMediaThreadGraph(page);
     await stubMediaCdn(page);
@@ -542,7 +658,7 @@ test.describe('thread reply dock over the media face', () => {
     const face = page.locator('[data-os-slide-over="true"]').first();
     await expect(face).toBeVisible({ timeout: 10_000 });
     await face
-      .getByRole('button', { name: 'Reply to this post' })
+      .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
       .first()
       .click();
     const drawer = page.locator('.feed-photo-thread-sheet');
@@ -552,7 +668,7 @@ test.describe('thread reply dock over the media face', () => {
     // Reply inside the drawer. The composer is this surface's field — a
     // tucked dock (opacity 0) is not a reply, whatever its z-index is.
     await drawer
-      .getByRole('button', { name: 'Reply to this post' })
+      .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
       .first()
       .click();
     const drawerDock = page.locator('.portfolio-summon-dock');
@@ -572,9 +688,7 @@ test.describe('thread reply dock over the media face', () => {
     const layer = page.locator('.post-thread-sheet-panel');
     await expect(layer).toBeVisible({ timeout: 10_000 });
     await expect(layer).toContainText(FACE_REPLY.text);
-    const film = page.locator(
-      '[data-os-slide-over="true"]:not(.is-closing)'
-    );
+    const film = page.locator('[data-os-slide-over="true"]:not(.is-closing)');
     await expect(film).toHaveCount(1);
     await expect(drawer).toBeVisible();
 

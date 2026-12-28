@@ -60,6 +60,7 @@ import {
   ComposerThreadBeat,
   type ComposerSheetBeat,
 } from '@/features/guilds/composer-thread-beat';
+import { warmRichTextField } from '@/lib/deferred-chunk';
 import { OsChipRail } from '@/components/os/os-chip-rail';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
@@ -77,6 +78,8 @@ import {
   parsePostText,
   POST_TEXT_MAX_LENGTH,
   POST_TEXT_WARN_REMAINING,
+  postTextFits,
+  postTextRemaining,
 } from '@/lib/post-display';
 import {
   POST_IMAGE_MAX_BYTES,
@@ -318,7 +321,10 @@ interface ComposerSheetProps {
   /** Restore a closed new-post thread (text / polls / extras). */
   initialBeats?: ComposerBeat[];
   pending: boolean;
-  error?: string | null;
+  /** Why the chosen destination cannot take this post. */
+  destinationError?: string | null;
+  /** Shown while the post has no Drop attached. */
+  missingDropError?: string | null;
   onClose: (draft?: {
     text: string;
     files: File[];
@@ -459,7 +465,8 @@ export function ComposerSheet({
   initialArticleMode = false,
   initialBeats,
   pending,
-  error,
+  destinationError,
+  missingDropError,
   onClose,
   onSubmit,
   zIndex = SHEET_Z.list,
@@ -543,12 +550,11 @@ export function ComposerSheet({
   } = beat;
   /* Nested field hugs own the keyboard seat — do not lift the page under them. */
   const nestedFieldDrawerOpen = labelsOpen || placeOpen;
-  const keyboardStyle = useMemo((): CSSProperties | undefined => {
-    if (!keyboardOpen || nestedFieldDrawerOpen) return undefined;
-    return {
-      ['--os-keyboard-lift' as string]: `${viewport.lift}px`,
-    } as CSSProperties;
-  }, [keyboardOpen, nestedFieldDrawerOpen, viewport.lift]);
+  const keyboardLift = viewport.lift;
+  const keyboardStyle =
+    keyboardOpen && !nestedFieldDrawerOpen
+      ? ({ '--os-keyboard-lift': `${keyboardLift}px` } as CSSProperties)
+      : undefined;
   const articleTitleTrimmed = Boolean(articleTitle.trim());
   const toolbarState = {
     mode,
@@ -718,6 +724,7 @@ export function ComposerSheet({
 
   useEffect(() => {
     if (!open) return;
+    if (mode === 'post') warmRichTextField();
     const focusTimer = window.setTimeout(() => {
       if (initialArticleMode && mode === 'post') {
         focusComposerField(titleInputRef.current);
@@ -741,27 +748,8 @@ export function ComposerSheet({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) return;
-    const publishBeats = publishableComposerBeats(
-      threadBeats,
-      canComposeThread
-    );
-    if (publishBeats.length === 0) return;
-    if (publishBeats.some((row) => row.text.length > POST_TEXT_MAX_LENGTH)) {
-      setMediaError(
-        `Posts can be at most ${POST_TEXT_MAX_LENGTH.toLocaleString()} characters.`
-      );
-      return;
-    }
-    const pollRowsReady = publishBeats.every((row) => {
-      if (!row.pollEnabled) return true;
-      const options = normalizePollOptions(row.pollOptions);
-      return (
-        options.length >= COMPOSER_MIN_POLL_OPTIONS &&
-        options.length === new Set(options).size
-      );
-    });
-    if (!pollRowsReady) return;
+    if (!canPost) return;
+    setMediaError(null);
     const payload = composerBeatsToSubmit(publishBeats);
     if (!payload) return;
     void (async () => {
@@ -944,9 +932,9 @@ export function ComposerSheet({
     // Article mode: photos are the cover — route through Cover, not the
     // generic attachment strip.
     if (articleMode) {
-      if (mediaInputRef.current) mediaInputRef.current.value = '';
       setCoverOpen(true);
       void attachArticleCoverPhoto(fileList);
+      if (mediaInputRef.current) mediaInputRef.current.value = '';
       return;
     }
     setMediaError(null);
@@ -1009,8 +997,8 @@ export function ComposerSheet({
   };
 
   const textLength = text.length;
-  const textRemaining = POST_TEXT_MAX_LENGTH - textLength;
-  const textOverLimit = textLength > POST_TEXT_MAX_LENGTH;
+  const textRemaining = postTextRemaining(text);
+  const textOverLimit = textRemaining < 0;
   const showTextCount = textLength > 0;
   const progressLabel = composerProgressLabel({
     articleMode,
@@ -1036,11 +1024,15 @@ export function ComposerSheet({
     threadPollReady &&
     publishBeats.every(
       (row) =>
-        row.text.length <= POST_TEXT_MAX_LENGTH &&
+        postTextFits(row.text) &&
         (!row.articleMode || Boolean(row.articleTitle.trim()))
     );
   const publishingArticle = mode === 'post' && articleMode;
-  const commitCopy = composerCommitCopy({ postingAsDao, publishingArticle });
+  const commitCopy = composerCommitCopy({
+    postingAsDao,
+    publishingArticle,
+    replying: mode === 'reply',
+  });
 
   const guildPlace =
     mode === 'post' && destination?.kind === 'guild' && !postingAsDao
@@ -1064,8 +1056,10 @@ export function ComposerSheet({
       : null;
   const roomValue =
     destination?.kind === 'guild'
-      ? destination.loading && destination.channels.length === 0
-        ? '__loading__'
+      ? destination.channels.length === 0
+        ? destination.loading
+          ? '__loading__'
+          : '__empty__'
         : destination.selectedChannelId
       : '';
   // Only block while loading / posting — a single room must still open so
@@ -1213,11 +1207,23 @@ export function ComposerSheet({
       </div>
     ) : null;
 
-  const identitySlot = showDestinationMenus ? (
+  const placeError =
+    destinationError ?? (threadBeats[0]?.drop ? null : missingDropError);
+  const identityLine = showDestinationMenus ? (
     destinationMenus
   ) : accountId ? (
     <IdentityLine name={viewerName} handle={accountId} />
   ) : null;
+  const identitySlot = placeError ? (
+    <>
+      {identityLine}
+      <p className="profile-support-error" role="alert">
+        {placeError}
+      </p>
+    </>
+  ) : (
+    identityLine
+  );
 
   const focusFieldOnBeat = (
     index: number,
@@ -1240,10 +1246,12 @@ export function ComposerSheet({
     focusComposerField(useTitle ? titleInputRef.current : textareaRef.current);
   };
 
-  const renderBeat = (row: SheetBeat, index: number) => {
+  const beatRows = threadBeats.length > 0 ? threadBeats : [emptySheetBeat()];
+  const beatNodes = beatRows.map((row, index) => {
     const focused = index === safeFocus;
     return (
       <ComposerThreadBeat
+        key={index}
         row={row}
         index={index}
         mode={mode}
@@ -1279,6 +1287,7 @@ export function ComposerSheet({
           if (focused && typeof patch.text === 'string') {
             tighten.onTextChange(row.text, patch.text);
           }
+          if (mediaError && typeof patch.text === 'string') setMediaError(null);
           patchBeat(index, patch);
         }}
         onRemove={
@@ -1291,7 +1300,7 @@ export function ComposerSheet({
         onMediaError={setMediaError}
       />
     );
-  };
+  });
 
   const articleCoverPhotoPreview =
     mediaPreviews.find((preview) => preview.mime.startsWith('image/'))?.url ??
@@ -1348,12 +1357,25 @@ export function ComposerSheet({
       />
     ) : null;
 
+  const hiddenOverLimit = publishBeats.some(
+    (row) => row !== beat && !postTextFits(row.text)
+  );
+  const footerError =
+    (coverOpen ? null : mediaError) ??
+    (hiddenOverLimit
+      ? `Posts can be at most ${POST_TEXT_MAX_LENGTH.toLocaleString()} characters.`
+      : null);
   const composerFooter = (
     <div
       className={`guild-composer-sheet-footer${
         keyboardOpen ? ' is-keyboard-open' : ''
       }`}
     >
+      {footerError ? (
+        <p className="profile-support-error" role="alert">
+          {footerError}
+        </p>
+      ) : null}
       {articleFormatToolbar}
       <div className="guild-composer-toolbar">
         <div
@@ -1674,7 +1696,7 @@ export function ComposerSheet({
                   />
                   <div className="guild-composer-reply-continue">
                     <ThreadRail up />
-                    {renderBeat(threadBeats[0] ?? emptySheetBeat(), 0)}
+                    {beatNodes[0]}
                   </div>
                 </div>
               ) : canComposeThread ? (
@@ -1705,7 +1727,7 @@ export function ComposerSheet({
                           (showThreadPlus && index === threadBeats.length - 1)
                         }
                       />
-                      {renderBeat(row, index)}
+                      {beatNodes[index]}
                     </div>
                   ))}
                   <div
@@ -1748,7 +1770,7 @@ export function ComposerSheet({
                   </div>
                 </div>
               ) : (
-                renderBeat(threadBeats[0] ?? emptySheetBeat(), 0)
+                beatNodes[0]
               )}
 
               <input
@@ -1770,11 +1792,6 @@ export function ComposerSheet({
                   void attachArticleCoverPhoto(event.target.files)
                 }
               />
-
-              {mediaError ? (
-                <p className="guild-form-error">{mediaError}</p>
-              ) : null}
-              {error ? <p className="guild-form-error">{error}</p> : null}
             </form>
           </OsPageBodyAppear>
         </OsAppScreen>
@@ -1812,7 +1829,11 @@ export function ComposerSheet({
       />
       <ComposerArticleCoverSheet
         open={coverOpen && open}
-        onClose={() => setCoverOpen(false)}
+        onClose={() => {
+          setCoverOpen(false);
+          setMediaError(null);
+        }}
+        error={mediaError}
         zIndex={COMPOSER_NEST_Z}
         title={articleTitle}
         accountId={accountId ?? ''}

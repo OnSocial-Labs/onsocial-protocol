@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useCallback,
   useEffect,
@@ -1350,7 +1351,7 @@ export function DaoWorkspacePanel({
       if (!proposal || proposalId == null) {
         setTxResult({
           type: 'error',
-          msg: 'Proposal is missing on-chain data.',
+          msg: 'Could not load this proposal.',
         });
         return;
       }
@@ -1506,10 +1507,7 @@ export function DaoWorkspacePanel({
         } else if (!isWalletUserCancellation(error)) {
           setTxResult({
             type: 'error',
-            msg:
-              error instanceof Error
-                ? error.message
-                : txToastGovError.actionFailed(label),
+            msg: plainCaughtFailure(txToastGovError.actionFailed(label)),
           });
         }
       } finally {
@@ -1565,10 +1563,7 @@ export function DaoWorkspacePanel({
         } else if (!isWalletUserCancellation(error)) {
           setTxResult({
             type: 'error',
-            msg:
-              error instanceof Error
-                ? error.message
-                : txToastGovError.actionFailed('Proposal'),
+            msg: plainCaughtFailure(txToastGovError.actionFailed('Proposal')),
           });
         }
       } finally {
@@ -1619,10 +1614,7 @@ export function DaoWorkspacePanel({
         } else if (!isWalletUserCancellation(error)) {
           setTxResult({
             type: 'error',
-            msg:
-              error instanceof Error
-                ? error.message
-                : txToastGovError.actionFailed('Settings'),
+            msg: plainCaughtFailure(txToastGovError.actionFailed('Settings')),
           });
         }
       } finally {
@@ -1694,10 +1686,7 @@ export function DaoWorkspacePanel({
         } else if (!isWalletUserCancellation(error)) {
           setTxResult({
             type: 'error',
-            msg:
-              error instanceof Error
-                ? error.message
-                : txToastGovError.actionFailed('delegation'),
+            msg: plainCaughtFailure(txToastGovError.actionFailed('delegation')),
           });
         }
       } finally {
@@ -1754,10 +1743,7 @@ export function DaoWorkspacePanel({
         } else if (!isWalletUserCancellation(error)) {
           setTxResult({
             type: 'error',
-            msg:
-              error instanceof Error
-                ? error.message
-                : txToastGovError.actionFailed('undelegation'),
+            msg: plainCaughtFailure(txToastGovError.actionFailed('undelegation')),
           });
         }
       } finally {
@@ -1815,10 +1801,7 @@ export function DaoWorkspacePanel({
         } else if (!isWalletUserCancellation(error)) {
           setTxResult({
             type: 'error',
-            msg:
-              error instanceof Error
-                ? error.message
-                : txToastGovError.actionFailed('stake withdrawal'),
+            msg: plainCaughtFailure(txToastGovError.actionFailed('stake withdrawal')),
           });
         }
       } finally {

@@ -110,7 +110,7 @@ button.os-mention {
 }
 
 /* Thread fold label — same size as the account id. */
-:is(button, a).post-thread-more {
+a.post-thread-more {
   font-size: var(
     --os-identity-meta-size,
     var(--os-identity-handle-size, 0.875rem)

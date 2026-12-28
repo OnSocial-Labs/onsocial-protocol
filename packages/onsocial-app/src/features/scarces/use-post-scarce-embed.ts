@@ -1,15 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { PostRow, PostScarceEmbed } from '@onsocial/sdk';
 import {
-  findLiveListingForPost,
-  resolveScarceMediaUrl,
-} from '@/features/market/market-listings';
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import type { PostRow, PostScarceEmbed } from '@onsocial/sdk';
+import { findLiveListingForPost } from '@/features/market/market-listings';
 import {
   getScarceEmbedOverride,
   getScarceEmbedSeed,
   markScarceEmbedFetchSettled,
+  pendingScarceEmbedBatch,
   postScarceKey,
   reconcileScarceEmbedFromApi,
   rememberScarceEmbedFetch,
@@ -18,30 +22,69 @@ import {
   scarceEmbedCommercePaintReady,
   setScarceEmbedOverride,
   subscribeScarceEmbedLedger,
+  trackScarceEmbedBatch,
 } from '@/features/scarces/scarce-embed-ledger';
 import { observePostEmbedPrefetch } from '@/features/scarces/post-embed-prefetch';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
-import { yoctoToNear } from '@/lib/app-near-rpc';
+import {
+  hydrateLazyScarceEmbedsForPosts,
+  type PostScarceEmbedMap,
+  type ScarceEmbedPost,
+} from '@/lib/feed-paint-hydrate';
 
 export type PostScarceEmbedStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 const RECONCILE_RETRY_MS = [2_000, 5_000] as const;
 
-function priceNearFromYocto(
-  raw: string | null | undefined
-): string | undefined {
-  if (!raw?.trim() || !/^\d+$/.test(raw.trim())) return undefined;
-  return yoctoToNear(raw.trim());
+const CARD_BATCH_MS = 32;
+const CARD_BATCH_LIMIT = 40;
+
+let client: ReturnType<typeof createReadOnlyOnSocialClient> | null = null;
+let queued: {
+  posts: ScarceEmbedPost[];
+  read: Promise<PostScarceEmbedMap>;
+} | null = null;
+
+function scarceClient() {
+  client ??= createReadOnlyOnSocialClient();
+  return client;
 }
 
-function isActivelyListed(embed: PostScarceEmbed | null): boolean {
-  if (!embed) return false;
-  return (
-    embed.status === 'lazy_listing' ||
-    embed.status === 'drop' ||
-    embed.status === 'listed' ||
-    embed.status === 'auction'
-  );
+/** Cards without a page seed share one read per frame. */
+function readCardScarceEmbed(
+  key: string,
+  post: ScarceEmbedPost,
+  fresh: boolean
+): Promise<PostScarceEmbed> {
+  const pending = fresh ? undefined : pendingScarceEmbedBatch(key);
+  const read = pending ?? queueCardScarceEmbed(key, post);
+  return read.then((map) => {
+    const embed = map[key];
+    if (!embed) throw new Error('Scarce embed read failed');
+    return embed;
+  });
+}
+
+function queueCardScarceEmbed(
+  key: string,
+  post: ScarceEmbedPost
+): Promise<PostScarceEmbedMap> {
+  if (!queued || queued.posts.length >= CARD_BATCH_LIMIT) {
+    const posts: ScarceEmbedPost[] = [];
+    const read = new Promise<PostScarceEmbedMap>((resolve, reject) => {
+      window.setTimeout(() => {
+        if (queued?.posts === posts) queued = null;
+        hydrateLazyScarceEmbedsForPosts(scarceClient(), posts).then(
+          resolve,
+          reject
+        );
+      }, CARD_BATCH_MS);
+    });
+    queued = { posts, read };
+  }
+  queued.posts.push(post);
+  trackScarceEmbedBatch([key], queued.read);
+  return queued.read;
 }
 
 /**
@@ -60,7 +103,16 @@ export function usePostScarceEmbed(
   const rootRef = useRef<HTMLElement | null>(null);
   const [inView, setInView] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
-  const [retryKey, setRetryKey] = useState(0);
+  const [retryState, setRetryState] = useState({ key: '', count: 0 });
+  const retryKey = retryState.key === key ? retryState.count : 0;
+  const bumpRetry = useCallback(
+    () =>
+      setRetryState((current) => ({
+        key,
+        count: current.key === key ? current.count + 1 : 1,
+      })),
+    [key]
+  );
 
   const override = useSyncExternalStore(
     subscribeScarceEmbedLedger,
@@ -78,8 +130,9 @@ export function usePostScarceEmbed(
   // plain post and parked a loading seat under the engagement row.
   const shouldFetch =
     enabled &&
-    (force || inView) &&
+    (force || inView || retryKey > 0) &&
     (force ||
+      retryKey > 0 ||
       Boolean(override) ||
       seed == null ||
       (seed.status !== 'none' && !scarceEmbedCommercePaintReady(seed)));
@@ -99,112 +152,13 @@ export function usePostScarceEmbed(
   useEffect(() => {
     if (!shouldFetch) return;
     let cancelled = false;
-    const client = createReadOnlyOnSocialClient();
-    const author = post.accountId;
-    const postId = post.postId;
-    void client.scarces.fromPost
-      .embed({ author, postId })
-      .then(async (embed) => {
-        let resolved = embed;
-        // Prefer a still-live primary lazy mint over a secondary list/auction
-        // event (e.g. holder resale of an earlier edition from this post).
-        const livePrimary = await findLiveListingForPost(
-          author,
-          author,
-          postId
-        );
-        const primaryLive =
-          livePrimary?.listingId &&
-          (livePrimary.remaining == null || livePrimary.remaining > 0);
-
-        if (primaryLive) {
-          const withoutToken = { ...embed };
-          delete withoutToken.tokenId;
-          resolved = {
-            ...withoutToken,
-            status: 'lazy_listing',
-            listingId: livePrimary.listingId,
-            priceNear: livePrimary.priceNear,
-            ...(livePrimary.usdE6?.trim()
-              ? { usdE6: livePrimary.usdE6.trim() }
-              : {}),
-            ...(livePrimary.mediaUrl ? { mediaUrl: livePrimary.mediaUrl } : {}),
-            ...(livePrimary.cardBg ? { cardBg: livePrimary.cardBg } : {}),
-            ...(livePrimary.copies != null
-              ? { copies: livePrimary.copies }
-              : {}),
-            ...(livePrimary.remaining != null
-              ? { remaining: livePrimary.remaining }
-              : {}),
-          };
-        } else if (!isActivelyListed(embed)) {
-          if (livePrimary?.listingId) {
-            resolved = {
-              ...embed,
-              status: 'lazy_listing',
-              listingId: livePrimary.listingId,
-              priceNear: livePrimary.priceNear,
-              ...(livePrimary.usdE6?.trim()
-                ? { usdE6: livePrimary.usdE6.trim() }
-                : {}),
-              ...(livePrimary.mediaUrl
-                ? { mediaUrl: livePrimary.mediaUrl }
-                : {}),
-              ...(livePrimary.cardBg ? { cardBg: livePrimary.cardBg } : {}),
-              ...(livePrimary.copies != null
-                ? { copies: livePrimary.copies }
-                : {}),
-              ...(livePrimary.remaining != null
-                ? { remaining: livePrimary.remaining }
-                : {}),
-            };
-          }
-        } else if (
-          (embed.status === 'listed' || embed.status === 'auction') &&
-          embed.tokenId?.trim()
-        ) {
-          // Indexer listing by tokenId — media + ask without chain RPC.
-          const tokenId = embed.tokenId.trim();
-          const listed = await client.query.scarces
-            .activeListings({
-              kinds: ['native', 'auction'],
-              tokenIds: [tokenId],
-              limit: 1,
-            })
-            .catch(() => []);
-          const hit = listed[0];
-          if (hit?.kind === 'native' && hit.tokenId) {
-            const listPrice = priceNearFromYocto(hit.price);
-            const mediaUrl = hit.media?.trim()
-              ? (resolveScarceMediaUrl(hit.media.trim()) ?? undefined)
-              : undefined;
-            resolved = {
-              ...resolved,
-              status: 'listed',
-              tokenId: hit.tokenId.trim(),
-              ...(hit.listingId?.trim()
-                ? { listingId: hit.listingId.trim() }
-                : {}),
-              ...(listPrice ? { priceNear: listPrice } : {}),
-              ...(hit.usdE6?.trim() ? { usdE6: hit.usdE6.trim() } : {}),
-              ...(mediaUrl ? { mediaUrl } : {}),
-            };
-          } else if (hit?.kind === 'auction' && hit.tokenId) {
-            const listPrice = priceNearFromYocto(
-              hit.highestBid ?? hit.reservePrice
-            );
-            const mediaUrl = hit.media?.trim()
-              ? (resolveScarceMediaUrl(hit.media.trim()) ?? undefined)
-              : undefined;
-            resolved = {
-              ...resolved,
-              status: 'auction',
-              tokenId: hit.tokenId.trim(),
-              ...(listPrice ? { priceNear: listPrice } : {}),
-              ...(mediaUrl ? { mediaUrl } : {}),
-            };
-          }
-        }
+    const fresh = force || retryKey > 0 || getScarceEmbedOverride(key) != null;
+    void readCardScarceEmbed(
+      key,
+      { accountId: post.accountId, postId: post.postId },
+      fresh
+    )
+      .then((resolved) => {
         if (cancelled) return;
         reconcileScarceEmbedFromApi(key, resolved);
         rememberScarceEmbedFetch(key, resolved);
@@ -218,20 +172,18 @@ export function usePostScarceEmbed(
     return () => {
       cancelled = true;
     };
-  }, [shouldFetch, key, post.accountId, post.postId, retryKey]);
+  }, [shouldFetch, force, key, post.accountId, post.postId, retryKey]);
 
   // Soft-retry while an optimistic override is waiting on the indexer.
   useEffect(() => {
     if (!override || !shouldFetch) return;
     const timers = RECONCILE_RETRY_MS.map((ms) =>
-      window.setTimeout(() => {
-        setRetryKey((value) => value + 1);
-      }, ms)
+      window.setTimeout(bumpRetry, ms)
     );
     return () => {
       for (const timer of timers) window.clearTimeout(timer);
     };
-  }, [override, shouldFetch, key]);
+  }, [override, shouldFetch, bumpRetry]);
 
   // If list succeeded but listingId wasn't in the relay payload, read it from
   // the indexer so cancel / buy can proceed before that row lands.
@@ -286,6 +238,6 @@ export function usePostScarceEmbed(
     rootRef,
     embed,
     status,
-    retry: () => setRetryKey((value) => value + 1),
+    retry: bumpRetry,
   };
 }

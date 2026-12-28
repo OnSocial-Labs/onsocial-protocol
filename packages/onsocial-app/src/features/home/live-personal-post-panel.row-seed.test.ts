@@ -227,7 +227,7 @@ describe('personal post row seed', () => {
     expect(host.innerHTML).toContain('from the row');
     expect(host.innerHTML).toContain('Deleted');
     expect(host.innerHTML).not.toContain('Edited');
-    expect(host.innerHTML).not.toContain("Some results didn't load.");
+    expect(host.querySelector('.thread-list-alert')).toBeNull();
 
     fetchPersonalPostMock.mockRejectedValue(new Error('network down'));
     await paint(page(indexedRow()));
@@ -236,13 +236,8 @@ describe('personal post row seed', () => {
     expect(host.innerHTML).not.toContain('post-card-detail-revision');
   });
 
-  it('still swaps the root on a permalink / SSR open', async () => {
-    fetchPersonalPostMock.mockResolvedValue(
-      fetched({
-        blockHeight: 260,
-        value: JSON.stringify({ v: 1, text: 'from the refetch' }),
-      })
-    );
+  it('does not refetch a resolved SSR open', async () => {
+    fetchPersonalPostMock.mockResolvedValue(fetched({ blockHeight: 260 }));
     await paint(
       page(
         indexedRow({
@@ -252,10 +247,37 @@ describe('personal post row seed', () => {
         true
       )
     );
+    expect(fetchPersonalPostMock).not.toHaveBeenCalled();
+    expect(host.innerHTML).toContain('from the server');
+    expect(host.innerHTML).not.toContain('Edited');
+    expect(host.innerHTML).not.toContain('Deleted');
+  });
+
+  it('swaps the root when an unresolved SSR open refetches', async () => {
+    fetchPersonalPostMock.mockResolvedValue(fetched({ blockHeight: 260 }));
+    await paint({
+      ...page(
+        indexedRow({
+          value: JSON.stringify({ v: 1, text: 'from the server' }),
+          authorName: undefined,
+        }),
+        true
+      ),
+      directRepliesResolved: false,
+    });
     expect(host.innerHTML).toContain('from the refetch');
     expect(host.innerHTML).not.toContain('from the server');
     expect(host.innerHTML).not.toContain('Edited');
     expect(host.innerHTML).not.toContain('Deleted');
+  });
+
+  it('reopens a fresh thread without another read', async () => {
+    fetchPersonalPostMock.mockResolvedValue(fetched());
+    await paint(page(indexedRow()));
+    expect(fetchPersonalPostMock).toHaveBeenCalledTimes(1);
+    await paint(page(indexedRow()));
+    expect(fetchPersonalPostMock).toHaveBeenCalledTimes(1);
+    expect(host.innerHTML).toContain('from the row');
   });
 
   it('does not mark a live guild root Deleted from the personal miss', async () => {
@@ -285,6 +307,8 @@ describe('personal post row seed', () => {
     expect(host.innerHTML).not.toContain('Deleted');
     expect(host.innerHTML).not.toContain('Edited');
 
+    clearThreadSessionCache();
+    clearThreadFirstPageCache();
     groupsPost.mockResolvedValue(
       fetched({
         groupId: 'dao',
@@ -318,7 +342,10 @@ describe('personal post row seed', () => {
     expect(
       host.querySelector('.guild-connected-stack .post-row-skeleton-divider')
     ).toBeNull();
-    expect(host.innerHTML).toContain("Some results didn't load.");
+    expect(host.querySelector('.thread-reply-footer')?.textContent).toContain(
+      "Couldn't load replies."
+    );
+    expect(host.querySelector('.thread-discover-peek')).toBeNull();
   });
 
   it('clears reply placeholders when the feed refresh throws', async () => {
@@ -330,7 +357,32 @@ describe('personal post row seed', () => {
     expect(
       host.querySelector('.guild-connected-stack .post-row-skeleton-divider')
     ).toBeNull();
-    expect(host.innerHTML).toContain("Some results didn't load.");
+    expect(host.querySelector('.thread-reply-footer')?.textContent).toContain(
+      "Couldn't load replies."
+    );
+    expect(host.querySelector('.thread-discover-peek')).toBeNull();
+  });
+
+  it('retries failed replies in place', async () => {
+    threadReads.failReplies = true;
+    fetchPersonalPostMock.mockResolvedValue(
+      fetched({ quoteCount: 0, repostCount: 0 })
+    );
+    await paint(page(indexedRow({ quoteCount: 0, repostCount: 0 })));
+    expect(host.querySelector('.thread-controls-row')).toBeNull();
+    const retry = host.querySelector<HTMLButtonElement>(
+      '.thread-reply-footer button'
+    );
+    expect(retry?.textContent).toContain('Try again');
+    threadReads.failReplies = false;
+    await act(async () => {
+      retry?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(host.querySelector('.thread-reply-footer')).toBeNull();
   });
 
   it('keeps one More from seat while an empty thread waits on replies', async () => {

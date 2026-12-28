@@ -13,6 +13,8 @@ import {
   loadPostEngagementMap,
 } from '@/lib/feed-paint-hydrate';
 import { EMPTY_POST_ENGAGEMENT } from '@/hooks/use-post-engagement';
+import { clearViewerAppCaches } from '@/lib/app-cache';
+import { loadViewerOverlays } from '@/lib/viewer-overlay-cache';
 
 const ONE_NEAR = '1000000000000000000000000';
 
@@ -102,7 +104,10 @@ describe('feed-paint-hydrate', () => {
   const savesForPaths = vi.fn();
   const viewerReposts = vi.fn();
 
+  const embedHistory = vi.fn();
+
   const os = {
+    scarces: { fromPost: { embedHistory } },
     query: {
       scarces: {
         activeListings,
@@ -117,6 +122,7 @@ describe('feed-paint-hydrate', () => {
   };
 
   beforeEach(() => {
+    clearViewerAppCaches();
     activeListings.mockReset();
     collectionsCurrent.mockReset();
     collectionsCurrentByIds.mockReset();
@@ -127,6 +133,8 @@ describe('feed-paint-hydrate', () => {
     savesForPaths.mockReset();
     viewerReposts.mockReset();
     collectionsCurrent.mockResolvedValue([]);
+    embedHistory.mockReset();
+    embedHistory.mockResolvedValue({});
     savesForPaths.mockResolvedValue([]);
     viewerReposts.mockResolvedValue([]);
     viewerAmplifiedForPostPaths.mockResolvedValue({});
@@ -160,7 +168,7 @@ describe('feed-paint-hydrate', () => {
       reactionCountReady: true,
       amplifyCount: 3,
       amplifyCountReady: true,
-      viewerFlagsReady: true,
+      viewerFlagsReady: false,
     });
     expect(countsByPaths).toHaveBeenCalledTimes(1);
     expect(statesForPosts).toHaveBeenCalledTimes(1);
@@ -211,6 +219,7 @@ describe('feed-paint-hydrate', () => {
       viewerSaved: true,
       viewerReposted: true,
       viewerRepostId: 'r1',
+      viewerFlagsReady: true,
     });
     // Row already had public counts — skip recount; colour via viewer batch.
     expect(countsByPaths).not.toHaveBeenCalled();
@@ -228,6 +237,79 @@ describe('feed-paint-hydrate', () => {
     expect(viewerReposts).toHaveBeenCalledWith('carol.near', [
       'alice.near/post/p1',
     ]);
+  });
+
+  it('loadPostEngagementMap shares its viewer read with the rows on screen', async () => {
+    const painted = {
+      ...post('alice.near', 'p1'),
+      replyCount: 0,
+      quoteCount: 0,
+      repostCount: 0,
+      reactionCount: 1,
+      amplifyCount: 0,
+    };
+    statesForPosts.mockResolvedValue({
+      'alice.near:p1': { counts: { total: 1 }, viewerReacted: ['like'] },
+    });
+    const [map, overlays] = await Promise.all([
+      loadPostEngagementMap(os as never, [painted], { viewer: 'carol.near' }),
+      loadViewerOverlays(
+        os as never,
+        'carol.near',
+        [
+          {
+            key: 'alice.near:p1',
+            path: 'alice.near/post/p1',
+            owner: 'alice.near',
+            postId: 'p1',
+          },
+        ],
+        () => false
+      ),
+    ]);
+    expect(map['alice.near:p1']?.viewerReacted).toBe(true);
+    expect(overlays['alice.near:p1']?.viewerReacted).toBe(true);
+    expect(statesForPosts).toHaveBeenCalledTimes(1);
+    expect(savesForPaths).toHaveBeenCalledTimes(1);
+    expect(viewerReposts).toHaveBeenCalledTimes(1);
+  });
+
+  it('loadPostEngagementMap leaves viewer flags unready when a viewer read fails', async () => {
+    countsByPaths.mockResolvedValue({});
+    statesForPosts.mockRejectedValue(new Error('down'));
+    amplifyCountsForPostPaths.mockResolvedValue({});
+    const map = await loadPostEngagementMap(
+      os as never,
+      [post('alice.near', 'p1')],
+      { viewer: 'carol.near' }
+    );
+    expect(map['alice.near:p1']?.viewerFlagsReady).toBe(false);
+  });
+
+  it('loadPostEngagementMap reads viewer amplify for rows that already had a count', async () => {
+    countsByPaths.mockResolvedValue({});
+    statesForPosts.mockResolvedValue({});
+    amplifyCountsForPostPaths.mockResolvedValue({});
+    viewerAmplifiedForPostPaths.mockResolvedValue({
+      'alice.near/post/p1': true,
+    });
+    const counted = {
+      ...post('alice.near', 'p1'),
+      replyCount: 0,
+      quoteCount: 0,
+      repostCount: 0,
+      reactionCount: 0,
+      amplifyCount: 2,
+    };
+    const map = await loadPostEngagementMap(
+      os as never,
+      [counted, post('bob.near', 'p2')],
+      { viewer: 'carol.near' }
+    );
+    expect(viewerAmplifiedForPostPaths).toHaveBeenCalledWith('carol.near', [
+      'alice.near/post/p1',
+    ]);
+    expect(map['alice.near:p1']?.viewerAmplified).toBe(true);
   });
 
   it('loadPostEngagementMap seeds repost originals from refPath', async () => {
@@ -309,7 +391,7 @@ describe('feed-paint-hydrate', () => {
 
     expect(activeListings).toHaveBeenCalledTimes(1);
     expect(activeListings).toHaveBeenCalledWith({
-      kinds: ['lazy'],
+      kinds: ['lazy', 'native', 'auction'],
       sourcePostPaths: ['alice.near/post/p1', 'alice.near/post/p2'],
       limit: 8,
     });
@@ -321,7 +403,51 @@ describe('feed-paint-hydrate', () => {
       priceNear: '1',
       usdE6: '2500000',
     });
-    expect(map['alice.near/post/p2']).toBeUndefined();
+    expect(map['alice.near/post/p2']).toEqual({ status: 'none', events: [] });
+    expect(embedHistory).toHaveBeenCalledTimes(1);
+
+    collectionsCurrent.mockImplementation(
+      async (opts: { sourcePostPaths?: string[]; creatorId?: string }) => {
+        if (opts.creatorId === 'alice.near') {
+          return [
+            {
+              collectionId: 'legacy-drop',
+              creatorId: 'alice.near',
+              sourcePostPath: null,
+              extraJson: JSON.stringify({
+                sourcePost: { path: 'alice.near/post/p2' },
+              }),
+              metadataTemplate: null,
+              cancelled: false,
+              banned: false,
+              paused: false,
+              remaining: 2,
+              totalSupply: 4,
+              price: ONE_NEAR,
+              createdBlockTimestamp: 3,
+            },
+          ];
+        }
+        return [];
+      }
+    );
+    const legacy = await hydrateLazyScarceEmbedsForPosts(os as never, [
+      post('alice.near', 'p2'),
+    ]);
+    expect(legacy['alice.near/post/p2']).toMatchObject({
+      status: 'drop',
+      collectionId: 'legacy-drop',
+    });
+
+    collectionsCurrent.mockReset();
+    collectionsCurrent.mockResolvedValue([]);
+    embedHistory.mockRejectedValueOnce(new Error('down'));
+    const partial = await hydrateLazyScarceEmbedsForPosts(os as never, [
+      post('alice.near', 'p1'),
+      post('alice.near', 'p2'),
+    ]);
+    expect(partial['alice.near/post/p1']?.status).toBe('lazy_listing');
+    expect(partial['alice.near/post/p2']).toBeUndefined();
   });
 
   it('hydrateCollectionEmbedsForPosts batches collectionsCurrentByIds', async () => {

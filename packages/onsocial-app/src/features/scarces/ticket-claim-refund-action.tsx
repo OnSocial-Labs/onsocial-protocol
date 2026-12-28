@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useState } from 'react';
 import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -107,10 +108,7 @@ export function TicketClaimRefundAction({
       if (isWalletUserCancellation(error)) return;
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error
-            ? error.message
-            : txToastError.claimTicketRefundFailed,
+        msg: plainCaughtFailure(txToastError.claimTicketRefundFailed),
       });
     } finally {
       setPending(false);

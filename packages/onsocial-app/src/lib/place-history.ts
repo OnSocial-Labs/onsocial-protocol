@@ -32,6 +32,8 @@ export type PlaceHistoryGuard = {
    * so the caller can still leave the page.
    */
   closeTop: () => boolean;
+  /** Close a menu or drawer above the screen. False when none is open. */
+  closeDrawer?: () => boolean;
   /** Next popstate rewrites history. It is not a user Back. */
   suppressPops: number;
   /** `history.go` already sent for this jump and not yet popped. */
@@ -152,10 +154,7 @@ export function reclaimTopPlaceEntry(): boolean {
   // Talked about / feed confirm strip `?reply=` on this seat. Adopt the
   // live URL and keep ownership — never abandon (that pushed a twin entry
   // on the next replacePlaceLayer and left Back on the ?reply= URL).
-  if (
-    currentUrl !== topHref &&
-    placeHrefSameSeat(currentUrl, topHref)
-  ) {
+  if (currentUrl !== topHref && placeHrefSameSeat(currentUrl, topHref)) {
     beginPlaceHistoryWrite();
     try {
       nativeHistoryReplaceState(
@@ -203,10 +202,7 @@ export function reclaimTopPlaceEntry(): boolean {
   }
   beginPlaceHistoryWrite();
   try {
-    nativeHistoryReplaceState(
-      withPlaceLayerHistoryState(guard.depth),
-      topHref
-    );
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(guard.depth), topHref);
   } finally {
     endPlaceHistoryWrite();
   }
@@ -214,6 +210,19 @@ export function reclaimTopPlaceEntry(): boolean {
   // is ours again — Back must peel it as place, not fall through to routing.
   topSeatKind = 'place';
   return true;
+}
+
+/** The entry on top before the next pop, so a drawer Back can restore it. */
+let heldEntry: { state: unknown; href: string } | null = null;
+
+function holdCurrentEntry(): void {
+  if (typeof window === 'undefined' || !window.history || !window.location) {
+    return;
+  }
+  heldEntry = {
+    state: window.history.state,
+    href: `${currentBrowserHref()}${window.location.hash ?? ''}`,
+  };
 }
 
 function wrapHistoryReplace(
@@ -232,6 +241,7 @@ function wrapHistoryReplace(
       topSeatKind = seatKindFromState(window.history.state);
       reclaimTopPlaceEntry();
     }
+    holdCurrentEntry();
     return result;
   };
 }
@@ -251,6 +261,7 @@ function wrapHistoryPush(
     if (placeHistoryWriteDepth === 0) {
       topSeatKind = seatKindFromState(window.history.state);
     }
+    holdCurrentEntry();
     return result;
   };
 }
@@ -278,10 +289,7 @@ function ensurePlaceOwnershipPatch(): void {
     wrapHistoryReplace(window.history, instanceReplace.bind(window.history));
   }
   const instancePush = window.history.pushState;
-  if (
-    typeof instancePush === 'function' &&
-    instancePush !== proto.pushState
-  ) {
+  if (typeof instancePush === 'function' && instancePush !== proto.pushState) {
     wrapHistoryPush(window.history, instancePush.bind(window.history));
   }
 }
@@ -330,9 +338,12 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
       jumpTimer: null,
     };
     w[PLACE_LAYER_GUARD_KEY] = guard;
+    holdCurrentEntry();
     window.addEventListener(
       'popstate',
       (event) => {
+        const before = heldEntry;
+        holdCurrentEntry();
         if (guard!.suppressPops > 0) {
           event.stopImmediatePropagation();
           event.stopPropagation();
@@ -353,6 +364,18 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           topSeatKind = seatKindFromState(event.state);
           event.stopImmediatePropagation();
           event.stopPropagation();
+          return;
+        }
+        // An open menu or drawer takes this Back; the screen stays put.
+        if (before && guard!.closeDrawer?.()) {
+          event.stopImmediatePropagation();
+          event.stopPropagation();
+          const state =
+            before.state && typeof before.state === 'object'
+              ? before.state
+              : { __NA: true };
+          nativeHistoryPushState(state, before.href);
+          holdCurrentEntry();
           return;
         }
         /*
@@ -396,7 +419,9 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
 /** In-app Back closes one open place screen. False when nothing was open or closed. */
 export function closePlaceLayerIfOpen(): boolean {
   if (typeof window === 'undefined') return false;
-  return getPlaceHistoryGuard().closeTop();
+  const guard = getPlaceHistoryGuard();
+  if (guard.closeDrawer?.()) return true;
+  return guard.closeTop();
 }
 
 export function nativeHistoryPushState(state: object, url: string): void {
@@ -405,6 +430,7 @@ export function nativeHistoryPushState(state: object, url: string): void {
     History.prototype.pushState.call(window.history, state, '', url);
   } finally {
     endPlaceHistoryWrite();
+    holdCurrentEntry();
   }
 }
 
@@ -414,6 +440,7 @@ export function nativeHistoryReplaceState(state: object, url: string): void {
     History.prototype.replaceState.call(window.history, state, '', url);
   } finally {
     endPlaceHistoryWrite();
+    holdCurrentEntry();
   }
 }
 
@@ -562,7 +589,8 @@ export function pushPlaceLayer(href: string): void {
     window.history.state &&
     typeof window.history.state === 'object' &&
     Boolean(
-      (window.history.state as { onsocialMediaFace?: unknown }).onsocialMediaFace
+      (window.history.state as { onsocialMediaFace?: unknown })
+        .onsocialMediaFace
     );
   /*
    * Contract: place above a face closes first; the face keeps its entry
@@ -655,11 +683,7 @@ function overlayBackCeiling(depth: number, seatCount?: number): number | null {
   const fromSession =
     typeof length === 'number' && length >= 1 ? Math.max(length - 1, 0) : null;
   const owed =
-    seatCount != null && seatCount > 0
-      ? seatCount
-      : depth > 0
-        ? depth
-        : null;
+    seatCount != null && seatCount > 0 ? seatCount : depth > 0 ? depth : null;
   if (fromSession == null) return owed;
   if (owed == null) return fromSession;
   return Math.min(fromSession, owed);

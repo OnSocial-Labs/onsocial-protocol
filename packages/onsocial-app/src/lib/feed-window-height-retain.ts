@@ -78,3 +78,11 @@ export function retainFeedWindowHeights(
   cache.retain(keys);
   return states;
 }
+
+/** Store the block keys a room's height cache was measured against. */
+export function setGuildFeedBlockKeys(
+  slot: GuildFeedHeightSlot,
+  keys: FeedBlockKeyState[]
+): void {
+  slot.blockKeys = keys;
+}

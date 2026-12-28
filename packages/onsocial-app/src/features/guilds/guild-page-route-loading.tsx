@@ -19,7 +19,7 @@ export function GuildPageRouteLoading() {
       immersiveHeader
     >
       <div aria-hidden className="os-chrome-glass" />
-      <div className={GUILDS_PAGE_CLASS}>
+      <div className={GUILDS_PAGE_CLASS} suppressHydrationWarning>
         <div
           className="guild-loading"
           data-guild-page-skeleton

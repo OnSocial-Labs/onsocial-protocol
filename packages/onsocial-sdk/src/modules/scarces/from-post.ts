@@ -55,6 +55,7 @@ const CARD_TITLE_LIMITS = {
 } as const;
 
 const AUTHOR_EVENTS_TTL_MS = 15_000;
+const TOKEN_SOURCE_CACHE_LIMIT = 200;
 
 type AuthorEventsEntry = { at: number; rows: ScarcesEventRow[] };
 type AuthorEventsBucket = {
@@ -209,6 +210,34 @@ function sourcePostFromJson(value: unknown): SourcePostLink | null {
   return parsed ? sourcePostFromObject(parsed) : null;
 }
 
+/** Indexer events nest the link under `extra` or `metadata.extra`. */
+function eventSourcePost(value: unknown): SourcePostLink | null {
+  const parsed = parseJsonObject(value);
+  if (!parsed) return null;
+  const direct = sourcePostFromObject(parsed);
+  if (direct) return direct;
+  const extra = sourcePostFromJson(parsed.extra);
+  if (extra) return extra;
+  const metadata = parseJsonObject(parsed.metadata);
+  return metadata ? sourcePostFromJson(metadata.extra) : null;
+}
+
+function sourcePostPath(link: SourcePostLink | null): string | null {
+  if (!link) return null;
+  if (link.path) return link.path;
+  return link.author && link.postId
+    ? `${link.author}/post/${link.postId}`
+    : null;
+}
+
+/** `drop-id:3` is an edition of `drop-id`. Quick mints are `s:3`. */
+function collectionOfToken(tokenId: string): string | null {
+  const at = tokenId.lastIndexOf(':');
+  if (at <= 0) return null;
+  const collectionId = tokenId.slice(0, at);
+  return collectionId === 's' ? null : collectionId;
+}
+
 /** Provenance fields available when minting/listing from a PostRow. */
 interface SourcePostContext {
   groupId?: string;
@@ -229,6 +258,21 @@ function sourcePostMatches(
   if (!sourcePost) return false;
   if (sourcePost.path && sourcePost.path === wantPath) return true;
   return sourcePost.author === author && sourcePost.postId === postId;
+}
+
+const EVENT_PAGE = 100;
+const EVENT_PAGE_CAP = 20;
+
+async function readEventPages(
+  read: (offset: number) => Promise<ScarcesEventRow[]>
+): Promise<ScarcesEventRow[]> {
+  const out: ScarcesEventRow[] = [];
+  for (let page = 0; page < EVENT_PAGE_CAP; page += 1) {
+    const rows = await read(page * EVENT_PAGE);
+    out.push(...rows);
+    if (rows.length < EVENT_PAGE) break;
+  }
+  return out;
 }
 
 function tokenSourcePost(token: ScarceTokenView | null): SourcePostLink | null {
@@ -494,6 +538,8 @@ function collectionSourcePost(
 }
 
 export class ScarcesFromPostApi {
+  private _tokenSources = new Map<string, Promise<SourcePostLink | null>>();
+
   constructor(
     private _tokens: ScarcesTokensApi,
     private _lazy: ScarcesLazyApi,
@@ -850,6 +896,68 @@ export class ScarcesFromPostApi {
     return out;
   }
 
+  /**
+   * Settled scarce history for a page of posts, keyed by `author/post/id`.
+   * Batched event reads, paged past the 100-row graph cap. Posts with no
+   * scarce are absent. Live asks come from the listing and Drop catalogs,
+   * so this only reports `sold` or `minted`.
+   */
+  async embedHistory(
+    posts: readonly PostSource[]
+  ): Promise<Record<string, PostScarceEmbed>> {
+    if (!this._query) {
+      throw new Error('scarces.fromPost.embedHistory: requires a QueryModule.');
+    }
+    const coords = posts.map((post) => postCoords(post));
+    const wanted = new Set(coords.map((c) => `${c.author}/post/${c.postId}`));
+    if (wanted.size === 0) return {};
+    const linked = await readEventPages((offset) =>
+      this._query!.scarces.sourcePostEvents(
+        coords.map((c) => c.author),
+        { limit: EVENT_PAGE, offset }
+      )
+    );
+    const byToken = new Map<string, string>();
+    const byListing = new Map<string, string>();
+    const origin = new Map<string, ScarcesEventRow>();
+    for (const row of linked) {
+      const path = sourcePostPath(eventSourcePost(row.extraData));
+      if (!path || !wanted.has(path)) continue;
+      if (!origin.has(path)) origin.set(path, row);
+      if (row.tokenId) byToken.set(row.tokenId, path);
+      if (row.listingId) byListing.set(row.listingId, path);
+    }
+    if (origin.size === 0) return {};
+    const history = await readEventPages((offset) =>
+      this._query!.scarces.eventsForScarces(
+        [...byToken.keys()],
+        [...byListing.keys()],
+        { limit: EVENT_PAGE, offset }
+      )
+    );
+    const out: Record<string, PostScarceEmbed> = {};
+    for (const [path, first] of origin) {
+      const rows = history.filter(
+        (row) =>
+          (row.tokenId && byToken.get(row.tokenId) === path) ||
+          (row.listingId && byListing.get(row.listingId) === path)
+      );
+      const events = rows.length > 0 ? rows : [first];
+      const tokenId = events.find((row) => row.tokenId)?.tokenId ?? undefined;
+      // A lazy listing that ended without a mint leaves the post free.
+      if (!tokenId) continue;
+      const sold = events.some((row) => derivePostScarceStatus(row) === 'sold');
+      const embed: PostScarceEmbed = {
+        status: sold ? 'sold' : 'minted',
+        tokenId,
+        events: [],
+      };
+      promoteIdentityFromEvent(embed, first);
+      out[path] = embed;
+    }
+    return out;
+  }
+
   private async _matchCollectionEmbed(
     author: string,
     postId: string,
@@ -904,18 +1012,46 @@ export class ScarcesFromPostApi {
     ];
     if (tokenIds.length === 0) return [];
 
+    const sources = new Map<string, SourcePostLink | null>();
+    for (const row of rows) {
+      if (!row.tokenId || sources.has(row.tokenId)) continue;
+      const link = eventSourcePost(row.extraData);
+      if (link) sources.set(row.tokenId, link);
+    }
+    const scarces = this._query?.scarces;
+    const collectionIds = [
+      ...new Set(
+        tokenIds
+          .filter((id) => !sources.has(id))
+          .map(collectionOfToken)
+          .filter((id): id is string => id != null)
+      ),
+    ];
+    if (collectionIds.length > 0 && scarces?.collectionsCurrentByIds) {
+      try {
+        const collections =
+          await scarces.collectionsCurrentByIds(collectionIds);
+        const byId = new Map(collections.map((c) => [c.collectionId, c]));
+        for (const id of tokenIds) {
+          const collection = byId.get(collectionOfToken(id) ?? '');
+          if (collection && !sources.has(id)) {
+            sources.set(id, collectionSourcePost(collection));
+          }
+        }
+      } catch {
+        /* Fall through to the token read. */
+      }
+    }
+
     const checks = await Promise.all(
       tokenIds.map(async (tokenId) => {
-        try {
-          const token = await this._tokens.get(tokenId);
-          return [
-            tokenId,
-            sourcePostMatches(tokenSourcePost(token), author, postId, wantPath),
-          ] as const;
-        } catch {
-          // A failed token read is a miss. This path does not call a public chain RPC.
-          return [tokenId, false] as const;
-        }
+        const source = sources.has(tokenId)
+          ? (sources.get(tokenId) ?? null)
+          : await this._tokenSource(tokenId);
+        return [
+          tokenId,
+          sourcePostMatches(source, author, postId, wantPath),
+        ] as const;
       })
     );
 
@@ -926,6 +1062,23 @@ export class ScarcesFromPostApi {
     return rows.filter(
       (row) => row.tokenId !== null && matchedTokenIds.has(row.tokenId)
     );
+  }
+
+  /** A token's source post never changes, so each token is read once. */
+  private _tokenSource(tokenId: string): Promise<SourcePostLink | null> {
+    const cached = this._tokenSources.get(tokenId);
+    if (cached) return cached;
+    if (this._tokenSources.size >= TOKEN_SOURCE_CACHE_LIMIT) {
+      const oldest = this._tokenSources.keys().next().value;
+      if (oldest !== undefined) this._tokenSources.delete(oldest);
+    }
+    const read = this._tokens.get(tokenId).then(tokenSourcePost, () => {
+      // A failed token read is a miss. This path does not call a public chain RPC.
+      this._tokenSources.delete(tokenId);
+      return null;
+    });
+    this._tokenSources.set(tokenId, read);
+    return read;
   }
 
   private async _readPost(post: PostSource): Promise<ExtractedPost> {

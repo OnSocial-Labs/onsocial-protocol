@@ -172,7 +172,7 @@ describe('launcher mine session wiring', () => {
     expect(daosSrc).toContain('initialAccountId');
     expect(guildsSrc).toContain('launcherHomeShowLatestSection');
     expect(guildsSrc).toContain('walletSettling');
-    expect(guildsSrc).toContain('useLayoutEffect');
+    expect(guildsSrc).toContain('if (listedFor !== accountId)');
     expect(hubsSrc).toContain('launcherHomeShowLatestSection');
     expect(daosSrc).toContain('launcherHomeShowLatestSection');
     expect(daosSrc).toContain('Couldn’t refresh your DAOs.');

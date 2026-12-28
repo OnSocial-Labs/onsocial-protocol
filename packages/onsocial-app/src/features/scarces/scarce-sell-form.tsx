@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AmountField, AmountFieldMetaRow } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -392,12 +393,8 @@ export function ScarceSellForm({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : mode === 'auction'
-              ? txToastError.listScarceAuctionFailed
-              : txToastError.sellScarceFailed,
+        msg: plainCaughtFailure(mode === 'auction' ? txToastError.listScarceAuctionFailed
+              : txToastError.sellScarceFailed),
       });
     } finally {
       setPending(false);

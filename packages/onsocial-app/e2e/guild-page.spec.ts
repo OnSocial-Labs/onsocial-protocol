@@ -239,7 +239,9 @@ test.describe('guild page', () => {
     await expect(page).toHaveURL(new RegExp(`${GUILD_E2E_PATH}/?$`));
     await stillDockWidths(page, 'guild-rest-dock');
 
-    await post.getByRole('button', { name: 'Reply to this post' }).click();
+    await post
+      .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
+      .click();
     const field = dock.getByRole('textbox', { name: 'Add a reply…' });
     await expect(field).toBeVisible();
     await expect(dock.locator('.os-dock-pill.is-crossfading')).toHaveCount(0);

@@ -32,6 +32,13 @@ import {
   txToastSuccess,
 } from '@/lib/transaction-toast-copy';
 import { splitComposerThread } from '@/lib/composer-thread';
+import { isWalletUserCancellation } from '@/lib/wallet-errors';
+import {
+  composeFailureCopy,
+  watchThreadFailures,
+  withComposeFailures,
+  type DescribeTxFailure,
+} from '@/lib/compose-failure';
 import {
   allocateThreadPostIds,
   buildGuildThreadSetEntries,
@@ -49,8 +56,10 @@ type TrackTransaction = (input: {
   actionHref?: string | null;
   actionLabel?: string | null;
   silent?: boolean;
+  explorer?: boolean;
   toastKind?: 'success' | 'error';
   explorerHash?: string | null;
+  describeFailure?: DescribeTxFailure;
 }) => Promise<boolean>;
 
 export interface GuildRootPostSubmitResult {
@@ -63,9 +72,6 @@ export interface GuildRootPostSubmitResult {
   totalCount?: number;
   txHashes?: string[];
 }
-
-/** @deprecated Prefer GuildRootPostSubmitResult */
-export type GuildDropPostSubmitResult = GuildRootPostSubmitResult;
 
 function optimisticGuildThreadPosts(args: {
   accountId: string;
@@ -139,6 +145,7 @@ async function submitGuildThreadBatch(args: {
   trackTransaction: TrackTransaction;
   parent?: PostRow | null;
   silent?: boolean;
+  onCaught?: (cause: unknown) => void;
 }): Promise<GuildRootPostSubmitResult | null> {
   const { client, accountId, groupId, space, beats, trackTransaction, parent } =
     args;
@@ -158,13 +165,15 @@ async function submitGuildThreadBatch(args: {
   let response: unknown;
   try {
     response = await client.social.set(entries);
-  } catch {
-    if (!args.silent) {
+  } catch (cause) {
+    args.onCaught?.(cause);
+    if (!args.silent && !isWalletUserCancellation(cause)) {
+      const failure = composeFailureCopy(cause, txToastError.guildPostFailed);
       await trackTransaction({
         txHashes: [],
         submittedMessage: txToastConfirming.postingToGuild,
-        successMessage: txToastError.guildPostFailed,
-        failureMessage: txToastError.guildPostFailed,
+        successMessage: failure,
+        failureMessage: failure,
         toastKind: 'error',
       });
     }
@@ -248,22 +257,29 @@ async function submitGuildThread(args: {
   let first: PostRow | null = null;
   const landed: PostRow[] = [];
   let lastHashes: string[] = [];
+  const steps = watchThreadFailures(
+    trackTransaction,
+    txToastError.guildPostFailed
+  );
 
   const failPartial = async (): Promise<GuildRootPostSubmitResult> => {
-    await trackTransaction({
-      txHashes: [],
-      explorerHash: lastHashes.at(-1) ?? null,
-      submittedMessage: txToastConfirming.postingToGuild,
-      successMessage:
-        posted > 0
-          ? txToastError.threadPartial(posted, total)
-          : txToastError.guildPostFailed,
-      failureMessage:
-        posted > 0
-          ? txToastError.threadPartial(posted, total)
-          : txToastError.guildPostFailed,
-      toastKind: 'error',
-    });
+    const reason = steps.reason();
+    const failure =
+      posted === 0
+        ? reason
+        : reason === txToastError.composeUnconfirmed
+          ? `${txToastError.threadPartial(posted, total)} ${reason}`
+          : txToastError.threadPartial(posted, total);
+    if (failure) {
+      await trackTransaction({
+        txHashes: [],
+        explorerHash: lastHashes.at(-1) ?? null,
+        submittedMessage: txToastConfirming.postingToGuild,
+        successMessage: failure,
+        failureMessage: failure,
+        toastKind: 'error',
+      });
+    }
     return {
       confirmed: false,
       optimisticPost: first,
@@ -283,9 +299,10 @@ async function submitGuildThread(args: {
         groupId,
         space,
         beats: chunk.beats,
-        trackTransaction,
+        trackTransaction: steps.track,
         parent,
         silent: true,
+        onCaught: steps.caught,
       });
       if (batched?.confirmed && batched.optimisticPosts?.length) {
         posted += batched.postedCount ?? batched.optimisticPosts.length;
@@ -300,7 +317,11 @@ async function submitGuildThread(args: {
       }
     }
     for (const beat of chunk.beats) {
-      let next: { confirmed: boolean; optimisticPost: PostRow | null; txHashes?: string[] };
+      let next: {
+        confirmed: boolean;
+        optimisticPost: PostRow | null;
+        txHashes?: string[];
+      };
       try {
         if (!parent) {
           next = await submitGuildRootPost({
@@ -309,7 +330,7 @@ async function submitGuildThread(args: {
             groupId,
             space,
             payload: beat,
-            trackTransaction,
+            trackTransaction: steps.track,
             silent: true,
           });
         } else {
@@ -319,11 +340,12 @@ async function submitGuildThread(args: {
             mode: 'reply',
             target: parent,
             payload: beat,
-            trackTransaction,
+            trackTransaction: steps.track,
             silent: true,
           });
         }
-      } catch {
+      } catch (cause) {
+        steps.caught(cause);
         next = { confirmed: false, optimisticPost: null };
       }
       if (!next.confirmed || !next.optimisticPost) {
@@ -343,6 +365,7 @@ async function submitGuildThread(args: {
     submittedMessage: txToastConfirming.postingToGuild,
     successMessage: txToastSuccess.threadPublished,
     failureMessage: txToastError.guildPostFailed,
+    toastKind: 'success',
   });
 
   return {
@@ -368,10 +391,9 @@ export async function submitGuildRootPost(args: {
   trackTransaction: TrackTransaction;
   silent?: boolean;
 }): Promise<GuildRootPostSubmitResult> {
-  const { client, accountId, groupId, space, payload, trackTransaction } =
-    args;
-  const threadBeats =
-    !args.silent ? splitComposerThread(payload) : null;
+  const { client, accountId, groupId, space, payload } = args;
+  const trackTransaction = withComposeFailures(args.trackTransaction);
+  const threadBeats = !args.silent ? splitComposerThread(payload) : null;
   if (threadBeats && threadBeats.length > 1) {
     return submitGuildThread({
       client,
@@ -446,9 +468,9 @@ export async function submitGuildRootPost(args: {
                 contentType: 'md' as const,
                 kind: 'longform',
               }
-          : mediaKind
-            ? { kind: mediaKind }
-            : { kind: space.kind }),
+            : mediaKind
+              ? { kind: mediaKind }
+              : { kind: space.kind }),
       ...contentLabels,
       ...filePayload,
     },
@@ -461,6 +483,7 @@ export async function submitGuildRootPost(args: {
     submittedMessage: txToastConfirming.postingToGuild,
     successMessage: txToastSuccess.guildPostPublished,
     failureMessage: txToastError.guildPostFailed,
+    explorer: false,
     ...(args.silent ? { silent: true } : {}),
   });
 

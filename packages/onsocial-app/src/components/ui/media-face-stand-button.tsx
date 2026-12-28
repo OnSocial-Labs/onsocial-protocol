@@ -50,7 +50,7 @@ export function MediaFaceStandButton({
     if (isBlockEitherWay(accountId)) {
       setTxResult({
         type: 'error',
-        msg: 'Standing is unavailable while a block is in place.',
+        msg: 'Unblock to stand.',
       });
       return;
     }

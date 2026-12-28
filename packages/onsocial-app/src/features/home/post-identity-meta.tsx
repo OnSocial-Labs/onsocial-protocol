@@ -109,6 +109,7 @@ export function PostIdentityMeta({
         className="post-identity-time"
         title={formatPostTimestamp(timestamp)}
         scroll={false}
+        prefetch={false}
         onClick={onTimeClick}
         onNavigate={onTimeNavigate}
         {...(timestampIso ? { dateTime: timestampIso } : {})}

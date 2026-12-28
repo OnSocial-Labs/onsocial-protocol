@@ -8,7 +8,7 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { fetchDaoRolesClient } from '@/lib/fetch-dao-roles-client';
+import { fetchDaoMembershipsClient } from '@/lib/fetch-dao-roles-client';
 import {
   EMPTY_PROTOCOL_DAO_MEMBERSHIPS,
   type ProtocolDaoMemberships,
@@ -42,7 +42,8 @@ export function FeedDaoMembershipsProvider({
 
 /**
  * Soft-fill protocol Governance / Treasury membership for person faces & lists.
- * A page seed is the first paint. Otherwise the per-account fetch still runs.
+ * A page seed is the first paint. Otherwise it joins the page batch in
+ * flight, and only then asks per account.
  */
 export function useProtocolDaoMemberships(
   accountId: string,
@@ -72,9 +73,12 @@ export function useProtocolDaoMemberships(
 
     void (async () => {
       try {
-        const data = await fetchDaoRolesClient(accountId, controller.signal);
+        const data = await fetchDaoMembershipsClient(
+          accountId,
+          controller.signal
+        );
         if (cancelled) return;
-        setMemberships(data.memberships);
+        setMemberships(data);
         setResolvedKey(normalized);
       } catch (error) {
         // Abort = unmount / account change — keep unresolved so we retry.

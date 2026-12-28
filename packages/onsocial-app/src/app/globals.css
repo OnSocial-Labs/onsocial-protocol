@@ -102,7 +102,7 @@
 }
 
 /* Market chrome in screen header — stay above listing body when sort opens. */
-.os-app-screen:has(.market-listing-toolbar) .os-app-screen-header {
+.os-app-screen[data-os-chrome~='market-toolbar'] .os-app-screen-header {
   z-index: 3;
 }
 
@@ -182,7 +182,7 @@
  * Discover omni wrappers — `display: contents` so the SearchField is a direct
  * heading flex item (same box as Market). Extra form/div was lofting the pill.
  */
-.os-app-screen-heading:has(.discover-omni-search) {
+.os-app-screen-heading[data-os-chrome~='omni-search'] {
   position: relative;
   overflow: visible;
 }
@@ -258,7 +258,7 @@
 }
 
 /* Same trim as choice drawers: the shared footer owns the resting inset. */
-.glass-sheet-panel:has(> .glass-sheet-footer:not(:empty))
+.glass-sheet-panel[data-os-chrome~='sheet-footer'][data-os-chrome~='sheet-footer']
   > .glass-sheet-body.portfolio-book-hug-body {
   padding-bottom: 0.35rem;
 }
@@ -547,14 +547,10 @@
 }
 
 /* Header frost + screen-top scrim — both off while the home rail is tucked. */
-.os-app-screen[data-glass-chrome='true']:has(
-    .home-feed-compact-chrome.is-scroll-hidden
-  )
+.os-app-screen[data-glass-chrome='true'][data-os-chrome~='compact-hidden'][data-os-chrome~='compact-hidden']
   > .os-app-screen-column
   > .os-app-screen-header::before,
-.os-app-screen[data-glass-chrome='true']:has(
-    .home-feed-compact-chrome.is-scroll-hidden
-  )::before {
+.os-app-screen[data-glass-chrome='true'][data-os-chrome~='compact-hidden'][data-os-chrome~='compact-hidden']::before {
   opacity: 0;
 }
 
@@ -653,17 +649,6 @@
   white-space: nowrap;
 }
 
-/*
- * The kept Home feed stays in the DOM under the next screen. Descendants
- * opt back into hits (the dock, a sheet). Force them through so standing
- * and boost on the profile receive the click. A writing hop keeps the
- * article usable, so that pass is left alone.
- */
-html:not([data-shelf-hop]) [data-feed-session='covered'],
-html:not([data-shelf-hop]) [data-feed-session='covered'] * {
-  pointer-events: none !important;
-}
-
 .standing-sheet-header--compact .standing-sheet-toolbar-row.os-app-chrome-rail {
   height: 2rem;
   min-height: 2rem;
@@ -758,8 +743,8 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   padding-inline-start: var(--os-standing-ledger-inset);
 }
 
-.standing-row--ledger:has(> .standing-row-hit) .standing-row-main,
-.standing-row--ledger:has(> .standing-row-hit) .standing-row-ledger {
+.standing-row--ledger > .standing-row-hit ~ .standing-row-main,
+.standing-row--ledger > .standing-row-hit ~ .standing-row-ledger {
   position: relative;
   z-index: 1;
   pointer-events: none;
@@ -775,7 +760,7 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   --glass-header-scrim-height: min(5rem, 24%);
 }
 
-.glass-sheet-panel.portfolio-support-collect-info-panel:has(.os-sheet-footer)
+.glass-sheet-panel.portfolio-support-collect-info-panel[data-os-chrome~='os-footer']
   .portfolio-support-collect-info-body {
   padding-bottom: 0.35rem;
 }
@@ -826,7 +811,7 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
 }
 
 /* Transfer hub pins its action in the footer, so the body drops that pad. */
-.glass-sheet-panel.hub-transfer-sheet-panel:has(.os-sheet-footer)
+.glass-sheet-panel.hub-transfer-sheet-panel[data-os-chrome~='os-footer']
   > .glass-sheet-body {
   padding-bottom: 0.35rem;
 }
@@ -914,30 +899,10 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
   height: 100%;
 }
 
-/*
- * Focus-reply under-header land may pad below the reply so it can sit on the
- * shared seat. Label tall pads — empty black without copy reads as a bug.
- */
+/* Lets a short thread seat its opened post under the header. */
 .thread-land-spacer {
-  position: relative;
   flex-shrink: 0;
   pointer-events: none;
-}
-
-.thread-land-spacer__label {
-  display: none;
-  margin: 0;
-  padding: 0.75rem var(--os-screen-body-pad-x, 0.75rem) 0;
-  font-family: var(--app-font-sans);
-  font-size: var(--os-identity-meta-size, 0.875rem);
-  font-weight: 400;
-  line-height: 1.5;
-  text-align: center;
-  color: var(--mood-muted);
-}
-
-.thread-land-spacer--labeled .thread-land-spacer__label {
-  display: block;
 }
 
 /*
@@ -1293,11 +1258,9 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
  * for the whole mount of a hosted sheet or slide-over so drawers stay
  * above identity chrome. `.is-visible` is absent for those paints.
  */
-.protocol-face-pair:has(.glass-sheet-root:not(.post-thread-sheet-parked))
+.protocol-face-pair[data-os-chrome~='sheet-live'][data-os-chrome~='sheet-live']
   .protocol-face-pager,
-.protocol-face-pair:has(
-    [data-os-slide-over='true']:not(.is-yielded):not(.is-covered)
-  )
+.protocol-face-pair[data-os-chrome~='slide-live'][data-os-chrome~='slide-live'][data-os-chrome~='slide-live']
   .protocol-face-pager {
   z-index: 2;
 }
@@ -1494,8 +1457,7 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
  */
 .feed-photo-slide,
 .scarce-thought-slide,
-.feed-article-slide,
-.scarce-read-slide:has(.scarce-writing-read) {
+.feed-article-slide {
   --os-app-screen-nav-row-height: var(--os-nav-band, 2.35rem);
   --os-app-chrome-pad-y: 0.3rem;
 }
@@ -1733,19 +1695,6 @@ html:not([data-shelf-hop]) [data-feed-session='covered'] * {
 .portfolio-writing-article-screen.is-wake-footer .os-app-screen-footer > * {
   opacity: 1;
   transform: none;
-}
-
-/* Reader — flush to the rim. Progress is a hairline, not a spacer. */
-.scarce-read-slide:has(.scarce-writing-read) .os-media-face-hero {
-  height: var(--os-app-screen-nav-row-height);
-  min-height: var(--os-app-screen-nav-row-height);
-  max-height: var(--os-app-screen-nav-row-height);
-  margin-top: 0;
-  margin-bottom: 0.5rem;
-}
-
-.scarce-read-slide:has(.scarce-writing-read) .os-media-face-body {
-  gap: 0;
 }
 
 .feed-photo-slide .os-media-face-trailing .glass-sheet-icon-action,
@@ -2063,8 +2012,6 @@ button.market-listing-title-link {
  */
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action,
 .scarce-thought-slide .os-media-face-close.glass-sheet-icon-action,
-.scarce-read-slide:has(.scarce-writing-read)
-  .os-media-face-close.glass-sheet-icon-action,
 .ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action {
   position: relative;
   box-sizing: border-box;
@@ -2086,8 +2033,6 @@ button.market-listing-title-link {
 
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action::before,
 .scarce-thought-slide .os-media-face-close.glass-sheet-icon-action::before,
-.scarce-read-slide:has(.scarce-writing-read)
-  .os-media-face-close.glass-sheet-icon-action::before,
 .ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action::before {
   content: '';
   position: absolute;
@@ -2106,9 +2051,6 @@ button.market-listing-title-link {
 
 .feed-photo-slide .os-media-face-close.glass-sheet-icon-action > *,
 .scarce-thought-slide .os-media-face-close.glass-sheet-icon-action > *,
-.scarce-read-slide:has(.scarce-writing-read)
-  .os-media-face-close.glass-sheet-icon-action
-  > *,
 .ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action > * {
   position: relative;
   z-index: 1;
@@ -2118,9 +2060,6 @@ button.market-listing-title-link {
 
 .feed-photo-slide .os-media-face-close .glass-sheet-close-icon,
 .scarce-thought-slide .os-media-face-close .glass-sheet-close-icon,
-.scarce-read-slide:has(.scarce-writing-read)
-  .os-media-face-close
-  .glass-sheet-close-icon,
 .ticket-pass-slide
   .os-app-screen-nav-row
   > .glass-sheet-icon-action
@@ -2137,12 +2076,6 @@ button.market-listing-title-link {
 .scarce-thought-slide
   .os-media-face-close.glass-sheet-icon-action:focus-visible,
 .scarce-thought-slide .os-media-face-close.glass-sheet-icon-action:active,
-.scarce-read-slide:has(.scarce-writing-read)
-  .os-media-face-close.glass-sheet-icon-action:hover,
-.scarce-read-slide:has(.scarce-writing-read)
-  .os-media-face-close.glass-sheet-icon-action:focus-visible,
-.scarce-read-slide:has(.scarce-writing-read)
-  .os-media-face-close.glass-sheet-icon-action:active,
 .ticket-pass-slide .os-app-screen-nav-row > .glass-sheet-icon-action:hover,
 .ticket-pass-slide
   .os-app-screen-nav-row
@@ -2163,12 +2096,6 @@ button.market-listing-title-link {
 .scarce-thought-slide
   .os-media-face-close.glass-sheet-icon-action:focus-visible::before,
 .scarce-thought-slide
-  .os-media-face-close.glass-sheet-icon-action:active::before,
-.scarce-read-slide:has(.scarce-writing-read)
-  .os-media-face-close.glass-sheet-icon-action:hover::before,
-.scarce-read-slide:has(.scarce-writing-read)
-  .os-media-face-close.glass-sheet-icon-action:focus-visible::before,
-.scarce-read-slide:has(.scarce-writing-read)
   .os-media-face-close.glass-sheet-icon-action:active::before,
 .ticket-pass-slide
   .os-app-screen-nav-row
@@ -2921,7 +2848,7 @@ button.market-listing-title-link {
   width: 100%;
 }
 
-.glass-sheet-panel:has(.endorsement-focus-toolbar)
+.glass-sheet-panel[data-os-chrome~='endorse-toolbar']
   > .glass-sheet-body.os-gesture-sheet-body {
   padding-bottom: 0.35rem;
 }
@@ -3759,7 +3686,7 @@ a.os-surface-row,
 
 /* OS dock pill — mood-tinted header frost; depth shadow only (no accent halo).
  * Include mooded summon on OS screens so home isn’t a near-opaque --bg slab.
- * Catch-up chip mirrors dock mood fill via unlayered `body:has(...)` rules
+ * Catch-up chip mirrors dock mood fill via unlayered `body[data-os-chrome]` rules
  * next to the shared `::before` frost (chip is not under the dock tree).
  * Glass finish keeps its own `.portfolio-summon-dock[data-mood=glass]` tokens. */
 .portfolio-os-layer .os-dock-pill,
@@ -4505,17 +4432,17 @@ a.os-surface-row,
     font-family: var(--app-font-sans);
   }
 
-  html:has(.portfolio-frame),
-  html:has(.os-app-screen),
-  html:has(.glass-sheet-root) {
+  html[data-os-chrome~='frame'],
+  html[data-os-chrome~='screen'],
+  html[data-os-chrome~='sheet'] {
     /* Stable gutter + overflow:hidden leaves a dead strip on the right in desktop browsers. */
     scrollbar-gutter: auto;
   }
 
-  html:has(.portfolio-frame),
-  html:has(.portfolio-frame) body,
-  html:has(.os-app-screen),
-  html:has(.os-app-screen) body {
+  html[data-os-chrome~='frame'],
+  html[data-os-chrome~='frame'] body,
+  html[data-os-chrome~='screen'],
+  html[data-os-chrome~='screen'] body {
     height: 100%;
     overflow: hidden;
     overflow-x: clip;
@@ -10256,16 +10183,14 @@ a.os-surface-row,
 
   /* Re-enable mark taps above standing-row hit overlay. */
   .standing-row-main:has(.standing-row-hit) .protocol-identity-mark,
-  body:has(
-      .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-        .post-thread-sheet-panel
-    ):not(:has([data-os-slide-over='true'][data-keep-dock='true']))
+  body[data-os-chrome~='dock-post'][data-os-chrome~='dock-post'][data-os-chrome~='dock-post'][data-os-chrome~='dock-post']:not(
+      [data-os-chrome~='dock-slide'][data-os-chrome~='dock-slide']
+    )
     .portfolio-summon-dock
     .portfolio-summon,
-  body:has(
-      .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-        .drop-sheet-panel
-    ):not(:has([data-os-slide-over='true'][data-keep-dock='true']))
+  body[data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop']:not(
+      [data-os-chrome~='dock-slide'][data-os-chrome~='dock-slide']
+    )
     .portfolio-summon-dock
     .portfolio-summon,
   #standing-handoff-hold .standing-early-sheet,
@@ -11450,10 +11375,10 @@ a.os-surface-row,
 
   /* Full page — leave is dock back; no About chrome.
    * Direct column header only — nested OsSlideOver enlarge keeps ×. */
-  .os-app-screen:has(.portfolio-about):not(.os-slide-over)
+  .os-app-screen[data-os-chrome~='about']:not(.os-slide-over)
     > .os-app-screen-column
     > .os-app-screen-header,
-  .os-app-screen[data-compact-chrome='true']:has(.portfolio-about):not(
+  .os-app-screen[data-compact-chrome='true'][data-os-chrome~='about']:not(
       .os-slide-over
     )
     > .os-app-screen-column
@@ -11603,47 +11528,27 @@ a.os-surface-row,
   .portfolio-about-still-open img,
   .leaderboard-row--skeleton,
   .lenis.lenis-scrolling iframe,
-  body:has(
-      [data-os-slide-over='true']:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
+  body[data-os-chrome~='slide-hides-dock'][data-os-chrome~='slide-hides-dock'][data-os-chrome~='slide-hides-dock']
     .portfolio-os-layer
     > .portfolio-summon-dock
     .portfolio-summon,
-  body:has(
-      [data-os-slide-over='true']:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
+  body[data-os-chrome~='slide-hides-dock'][data-os-chrome~='slide-hides-dock'][data-os-chrome~='slide-hides-dock']
     .os-app-screen
     > .portfolio-summon-dock
     .portfolio-summon,
-  body:has(
-      .os-slide-over[data-viewport='true']:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
+  body[data-os-chrome~='viewport-slide'][data-os-chrome~='viewport-slide'][data-os-chrome~='viewport-slide'][data-os-chrome~='viewport-slide']
     .portfolio-summon-dock
     .portfolio-summon,
-  body:has(
-      .glass-sheet-root:not([data-keep-dock='true']):not(
-          .post-thread-sheet-parked
-        ):not([data-feed-session='covered'] *)
-    )
+  body[data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock']
     .portfolio-os-layer
     > .portfolio-summon-dock
     .portfolio-summon,
-  body:has(
-      .glass-sheet-root:not([data-keep-dock='true']):not(
-          .post-thread-sheet-parked
-        ):not([data-feed-session='covered'] *)
-    )
+  body[data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock']
     .os-app-screen
     > .portfolio-summon-dock
     .portfolio-summon,
-  body:has(.os-launcher-root) .portfolio-summon-dock .portfolio-summon,
-  body:has(.hot-connector-popup:not([style*='display: none']))
+  body[data-os-chrome~='launcher'] .portfolio-summon-dock .portfolio-summon,
+  body[data-os-chrome~='wallet-popup'][data-os-chrome~='wallet-popup']
     .portfolio-summon-dock
     .portfolio-summon,
   .page-drawer-media-cover video {
@@ -14722,7 +14627,7 @@ a.os-surface-row,
     transition: bottom var(--os-motion-dock, 260ms) ease;
   }
 
-  .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
+  .os-app-screen[data-os-chrome~='dock-hidden'][data-os-chrome~='dock-hidden']
     .os-app-screen-footer,
   .os-app-screen[data-launcher='off'][data-screen-footer='true']
     .os-app-screen-footer {
@@ -14739,9 +14644,7 @@ a.os-surface-row,
   }
 
   /* Door Admit stacks primary + ghost — needs a taller scroll clearance. */
-  .os-app-screen[data-screen-footer='true']:has(
-      .ticket-door-page-actions.is-stacked
-    ) {
+  .os-app-screen[data-screen-footer='true'][data-os-chrome~='door-stacked'][data-os-chrome~='door-stacked'] {
     --os-screen-footer-band: 8.5rem;
   }
 
@@ -14752,9 +14655,7 @@ a.os-surface-row,
     transition: padding-bottom var(--os-motion-dock, 260ms) ease;
   }
 
-  .os-app-screen[data-screen-footer='true']:has(
-      > .portfolio-summon-dock.is-scroll-hidden
-    )
+  .os-app-screen[data-screen-footer='true'][data-os-chrome~='dock-hidden'][data-os-chrome~='dock-hidden']
     .os-app-screen-body,
   .os-app-screen[data-launcher='off'][data-screen-footer='true']
     .os-app-screen-body {
@@ -14775,9 +14676,9 @@ a.os-surface-row,
   }
 
   /* Write bar over enlarge only while the face keeps the dock (thread). */
-  body:has([data-os-slide-over='true'][data-keep-dock='true'])
+  body[data-os-chrome~='dock-slide'][data-os-chrome~='dock-slide']
     .os-app-screen
-    > .portfolio-summon-dock:has(.os-write-dock) {
+    > .portfolio-summon-dock[data-os-chrome~='write-dock'] {
     z-index: 85;
   }
 
@@ -14856,9 +14757,7 @@ a.os-surface-row,
     opacity: 1;
   }
 
-  .os-app-screen[data-glass-chrome='true']:has(
-      .home-feed-compact-chrome.is-scroll-hidden
-    )
+  .os-app-screen[data-glass-chrome='true'][data-os-chrome~='compact-hidden'][data-os-chrome~='compact-hidden']
     > .os-app-screen-column
     > .os-app-screen-header::before {
     opacity: 0;
@@ -14909,7 +14808,7 @@ a.os-surface-row,
    * under-counts by one rail and lets list skeletons flash under chips
    * before OsAppScreen writes --os-screen-chrome-height.
    */
-  .os-app-screen[data-compact-chrome='true']:has(.os-app-chrome-rail) {
+  .os-app-screen[data-compact-chrome='true'][data-os-chrome~='rail'] {
     --os-app-screen-chrome-height: calc(
       env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y) +
         var(--os-app-screen-nav-row-height) +
@@ -14919,8 +14818,8 @@ a.os-surface-row,
   }
 
   /* Home — toolbar-only chip rail (no nav row). One nav-band seat. */
-  .os-app-screen[data-compact-chrome='true']:has(.home-feed-compact-chrome):not(
-      :has(.os-app-screen-nav-row)
+  .os-app-screen[data-compact-chrome='true'][data-os-chrome~='compact']:not(
+      [data-os-chrome~='nav-row']
     ) {
     --os-app-screen-chrome-height: calc(
       env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y) +
@@ -14929,9 +14828,7 @@ a.os-surface-row,
   }
 
   /* Writing list — search + identity subject (two compact bands). */
-  .os-app-screen[data-compact-chrome='true'][data-scroll-tuck='search']:has(
-      .portfolio-writing-chrome-subject
-    ) {
+  .os-app-screen[data-compact-chrome='true'][data-scroll-tuck='search'][data-os-chrome~='writing-subject'] {
     --os-app-screen-chrome-height: calc(
       env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y) +
         var(--os-app-screen-nav-row-height) +
@@ -15022,14 +14919,14 @@ a.os-surface-row,
 
   /* Messages inbox search — nav-band frost so the band never jumps. */
   .os-app-screen[data-compact-chrome='true']
-    .os-app-screen-toolbar:has(.os-app-screen-search) {
+    .os-app-screen-toolbar[data-os-chrome~='search'] {
     margin-top: 0;
     min-height: var(--os-app-screen-nav-row-height);
   }
 
   /* Home chip rail — nav-band frost seat (Hot/Recent share that hit). */
   .os-app-screen[data-compact-chrome='true']
-    .os-app-screen-toolbar:has(.home-feed-compact-chrome) {
+    .os-app-screen-toolbar[data-os-chrome~='compact'] {
     margin-top: 0;
     min-height: var(--os-app-screen-nav-row-height);
   }
@@ -15082,7 +14979,9 @@ a.os-surface-row,
    * Nav frost. On guilds the same sheet also covers the room row, so the
    * chips are not a second plate.
    */
-  .os-app-screen[data-immersive-header='true']:not(:has(.guild-feed-filter-pin))
+  .os-app-screen[data-immersive-header='true']:not(
+      [data-os-chrome~='guild-filter']
+    )
     > .os-app-screen-column
     > .os-app-screen-header::before {
     /*
@@ -15285,7 +15184,7 @@ a.os-surface-row,
   }
 
   /* Discover search lives in the heading — allow the suggest panel to escape. */
-  .os-app-screen-heading:has(.discover-omni-search) {
+  .os-app-screen-heading[data-os-chrome~='omni-search'] {
     overflow: visible;
     justify-content: center;
   }
@@ -15293,17 +15192,17 @@ a.os-surface-row,
   /* Compact search heading — same vertical centering as Market. */
 
   /* Title + subtitle stack — align to the back control top, then optical nudge. */
-  .os-app-screen-nav-row:has(.os-app-screen-subtitle) {
+  .os-app-screen-nav-row[data-os-chrome~='subtitle'] {
     align-items: flex-start;
   }
 
-  .os-app-screen-nav-row:has(.os-app-screen-subtitle) .os-app-screen-heading {
+  .os-app-screen-nav-row[data-os-chrome~='subtitle'] .os-app-screen-heading {
     padding-top: 0.42rem;
     justify-content: flex-start;
   }
 
   /* Keep trailing icons on the title line when a subtitle is present. */
-  .os-app-screen-nav-row:has(.os-app-screen-subtitle) .os-app-screen-actions {
+  .os-app-screen-nav-row[data-os-chrome~='subtitle'] .os-app-screen-actions {
     padding-top: 0.42rem;
   }
 
@@ -15359,7 +15258,7 @@ a.os-surface-row,
     overflow-anchor: none;
   }
 
-  .os-app-screen[data-immersive-header='true']:has(.guild-feed-filter-pin)
+  .os-app-screen[data-immersive-header='true'][data-os-chrome~='guild-filter']
     .os-app-screen-body {
     scroll-padding-top: calc(
       var(--os-app-screen-elevated-chrome-height) + var(--os-chrome-rail-block)
@@ -15397,7 +15296,7 @@ a.os-surface-row,
    * Scroll-hide does not change this. The pill translates away; the
    * scroller clearance stays so the rows do not jump.
    */
-  .os-app-screen:has(> .portfolio-summon-dock) .os-app-screen-body {
+  .os-app-screen[data-os-chrome~='dock'] .os-app-screen-body {
     padding-bottom: calc(
       var(--os-summon-dock-occupied, var(--portfolio-dock-clearance, 5.25rem)) +
         0.4rem
@@ -15405,7 +15304,7 @@ a.os-surface-row,
   }
 
   /* Vault last row clears the dock pill and the phone grip. */
-  .os-app-screen:has(.collectibles-page)
+  .os-app-screen[data-os-chrome~='collectibles']
     > .os-app-screen-column
     > .os-app-screen-body {
     padding-bottom: calc(var(--portfolio-dock-clearance, 5.25rem) + 0.4rem);
@@ -15482,9 +15381,7 @@ a.os-surface-row,
     top: calc(var(--os-app-screen-elevated-chrome-height) + 0.35rem);
   }
 
-  .os-app-screen[data-immersive-header='true']:has(
-      .guild-feed-filter-pin.is-pinned
-    )
+  .os-app-screen[data-immersive-header='true'][data-os-chrome~='guild-filter-pinned'][data-os-chrome~='guild-filter-pinned']
     .os-chrome-whisper-anchor {
     top: calc(
       var(--os-app-screen-elevated-chrome-height) +
@@ -15786,8 +15683,8 @@ a.os-surface-row,
     min-width: 0;
   }
 
-  .os-app-screen-toolbar:has(.discover-tab-bar),
-  .os-app-screen-toolbar:has(.os-app-chrome-rail) {
+  .os-app-screen-toolbar[data-os-chrome~='discover-tabs'],
+  .os-app-screen-toolbar[data-os-chrome~='rail'] {
     margin-top: var(--os-app-chrome-chip-gap, 0.28rem);
   }
 
@@ -16362,49 +16259,29 @@ a.os-surface-row,
 
   /* Padding under the pill updates with the dock. Don't let the browser
      add a second scroll on top of the one-frame feed shift. */
-  .os-app-screen:has(> .portfolio-summon-dock[data-keyboard='open'])
+  .os-app-screen[data-os-chrome~='dock-keyboard'][data-os-chrome~='dock-keyboard']
     .os-app-screen-body {
     overflow-anchor: none;
   }
 
   /* Scroll-down hides the dock; scroll-up or nearing the top brings it back. */
   .portfolio-summon-dock.is-scroll-hidden,
-  body:has(
-      [data-os-slide-over='true']:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
+  body[data-os-chrome~='slide-hides-dock'][data-os-chrome~='slide-hides-dock'][data-os-chrome~='slide-hides-dock']
     .portfolio-os-layer
     > .portfolio-summon-dock,
-  body:has(
-      [data-os-slide-over='true']:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
+  body[data-os-chrome~='slide-hides-dock'][data-os-chrome~='slide-hides-dock'][data-os-chrome~='slide-hides-dock']
     .os-app-screen
     > .portfolio-summon-dock,
-  body:has(
-      .os-slide-over[data-viewport='true']:not([data-keep-dock='true']):not(
-          [data-feed-session='covered'] *
-        )
-    )
+  body[data-os-chrome~='viewport-slide'][data-os-chrome~='viewport-slide'][data-os-chrome~='viewport-slide'][data-os-chrome~='viewport-slide']
     .portfolio-summon-dock,
-  body:has(
-      .glass-sheet-root:not([data-keep-dock='true']):not(
-          .post-thread-sheet-parked
-        ):not([data-feed-session='covered'] *)
-    )
+  body[data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock']
     .portfolio-os-layer
     > .portfolio-summon-dock,
-  body:has(
-      .glass-sheet-root:not([data-keep-dock='true']):not(
-          .post-thread-sheet-parked
-        ):not([data-feed-session='covered'] *)
-    )
+  body[data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock'][data-os-chrome~='sheet-hides-dock']
     .os-app-screen
     > .portfolio-summon-dock,
-  body:has(.os-launcher-root) .portfolio-summon-dock,
-  body:has(.hot-connector-popup:not([style*='display: none']))
+  body[data-os-chrome~='launcher'] .portfolio-summon-dock,
+  body[data-os-chrome~='wallet-popup'][data-os-chrome~='wallet-popup']
     .portfolio-summon-dock {
     transform: translateX(-50%)
       translateY(calc(100% + env(safe-area-inset-bottom)));
@@ -16440,12 +16317,12 @@ a.os-surface-row,
   /* Video transport / reply write — above media-face slide (z ~80).
      A keep-dock face painted above that band publishes its z; the pill
      stays one step over the face. */
-  body:has([data-os-slide-over='true'][data-keep-dock='true'])
+  body[data-os-chrome~='dock-slide'][data-os-chrome~='dock-slide']
     .portfolio-summon-dock {
     z-index: max(90, calc(var(--os-keep-dock-face-z, 89) + 1));
   }
 
-  body:has([data-os-slide-over='true'][data-keep-dock='true'])
+  body[data-os-chrome~='dock-slide'][data-os-chrome~='dock-slide']
     .portfolio-summon-dock
     .portfolio-summon {
     pointer-events: auto;
@@ -16453,24 +16330,12 @@ a.os-surface-row,
 
   /* A keep-dock face is the screen even when a sheet under it would tuck
      the pill. Match the tuck selectors so the pill comes back. */
-  body:has(
-      [data-os-slide-over='true'][data-keep-dock='true']:not(.is-closing):not(
-          .is-covered
-        ):not(.is-yielded)
-    )
+  body[data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live']
     .portfolio-summon-dock,
-  body:has(
-      [data-os-slide-over='true'][data-keep-dock='true']:not(.is-closing):not(
-          .is-covered
-        ):not(.is-yielded)
-    )
+  body[data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live']
     .os-app-screen
     > .portfolio-summon-dock,
-  body:has(
-      [data-os-slide-over='true'][data-keep-dock='true']:not(.is-closing):not(
-          .is-covered
-        ):not(.is-yielded)
-    )
+  body[data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live'][data-os-chrome~='dock-slide-live']
     .portfolio-os-layer
     > .portfolio-summon-dock {
     opacity: 1;
@@ -16489,18 +16354,16 @@ a.os-surface-row,
      publishes --os-thread-dock-z so the dock stays above it after the face
      closes. Nested :has() is dropped by the browser, which left this rule
      unloaded and the drawer dock under the post sheet. */
-  body:has(
-      .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-        .post-thread-sheet-panel
-    ):not(:has([data-os-slide-over='true'][data-keep-dock='true']))
+  body[data-os-chrome~='dock-post'][data-os-chrome~='dock-post'][data-os-chrome~='dock-post'][data-os-chrome~='dock-post']:not(
+      [data-os-chrome~='dock-slide'][data-os-chrome~='dock-slide']
+    )
     .portfolio-summon-dock {
     z-index: var(--os-thread-dock-z, 51);
   }
 
-  body:has(
-      .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-        .drop-sheet-panel
-    ):not(:has([data-os-slide-over='true'][data-keep-dock='true']))
+  body[data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop']:not(
+      [data-os-chrome~='dock-slide'][data-os-chrome~='dock-slide']
+    )
     .portfolio-summon-dock {
     z-index: var(--os-thread-dock-z, 51);
   }
@@ -16845,8 +16708,8 @@ a.os-surface-row,
 
   /* Narrow phones — hide activity when dock back is shown to keep the pill on one row. */
   @media (max-width: 380px) {
-    .portfolio-summon:has(.portfolio-summon-back) .portfolio-summon-activity,
-    .portfolio-summon:has(.portfolio-summon-back)
+    .portfolio-summon[data-os-chrome~='summon-back'] .portfolio-summon-activity,
+    .portfolio-summon[data-os-chrome~='summon-back']
       .portfolio-summon-activity
       + .portfolio-summon-divider {
       display: none;
@@ -17735,11 +17598,9 @@ a.os-surface-row,
     flex: 1 1 0;
     min-width: 0;
     margin: 0;
-    overflow: hidden;
     font-size: var(--os-stamp-size, 0.75rem);
-    color: rgb(var(--fg-rgb) / 0.7);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.35;
+    color: var(--signal-error, var(--protocol-red));
   }
 
   /* Compose open — text row on top, pen-style toolbar footer below. */
@@ -19442,7 +19303,7 @@ a.os-surface-row,
   }
 
   /* Collectibles owns its own chrome glass — no shared header frost plate. */
-  .os-app-screen[data-glass-chrome='true']:has(.collectibles-chrome-glass)
+  .os-app-screen[data-glass-chrome='true'][data-os-chrome~='collectibles-glass']
     > .os-app-screen-column
     > .os-app-screen-header::before {
     opacity: 0;
@@ -20016,10 +19877,6 @@ a.os-surface-row,
     width: 2.5rem;
   }
 
-  .account-action-toggles:has(> :only-child) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .account-wallet-metric-label {
     flex-shrink: 0;
     font-size: var(--os-stamp-size, 0.75rem);
@@ -20143,8 +20000,7 @@ a.os-surface-row,
   }
 
   .account-card .account-menu-row,
-  .account-card .account-storage-row,
-  .account-card .account-action-toggle {
+  .account-card .account-storage-row {
     min-height: 2.75rem;
   }
 
@@ -20174,6 +20030,7 @@ a.os-surface-row,
     background: var(--os-surface-fill);
     color: inherit;
     font: inherit;
+    text-align: left;
     cursor: pointer;
     transition: background 160ms ease;
   }
@@ -23036,7 +22893,7 @@ a.os-surface-row,
   }
 
   /* Same toolbar offset as Discover tab rail. */
-  .os-app-screen-toolbar:has(.home-feed-chip-bar) {
+  .os-app-screen-toolbar[data-os-chrome~='chip-bar'] {
     margin-top: var(--os-app-chrome-chip-gap, 0.28rem);
   }
 
@@ -23427,6 +23284,24 @@ a.os-surface-row,
     background: var(--os-surface-fill);
   }
 
+  .home-saved-feed-sheet-list.is-skeleton {
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .home-saved-feed-sheet-list.is-skeleton .home-hashtag-suggest-item {
+    flex-shrink: 0;
+  }
+
+  .home-saved-feed-sheet-list.is-skeleton .standing-row-shimmer-line {
+    display: block;
+    width: min(9rem, 55%);
+  }
+
+  .home-saved-feed-sheet-list.is-skeleton .home-saved-feed-sheet-shimmer-meta {
+    width: 1.6rem;
+  }
+
   .post-composer {
     display: flex;
     flex-direction: column;
@@ -23510,7 +23385,7 @@ a.os-surface-row,
    * Home feed scroller — Lenis stays on; browser overflow-anchor off so
    * window spacers + feed anchors own stability (no triple-correct jiggle).
    */
-  .os-app-screen-body:has(.home-feed) {
+  .os-app-screen-body[data-os-chrome~='home-feed'] {
     overflow-anchor: none;
   }
 
@@ -24032,8 +23907,9 @@ a.os-surface-row,
   }
 
   .post-card--openable .post-card-copy,
-  .market-listing-row:has(.market-listing-row-open)
-    > :not(.market-listing-row-open):not(.market-listing-action-col) {
+  .market-listing-row
+    > .market-listing-row-open
+    ~ :not(.market-listing-row-open):not(.market-listing-action-col) {
     position: relative;
     z-index: 1;
     pointer-events: none;
@@ -24059,8 +23935,6 @@ a.os-surface-row,
   .post-card--openable .post-card-like-count,
   .post-card--openable .post-card-amplify,
   .post-card--openable .post-card-menu,
-  .post-card--openable .post-card-menu-panel,
-  .post-card--openable .post-card-menu-panel *,
   /* Open-post Stand — trailing beside name; same island as ⋮ / react. */
   .post-card--openable .post-identity-trailing,
   .post-card--openable .standing-action,
@@ -24117,15 +23991,6 @@ a.os-surface-row,
    * name stay clickable even when the panel paints over them. Disable those
    * islands while the menu is open so clicks hit the menu, not the underlay.
    */
-  .post-card:has(.post-card-menu-panel) .post-card-identity,
-  .post-card:has(.post-card-menu-panel) .post-identity-name,
-  .post-card:has(.post-card-menu-panel) .post-identity-handle,
-  .post-card:has(.post-card-menu-panel) .post-identity-time,
-  .post-card:has(.post-card-menu-panel) .post-card-guild,
-  .post-card:has(.post-card-menu-panel) .post-card-hit {
-    pointer-events: none;
-  }
-
   .post-card-link,
   .post-card-open {
     display: block;
@@ -24236,10 +24101,11 @@ a.os-surface-row,
     display: none;
   }
 
-  .post-card--openable:hover,
-  .post-card--openable:focus-within,
+  /* Only the open-post hit lights the card. Author and quote links light themselves. */
+  .post-card-hit:hover,
+  .post-card-hit:active,
+  .post-card-hit:focus-visible,
   .post-card-link:focus-visible,
-  .post-card--openable:has(.post-card-hit:focus-visible),
   .post-card-open:focus-visible {
     background: rgb(var(--fg-rgb) / 0.03);
     outline: none;
@@ -24253,13 +24119,6 @@ a.os-surface-row,
 
   .post-card-avatar-link .post-card-avatar {
     margin-top: 0;
-  }
-
-  .post-card--openable:hover .post-card-avatar,
-  .post-card--openable:focus-within .post-card-avatar,
-  .post-card--openable:hover:has(.post-card-quote-inset--link:hover)
-    .post-card-avatar {
-    box-shadow: none;
   }
 
   .post-card-copy {
@@ -24717,21 +24576,6 @@ a.os-surface-row,
    * Open ⋮ menu must paint above @handle / body — not under them.
    * Same :has(panel) lift pattern as standing / guild member row menus.
    */
-  .post-card:has(.post-card-menu-panel) {
-    position: relative;
-    z-index: 8;
-  }
-
-  .post-identity-row:has(.post-card-menu-panel) {
-    position: relative;
-    z-index: 2;
-  }
-
-  .post-identity-row:has(.post-card-menu-panel) .post-identity-main {
-    position: relative;
-    z-index: 0;
-  }
-
   /* Hug the ⋮ hit — SVG attrs / line-box must not loft the identity → body gap. */
   .post-card-menu {
     position: relative;
@@ -24745,10 +24589,6 @@ a.os-surface-row,
   }
 
   .post-card-menu.is-open,
-  .post-card-menu:has(.post-card-menu-panel) {
-    z-index: 30;
-  }
-
   .post-card-menu-trigger {
     position: relative;
     z-index: 0;
@@ -24788,12 +24628,6 @@ a.os-surface-row,
   .post-card-menu-trigger:focus-visible,
   .post-card-menu-trigger.is-open {
     outline: none;
-  }
-
-  .post-card-menu-panel {
-    width: 12rem;
-    z-index: 40;
-    pointer-events: auto;
   }
 
   .post-card--openable .post-card-body-block.is-fold-closed {
@@ -25698,11 +25532,6 @@ a.os-surface-row,
     outline: none;
   }
 
-  /* Hovering the quote focuses it alone — the outer card stays transparent. */
-  .post-card--openable:hover:has(.post-card-quote-inset--link:hover) {
-    background: transparent;
-  }
-
   .post-card-quote-inset-content {
     display: flex;
     min-width: 0;
@@ -26017,7 +25846,9 @@ a.os-surface-row,
     cursor: pointer;
   }
 
-  .post-card-react-cluster:has(.post-card-like-count:not(.is-idle))
+  .post-card-react-cluster:not([data-count-seat='is-idle']):not(
+      [data-count-seat='is-idle']
+    )
     .post-card-react-heart {
     padding-right: 0.16rem;
   }
@@ -29606,7 +29437,7 @@ a.os-surface-row,
    * under the kind rail; docked creator headings drop their own dock offset
    * by the same band (below) to stay flush under the rail.
    */
-  .os-app-screen:has(.os-app-screen-header.is-search-tucked)
+  .os-app-screen[data-os-chrome~='search-tucked'][data-os-chrome~='search-tucked']
     .collectibles-page.os-app-chrome-page {
     --collectibles-search-tuck-offset: calc(
       var(--os-app-screen-nav-row-height, 2.35rem) +
@@ -29615,7 +29446,7 @@ a.os-surface-row,
     padding-top: 0;
   }
 
-  .os-app-screen:has(.os-app-screen-header.is-search-tucked)
+  .os-app-screen[data-os-chrome~='search-tucked'][data-os-chrome~='search-tucked']
     .collectibles-page.os-app-chrome-page
     .collectibles-library {
     margin-top: calc(-1 * var(--collectibles-search-tuck-offset));
@@ -29779,7 +29610,7 @@ a.os-surface-row,
     transition: height var(--os-motion-chrome, 220ms) ease;
   }
 
-  .os-app-screen:has(.os-app-screen-header.is-search-tucked)
+  .os-app-screen[data-os-chrome~='search-tucked'][data-os-chrome~='search-tucked']
     .collectibles-chrome-glass::before {
     height: var(--os-screen-chrome-height, var(--os-app-screen-chrome-height));
   }
@@ -29798,9 +29629,9 @@ a.os-surface-row,
 
   /* Tucked chrome is rail-only — pull the stick point up by the collapsed
      search band so the strip stays flush under the rail. */
-  .os-app-screen:has(.os-app-screen-header.is-search-tucked)
+  .os-app-screen[data-os-chrome~='search-tucked'][data-os-chrome~='search-tucked']
     h2.collectibles-library-heading,
-  .os-app-screen:has(.os-app-screen-header.is-search-tucked)
+  .os-app-screen[data-os-chrome~='search-tucked'][data-os-chrome~='search-tucked']
     button.collectibles-library-heading {
     top: calc(-1 * var(--collectibles-search-tuck-offset, 0px));
   }
@@ -30575,12 +30406,12 @@ a.os-surface-row,
     transition: bottom var(--os-motion-dock, 260ms) ease;
   }
 
-  .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
+  .os-app-screen[data-os-chrome~='dock-hidden'][data-os-chrome~='dock-hidden']
     .os-app-screen-footer
     .collection-action-band::before,
   .os-slide-over[data-os-slide-over='true'] .os-app-screen-footer,
   .scarce-read-slide.has-face-transport .os-media-face-footer-glass,
-  .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
+  .os-app-screen[data-os-chrome~='dock-hidden'][data-os-chrome~='dock-hidden']
     .scarce-read-slide.has-face-transport
     .os-media-face-footer-glass {
     bottom: 0;
@@ -31730,7 +31561,6 @@ a.os-surface-row,
     -webkit-line-clamp: 2;
   }
 
-  .scarce-read-slide:has(.scarce-writing-read) .os-media-face-title,
   .os-media-face-title--single {
     -webkit-line-clamp: 1;
     white-space: nowrap;
@@ -33952,19 +33782,19 @@ a.os-surface-row,
   }
 
   /* Host card is covered — allow the -1px overlay to paint into the hairline. */
-  .app-surface:has(> .os-slide-over),
-  .portfolio-frame:has(> .os-slide-over),
-  .frame:has(> .os-slide-over),
-  .app-surface:has(> .os-launcher-root),
-  .portfolio-frame:has(> .os-launcher-root),
-  .frame:has(> .os-launcher-root) {
+  .app-surface[data-os-chrome~='child-slide'],
+  .portfolio-frame[data-os-chrome~='child-slide'],
+  .frame[data-os-chrome~='child-slide'],
+  .app-surface[data-os-chrome~='child-launcher'],
+  .portfolio-frame[data-os-chrome~='child-launcher'],
+  .frame[data-os-chrome~='child-launcher'] {
     overflow: hidden;
     overflow-clip-margin: 1px;
   }
 
   /* Glass underlay chrome can stack above a portaled slide (absolute + z-index).
      A yielded reader stays mounted for Back and must not hide this header. */
-  .app-surface:has(> .os-slide-over:not(.is-yielded):not(.is-covered))
+  .app-surface[data-os-chrome~='child-slide-live'][data-os-chrome~='child-slide-live'][data-os-chrome~='child-slide-live']
     > .os-app-screen-column
     > .os-app-screen-header {
     visibility: hidden;
@@ -33974,27 +33804,27 @@ a.os-surface-row,
   /* GlassSheet / hug drawers — clip for the whole mount (incl. exit), not only
    * `.is-visible`. Dropping overflow when `is-visible` clears mid-close flashes
    * the OS page scrollbar for the exit duration. */
-  .app-surface:has(> .glass-sheet-root:not(.post-thread-sheet-parked)),
-  .portfolio-frame:has(> .glass-sheet-root:not(.post-thread-sheet-parked)),
-  .frame:has(> .glass-sheet-root:not(.post-thread-sheet-parked)) {
+  .app-surface[data-os-chrome~='child-sheet-live'][data-os-chrome~='child-sheet-live'],
+  .portfolio-frame[data-os-chrome~='child-sheet-live'][data-os-chrome~='child-sheet-live'],
+  .frame[data-os-chrome~='child-sheet-live'][data-os-chrome~='child-sheet-live'] {
     overflow: hidden;
     overflow-clip-margin: 1px;
     scrollbar-width: none;
   }
 
-  .app-surface:has(> .glass-sheet-root)::-webkit-scrollbar,
-  .portfolio-frame:has(> .glass-sheet-root)::-webkit-scrollbar,
-  .frame:has(> .glass-sheet-root)::-webkit-scrollbar,
-  .portfolio-frame:has(> .glass-sheet-root)
+  .app-surface[data-os-chrome~='child-sheet']::-webkit-scrollbar,
+  .portfolio-frame[data-os-chrome~='child-sheet']::-webkit-scrollbar,
+  .frame[data-os-chrome~='child-sheet']::-webkit-scrollbar,
+  .portfolio-frame[data-os-chrome~='child-sheet']
     > .portfolio-page::-webkit-scrollbar,
-  .portfolio-frame:has(> .os-launcher-root)
+  .portfolio-frame[data-os-chrome~='child-launcher']
     > .portfolio-page::-webkit-scrollbar {
     width: 0;
     height: 0;
   }
 
-  .portfolio-frame:has(> .glass-sheet-root) > .portfolio-page,
-  .portfolio-frame:has(> .os-launcher-root) > .portfolio-page {
+  .portfolio-frame[data-os-chrome~='child-sheet'] > .portfolio-page,
+  .portfolio-frame[data-os-chrome~='child-launcher'] > .portfolio-page {
     scrollbar-width: none;
   }
 
@@ -34178,7 +34008,7 @@ a.os-surface-row,
       .has-face-transport
     )[data-os-slide-over='true']:not([data-keep-dock='true'])
     .os-app-screen-footer,
-  .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
+  .os-app-screen[data-os-chrome~='dock-hidden'][data-os-chrome~='dock-hidden']
     .os-slide-over.scarce-read-slide:not(
       .has-face-transport
     )[data-os-slide-over='true']:not([data-keep-dock='true'])
@@ -34193,7 +34023,7 @@ a.os-surface-row,
    */
   .os-slide-over.scarce-read-slide.has-face-transport[data-os-slide-over='true']
     .os-app-screen-footer,
-  .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
+  .os-app-screen[data-os-chrome~='dock-hidden'][data-os-chrome~='dock-hidden']
     .os-slide-over.scarce-read-slide.has-face-transport[data-os-slide-over='true']
     .os-app-screen-footer {
     bottom: var(--portfolio-dock-clearance, 5.25rem);
@@ -34219,7 +34049,7 @@ a.os-surface-row,
       [data-keep-dock='true']
     )[data-screen-footer='true']
     .os-app-screen-body,
-  .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
+  .os-app-screen[data-os-chrome~='dock-hidden'][data-os-chrome~='dock-hidden']
     .os-slide-over.scarce-read-slide:not(
       .has-face-transport
     )[data-os-slide-over='true']:not(
@@ -34247,21 +34077,19 @@ a.os-surface-row,
    * action icons. Reserve that row so the caption hint and date stay on
    * the film. A plain photo or video has no row, so its band stays put.
    */
-  .os-slide-over.scarce-read-slide.has-face-transport[data-os-slide-over='true'][data-screen-footer='true']:has(
-      .os-media-face-footer .post-card-scarce-cta
-    ) {
+  .os-slide-over.scarce-read-slide.has-face-transport[data-os-slide-over='true'][data-screen-footer='true'][data-os-chrome~='face-cta'][data-os-chrome~='face-cta'] {
     --os-screen-footer-band: 2.9rem;
   }
 
   .os-slide-over.feed-photo-slide[data-os-slide-over='true'][data-screen-footer='true']:not(
       .has-face-transport
-    ):has(.os-media-face-footer .post-card-scarce-cta) {
+    )[data-os-chrome~='face-cta'][data-os-chrome~='face-cta'] {
     --os-screen-footer-band: 5.5rem;
   }
 
   .os-slide-over.scarce-read-slide.has-face-transport[data-os-slide-over='true'][data-screen-footer='true']
     .os-app-screen-body,
-  .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
+  .os-app-screen[data-os-chrome~='dock-hidden'][data-os-chrome~='dock-hidden']
     .os-slide-over.scarce-read-slide.has-face-transport[data-os-slide-over='true'][data-screen-footer='true']
     .os-app-screen-body {
     padding-bottom: calc(
@@ -34274,9 +34102,12 @@ a.os-surface-row,
    * Write field press / soft keyboard — dock rides the keys; icon strip + frost
    * tuck under the page on the same ease. Host may be `.app-surface`.
    */
-  :is(.os-app-screen, .app-surface, .portfolio-frame, .frame):has(
-      > .portfolio-summon-dock[data-keyboard='open']
-    )
+  :is(
+      .os-app-screen,
+      .app-surface,
+      .portfolio-frame,
+      .frame
+    )[data-os-chrome~='dock-keyboard'][data-os-chrome~='dock-keyboard']
     .os-slide-over.scarce-read-slide[data-os-slide-over='true']
     .os-app-screen-footer {
     opacity: 0;
@@ -34285,9 +34116,12 @@ a.os-surface-row,
   }
 
   /* Scroll faces (writing / listen) — pad tracks keyboard lift. */
-  :is(.os-app-screen, .app-surface, .portfolio-frame, .frame):has(
-      > .portfolio-summon-dock[data-keyboard='open']
-    )
+  :is(
+      .os-app-screen,
+      .app-surface,
+      .portfolio-frame,
+      .frame
+    )[data-os-chrome~='dock-keyboard'][data-os-chrome~='dock-keyboard']
     .os-slide-over.scarce-read-slide:not(
       .os-media-face--fixed-stage
     )[data-os-slide-over='true'][data-screen-footer='true']
@@ -34305,9 +34139,12 @@ a.os-surface-row,
    * Fixed-stage faces (photo / thought / mood) — freeze idle bottom band so
    * contain-fit media does not reflow; compose floats over the lower edge.
    */
-  :is(.os-app-screen, .app-surface, .portfolio-frame, .frame):has(
-      > .portfolio-summon-dock[data-keyboard='open']
-    )
+  :is(
+      .os-app-screen,
+      .app-surface,
+      .portfolio-frame,
+      .frame
+    )[data-os-chrome~='dock-keyboard'][data-os-chrome~='dock-keyboard']
     .os-slide-over.os-media-face--fixed-stage[data-os-slide-over='true'][data-screen-footer='true']
     .os-app-screen-body {
     padding-bottom: calc(
@@ -34348,7 +34185,7 @@ a.os-surface-row,
       .has-face-transport
     )[data-os-slide-over='true']:not([data-keep-dock='true'])
     .os-media-face-footer-glass,
-  .os-app-screen:has(> .portfolio-summon-dock.is-scroll-hidden)
+  .os-app-screen[data-os-chrome~='dock-hidden'][data-os-chrome~='dock-hidden']
     .scarce-read-slide:not(.has-face-transport):not([data-keep-dock='true'])
     .os-media-face-footer-glass {
     bottom: 0;
@@ -37834,7 +37671,6 @@ a.os-surface-row,
   /* Guild transfer confirm — same track switch as account settings. */
   .os-action-drawer-confirm .account-action-toggle {
     width: 100%;
-    text-align: left;
   }
 
   .os-action-drawer-confirm .account-action-toggle-label {
@@ -37968,17 +37804,17 @@ a.os-surface-row,
   }
 
   /* Filter/tab chrome under search — sort menu may escape. */
-  .os-app-screen-toolbar:has(.market-listing-toolbar) {
+  .os-app-screen-toolbar[data-os-chrome~='market-toolbar'] {
     overflow: visible;
   }
 
-  .os-app-screen-header:has(.market-listing-toolbar),
-  .os-app-screen-header:has(.discover-header-toolbar) {
+  .os-app-screen-header[data-os-chrome~='market-toolbar'],
+  .os-app-screen-header[data-os-chrome~='discover-toolbar'] {
     overflow: visible;
   }
 
   /* Search replaces title — same heading slot as Hubs. */
-  .os-app-screen-heading:has(.os-app-screen-search) {
+  .os-app-screen-heading[data-os-chrome~='search'] {
     overflow: visible;
   }
 
@@ -39594,7 +39430,7 @@ a.os-surface-row,
   }
 
   .guilds-page,
-  .guilds-page:has(.guild-hero) {
+  .guilds-page[data-os-chrome~='guild-hero'] {
     gap: 0.55rem;
   }
 
@@ -41071,27 +40907,29 @@ a.os-surface-row,
 
   .post-thread-item--focus-reply .post-card {
     border-radius: 1rem;
-    animation: thread-reply-focus-pulse 2.6s ease-out;
+    animation: thread-reply-focus-wash 2.6s ease-out;
   }
 
-  @keyframes thread-reply-focus-pulse {
+  @keyframes thread-reply-focus-wash {
     0%,
     14% {
-      box-shadow: 0 0 0 2px
-        color-mix(in srgb, var(--protocol-green) 42%, transparent);
+      background: color-mix(in srgb, var(--protocol-green) 14%, transparent);
     }
 
     100% {
-      box-shadow: none;
+      background: transparent;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .post-thread-item--focus-reply .post-card {
       animation: none;
-      box-shadow: 0 0 0 2px
-        color-mix(in srgb, var(--protocol-green) 42%, transparent);
+      background: color-mix(in srgb, var(--protocol-green) 14%, transparent);
     }
+  }
+
+  .post-thread-item--sending .post-card {
+    opacity: 0.6;
   }
 
   /* Post permalink: default ‹ Post · Catch me up trailing (leave map). */
@@ -41130,7 +40968,7 @@ a.os-surface-row,
   }
 
   /* Panel owns the immersive clear — don't pad the print twice. */
-  .os-app-screen[data-immersive-header='true']:has(.thread-catch-up-panel)
+  .os-app-screen[data-immersive-header='true'][data-os-chrome~='catch-up']
     .portfolio-writing.portfolio-writing-article {
     padding-top: 0.35rem;
   }
@@ -41378,7 +41216,8 @@ a.os-surface-row,
     background: transparent;
     cursor: pointer;
     text-align: left;
-    padding: 0 0.35rem 0.32rem
+    padding: calc(var(--thread-pad-top) / 2) 0.35rem
+      calc(var(--thread-pad-top) / 2)
       calc(var(--os-avatar-feed, 2.5rem) + var(--os-media-copy-gap, 0.55rem));
     /* Size is the @id. Weight/color: feed-meta.css (same as Show more). */
     text-decoration: none;
@@ -41393,8 +41232,8 @@ a.os-surface-row,
   .post-thread-more-coil {
     position: absolute;
     left: 0;
-    top: 0.08rem;
-    bottom: 0.18rem;
+    top: 0;
+    bottom: 0;
     width: var(--thread-avatar);
     pointer-events: none;
     background: var(--thread-rail-color);
@@ -41440,7 +41279,7 @@ a.os-surface-row,
   }
 
   /* The pin sets scrollTop. The scroller must not undo that 1px when replies replace the skeleton. */
-  .os-app-screen-body:has(.guild-thread-column) {
+  .os-app-screen-body[data-os-chrome~='guild-thread'] {
     overflow-anchor: none;
   }
 
@@ -41466,26 +41305,17 @@ a.os-surface-row,
     --thread-rail-color: rgb(var(--fg-rgb) / 0.12);
   }
 
-  /* Root and the continuing reply share one stroke. Sort sits in the copy column. */
-  .guild-thread-column.is-continued {
-    gap: 0;
+  /* Under the opened post, so the notice never covers the author's name. */
+  .guild-thread-column > .os-chrome-whisper-anchor {
+    position: static;
+    z-index: auto;
+    align-self: center;
+    transform: none;
   }
 
-  .guild-thread-column.is-continued > .divider-detail {
-    width: auto;
-    margin-left: calc(
-      var(--os-avatar-feed, 2.5rem) + var(--os-media-copy-gap, 0.55rem)
-    );
-  }
-
-  .thread-controls-row.is-continued {
+  .guild-thread-column .thread-reply-footer > .market-page-status {
     margin: 0;
-    padding-left: calc(
-      var(--os-avatar-feed, 2.5rem) + var(--os-media-copy-gap, 0.55rem)
-    );
-    --thread-avatar: var(--os-avatar-feed, 2.5rem);
-    --thread-rail-width: 2px;
-    --thread-rail-color: rgb(var(--fg-rgb) / 0.12);
+    text-align: center;
   }
 
   .guild-thread-root > .post-card {
@@ -41638,6 +41468,16 @@ a.os-surface-row,
     padding: 0;
   }
 
+  .guild-composer-sheet-footer > .profile-support-error {
+    padding: 0 var(--os-writing-tool-side)
+      var(--os-writing-footer-pad-block, 0.55rem);
+  }
+
+  .guild-composer-sheet-footer.is-keyboard-open > .profile-support-error {
+    padding-top: var(--os-writing-footer-pad-block, 0.55rem);
+  }
+
+  .guild-composer-sheet-footer > .profile-support-error,
   .guild-composer-sheet-footer > .profile-about-edit-format-toolbar,
   .guild-composer-sheet-footer > .guild-composer-toolbar {
     box-sizing: border-box;
@@ -42717,6 +42557,10 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.52);
   }
 
+  .guild-composer-cover-note[role='alert'] {
+    color: var(--signal-error, var(--protocol-red));
+  }
+
   /* Snippet lines scroll; TipTap's `.ProseMirror pre` would wrap them.
      Essay align for code is owned by `@onsocial/ui/os-essay-align.css`. */
   .guild-composer-beat-body .ProseMirror pre,
@@ -42849,8 +42693,8 @@ a.os-surface-row,
     justify-content: space-between;
     gap: 0.5rem;
     /* Floor. The mounted control is the seat. */
-    min-height: calc(0.9rem + var(--os-stamp-size, 0.75rem));
-    margin: 0.1rem 0 0.35rem;
+    min-height: calc(0.5rem + var(--os-stamp-size, 0.75rem));
+    margin: 0;
   }
 
   .thread-controls-hold {
@@ -42863,11 +42707,11 @@ a.os-surface-row,
     align-items: center;
     gap: 0.25rem;
     margin: 0;
-    padding: 0.45rem 0.15rem;
+    padding: 0.25rem 0.15rem;
     border: 0;
     border-radius: 0.5rem;
     background: transparent;
-    color: rgb(var(--fg-rgb) / 0.5);
+    color: rgb(var(--fg-rgb) / 0.72);
     cursor: pointer;
     font: inherit;
     font-size: var(--os-stamp-size, 0.75rem);
@@ -42879,15 +42723,20 @@ a.os-surface-row,
   .thread-replies-sort:focus-visible,
   .thread-view-quotes:hover,
   .thread-view-quotes:focus-visible {
-    color: rgb(var(--fg-rgb) / 0.85);
-    outline: none;
+    color: rgb(var(--fg-rgb) / 0.92);
+  }
+
+  .thread-replies-sort:focus-visible,
+  .thread-view-quotes:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 2px;
   }
 
   .thread-replies-sort-chevron {
     width: 0.8rem;
     height: 0.8rem;
     flex-shrink: 0;
-    color: rgb(var(--fg-rgb) / 0.35);
+    color: rgb(var(--fg-rgb) / 0.55);
   }
 
   .thread-view-quotes {
@@ -42895,12 +42744,13 @@ a.os-surface-row,
     align-items: center;
     gap: 0.4rem;
     margin: 0;
-    padding: 0.45rem 0.15rem;
+    padding: 0.25rem 0.15rem;
     border-radius: 0.5rem;
-    color: rgb(var(--fg-rgb) / 0.5);
+    color: rgb(var(--fg-rgb) / 0.72);
     font-size: var(--os-stamp-size, 0.75rem);
     font-weight: 600;
     text-decoration: none;
+    white-space: nowrap;
     transition: color var(--os-motion-chip, 160ms) ease;
   }
 
@@ -42917,7 +42767,7 @@ a.os-surface-row,
     min-width: 1.1rem;
     border-radius: 9999px;
     background: rgb(var(--fg-rgb) / 0.08);
-    color: rgb(var(--fg-rgb) / 0.55);
+    color: rgb(var(--fg-rgb) / 0.72);
     font-size: var(--os-stamp-size, 0.75rem);
     font-weight: 700;
     font-variant-numeric: normal;
@@ -42931,7 +42781,7 @@ a.os-surface-row,
     height: 0.8rem;
     margin-left: auto;
     flex-shrink: 0;
-    color: rgb(var(--fg-rgb) / 0.35);
+    color: rgb(var(--fg-rgb) / 0.55);
   }
 
   /* Same fade as page sheets. The More from shell stays put; the card
@@ -43067,7 +42917,7 @@ a.os-surface-row,
    * a zero-height sticky with an overflowing blur drops the room-row
    * frost once the chips stick.
    */
-  .os-app-screen:has(.guild-feed-filter-pin) .os-chrome-glass {
+  .os-app-screen[data-os-chrome~='guild-filter'] .os-chrome-glass {
     height: calc(
       var(--os-app-screen-elevated-chrome-height) + var(--os-rail-reveal, 0) *
         var(--os-chrome-rail-block)
@@ -43081,7 +42931,7 @@ a.os-surface-row,
     );
   }
 
-  .os-app-screen:has(.guild-feed-filter-pin) .os-chrome-glass::before {
+  .os-app-screen[data-os-chrome~='guild-filter'] .os-chrome-glass::before {
     height: 100%;
   }
 
@@ -44157,8 +44007,20 @@ a.os-surface-row,
  * Pen ↔ write bar — land the incoming face with a short rise. Never overlay
  * the prior face (rest icons must not sit centered on the write seat).
  */
-.os-dock-pill.portfolio-summon.is-crossfading > * {
-  animation: os-dock-pill-face-in 190ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+.os-dock-pill.portfolio-summon.is-crossfading
+  > :is(
+    .portfolio-summon-back,
+    .portfolio-summon-divider,
+    .portfolio-summon-activity,
+    .portfolio-summon-account,
+    .portfolio-summon-account-column,
+    .portfolio-summon-grip-zone,
+    .portfolio-summon-now-playing,
+    .portfolio-summon-compose,
+    .os-write-dock
+  ) {
+  animation: os-dock-pill-face-in var(--os-motion-chrome, 220ms)
+    var(--os-motion-ease-out) both;
 }
 
 @keyframes os-dock-pill-face-in {
@@ -44173,7 +44035,18 @@ a.os-surface-row,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .os-dock-pill.portfolio-summon.is-crossfading > * {
+  .os-dock-pill.portfolio-summon.is-crossfading
+    > :is(
+      .portfolio-summon-back,
+      .portfolio-summon-divider,
+      .portfolio-summon-activity,
+      .portfolio-summon-account,
+      .portfolio-summon-account-column,
+      .portfolio-summon-grip-zone,
+      .portfolio-summon-now-playing,
+      .portfolio-summon-compose,
+      .os-write-dock
+    ) {
     animation: none;
   }
 }
@@ -44567,8 +44440,8 @@ a.os-surface-row,
  * (opacity 0 + translateY). z-index cannot undo that tuck, so this
  * rule restores the resting transform. Unlayered so it beats the tuck.
  */
-body:has(.feed-photo-slide--thread) .portfolio-summon-dock,
-body:has(.feed-face-thread) .portfolio-summon-dock {
+body[data-os-chrome~='photo-thread'] .portfolio-summon-dock,
+body[data-os-chrome~='face-thread'] .portfolio-summon-dock {
   z-index: 95;
   opacity: 1;
   transform: translateX(-50%);
@@ -44582,8 +44455,8 @@ body:has(.feed-face-thread) .portfolio-summon-dock {
 
 /* Drop / post — scrollport owns occupied clearance; root keepDock pad would
    be a second empty tray under the floating reply dock. */
-.glass-sheet-root[data-keep-dock='true']:has(.drop-sheet-panel),
-.glass-sheet-root[data-keep-dock='true']:has(.post-thread-sheet-panel) {
+.glass-sheet-root[data-keep-dock='true'][data-os-chrome~='drop-panel'],
+.glass-sheet-root[data-keep-dock='true'][data-os-chrome~='post-panel'] {
   padding-bottom: 0;
 }
 
@@ -44591,10 +44464,7 @@ body:has(.feed-face-thread) .portfolio-summon-dock {
  * Post layer opened above a keep-dock media face — the sheet resolves to ~170
  * (overShell 90 + media-face lift). Layer host publishes --os-thread-dock-z.
  */
-body:has(
-    .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-      .post-thread-sheet-panel
-  ):has([data-os-slide-over='true'][data-keep-dock='true'])
+body[data-os-chrome~='dock-post'][data-os-chrome~='dock-post'][data-os-chrome~='dock-post'][data-os-chrome~='dock-post'][data-os-chrome~='dock-slide'][data-os-chrome~='dock-slide']
   .portfolio-summon-dock {
   z-index: var(--os-thread-dock-z, 95);
   opacity: 1;
@@ -44608,21 +44478,12 @@ body:has(
  * Read/Listen face without keepDock cannot hide the pill. Fallback 171
  * clears a face-lifted drop (~170). Beats feed-photo-slide--thread (95).
  */
-body:has(
-    .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-      .drop-sheet-panel
-  )
+body[data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop']
   .portfolio-summon-dock,
-body:has(
-    .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-      .drop-sheet-panel
-  )
+body[data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop']
   .os-app-screen
   > .portfolio-summon-dock,
-body:has(
-    .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-      .drop-sheet-panel
-  )
+body[data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop']
   .portfolio-os-layer
   > .portfolio-summon-dock {
   z-index: max(
@@ -44634,31 +44495,22 @@ body:has(
   pointer-events: none;
 }
 
-body:has(
-    .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-      .drop-sheet-panel
-  )
+body[data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop']
   .portfolio-summon-dock
   .portfolio-summon,
-body:has(
-    .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-      .drop-sheet-panel
-  )
+body[data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop']
   .os-app-screen
   > .portfolio-summon-dock
   .portfolio-summon,
-body:has(
-    .glass-sheet-root[data-keep-dock='true']:not(.post-thread-sheet-parked)
-      .drop-sheet-panel
-  )
+body[data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop'][data-os-chrome~='dock-drop']
   .portfolio-os-layer
   > .portfolio-summon-dock
   .portfolio-summon {
   pointer-events: auto;
 }
 
-body:has(.feed-photo-slide--thread) .portfolio-summon-dock .portfolio-summon,
-body:has(.feed-face-thread) .portfolio-summon-dock .portfolio-summon {
+body[data-os-chrome~='photo-thread'] .portfolio-summon-dock .portfolio-summon,
+body[data-os-chrome~='face-thread'] .portfolio-summon-dock .portfolio-summon {
   pointer-events: auto;
 }
 
@@ -44704,7 +44556,7 @@ body:has(.feed-face-thread) .portfolio-summon-dock .portfolio-summon {
   min-height: var(--os-nav-band, 2.35rem);
 }
 
-body:has(.portfolio-summon-dock[data-mood]:not([data-mood='glass']))
+body[data-os-chrome~='dock-mood'][data-os-chrome~='dock-mood'][data-os-chrome~='dock-mood']
   .os-dock-pill.home-feed-new-posts-pill {
   --os-dock-fill: color-mix(
     in srgb,
@@ -44726,7 +44578,7 @@ body:has(.portfolio-summon-dock[data-mood]:not([data-mood='glass']))
     );
 }
 
-body:has(.portfolio-summon-dock[data-mood='glass'])
+body[data-os-chrome~='dock-glass'][data-os-chrome~='dock-glass']
   .os-dock-pill.home-feed-new-posts-pill {
   --os-dock-fill: color-mix(
     in srgb,
@@ -44822,9 +44674,7 @@ body:has(.portfolio-summon-dock[data-mood='glass'])
  * Standard backdrop-filter only (Lightning drops a -webkit- pair).
  */
 .portfolio-summon-dock.is-writing::before,
-.os-app-screen:has(
-    .drop-create-form[data-keyboard='open']:not(.hub-create-form)
-  )
+.os-app-screen[data-os-chrome~='drop-form-keyboard'][data-os-chrome~='drop-form-keyboard'][data-os-chrome~='drop-form-keyboard']
   > .portfolio-summon-dock::before {
   content: '';
   position: absolute;
@@ -44892,9 +44742,7 @@ body:has(.portfolio-summon-dock[data-mood='glass'])
   }
 
   .portfolio-summon-dock.is-writing::before,
-  .os-app-screen:has(
-      .drop-create-form[data-keyboard='open']:not(.hub-create-form)
-    )
+  .os-app-screen[data-os-chrome~='drop-form-keyboard'][data-os-chrome~='drop-form-keyboard'][data-os-chrome~='drop-form-keyboard']
     > .portfolio-summon-dock::before {
     backdrop-filter: none;
     background: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.94));
@@ -45077,9 +44925,6 @@ body:has(.portfolio-summon-dock[data-mood='glass'])
  * Wallet drawer — protocol grey hover on every in-card control (incl. shortcut dock).
  * Unlayered so it beats @onsocial/ui os-surface-interactive (mood --os-surface-fill-hover).
  */
-.account-drawer-panel
-  .account-card
-  .account-action-toggle:not(:disabled):is(:hover, :focus-visible),
 .account-drawer-panel
   .account-card
   .account-shortcut-dock
@@ -45498,13 +45343,13 @@ button.collection-cover-play:focus-visible {
 
 /* Sender Back: hide every host that can remount until the postcard is up. */
 html[data-postcard-return-cover='drop']
-  .glass-sheet-root:has(.drop-sheet-panel),
+  .glass-sheet-root[data-os-chrome~='drop-panel'],
 html[data-postcard-return-cover='drop'] .collection-drop-screen,
 html[data-postcard-return-cover='drop'] .collectibles-screen,
 html[data-postcard-return-cover='page'] .collection-drop-screen,
 html[data-postcard-return-cover='shelf'] .collectibles-screen,
 html[data-postcard-return-cover='editions']
-  .glass-sheet-root:has(.held-editions-sheet-panel),
+  .glass-sheet-root[data-os-chrome~='editions-panel'],
 html[data-postcard-return-cover='editions'] .collectibles-screen {
   visibility: hidden;
 }
@@ -47170,7 +47015,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 
 /* Compact chrome — same search→chips gap; filter rails stack (not one-line height). */
 .os-app-screen[data-compact-chrome='true']
-  .os-app-screen-toolbar:has(.dao-proposals-header-toolbar) {
+  .os-app-screen-toolbar[data-os-chrome~='proposals-toolbar'] {
   margin-top: var(--os-app-chrome-chip-gap, 0.28rem);
   align-items: flex-start;
   min-height: 0;
@@ -47530,15 +47375,6 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   white-space: nowrap;
 }
 
-.launcher-peek-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
 .launcher-home-peeks {
   min-width: 0;
 }
@@ -47618,47 +47454,6 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 .launcher-home-see-all:focus-visible {
   color: rgb(var(--fg-rgb) / 0.88);
   outline: none;
-}
-
-.launcher-peek-row {
-  display: flex;
-  align-items: center;
-  gap: var(--os-media-copy-gap, 0.55rem);
-  padding: 0.72rem 0.15rem;
-  border-radius: 0.55rem;
-  text-decoration: none;
-  color: inherit;
-}
-
-.launcher-peek-row:hover,
-.launcher-peek-row:focus-visible {
-  background: rgb(var(--fg-rgb) / 0.04);
-  outline: none;
-}
-
-.launcher-peek-row-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 0.18rem;
-  min-width: 0;
-}
-
-.launcher-peek-row-title {
-  font-size: var(--os-identity-name-size, 0.9375rem);
-  font-weight: 600;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.launcher-peek-row-meta {
-  font-size: var(--os-stamp-size, 0.75rem);
-  line-height: 1.35;
-  color: rgb(var(--fg-rgb) / 0.55);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .dao-create-form {
@@ -48168,9 +47963,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 /* Open a hub, Create guild, and Create DAO have no launcher. The action
    owns the bottom edge, and the same lift puts it on the keys. The footer
    paints the page so the form cannot show through the button. */
-.os-app-screen[data-launcher='off']:has(
-    :is(.hub-create-form, .guild-create-form, .dao-create-form)
-  )
+.os-app-screen[data-launcher='off'][data-os-chrome~='create-form']
   .os-app-screen-footer {
   bottom: 0;
   background: linear-gradient(
@@ -48180,24 +47973,12 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   );
 }
 
-.os-app-screen[data-launcher='off']:has(
-    :is(
-      .hub-create-form,
-      .guild-create-form,
-      .dao-create-form
-    )[data-keyboard='open']
-  )
+.os-app-screen[data-launcher='off'][data-os-chrome~='create-form-keyboard'][data-os-chrome~='create-form-keyboard']
   .os-app-screen-footer {
   bottom: var(--os-keyboard-lift, 0px);
 }
 
-.os-app-screen[data-screen-footer='true']:has(
-    :is(
-      .hub-create-form,
-      .guild-create-form,
-      .dao-create-form
-    )[data-keyboard='open']
-  )
+.os-app-screen[data-screen-footer='true'][data-os-chrome~='create-form-keyboard'][data-os-chrome~='create-form-keyboard']
   .os-app-screen-body {
   padding-bottom: calc(
     var(--os-keyboard-lift, 0px) + var(--os-screen-footer-band)
@@ -48207,9 +47988,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 /* New drop — lift the visible dock while a field is focused. Hub create
    shares the drop form class and keeps the tuck above. The inset matches
    the write dock. A scroll-hidden launcher stays at the bottom. */
-.os-app-screen:has(
-    .drop-create-form[data-keyboard='open']:not(.hub-create-form)
-  )
+.os-app-screen[data-os-chrome~='drop-form-keyboard'][data-os-chrome~='drop-form-keyboard'][data-os-chrome~='drop-form-keyboard']
   > .portfolio-summon-dock {
   bottom: var(--os-keyboard-lift, 0px);
   z-index: 85;
@@ -48220,18 +47999,14 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
     opacity 200ms ease;
 }
 
-.os-app-screen:has(
-    .drop-create-form[data-keyboard='open']:not(.hub-create-form)
-  )
+.os-app-screen[data-os-chrome~='drop-form-keyboard'][data-os-chrome~='drop-form-keyboard'][data-os-chrome~='drop-form-keyboard']
   .os-app-screen-body {
   padding-bottom: calc(
     var(--os-keyboard-lift, 0px) + env(safe-area-inset-bottom, 0px)
   );
 }
 
-.os-app-screen:has(
-    .drop-create-form[data-keyboard='open']:not(.hub-create-form)
-  )
+.os-app-screen[data-os-chrome~='drop-form-keyboard'][data-os-chrome~='drop-form-keyboard'][data-os-chrome~='drop-form-keyboard']
   > .portfolio-summon-dock.is-scroll-hidden {
   bottom: 0;
 }
@@ -48285,7 +48060,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   box-sizing: border-box;
 }
 
-.os-app-screen-toolbar:has(.notifications-activity-tabs) {
+.os-app-screen-toolbar[data-os-chrome~='activity-tabs'] {
   margin-top: var(--os-app-chrome-chip-gap, 0.28rem);
 }
 
@@ -48747,40 +48522,40 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 }
 
 /* Empty reply / repost / heart / amplify — quieter than the count ink. */
-.post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+.post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > .mage-stroke-icon,
-.post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+.post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > svg,
-.post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-pending
-  )
+.post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-pending'][data-count-seat='is-pending']
   > .mage-stroke-icon,
-.post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-pending
-  )
+.post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-pending'][data-count-seat='is-pending']
   > svg,
-.post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+.post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > .mage-stroke-icon,
-.post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+.post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg,
-.post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-pending
-  )
+.post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-pending'][data-count-seat='is-pending']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > .mage-stroke-icon,
-.post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-pending
-  )
+.post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-pending'][data-count-seat='is-pending']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg {
   opacity: 0.28;
@@ -50244,7 +50019,7 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
 }
 
 /* Network map fills the OS screen. The filter and search use the standing toolbar. */
-.os-app-screen-body:has(> .network-orbit-panel) {
+.os-app-screen-body[data-os-chrome~='orbit'] {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -50327,7 +50102,7 @@ button.portfolio-page-chevron.glass-sheet-icon-action > svg path {
 }
 
 /* A sheet sits in front of the face. The 44px hit must not cover its actions. */
-body:has(.glass-sheet-root)
+body[data-os-chrome~='sheet']
   button.portfolio-page-chevron.glass-sheet-icon-action {
   pointer-events: none;
 }
@@ -50776,25 +50551,25 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg,
 .page-drawer-panel[data-mood='noir']
-  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+  .post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > .mage-stroke-icon,
 .page-drawer-panel[data-mood='noir']
-  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+  .post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > svg,
 .page-drawer-panel[data-mood='noir']
-  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+  .post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > .mage-stroke-icon,
 .page-drawer-panel[data-mood='noir']
-  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+  .post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg {
   opacity: 0.68;
@@ -51115,25 +50890,25 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg,
 .page-drawer-panel[data-mood='creative']
-  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+  .post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > .mage-stroke-icon,
 .page-drawer-panel[data-mood='creative']
-  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+  .post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > svg,
 .page-drawer-panel[data-mood='creative']
-  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+  .post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > .mage-stroke-icon,
 .page-drawer-panel[data-mood='creative']
-  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+  .post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg {
   opacity: 0.68;
@@ -51471,25 +51246,25 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg,
 .page-drawer-panel[data-mood='celebration']
-  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+  .post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > .mage-stroke-icon,
 .page-drawer-panel[data-mood='celebration']
-  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+  .post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > svg,
 .page-drawer-panel[data-mood='celebration']
-  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+  .post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > .mage-stroke-icon,
 .page-drawer-panel[data-mood='celebration']
-  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+  .post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg {
   opacity: 0.68;
@@ -51855,25 +51630,25 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg,
 .page-drawer-panel[data-mood='build']
-  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+  .post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > .mage-stroke-icon,
 .page-drawer-panel[data-mood='build']
-  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+  .post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > svg,
 .page-drawer-panel[data-mood='build']
-  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+  .post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > .mage-stroke-icon,
 .page-drawer-panel[data-mood='build']
-  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+  .post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg {
   opacity: 0.68;
@@ -52301,25 +52076,25 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg,
 .page-drawer-panel[data-mood='journal']
-  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+  .post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > .mage-stroke-icon,
 .page-drawer-panel[data-mood='journal']
-  .post-card-stat:not(:hover):not(:focus-visible):not(.is-active):has(
-    > .post-card-count-slot.is-idle
-  )
+  .post-card-stat:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   > svg,
 .page-drawer-panel[data-mood='journal']
-  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+  .post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > .mage-stroke-icon,
 .page-drawer-panel[data-mood='journal']
-  .post-card-react:not(:hover):not(:focus-visible):not(.is-active):has(
-    .post-card-like-count.is-idle
-  )
+  .post-card-react:not(:hover):not(:focus-visible):not(
+    .is-active
+  )[data-count-seat='is-idle'][data-count-seat='is-idle']
   .post-card-react-heart:not(:hover):not(:focus-visible)
   > svg {
   opacity: 0.68;

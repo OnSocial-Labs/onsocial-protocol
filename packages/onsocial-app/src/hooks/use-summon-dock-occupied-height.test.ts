@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { osChromeFlagSelector } from '@/lib/os-chrome-state';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const hook = readFileSync(
@@ -18,11 +19,13 @@ describe('feed scroll clearance', () => {
 
   it('keeps main scroller padding steady while the dock tucks', () => {
     const clearance = globalsCss.match(
-      /\/\* Short clearance only[\s\S]*?\.os-app-screen:has\(> \.portfolio-summon-dock\) \.os-app-screen-body \{[\s\S]*?\}/
+      /\/\* Short clearance only[\s\S]*?\.os-app-screen\[data-os-chrome~='dock'\] \.os-app-screen-body \{[\s\S]*?\}/
     )?.[0];
     expect(clearance).toBeTruthy();
     expect(clearance).not.toContain('transition:');
     expect(clearance).not.toContain(':not(.is-scroll-hidden)');
+    expect(clearance).not.toContain('dock-hidden');
+    expect(osChromeFlagSelector('dock')).toBe('> .portfolio-summon-dock');
     // Selector may head a shared rule (consolidated identical blocks):
     // assert it participates in a rule that applies the tuck transform.
     expect(globalsCss).toMatch(
@@ -40,21 +43,31 @@ describe('feed scroll clearance', () => {
       /\.portfolio-about-still-open img,\s*\n\s*\.leaderboard-row--skeleton,[\s\S]*?pointer-events:\s*none;/
     )?.[0];
     expect(peNoneBlock).toBeTruthy();
-    expect(peNoneBlock).toContain("data-os-slide-over='true'");
-    expect(peNoneBlock).toContain('glass-sheet-root:not([data-keep-dock');
-    // Parked drop/read sheets stay mounted under a hop; they must not tuck dock.
-    expect(peNoneBlock).toContain('.post-thread-sheet-parked');
-    expect(peNoneBlock).toContain('os-launcher-root');
-    expect(peNoneBlock).toContain(
-      "hot-connector-popup:not([style*='display: none'])"
+    expect(peNoneBlock).toContain("'slide-hides-dock'");
+    expect(peNoneBlock).toContain("'sheet-hides-dock'");
+    expect(peNoneBlock).toContain("'launcher'");
+    expect(peNoneBlock).toContain("'wallet-popup'");
+    expect(osChromeFlagSelector('slide-hides-dock')).toContain(
+      "data-os-slide-over='true'"
     );
+    expect(osChromeFlagSelector('sheet-hides-dock')).toContain(
+      'glass-sheet-root:not([data-keep-dock'
+    );
+    // Parked drop/read sheets stay mounted under a hop; they must not tuck dock.
+    expect(osChromeFlagSelector('sheet-hides-dock')).toContain(
+      '.post-thread-sheet-parked'
+    );
+    expect(osChromeFlagSelector('launcher')).toBe('.os-launcher-root');
     expect(peNoneBlock).toContain('.portfolio-summon');
   });
 
   it('tucks the dock only for a shown wallet popup, not a background call', () => {
     expect(globalsCss).not.toMatch(/\.hot-connector-popup\)/);
+    expect(osChromeFlagSelector('wallet-popup')).toBe(
+      ".hot-connector-popup:not([style*='display: none'])"
+    );
     expect(globalsCss).toMatch(
-      /body:has\(\.hot-connector-popup:not\(\[style\*='display: none'\]\)\)\s*\.portfolio-summon-dock \{/
+      /body(?:\[data-os-chrome~='wallet-popup'\])+\s*\.portfolio-summon-dock \{/
     );
   });
 

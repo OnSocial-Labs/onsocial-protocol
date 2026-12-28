@@ -599,8 +599,7 @@ function PartnerGovernanceCard({
                   {interactive && (
                     <ProtocolMotionArrow
                       groupName="card"
-                      resetOnNestedInteractiveHover
-                      className="h-3 w-3"
+                      className="governance-card-arrow h-3 w-3"
                     />
                   )}
                 </span>

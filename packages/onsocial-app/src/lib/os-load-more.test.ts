@@ -83,22 +83,15 @@ describe('os load more', () => {
     );
     expect(footer).toContain('list-append-pending');
     expect(footer).toContain('PulsingDots');
-    for (const file of [
-      'features/home/live-personal-post-panel.tsx',
-      'features/guilds/live-guild-post-panel.tsx',
-    ]) {
-      const source = readFileSync(join(appSrc, file), 'utf8');
-      expect(source).toContain('useInfiniteScrollSentinel');
-      expect(source).toContain('ThreadReplyLoadMoreFooter');
-      expect(source).not.toContain('Show more replies');
-    }
-    // Guild thread retries via OsEmptyAction, not OsLoadMore.
-    expect(
-      readFileSync(
-        join(appSrc, 'features/guilds/live-guild-post-panel.tsx'),
-        'utf8'
-      )
-    ).not.toContain('OsLoadMore');
+    const source = readFileSync(
+      join(appSrc, 'features/home/post-thread-panel.tsx'),
+      'utf8'
+    );
+    expect(source).toContain('useInfiniteScrollSentinel');
+    expect(source).toContain('ThreadReplyLoadMoreFooter');
+    expect(source).not.toContain('Show more replies');
+    // The thread retries via OsEmptyAction, not OsLoadMore.
+    expect(source).not.toContain('OsLoadMore');
   });
 
   it('drops leftover Show more class names', () => {

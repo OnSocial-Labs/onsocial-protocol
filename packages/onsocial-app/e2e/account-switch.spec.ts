@@ -79,6 +79,14 @@ test.describe('account switch and log out', () => {
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
     await expect(picker.getByText('Select wallet')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(picker).not.toBeAttached({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      page.locator('.portfolio-summon-account').first()
+    ).toHaveAttribute('aria-label', new RegExp(ACCOUNT), {
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
   });
 
   test('moves focus into the wallet sheet when You opens it from the keyboard', async ({

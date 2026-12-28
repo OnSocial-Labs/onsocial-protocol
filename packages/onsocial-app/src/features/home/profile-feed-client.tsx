@@ -17,6 +17,7 @@ import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { usePageContentDrawer } from '@/contexts/page-content-drawer-context';
 import { useOptionalPortfolioPostsSeed } from '@/contexts/portfolio-posts-seed-context';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
+import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import {
   PageDrawerMediaGrid,
   PageDrawerMediaGridSkeleton,
@@ -291,6 +292,10 @@ export function ProfileFeedClient({
 }: ProfileFeedClientProps) {
   const { accountId: viewerId, isConnected } = useAppWallet();
   const { setTxResult } = useAppTransactionFeedback();
+  const [engagementError, setEngagementError] = useState<string | null>(null);
+  const onEngagementError = useCallback((message: string) => {
+    setEngagementError(message);
+  }, []);
   const { getClient } = useAppOnSocialClient();
   const placeDepth = usePlaceDepth();
   const { openPostThread } = usePostThreadLayer();
@@ -1210,6 +1215,7 @@ export function ProfileFeedClient({
       windowSizeCache={windowSizeCache}
       pinnedFeedKey={trimAnchor?.key ?? null}
       onBlockKeyState={onBlockKeyState}
+      onEngagementError={onEngagementError}
     />
   );
 
@@ -1244,6 +1250,9 @@ export function ProfileFeedClient({
               <PinIcon className="profile-feed-pinned-label-icon" aria-hidden />
               Pinned
             </p>
+          ) : null}
+          {engagementError ? (
+            <OsChromeListAlert message={engagementError} />
           ) : null}
           {profilePinMenu ? (
             <ProfilePinMenuProvider value={profilePinMenu}>

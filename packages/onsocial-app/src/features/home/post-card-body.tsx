@@ -100,8 +100,7 @@ export function PostCardBody({
   const previewLimit = postFeedPreviewLimit(hasMedia);
   /** Photo posts peek shorter. The full text stays mounted; the clip folds it. */
   const closedLines = postFeedClosedLines(hasMedia);
-  const foldBody =
-    !isArticle && !hideText && text.trim().length > 0;
+  const foldBody = !isArticle && !hideText && text.trim().length > 0;
   const tease = isArticle ? articleSource : text;
   const showArticleRead =
     isArticle &&
@@ -128,6 +127,7 @@ export function PostCardBody({
         className="post-card-show-more post-card-read-more post-card-show-more--slot"
         aria-label="Read more"
         scroll={false}
+        prefetch={false}
         onClick={(event) => {
           event.stopPropagation();
           onArticleHrefClick?.(event);

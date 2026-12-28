@@ -1122,3 +1122,11 @@ html.lenis {
 .dark .hljs-link {
   color: #67e8f9;
 }
+
+/* Dim the card arrow while an in-card action is hovered. The full-card nav
+   overlay is excluded because it is always hovered on card hover. */
+.group\/card:has(a:hover:not(.governance-card-nav-link), button:hover)
+  .governance-card-arrow {
+  opacity: 0.4;
+  translate: 0 0;
+}

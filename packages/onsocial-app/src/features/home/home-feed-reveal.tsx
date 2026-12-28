@@ -1,6 +1,11 @@
 'use client';
 
-import { useState, type PropsWithChildren, type ReactNode } from 'react';
+import {
+  useLayoutEffect,
+  useState,
+  type PropsWithChildren,
+  type ReactNode,
+} from 'react';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
 
 /**
@@ -43,6 +48,7 @@ export function slowRefreshReveal(): { loading: false; refreshing: true } {
  * One slot. A list that is already in the first paint replaces the route
  * skeleton directly — it does not fade in after that skeleton has gone.
  * A list that arrives later crossfades with this skeleton at 280ms.
+ * A later cold load with no rows puts the skeleton back in that same slot.
  */
 export function HomeFeedReveal({
   showSkeleton,
@@ -52,13 +58,35 @@ export function HomeFeedReveal({
   showSkeleton: boolean;
   skeleton: ReactNode;
 }>) {
-  const [handoff] = useState(showSkeleton);
-  if (!handoff) {
+  const [startedWithSkeleton] = useState(showSkeleton);
+  const [firstHandoffDone, setFirstHandoffDone] = useState(!showSkeleton);
+
+  useLayoutEffect(() => {
+    if (!showSkeleton) setFirstHandoffDone(true);
+  }, [showSkeleton]);
+
+  if (showSkeleton) {
+    if (startedWithSkeleton && !firstHandoffDone) {
+      return (
+        <OsRouteSettle ready={false} skeleton={skeleton}>
+          {null}
+        </OsRouteSettle>
+      );
+    }
+    return (
+      <div className="home-feed-reveal" aria-busy="true">
+        {skeleton}
+      </div>
+    );
+  }
+
+  if (!startedWithSkeleton) {
     return <div className="home-feed-reveal">{children}</div>;
   }
+
   return (
-    <OsRouteSettle ready={!showSkeleton} skeleton={skeleton}>
-      {showSkeleton ? null : children}
+    <OsRouteSettle ready skeleton={skeleton}>
+      {children}
     </OsRouteSettle>
   );
 }

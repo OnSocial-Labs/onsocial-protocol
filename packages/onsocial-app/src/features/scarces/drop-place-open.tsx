@@ -10,7 +10,8 @@ import {
   isUnmodifiedPrimaryClick,
   usePostThreadLayer,
 } from '@/features/home/post-thread-layer';
-import { warmDropPanel } from '@/lib/thread-first-page';
+import { loadedThreadPanel, warmDropPanel } from '@/lib/thread-first-page';
+import { loadCollectionActivity } from '@/features/scarces/collection-activity-cache';
 import type { CollectionCreatorFace } from '@/features/scarces/collection-creator-face';
 import { rememberCollectionCreatorFace } from '@/features/scarces/collection-creator-face-cache';
 import type { CollectionView } from '@/features/scarces/collections-data';
@@ -31,6 +32,7 @@ import { seedDropLoveFaceFromList } from '@/hooks/use-scarce-drop-loves';
 import { readFeedRowAnchorTop } from '@/features/home/home-feed-scroll-anchor';
 import { collectionPath, parseInAppDropLayerHref } from '@/lib/app-routes';
 import { notePlaceRow } from '@/lib/catalog-place-memory';
+import { onPressIntent } from '@/lib/press-intent';
 import type { ProfileStoreDrop } from '@/lib/profile-store-types';
 
 /** Warm catalog on press when cache is cold — open resolve prefers the read. */
@@ -86,6 +88,7 @@ export function warmDropPlaceOpen(opts: {
       fanIds: opts.fanIds,
     });
   }
+  loadCollectionActivity(id).catch(() => undefined);
   // Hold / Show pass / #edition — start before loading paints when possible.
   warmOwnedCollectionHold(
     peekViewerAccountId(),
@@ -149,10 +152,16 @@ export function navigateDropPlace(
     initial: seed ?? input.initial ?? null,
     initialCreator: input.initialCreator ?? null,
   };
-  // pointerDown already started warm — cached modules resolve in a microtask.
-  void warmDropPanel().then(() => {
+  if (loadedThreadPanel('drop')) {
     openDrop(payload);
-  });
+    return true;
+  }
+  void warmDropPanel().then(
+    () => {
+      openDrop(payload);
+    },
+    () => window.location.assign(input.href)
+  );
   return true;
 }
 
@@ -225,18 +234,21 @@ export function DropPlaceLink({
       href={resolved}
       className={className}
       {...props}
-      onPointerDown={() => {
-        warmDropPanel();
-        if (collectionIdForWarm) {
-          warmCollectionView(collectionIdForWarm);
-          warmDropPlaceOpen({
-            collectionId: collectionIdForWarm,
-            initial,
-            initialCreator,
-            fanCount,
-            fanIds,
-          });
-        }
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        onPressIntent(event, () => {
+          void warmDropPanel().catch(() => undefined);
+          if (collectionIdForWarm) {
+            warmCollectionView(collectionIdForWarm);
+            warmDropPlaceOpen({
+              collectionId: collectionIdForWarm,
+              initial,
+              initialCreator,
+              fanCount,
+              fanIds,
+            });
+          }
+        });
       }}
       onClick={(event: MouseEvent<HTMLAnchorElement>) => {
         onClick?.(event);

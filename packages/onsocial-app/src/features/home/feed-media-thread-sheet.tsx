@@ -58,8 +58,6 @@ function seedEmbeddedGuildThread(root: PostRow): GuildPostPageData {
     replyTree: [],
     hasMoreReplies: false,
     guildName: root.groupName ?? null,
-    memberDriven: false,
-    accessGated: false,
     engagement: {},
     scarceEmbeds: scarceEmbedsForOpenRoot(root),
   };
@@ -108,8 +106,7 @@ export function FeedMediaThreadSheet({
     setPaintedForKey(paintKey);
   }, [paintKey]);
   const personalInitial = useMemo(
-    () =>
-      initialRoot && !groupId ? seedEmbeddedThread(initialRoot) : null,
+    () => (initialRoot && !groupId ? seedEmbeddedThread(initialRoot) : null),
     [initialRoot, groupId]
   );
   const guildInitial = useMemo(
@@ -220,9 +217,7 @@ export function FeedFaceThreadPane({
   const internal = useFeedThreadBand(open && !controlled, onDismiss);
   const band = controlled ? bandControlled : internal.band;
   const gripHandlers = controlled ? gripControlled : internal.gripHandlers;
-  const dragging = controlled
-    ? Boolean(draggingControlled)
-    : internal.dragging;
+  const dragging = controlled ? Boolean(draggingControlled) : internal.dragging;
   if (!open || !author || !postId) return null;
   return (
     <div

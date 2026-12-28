@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Box3dIcon,
@@ -265,14 +266,10 @@ export function CollectionOwnerManageMenu({
         if (isWalletUserCancellation(error)) return;
         setTxResult({
           type: 'error',
-          msg:
-            error instanceof Error
-              ? error.message
-              : kind === 'paused'
-                ? txToastError.pauseCollectionFailed
+          msg: plainCaughtFailure(kind === 'paused' ? txToastError.pauseCollectionFailed
                 : kind === 'resumed'
                   ? txToastError.resumeCollectionFailed
-                  : txToastError.deleteCollectionFailed,
+                  : txToastError.deleteCollectionFailed),
         });
       } finally {
         setOwnerPending(false);
@@ -320,10 +317,7 @@ export function CollectionOwnerManageMenu({
         if (isWalletUserCancellation(error)) return;
         setTxResult({
           type: 'error',
-          msg:
-            error instanceof Error
-              ? error.message
-              : txToastError.cancelCollectionFailed,
+          msg: plainCaughtFailure(txToastError.cancelCollectionFailed),
         });
       } finally {
         setOwnerPending(false);
@@ -364,10 +358,7 @@ export function CollectionOwnerManageMenu({
       if (isWalletUserCancellation(error)) return;
       setTxResult({
         type: 'error',
-        msg:
-          error instanceof Error
-            ? error.message
-            : txToastError.withdrawUnclaimedRefundsFailed,
+        msg: plainCaughtFailure(txToastError.withdrawUnclaimedRefundsFailed),
       });
     } finally {
       setOwnerPending(false);
@@ -421,12 +412,8 @@ export function CollectionOwnerManageMenu({
         if (isWalletUserCancellation(error)) return;
         setTxResult({
           type: 'error',
-          msg:
-            error instanceof Error
-              ? error.message
-              : extendAccess
-                ? txToastError.extendAccessFailed
-                : txToastError.extendTicketEntryFailed,
+          msg: plainCaughtFailure(extendAccess ? txToastError.extendAccessFailed
+                : txToastError.extendTicketEntryFailed),
         });
       } finally {
         setOwnerPending(false);

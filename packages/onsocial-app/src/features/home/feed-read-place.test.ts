@@ -58,7 +58,9 @@ describe('feed read place', () => {
     expect(home).toContain('feedColumnSession(placeDepth)');
     expect(home).toContain('feedSession={columnSession}');
     expect(home).toContain('HomeFeedStableBody');
-    expect(home).toContain('export const HomePagePanel = memo(function HomePagePanel');
+    expect(home).toContain(
+      'export const HomePagePanel = memo(function HomePagePanel'
+    );
     expect(home).toContain('function HomeFeedComposerHost');
     expect(home).toContain('replyDockEnabled: pathname === APP_HOME_PATH');
     const homePanel = home.slice(
@@ -73,6 +75,7 @@ describe('feed read place', () => {
       'utf8'
     );
     expect(screen).toContain('data-feed-session={feedSession ?? undefined}');
+    expect(layer).toContain('withoutClosingLayer(stack, closingId).length');
     expect(layer).toContain('FeedReadLayerScreen');
     expect(layer).toContain('yielded={onProfileHop || !isTop}');
     expect(layer).toContain('entry.feed');

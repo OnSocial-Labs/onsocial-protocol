@@ -14,12 +14,12 @@ import {
 import {
   DiscardConfirmSheet,
   OsHugSheet,
-  OsRichTextField,
   OsSheetAction,
   OsSheetActions,
   OsSheetFooter,
   osFieldBorderedClassName,
 } from '@onsocial/ui';
+import { OsRichTextField } from '@onsocial/ui/os-rich-text-field';
 import { useProfile } from '@/contexts/profile-context';
 import {
   txToastError,

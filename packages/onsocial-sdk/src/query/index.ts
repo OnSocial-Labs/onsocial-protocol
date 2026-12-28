@@ -99,8 +99,16 @@ export type {
   ThreadNode,
   ThreadTree,
   ThreadTreeOptions,
+  ThreadPage,
+  ThreadPageCursor,
+  ThreadPageOptions,
+  ThreadPageSort,
 } from './threads.js';
-export { postContentPath } from './threads.js';
+export {
+  buildThreadPageTree,
+  compareThreadPageRows,
+  postContentPath,
+} from './threads.js';
 export type { FeedSection, FeedSort } from './feed.js';
 export type { PostReactionState, ReactionPostRef } from './reactions.js';
 export type { SaveRow } from './saves.js';

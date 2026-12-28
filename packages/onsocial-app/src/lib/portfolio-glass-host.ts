@@ -1,3 +1,4 @@
+import { SOLID_WRITING_SEGMENT } from '@/lib/account-route';
 import {
   isFullPagePanelLayout,
   parseOverlayPanelKey,
@@ -45,7 +46,8 @@ export function shouldMountPortfolioGlassHost(input: {
   }
 
   if (isFullPagePanelLayout(input.layoutSegments)) {
-    const underlay = input.layoutSegments[0] ?? '';
+    const segment = input.layoutSegments[0] ?? '';
+    const underlay = segment === SOLID_WRITING_SEGMENT ? 'writing' : segment;
     const pathIsUnderlay =
       panelKey === underlay || panelKey.startsWith(`${underlay}:`);
     // Face peeks hard-redirect on the children route. Soft open can leave

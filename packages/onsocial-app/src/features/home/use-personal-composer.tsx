@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import type { PostRow } from '@onsocial/sdk';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -13,12 +20,12 @@ import { useFeedReplyWriteDock } from '@/hooks/use-feed-reply-write-dock';
 import { writeDockDraftKey } from '@/lib/os-write-dock';
 import {
   clearWriteDockDraft,
-  writeDockDraftFromComposer,
+  returnComposerDraft,
   writeDockExpandSeed,
-  writeWriteDockDraft,
 } from '@/lib/os-write-dock-draft';
 import { APP_HOME_PATH } from '@/lib/app-routes';
 import { postKey } from '@/lib/post-display';
+import { settleReplyConfirmation } from '@/lib/reply-posted';
 import { usePortfolioMoodPreviewOptional } from '@/contexts/portfolio-mood-preview-context';
 import {
   ComposerSheet,
@@ -44,6 +51,8 @@ import {
 } from '@/features/guilds/use-composer-feed-targets';
 import { DaoProposeConfirmSheet } from '@/features/protocol/dao-propose-confirm-sheet';
 import {
+  guildReplyDenial,
+  peekGuildPostWriteAccess,
   probeGuildPostWriteAccess,
   type GuildPostWriteProbe,
 } from '@/features/home/assert-can-reply-to-guild-post';
@@ -75,7 +84,7 @@ import { SHEET_Z } from '@/lib/sheet-z';
 import { scarceNestZIndex } from '@/features/scarces/scarce-overlay-z';
 import { txToastInfo } from '@/lib/transaction-toast-copy';
 import { isRepostRefType } from '@/lib/post-relation';
-import { isWalletUserCancellation } from '@/lib/wallet-errors';
+import { useComposeFailure } from '@/hooks/use-compose-failure';
 
 const COMPOSER_CONFIRM_Z = scarceNestZIndex(SHEET_Z.list);
 
@@ -127,6 +136,7 @@ export function usePersonalComposer({
   const { isConnected, connect, accountId, getSigningWallet } = useAppWallet();
   const { withClient } = useOnSocialWriter();
   const { setTxResult, trackTransaction } = useAppTransactionFeedback();
+  const reportFailure = useComposeFailure();
   const moodPreview = usePortfolioMoodPreviewOptional();
   const newPostDraftKey = composerNewPostDraftKey();
   const replyGateBusyRef = useRef(false);
@@ -136,7 +146,6 @@ export function usePersonalComposer({
       opts?: {
         accessPending?: boolean;
         blockedMessage?: string | null;
-        keepChip?: boolean;
       }
     ) => void
   >(() => {});
@@ -152,7 +161,6 @@ export function usePersonalComposer({
     skipNewPostDraft?: boolean;
   } | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [targetId, setTargetId] = useState(COMPOSER_PERSONAL_TARGET);
   const [authorMode, setAuthorMode] =
     useState<ComposerAuthorMode>(COMPOSER_AUTHOR_ME);
@@ -161,22 +169,18 @@ export function usePersonalComposer({
   const [pendingDaoPayload, setPendingDaoPayload] =
     useState<ComposerSubmit | null>(null);
 
-  const reportError = useCallback((message: string) => {
-    setError(message);
-  }, []);
-
   const composingPost = Boolean(composer && composer.mode === 'post');
   const {
     feedTargetOptions,
     destination,
     selectedSpace,
     guildLoading,
+    roomsError,
     resetGuildState,
   } = useComposerFeedTargets({
     active: composingPost,
     accountId,
     targetId,
-    onError: reportError,
   });
 
   const {
@@ -210,35 +214,26 @@ export function usePersonalComposer({
   }, [faceDaoId, faceDaoLabel, fetchedDaoAuthors]);
   const hasEligibleDaos = hasFetchedEligibleDaos || Boolean(faceDaoId);
 
-  useEffect(() => {
-    if (!hasEligibleDaos && authorMode === COMPOSER_AUTHOR_DAO) {
-      setAuthorMode(COMPOSER_AUTHOR_ME);
-      setSelectedDaoId(null);
-    }
-  }, [authorMode, hasEligibleDaos]);
-
-  useEffect(() => {
-    if (authorMode !== COMPOSER_AUTHOR_DAO) return;
-    if (
-      selectedDaoId &&
-      daoAuthors.some((row) => row.daoAccountId === selectedDaoId)
-    ) {
-      return;
-    }
-    setSelectedDaoId(
-      (faceDaoId && daoAuthors.some((row) => row.daoAccountId === faceDaoId)
-        ? faceDaoId
-        : null) ??
-        daoAuthors[0]?.daoAccountId ??
-        null
-    );
-  }, [authorMode, daoAuthors, faceDaoId, selectedDaoId]);
-
-  useEffect(() => {
-    if (authorMode === COMPOSER_AUTHOR_DAO) {
+  if (!hasEligibleDaos && authorMode === COMPOSER_AUTHOR_DAO) {
+    setAuthorMode(COMPOSER_AUTHOR_ME);
+    setSelectedDaoId(null);
+  } else if (authorMode === COMPOSER_AUTHOR_DAO) {
+    if (targetId !== COMPOSER_PERSONAL_TARGET) {
       setTargetId(COMPOSER_PERSONAL_TARGET);
     }
-  }, [authorMode]);
+    if (
+      !selectedDaoId ||
+      !daoAuthors.some((row) => row.daoAccountId === selectedDaoId)
+    ) {
+      const nextDao =
+        (faceDaoId && daoAuthors.some((row) => row.daoAccountId === faceDaoId)
+          ? faceDaoId
+          : null) ??
+        daoAuthors[0]?.daoAccountId ??
+        null;
+      if (nextDao !== selectedDaoId) setSelectedDaoId(nextDao);
+    }
+  }
 
   /**
    * Guild posts in mixed feeds — probe at intent. Room deny opens a locked
@@ -274,10 +269,7 @@ export function usePersonalComposer({
       // Reply — lock the field in place (join / room / load). No toast, no navigate.
       if (mode === 'reply') {
         startReplyRef.current(target, {
-          blockedMessage:
-            probe.kind === 'join'
-              ? txToastInfo.guildJoinToReply
-              : probe.message,
+          blockedMessage: guildReplyDenial(probe),
         });
         return;
       }
@@ -291,7 +283,6 @@ export function usePersonalComposer({
   const openFullReply = useCallback(
     (target: PostRow, draft?: WriteDockSubmit) => {
       // Dock open already passed the guild write probe — do not re-fetch.
-      setError(null);
       setTargetId(COMPOSER_PERSONAL_TARGET);
       setAuthorMode(COMPOSER_AUTHOR_ME);
       setSelectedDaoId(null);
@@ -317,8 +308,10 @@ export function usePersonalComposer({
       onExpand: openFullReply,
       onConfirmed,
     });
-  startReplyRef.current = startReply;
-  clearReplyRef.current = clearReply;
+  useLayoutEffect(() => {
+    startReplyRef.current = startReply;
+    clearReplyRef.current = clearReply;
+  }, [clearReply, startReply]);
 
   const targetAuthorIds = useMemo(() => {
     const ids: string[] = [];
@@ -361,7 +354,6 @@ export function usePersonalComposer({
 
   const openPost = useCallback(
     (opts?: { article?: boolean }) => {
-      setError(null);
       setTargetId(COMPOSER_PERSONAL_TARGET);
       if (faceDaoId) {
         setAuthorMode(COMPOSER_AUTHOR_DAO);
@@ -401,6 +393,15 @@ export function usePersonalComposer({
           startReply(post);
           return;
         }
+        const known =
+          isConnected && accountId
+            ? peekGuildPostWriteAccess(accountId, post)
+            : null;
+        if (known) {
+          if (known.ok) startReply(post);
+          else denyGuildWrite(post, known, 'reply');
+          return;
+        }
         replyGateBusyRef.current = true;
         const retarget = Boolean(replyTarget);
         if (retarget) {
@@ -427,8 +428,10 @@ export function usePersonalComposer({
       })();
     },
     [
+      accountId,
       clearReply,
       denyGuildWrite,
+      isConnected,
       probeGuildPostWrite,
       replyTarget,
       setReplyAccessPending,
@@ -445,7 +448,6 @@ export function usePersonalComposer({
           denyGuildWrite(target, probe, 'sheet');
           return;
         }
-        setError(null);
         setTargetId(COMPOSER_PERSONAL_TARGET);
         setAuthorMode(COMPOSER_AUTHOR_ME);
         setSelectedDaoId(null);
@@ -468,7 +470,6 @@ export function usePersonalComposer({
         if (!isConnected) await connect();
         return;
       }
-      setError(null);
       setPending(true);
       try {
         const { client } = await withClient();
@@ -483,9 +484,7 @@ export function usePersonalComposer({
         }
         return result;
       } catch (err) {
-        if (!isWalletUserCancellation(err)) {
-          setError(err instanceof Error ? err.message : 'Could not repost.');
-        }
+        reportFailure(err, 'repost');
       } finally {
         setPending(false);
       }
@@ -497,6 +496,7 @@ export function usePersonalComposer({
       isConnected,
       onConfirmed,
       probeGuildPostWrite,
+      reportFailure,
       trackTransaction,
       withClient,
     ]
@@ -511,7 +511,6 @@ export function usePersonalComposer({
         if (!isConnected) await connect();
         return;
       }
-      setError(null);
       setPending(true);
       try {
         const { client } = await withClient();
@@ -527,11 +526,7 @@ export function usePersonalComposer({
         }
         return result;
       } catch (err) {
-        if (!isWalletUserCancellation(err)) {
-          setError(
-            err instanceof Error ? err.message : 'Could not undo repost.'
-          );
-        }
+        reportFailure(err, 'unrepost');
       } finally {
         setPending(false);
       }
@@ -541,6 +536,7 @@ export function usePersonalComposer({
       connect,
       isConnected,
       onUnreposted,
+      reportFailure,
       trackTransaction,
       withClient,
     ]
@@ -561,7 +557,6 @@ export function usePersonalComposer({
       daoAuthors.find((row) => row.daoAccountId === selectedDaoId)?.label ??
       selectedDaoId;
     setPending(true);
-    setError(null);
     try {
       const { client } = await withClient();
       const { accountId: signerId, wallet } = await getSigningWallet();
@@ -581,10 +576,7 @@ export function usePersonalComposer({
         resetComposerState();
       }
     } catch (cause) {
-      if (isWalletUserCancellation(cause)) return;
-      setError(
-        cause instanceof Error ? cause.message : 'Could not propose DAO post.'
-      );
+      reportFailure(cause, 'daoPost');
     } finally {
       setPending(false);
     }
@@ -594,6 +586,7 @@ export function usePersonalComposer({
     pending,
     pendingDaoPayload,
     newPostDraftKey,
+    reportFailure,
     resetComposerState,
     selectedDaoId,
     trackTransaction,
@@ -620,30 +613,18 @@ export function usePersonalComposer({
       }
 
       if (mode === 'post' && authorMode === COMPOSER_AUTHOR_DAO) {
-        if (!selectedDaoId) {
-          setError('Choose a DAO to propose as.');
-          return;
-        }
-        setError(null);
+        if (!selectedDaoId) return;
         setPendingDaoPayload(payload);
         setProposeConfirmOpen(true);
         return;
       }
 
-      setError(null);
       setPending(true);
       try {
         const { client } = await withClient();
 
         if (mode === 'post' && targetId !== COMPOSER_PERSONAL_TARGET) {
-          if (guildLoading) {
-            setError('Loading guild rooms…');
-            return;
-          }
-          if (!selectedSpace) {
-            setError('Choose a room you can post in.');
-            return;
-          }
+          if (guildLoading || !selectedSpace) return;
           const result = await submitGuildRootPost({
             client,
             accountId,
@@ -683,6 +664,11 @@ export function usePersonalComposer({
           });
           clearWriteDockDraft(writeDockDraftKey('post', postKey(target)));
           clearReply();
+          settleReplyConfirmation(
+            result.optimisticPost,
+            result.txHashes ?? [],
+            setTxResult
+          );
         }
         if (result.optimisticPost && mode === 'quote' && target) {
           dispatchPersonalQuoteConfirmed(target);
@@ -706,15 +692,11 @@ export function usePersonalComposer({
         }
         return result;
       } catch (cause) {
-        if (isWalletUserCancellation(cause)) return;
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : mode === 'quote'
-              ? 'Could not quote this post.'
-              : mode === 'reply'
-                ? 'Could not reply to this post.'
-                : 'Could not publish post.'
+        reportFailure(
+          cause,
+          mode === 'post' && targetId !== COMPOSER_PERSONAL_TARGET
+            ? 'guildPost'
+            : mode
         );
       } finally {
         setPending(false);
@@ -731,7 +713,9 @@ export function usePersonalComposer({
       isConnected,
       onConfirmed,
       pending,
+      reportFailure,
       resetComposerState,
+      setTxResult,
       selectedDaoId,
       selectedSpace,
       targetId,
@@ -772,10 +756,7 @@ export function usePersonalComposer({
             ? {
                 options: feedTargetOptions,
                 selectedId: targetId,
-                onChange: (id) => {
-                  setError(null);
-                  setTargetId(id);
-                },
+                onChange: setTargetId,
               }
             : undefined
         }
@@ -784,7 +765,6 @@ export function usePersonalComposer({
             ? {
                 mode: authorMode,
                 onModeChange: (mode) => {
-                  setError(null);
                   setAuthorMode(mode);
                   if (mode === COMPOSER_AUTHOR_ME) {
                     setSelectedDaoId(null);
@@ -795,10 +775,7 @@ export function usePersonalComposer({
                   label: row.label,
                 })),
                 selectedDaoId,
-                onDaoChange: (daoAccountId) => {
-                  setError(null);
-                  setSelectedDaoId(daoAccountId);
-                },
+                onDaoChange: setSelectedDaoId,
                 daoLoading: daoAuthorsLoading,
               }
             : undefined
@@ -810,7 +787,11 @@ export function usePersonalComposer({
             targetId !== COMPOSER_PERSONAL_TARGET &&
             guildLoading)
         }
-        error={error}
+        destinationError={
+          composingPost && authorMode !== COMPOSER_AUTHOR_DAO
+            ? roomsError
+            : null
+        }
         onClose={(draft) => {
           if (pending) return;
           if (
@@ -820,9 +801,9 @@ export function usePersonalComposer({
           ) {
             writeComposerThreadDraft(newPostDraftKey, draft.beats);
           } else if (composer.mode === 'reply' && composer.target && draft) {
-            writeWriteDockDraft(
+            returnComposerDraft(
               writeDockDraftKey('post', postKey(composer.target)),
-              writeDockDraftFromComposer(draft)
+              draft
             );
           }
           resetComposerState();

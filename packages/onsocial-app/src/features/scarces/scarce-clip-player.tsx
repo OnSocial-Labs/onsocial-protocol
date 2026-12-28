@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useEffect,
   useId,
@@ -1238,7 +1239,7 @@ export function ScarceClipPlayer({
     if (cause instanceof DOMException && cause.name === 'AbortError') return;
     setTxResult({
       type: 'error',
-      msg: cause instanceof Error ? cause.message : fallback,
+      msg: plainCaughtFailure(fallback),
     });
   }
 

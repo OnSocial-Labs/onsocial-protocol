@@ -695,6 +695,28 @@ function sheetOpenerCandidate(
  * slide-over screens share it: `[autofocus]`, else the first focusable
  * (header ×), else the panel.
  */
+/** A covered feed column stays inert until its closing sheet unmounts. */
+function restoreSheetFocus(target: HTMLElement): void {
+  const cover = target.closest<HTMLElement>(
+    '[data-feed-session="covered"][inert]'
+  );
+  if (!cover) {
+    target.focus();
+    return;
+  }
+  const observer = new MutationObserver(() => {
+    if (cover.hasAttribute('inert')) return;
+    observer.disconnect();
+    window.clearTimeout(expiry);
+    const active = document.activeElement;
+    if (!target.isConnected) return;
+    if (active && active !== document.body && active !== target) return;
+    target.focus();
+  });
+  const expiry = window.setTimeout(() => observer.disconnect(), 1000);
+  observer.observe(cover, { attributes: true, attributeFilter: ['inert'] });
+}
+
 export function useSheetFocusTrap(
   enabled: boolean,
   panelRef: React.RefObject<HTMLDivElement | null>,
@@ -858,22 +880,39 @@ export function useSheetFocusTrap(
           lateFocus = null;
         };
         if (!autoFocusTarget && !resuming && !keepInside) {
+          let openTarget = initialTarget;
           lateFocus = new MutationObserver(() => {
-            if (!panel.querySelector('[autofocus]')) return;
-            const late = getFocusableElements(panel).find((element) =>
+            const waitingOnPanel = openTarget === panel;
+            if (!waitingOnPanel && !panel.querySelector('[autofocus]')) return;
+            const focusables = getFocusableElements(panel);
+            const auto = focusables.find((element) =>
               element.hasAttribute('autofocus')
             );
+            // Content that mounted after open takes the focus the panel held.
+            const late =
+              auto ??
+              (waitingOnPanel
+                ? focusables.find(
+                    (element) =>
+                      element !== panel &&
+                      !element.closest('[data-sheet-initial-focus-skip]')
+                  )
+                : undefined);
             if (!late) return;
-            stopLateFocus();
+            if (auto) stopLateFocus();
             if (
               canTakeLateSheetFocus({
                 active: document.activeElement,
-                openTarget: initialTarget,
+                openTarget,
                 panel,
                 body: document.body,
               })
             ) {
               late.focus({ preventScroll: true });
+              openTarget = late;
+              if (document.activeElement !== late) stopLateFocus();
+            } else if (waitingOnPanel) {
+              stopLateFocus();
             }
           });
           lateFocus.observe(panel, {
@@ -909,8 +948,11 @@ export function useSheetFocusTrap(
           }
 
           if (active === last) {
+            const toast = document.querySelector<HTMLElement>(
+              '.app-tx-toast a, .app-tx-toast button'
+            );
             event.preventDefault();
-            first.focus();
+            (toast ?? first).focus();
           }
         };
 
@@ -965,7 +1007,7 @@ export function useSheetFocusTrap(
             ) {
               return;
             }
-            restoreTarget.focus();
+            restoreSheetFocus(restoreTarget);
           });
         };
       };
@@ -990,7 +1032,7 @@ export function useSheetFocusTrap(
           document.contains(restoreTarget) &&
           typeof restoreTarget.focus === 'function'
         ) {
-          restoreTarget.focus();
+          restoreSheetFocus(restoreTarget);
         }
       });
     };
@@ -2138,6 +2180,9 @@ export function GlassSheet({
       className={cn(
         'glass-sheet-root',
         panelIsOpen && 'is-visible',
+        (keyboard.keyboardOpen ||
+          panelClassName?.split(/\s+/).includes('is-keyboard-open')) &&
+          'has-keyboard-open',
         showEnterAnimation &&
           stackOp !== 'replace' &&
           'glass-sheet-root--enter',

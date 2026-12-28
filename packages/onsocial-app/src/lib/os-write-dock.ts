@@ -3,21 +3,25 @@ import {
   safeModePeekText,
 } from '@/lib/post-content-labels';
 import {
-  POST_TEXT_MAX_LENGTH,
   parsePostText,
+  POST_TEXT_MAX_LENGTH,
+  postTextRemaining,
   truncatePostPreview,
 } from '@/lib/post-display';
 import { OS_MOBILE_MAX_WIDTH_PX } from '@/lib/os-mobile-breakpoint';
 import { displayName } from '@/lib/profile-display';
 
-/** @deprecated Use `OS_MOBILE_MAX_WIDTH_PX` from `@/lib/os-mobile-breakpoint`. */
-export const WRITE_DOCK_MOBILE_MAX_WIDTH_PX = OS_MOBILE_MAX_WIDTH_PX;
-
 export const WRITE_DOCK_MEDIA_ACCEPT =
   'image/jpeg,image/png,image/webp,video/mp4,video/webm';
 
-export function writeDockTextRemaining(text: string): number {
-  return POST_TEXT_MAX_LENGTH - text.length;
+/** Direct messages keep the character cap; posts also count stored size. */
+export function writeDockTextRemaining(
+  text: string,
+  directMessage = false
+): number {
+  return directMessage
+    ? POST_TEXT_MAX_LENGTH - text.length
+    : postTextRemaining(text);
 }
 
 /** Compact dock — show the budget whenever there is draft text. */
@@ -28,11 +32,12 @@ export function writeDockShowTextCount(text: string): boolean {
 export function writeDockCanSend(
   text: string,
   fileCount: number,
-  disabled = false
+  disabled = false,
+  directMessage = false
 ): boolean {
   return (
     !disabled &&
-    text.length <= POST_TEXT_MAX_LENGTH &&
+    writeDockTextRemaining(text, directMessage) >= 0 &&
     (Boolean(text.trim()) || fileCount > 0)
   );
 }
@@ -54,10 +59,7 @@ export function writeDockFooterOpen(input: {
   keyboardOpen: boolean;
 }): boolean {
   return (
-    input.hasContent ||
-    input.hasError ||
-    input.pending ||
-    input.keyboardOpen
+    input.hasContent || input.hasError || input.pending || input.keyboardOpen
   );
 }
 
@@ -80,7 +82,7 @@ export function writeDockShowCompactBarTools(footerOpen: boolean): boolean {
 }
 
 export function writeDockShouldSendOnEnter(
-  maxWidthPx = WRITE_DOCK_MOBILE_MAX_WIDTH_PX
+  maxWidthPx = OS_MOBILE_MAX_WIDTH_PX
 ): boolean {
   if (typeof window === 'undefined') return false;
   return !window.matchMedia(`(max-width: ${maxWidthPx}px)`).matches;
@@ -89,12 +91,14 @@ export function writeDockShouldSendOnEnter(
 export const WRITE_DOCK_ADD_REPLY_PLACEHOLDER = 'Add a reply…';
 
 /** Dock chrome — whether the write seat is a reply field (vs rest / pen). */
-export function replyWriteFieldUp(write: {
-  accessPending?: boolean;
-  above?: unknown;
-  onClearReply?: unknown;
-  placeholder?: string;
-} | null): boolean {
+export function replyWriteFieldUp(
+  write: {
+    accessPending?: boolean;
+    above?: unknown;
+    onClearReply?: unknown;
+    placeholder?: string;
+  } | null
+): boolean {
   if (!write) return false;
   // Cold probe is dots-only (no chip) — keep rest chrome until it resolves.
   // Retarget keeps the chip during probe; stay up so dock-back does not flash.
@@ -115,9 +119,7 @@ export const WRITE_DOCK_COMPOSE_MAX_LINES = 4;
 /** Home quick reply — keep the dock compact; three full rows then scroll. */
 export const WRITE_DOCK_REPLY_MAX_LINES = 3;
 
-export function writeDockInputLineHeightPx(
-  rootFontSizePx = 16
-): number {
+export function writeDockInputLineHeightPx(rootFontSizePx = 16): number {
   return Math.round(WRITE_DOCK_INPUT_LINE_REM * rootFontSizePx);
 }
 
@@ -157,11 +159,7 @@ export function writeDockReplyPreview(
 ): string {
   const text = parsePostText(value);
   if (!text) return '';
-  const shown = safeModePeekText(
-    text,
-    parsePostContentLabels(value),
-    safeMode
-  );
+  const shown = safeModePeekText(text, parsePostContentLabels(value), safeMode);
   return truncatePostPreview(shown, maxChars);
 }
 
@@ -179,10 +177,23 @@ export function bindWriteDockDraftViewer(accountId: string | null): void {
   writeDockDraftViewer = accountId?.trim().toLowerCase() || null;
 }
 
+/** The connected viewer drafts are bound to. */
+export function boundWriteDockViewer(): string | null {
+  return writeDockDraftViewer;
+}
+
 export function writeDockDraftKey(kind: 'post' | 'dm', id: string): string {
   return writeDockDraftViewer
     ? `${kind}:${id}:${writeDockDraftViewer}`
     : `${kind}:${id}`;
+}
+
+/** The post a reply draft answers. */
+export function writeDockDraftPostKey(key: string | undefined): string | null {
+  if (!key?.startsWith('post:')) return null;
+  const id = key.slice('post:'.length);
+  const suffix = writeDockDraftViewer ? `:${writeDockDraftViewer}` : '';
+  return suffix && id.endsWith(suffix) ? id.slice(0, -suffix.length) : id;
 }
 
 /**

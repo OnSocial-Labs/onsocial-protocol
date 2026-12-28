@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -556,10 +557,7 @@ export function useScarceDropLoves(opts: {
       if (!isWalletUserCancellation(error)) {
         setTxResult({
           type: 'error',
-          msg:
-            error instanceof Error
-              ? error.message
-              : txToastError.loveDropFailed,
+          msg: plainCaughtFailure(txToastError.loveDropFailed),
         });
       }
     } finally {

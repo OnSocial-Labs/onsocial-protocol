@@ -101,7 +101,9 @@ function placeProtocolFaceChrome(pair: HTMLElement, pager: HTMLElement): void {
       computed.getPropertyValue('--mood-muted')
     );
   }
-  for (const page of pair.querySelectorAll<HTMLElement>('.protocol-face-page')) {
+  for (const page of pair.querySelectorAll<HTMLElement>(
+    '.protocol-face-page'
+  )) {
     const on = page.dataset.face === settled;
     page.classList.toggle('is-active', on);
     page.setAttribute('aria-hidden', on ? 'false' : 'true');
@@ -249,7 +251,11 @@ export function ProtocolFacePair({
   return (
     <ProtocolFacePairSelectContext.Provider value={selectKind}>
       <ProtocolFacePairActiveContext.Provider value={PAIR_ACCOUNT[settled]}>
-        <div ref={pairRef} className="protocol-face-pair">
+        <div
+          ref={pairRef}
+          className="protocol-face-pair"
+          suppressHydrationWarning
+        >
           <div ref={pagerRef} className="protocol-face-pager os-scrollbar-none">
             <div
               id="protocol-face-governance"

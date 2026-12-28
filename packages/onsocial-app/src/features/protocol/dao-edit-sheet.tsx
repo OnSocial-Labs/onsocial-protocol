@@ -6,6 +6,7 @@
  * - `social`: Call proposal that writes OnSocial `{dao}/profile/*` only.
  */
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useCallback,
   useEffect,
@@ -626,12 +627,11 @@ export function DaoEditSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : isSocial
-              ? txToastGovError.daoProfilePublishFailed
-              : txToastGovError.actionFailed('DAO profile'),
+        msg: plainCaughtFailure(
+          isSocial
+            ? txToastGovError.daoProfilePublishFailed
+            : txToastGovError.actionFailed('DAO profile')
+        ),
       });
     } finally {
       setPending(false);

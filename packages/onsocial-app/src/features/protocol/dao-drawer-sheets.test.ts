@@ -2,16 +2,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { osChromeFlagSelector } from '@/lib/os-chrome-state';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 describe('DAO drawer sheets', () => {
   it('lifts the protocol pager for the whole mounted sheet and slide-over', () => {
     const css = readFileSync(join(here, '../../app/globals.css'), 'utf8');
-    expect(css).toContain(
-      '.protocol-face-pair:has(.glass-sheet-root:not(.post-thread-sheet-parked))'
+    expect(css).toContain(".protocol-face-pair[data-os-chrome~='sheet-live']");
+    expect(css).toContain(".protocol-face-pair[data-os-chrome~='slide-live']");
+    expect(osChromeFlagSelector('sheet-live')).toBe(
+      '.glass-sheet-root:not(.post-thread-sheet-parked)'
     );
-    expect(css).toContain(
+    expect(osChromeFlagSelector('slide-live')).toBe(
       "[data-os-slide-over='true']:not(.is-yielded):not(.is-covered)"
     );
     expect(css).not.toContain(

@@ -294,6 +294,11 @@ vi.mock('@/features/home/post-card', () => ({
   PostRowSkeleton: () => null,
 }));
 
+vi.mock('@/features/home/post-thread-layer', () => ({
+  usePostThreadLayer: () => ({ openPostThread: () => false }),
+  usePlaceDepth: () => 0,
+}));
+
 vi.mock('@/features/home/use-feed-window', () => ({
   useFeedWindow: () => ({
     windowed: false,
@@ -847,7 +852,9 @@ describe('guild settings restore when a successor push has not landed', () => {
     await flush();
     expect(dialogOpen(view, 'Settings')).toBe(false);
     expect(hrefNow()).toBe(BARE);
-    const replaces = harness.calls.filter((call) => call.op === 'replace').length;
+    const replaces = harness.calls.filter(
+      (call) => call.op === 'replace'
+    ).length;
     harness.applyHref(BARE);
     harness.dispatchPop();
     await flush();
@@ -868,12 +875,16 @@ describe('guild settings restore when a successor push has not landed', () => {
     });
     harness.popInApp.mockImplementation(() => true);
     click(view, 'Close');
-    const replaces = harness.calls.filter((call) => call.op === 'replace').length;
+    const replaces = harness.calls.filter(
+      (call) => call.op === 'replace'
+    ).length;
     const calls = harness.calls.length;
     const errors: string[] = [];
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation((...args) => {
-      errors.push(args.map(String).join(' '));
-    });
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation((...args) => {
+        errors.push(args.map(String).join(' '));
+      });
     act(() => {
       view.unmount();
     });
@@ -901,7 +912,9 @@ describe('guild settings restore when a successor push has not landed', () => {
     });
     harness.popInApp.mockImplementation(() => true);
     click(view, 'Close');
-    const replaces = harness.calls.filter((call) => call.op === 'replace').length;
+    const replaces = harness.calls.filter(
+      (call) => call.op === 'replace'
+    ).length;
     act(() => {
       view.unmount();
     });

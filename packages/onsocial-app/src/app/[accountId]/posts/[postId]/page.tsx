@@ -33,17 +33,16 @@ export default async function PersonalPostPage({
   const postId = decodeURIComponent(rawPostId);
   const initial = await loadPersonalPostPageData(accountId, postId);
   if (!initial) {
-    try {
-      const indexed = await fetchIndexedPost(
-        { author: accountId, postId },
-        createServerOnSocialClient()
-      );
-      if (indexed?.groupId) {
-        redirect(postThreadPath(indexed));
-      }
-    } catch {
-      // Client panel hydrates when SSR indexer is missing or unauthenticated.
-    }
+    // Client panel hydrates when SSR indexer is missing or unauthenticated.
+    const indexed = await Promise.resolve()
+      .then(() =>
+        fetchIndexedPost(
+          { author: accountId, postId },
+          createServerOnSocialClient()
+        )
+      )
+      .catch(() => null);
+    if (indexed?.groupId) redirect(postThreadPath(indexed));
   }
 
   return (

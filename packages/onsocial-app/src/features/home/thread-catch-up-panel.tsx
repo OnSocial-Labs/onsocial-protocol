@@ -16,14 +16,9 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { PostRow } from '@onsocial/sdk';
-import {
-  OsChromeListAlert,
-  OsChromeWhisper,
-} from '@/components/chrome/os-chrome-whisper';
+import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { usePersonPeek } from '@/components/profile/person-peek-host';
-import {
-  personPeekTargetFromAuthorProfile,
-} from '@/lib/person-peek-target';
+import { personPeekTargetFromAuthorProfile } from '@/lib/person-peek-target';
 import {
   prefetchPostAuthorProfiles,
   type PostAuthorProfile,
@@ -45,8 +40,6 @@ import {
 } from '@onsocial/ui';
 import {
   REPLY_PAGE_ERROR,
-  REPLY_UNAVAILABLE,
-  REPLY_UNREACHABLE,
   THREAD_CATCH_UP_AI_LABEL,
   THREAD_CATCH_UP_CLOSE,
   THREAD_CATCH_UP_ERROR,
@@ -197,9 +190,21 @@ export function useThreadCatchUp(input: {
     abortRef.current = null;
   }, []);
 
+  /** The chip that opened the summary gets focus back when it closes. */
+  const openerRef = useRef<HTMLElement | null>(null);
+  const restoreFocusRef = useRef(false);
+  useEffect(() => {
+    if (open || !restoreFocusRef.current) return;
+    restoreFocusRef.current = false;
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+  }, [open]);
+
   const collapse = useCallback(() => {
     stop();
     requestRef.current += 1;
+    restoreFocusRef.current = true;
     setOpen(false);
   }, [stop]);
 
@@ -207,6 +212,7 @@ export function useThreadCatchUp(input: {
     onError?.(THREAD_CATCH_UP_ERROR);
     stop();
     requestRef.current += 1;
+    restoreFocusRef.current = true;
     setOpen(false);
     setPhase('loading');
     setBullets([]);
@@ -244,9 +250,7 @@ export function useThreadCatchUp(input: {
       setBullets(result.bullets);
       setReplyCount(scope === 'piece' ? 0 : result.replyCount);
       setPostOnly(
-        scope === 'piece' ||
-          result.replyCount == null ||
-          result.replyCount <= 0
+        scope === 'piece' || result.replyCount == null || result.replyCount <= 0
       );
       setPhase('ready');
     } catch {
@@ -256,15 +260,19 @@ export function useThreadCatchUp(input: {
     }
   }, [author, postId, viewerAccountId, scope, stop, fail]);
 
-  const toggle = useCallback(() => {
-    if (open) {
-      collapse();
-      return;
-    }
-    onOpen?.();
-    setOpen(true);
-    void load();
-  }, [open, collapse, load, onOpen]);
+  const toggle = useCallback(
+    (opener?: HTMLElement | null) => {
+      if (open) {
+        collapse();
+        return;
+      }
+      openerRef.current = opener ?? null;
+      onOpen?.();
+      setOpen(true);
+      void load();
+    },
+    [open, collapse, load, onOpen]
+  );
 
   useEffect(() => {
     return () => {
@@ -316,18 +324,13 @@ export function ThreadCatchUpHeaderSlot({ children }: { children: ReactNode }) {
 
 export function ThreadCatchUpChip({
   expanded,
-  pending = false,
-  disabled = false,
-  hidden = false,
   onToggle,
 }: {
+  /** While open the panel owns dismiss; the chip keeps its seat. */
   expanded: boolean;
-  pending?: boolean;
-  disabled?: boolean;
-  /** Keep layout (reader) while the panel owns dismiss. */
-  hidden?: boolean;
-  onToggle: () => void;
+  onToggle: (opener: HTMLElement) => void;
 }) {
+  const hidden = expanded;
   return (
     <OsSheetActions
       layout="row-compact"
@@ -340,16 +343,14 @@ export function ThreadCatchUpChip({
       <OsSheetAction
         type="button"
         variant="primary"
-        ready={!disabled && !hidden}
-        pending={pending}
-        pendingLabel="Summarizing"
-        disabled={disabled || hidden}
+        ready={!hidden}
+        disabled={hidden}
         tabIndex={hidden ? -1 : undefined}
         aria-expanded={expanded}
         aria-controls={THREAD_CATCH_UP_REGION_ID}
-        onClick={onToggle}
+        onClick={(event) => onToggle(event.currentTarget)}
       >
-        Catch me up
+        {THREAD_CATCH_UP_HEADING}
       </OsSheetAction>
     </OsSheetActions>
   );
@@ -427,7 +428,7 @@ export function ThreadCatchUpPanel({
   onCollapse: () => void;
   /** Thread cites only — omit for piece skim. */
   onCite?: (bullet: ThreadCatchUpBullet) => void;
-  citeNote?: 'unavailable' | 'unreachable' | 'error' | null;
+  citeNote?: 'error' | null;
   pendingReplyId?: string | null;
   onCiteRetry?: () => void;
   profiles?: Readonly<Record<string, ThreadCatchUpProfile | undefined>>;
@@ -457,6 +458,8 @@ export function ThreadCatchUpPanel({
       block: 'start',
       behavior: reduced ? 'auto' : 'smooth',
     });
+    // The chip is hidden while open, so focus moves into the summary.
+    node.focus({ preventScroll: true });
   }, []);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
@@ -486,7 +489,8 @@ export function ThreadCatchUpPanel({
       id={THREAD_CATCH_UP_REGION_ID}
       className={`${osNoticeCardClassName} thread-catch-up-panel`}
       role="region"
-      aria-label="Catch me up"
+      tabIndex={-1}
+      aria-label={THREAD_CATCH_UP_HEADING}
       aria-busy={phase === 'loading' || undefined}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
@@ -501,17 +505,8 @@ export function ThreadCatchUpPanel({
         onClose={onCollapse}
         closeAriaLabel={THREAD_CATCH_UP_CLOSE}
       />
-      {citeNote === 'unavailable' ? (
-        <OsChromeWhisper role="status">{REPLY_UNAVAILABLE}</OsChromeWhisper>
-      ) : null}
-      {citeNote === 'unreachable' ? (
-        <OsChromeWhisper role="status">{REPLY_UNREACHABLE}</OsChromeWhisper>
-      ) : null}
       {citeNote === 'error' ? (
-        <OsChromeListAlert
-          message={REPLY_PAGE_ERROR}
-          onRetry={onCiteRetry}
-        />
+        <OsChromeListAlert message={REPLY_PAGE_ERROR} onRetry={onCiteRetry} />
       ) : null}
       <div className="thread-catch-up-main">
         <div
@@ -522,7 +517,7 @@ export function ThreadCatchUpPanel({
             <div ref={innerRef} className="os-reveal-inner">
               {phase === 'loading' ? (
                 <>
-                  {/* Chip pending + shimmer are the visible wait; status is AT-only. */}
+                  {/* Shimmer is the visible wait; status is AT-only. */}
                   <p className="sr-only" role="status">
                     {THREAD_CATCH_UP_LOADING}
                   </p>
@@ -566,7 +561,7 @@ export function ThreadCatchUpPanel({
                     );
                     const citeLabel = pending
                       ? 'Opening reply'
-                      : `Open reply from @${bullet.author}`;
+                      : `Open reply from ${name}: ${bullet.text}`;
                     const handleLabel = `@${bullet.author}`;
                     const body = (
                       <>
@@ -657,9 +652,7 @@ export function ThreadCatchUpPanel({
         </span>
         <span
           className={
-            showAiLabel
-              ? 'thread-catch-up-ai'
-              : 'thread-catch-up-trust-reserve'
+            showAiLabel ? 'thread-catch-up-ai' : 'thread-catch-up-trust-reserve'
           }
         >
           {showAiLabel ? THREAD_CATCH_UP_AI_LABEL : '\u00a0'}
@@ -705,12 +698,7 @@ export function useArticleReaderCatchUp(input: {
 
   // Panel owns dismiss — keep the pill’s seat so ⋮ does not jump.
   const chip = showCatchUp ? (
-    <ThreadCatchUpChip
-      expanded={catchUp.open}
-      pending={false}
-      hidden={catchUp.open}
-      onToggle={catchUp.toggle}
-    />
+    <ThreadCatchUpChip expanded={catchUp.open} onToggle={catchUp.toggle} />
   ) : null;
 
   const panel =

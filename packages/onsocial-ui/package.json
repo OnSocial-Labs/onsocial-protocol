@@ -44,6 +44,10 @@
     "./os-sheet-facts.css": "./os-sheet-facts.css",
     "./os-proposal-card.css": "./os-proposal-card.css",
     "./os-rich-text-field.css": "./os-rich-text-field.css",
+    "./os-rich-text-field": {
+      "import": "./dist/os-rich-text-field.js",
+      "types": "./dist/os-rich-text-field.d.ts"
+    },
     "./os-essay-align.css": "./os-essay-align.css"
   },
   "scripts": {

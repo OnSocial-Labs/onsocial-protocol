@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { indexerTimestampMs } from '@onsocial/sdk';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -501,10 +502,7 @@ export function PageDrawerStoreList({
         if (isWalletUserCancellation(cause)) return;
         setTxResult({
           type: 'error',
-          msg:
-            cause instanceof Error
-              ? cause.message
-              : txToastError.cancelScarceListingFailed,
+          msg: plainCaughtFailure(txToastError.cancelScarceListingFailed),
         });
       } finally {
         setCancelRowKey(null);

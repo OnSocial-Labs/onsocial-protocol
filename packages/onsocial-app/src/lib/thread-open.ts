@@ -11,13 +11,7 @@ export type ThreadLoadState = 'loading' | 'ready' | 'missing' | 'error';
  * can still grow above the opened post. Timed re-seats absorb that without
  * a lasting observer. Shared with `useThreadLandAppear`.
  */
-export const THREAD_LAND_SEAT_GUARD_MS = [48, 160, 360, 720, 1200] as const;
-
-/**
- * Show “End of thread.” on the land spacer once it is tall enough to read
- * as empty black, not a hairline pad.
- */
-export const THREAD_LAND_SPACER_LABEL_MIN_PX = 160;
+export const THREAD_LAND_SEAT_GUARD_MS = [160, 1200] as const;
 
 /**
  * Gap between a focused reply bottom and the write dock when revealing /
@@ -53,6 +47,23 @@ export function threadCoverReady(input: {
  */
 export function threadControlPresenceClass(visible: boolean): string {
   return visible ? 'thread-controls-reveal' : 'thread-controls-hold';
+}
+
+/** Seat the controls row only when a control shows or known counts expect one. */
+export function threadControlsRowSeated(input: {
+  hasReplies: boolean;
+  hasShares: boolean;
+  /** Known reply counts, most trusted first. */
+  replyCounts: ReadonlyArray<number | string | null | undefined>;
+  /** The reply read settled, so known counts no longer hold an empty seat. */
+  repliesSettled?: boolean;
+}): boolean {
+  if (input.hasReplies || input.hasShares) return true;
+  if (input.repliesSettled) return false;
+  const known = input.replyCounts.find(
+    (count) => count != null && count !== '' && Number.isFinite(Number(count))
+  );
+  return Number(known ?? 0) > 0;
 }
 
 /**
@@ -142,67 +153,180 @@ export function scrollOpenedPostUnderHeader(post: HTMLElement): boolean {
   return true;
 }
 
-/** True when the post top already sits on the under-header seat (no re-pin). */
-export function openedPostInUnderHeaderBand(
-  post: HTMLElement,
-  tolerancePx = 8
-): boolean {
-  const scroller = threadScroller(post);
-  if (!scroller) return false;
-  return Math.abs(openedPostPinDeficit(post, scroller)) <= tolerancePx;
+function writeDock(): HTMLElement | null {
+  return typeof document !== 'undefined'
+    ? document.querySelector<HTMLElement>(
+        '.portfolio-summon-dock:has(.os-write-dock)'
+      )
+    : null;
+}
+
+/** Lowest Y a post can reach before the write dock covers it. */
+function threadFloor(scroller: HTMLElement, marginPx: number): number {
+  const bottom = scroller.getBoundingClientRect().bottom;
+  const dock = writeDock();
+  const dockTop = dock ? dock.getBoundingClientRect().top : bottom;
+  return Math.min(bottom, dockTop > 0 ? dockTop : bottom) - marginPx;
 }
 
 /**
- * Compose confirm — keep the new reply in view above the write dock.
- * Deep-link / cite land still uses under-header pin.
+ * Scroll top that seats a focused reply. The post it answers stays above it
+ * when both fit on screen; otherwise the reply takes the under-header seat.
+ * Never scrolls past the end of the thread.
+ */
+export function focusReplyScrollTop(
+  reply: HTMLElement,
+  answered: HTMLElement | null,
+  scroller: HTMLElement
+): number {
+  const liveTop = readAppScrollTop(scroller);
+  const seat =
+    scroller.getBoundingClientRect().top + threadContentInset(scroller, reply);
+  const box = reply.getBoundingClientRect();
+  let top = box.top;
+  if (answered && answered !== reply) {
+    const above = answered.getBoundingClientRect().top;
+    const room = threadFloor(scroller, REPLY_REVEAL_MARGIN_PX) - seat;
+    if (above < box.top && box.bottom - above <= room) top = above;
+  }
+  const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  return Math.min(max, Math.max(0, liveTop + top - seat));
+}
+
+function postScroller(post: HTMLElement): HTMLElement | null {
+  const node: unknown = post.closest('.os-app-screen-body, .glass-sheet-body');
+  if (!node || typeof node !== 'object') return null;
+  const scroller = node as HTMLElement;
+  if (typeof scroller.scrollTop !== 'number') return null;
+  if (typeof scroller.getBoundingClientRect !== 'function') return null;
+  return scroller;
+}
+
+const dockLifts = new WeakMap<Element, number>();
+
+/** True when this scroll is the dock lifting a post into view. */
+export function isDockLiftScroll(scroller: Element, top: number): boolean {
+  const lifted = dockLifts.get(scroller);
+  return lifted != null && Math.abs(lifted - top) <= 1;
+}
+
+/**
+ * Keep a post in view above the write dock. A post that sits above the
+ * screen comes down under the header.
  */
 export function scrollOpenedPostAboveWriteDock(
   post: HTMLElement,
   marginPx = REPLY_REVEAL_MARGIN_PX
 ): boolean {
-  const dock =
-    typeof document !== 'undefined'
-      ? document.querySelector<HTMLElement>(
-          '.portfolio-summon-dock:has(.os-write-dock)'
-        )
-      : null;
+  const dock = writeDock();
   if (!dock) return false;
-  const overlap =
-    post.getBoundingClientRect().bottom +
-    marginPx -
-    dock.getBoundingClientRect().top;
-  if (overlap <= 0) return true;
-  const scroller = threadScroller(post);
+  const scroller = postScroller(post);
   if (!scroller) return false;
-  pinThreadScroll(scroller, readAppScrollTop(scroller) + overlap);
+  const box = post.getBoundingClientRect();
+  const seat =
+    scroller.getBoundingClientRect().top + threadContentInset(scroller, post);
+  const above = box.top - seat;
+  const overlap = box.bottom + marginPx - dock.getBoundingClientRect().top;
+  const hidden = box.top + box.height / 2 < seat;
+  const shift = hidden
+    ? above
+    : Math.min(Math.max(0, overlap), Math.max(0, above));
+  if (Math.abs(shift) <= 1) return true;
+  pinThreadScroll(scroller, Math.max(0, readAppScrollTop(scroller) + shift));
+  dockLifts.set(scroller, scroller.scrollTop);
   return true;
 }
 
 /** Focus reply or opened OP node for dock / keyboard reveal. */
 export function queryThreadFocusOrOpenedPost(
-  postId: string
+  postId: string,
+  scope: ParentNode | null | undefined
 ): HTMLElement | null {
-  if (typeof document === 'undefined') return null;
   const id = postId.trim();
-  if (!id) return null;
+  if (!id || !scope) return null;
   const escaped = CSS.escape(id);
-  return document.querySelector<HTMLElement>(
+  return scope.querySelector<HTMLElement>(
     `[data-thread-focus-reply="${escaped}"], [data-thread-opened-post="${escaped}"]`
   );
 }
 
-/**
- * Next frame: one dock land for the answered post (keyboard reply tap).
- * Same helper as compose confirm — no parallel margin math.
- */
-export function scheduleOpenedPostAboveWriteDock(postId: string): void {
-  if (typeof window === 'undefined') return;
-  const id = postId.trim();
-  if (!id) return;
-  window.requestAnimationFrame(() => {
-    const node = queryThreadFocusOrOpenedPost(id);
+let pressedCard: WeakRef<HTMLElement> | null = null;
+
+/** The same post can show twice, so the pressed card wins. */
+export function rememberPressedPostCard(from: HTMLElement): void {
+  const card = from.closest<HTMLElement>('[data-post-card]');
+  pressedCard =
+    card && typeof WeakRef === 'function' ? new WeakRef(card) : null;
+}
+
+/** The card for this post on the screen in front. */
+export function queryPostCard(
+  key: string,
+  scope?: ParentNode | null
+): HTMLElement | null {
+  const pressed = pressedCard?.deref();
+  if (
+    pressed?.isConnected &&
+    pressed.dataset.postCard === key &&
+    (!scope || scope.contains(pressed))
+  ) {
+    return pressed;
+  }
+  const selector = `[data-post-card="${CSS.escape(key)}"]`;
+  if (scope) return scope.querySelector<HTMLElement>(selector);
+  const cards = document.querySelectorAll<HTMLElement>(selector);
+  for (let index = cards.length - 1; index >= 0; index -= 1) {
+    const card = cards[index]!;
+    if (card.closest('.post-thread-sheet-parked, [hidden], [inert]')) continue;
+    if (card.getClientRects().length > 0) return card;
+  }
+  return null;
+}
+
+const DOCK_SETTLE_MAX_MS = 800;
+const DOCK_STILL_FRAMES = 3;
+let cancelDockLand: (() => void) | null = null;
+
+/** One dock land for the answered post once the reply box has settled. */
+export function scheduleOpenedPostAboveWriteDock(
+  key: string,
+  scope?: ParentNode | null
+): void {
+  if (typeof window === 'undefined' || !key) return;
+  cancelDockLand?.();
+  const started = performance.now();
+  let last = Number.NaN;
+  let still = 0;
+  let frame = 0;
+  const cancel = () => {
+    window.cancelAnimationFrame(frame);
+    window.removeEventListener('wheel', cancel, true);
+    window.removeEventListener('touchmove', cancel, true);
+    if (cancelDockLand === cancel) cancelDockLand = null;
+  };
+  const tick = () => {
+    const dock = writeDock();
+    const top = dock ? dock.getBoundingClientRect().top : Number.NaN;
+    still = Math.abs(top - last) < 0.5 ? still + 1 : 0;
+    last = top;
+    if (
+      still < DOCK_STILL_FRAMES &&
+      performance.now() - started < DOCK_SETTLE_MAX_MS
+    ) {
+      frame = window.requestAnimationFrame(tick);
+      return;
+    }
+    cancel();
+    const node = queryPostCard(key, scope);
     if (node) scrollOpenedPostAboveWriteDock(node);
+  };
+  window.addEventListener('wheel', cancel, { capture: true, passive: true });
+  window.addEventListener('touchmove', cancel, {
+    capture: true,
+    passive: true,
   });
+  cancelDockLand = cancel;
+  frame = window.requestAnimationFrame(tick);
 }
 
 /** Document Y of the focused post top inside the thread scroller. */
@@ -215,27 +339,6 @@ export function openedPostDocumentTop(
     scroller.getBoundingClientRect().top +
     readAppScrollTop(scroller)
   );
-}
-
-/**
- * A background refresh that will not paint the reply page (empty root read,
- * or a thrown root read). Drop the reply skeleton. Whisper when the reply
- * page or the root read failed. An empty indexed read is Deleted, so a
- * reply page that succeeded settles quietly.
- */
-export function backgroundRefreshReplySeat(input: {
-  replyPageFailed: boolean;
-  rootThrew: boolean;
-}): {
-  repliesResolved: true;
-  shareTailReady: true;
-  whisper: boolean;
-} {
-  return {
-    repliesResolved: true,
-    shareTailReady: true,
-    whisper: input.replyPageFailed || input.rootThrew,
-  };
 }
 
 /**

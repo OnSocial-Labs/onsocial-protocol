@@ -111,60 +111,61 @@ async function seedGatewayJwt(page: Page, accountId: string) {
 }
 
 function installRpc(page: Page, records: DmDeviceRecord[]) {
-  return page.route(
-    /rpc\.testnet\.near\.org|test\.rpc\.fastnear\.com/,
-    async (route: Route) => {
-      const body = route.request().postData() ?? '{}';
-      const parsed = JSON.parse(body) as {
-        params?: {
-          request_type?: string;
-          method_name?: string;
-          args_base64?: string;
-        };
+  const handler = async (route: Route) => {
+    const body = route.request().postData() ?? '{}';
+    const parsed = JSON.parse(body) as {
+      params?: {
+        request_type?: string;
+        method_name?: string;
+        args_base64?: string;
       };
-      const params = parsed.params ?? {};
-      if (params.request_type === 'view_access_key') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 'onsocial-dm',
-            result: { permission: 'FullAccess' },
-          }),
-        });
-        return;
-      }
-      const args = JSON.parse(
-        Buffer.from(params.args_base64 ?? '', 'base64').toString('utf8')
-      ) as { key?: string };
-      let value: unknown = null;
-      if (params.method_name === 'get_storage_balance') {
-        value = { balance: '0' };
-      } else if (params.method_name === 'list_keys') {
-        value = records.map((record) => ({
-          key: `${record.acct_sig.account_id}/dm_device/${record.device_id}`,
-          block_height: '1',
-          value: record,
-        }));
-      } else if (params.method_name === 'get_one') {
-        const deviceId = String(args.key ?? '').replace(/^dm_device\//, '');
-        const record = records.find((item) => item.device_id === deviceId);
-        value = record
-          ? { value: record, deleted: false }
-          : { value: null, deleted: true };
-      }
+    };
+    const params = parsed.params ?? {};
+    if (params.request_type === 'view_access_key') {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 'onsocial-dm',
-          result: { result: rpcBytes(value) },
+          result: { permission: 'FullAccess' },
         }),
       });
+      return;
     }
-  );
+    const args = JSON.parse(
+      Buffer.from(params.args_base64 ?? '', 'base64').toString('utf8')
+    ) as { key?: string };
+    let value: unknown = null;
+    if (params.method_name === 'get_storage_balance') {
+      value = { balance: '0' };
+    } else if (params.method_name === 'list_keys') {
+      value = records.map((record) => ({
+        key: `${record.acct_sig.account_id}/dm_device/${record.device_id}`,
+        block_height: '1',
+        value: record,
+      }));
+    } else if (params.method_name === 'get_one') {
+      const deviceId = String(args.key ?? '').replace(/^dm_device\//, '');
+      const record = records.find((item) => item.device_id === deviceId);
+      value = record
+        ? { value: record, deleted: false }
+        : { value: null, deleted: true };
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'onsocial-dm',
+        result: { result: rpcBytes(value) },
+      }),
+    });
+  };
+  return Promise.all([
+    page.route(/rpc\.testnet\.near\.org|test\.rpc\.fastnear\.com/, handler),
+    page.route('**/api/near/rpc', handler),
+  ]);
 }
 
 async function still(page: Page, name: string) {

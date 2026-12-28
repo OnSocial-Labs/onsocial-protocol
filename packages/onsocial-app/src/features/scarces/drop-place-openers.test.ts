@@ -269,20 +269,20 @@ describe('Drop place openers', () => {
       'glass-sheet-panel.drop-sheet-panel\n  .os-app-screen--embedded'
     );
     expect(css).toContain(
-      ".glass-sheet-root[data-keep-dock='true']:has(.drop-sheet-panel)"
+      ".glass-sheet-root[data-keep-dock='true'][data-os-chrome~='drop-panel']"
     );
     expect(css).toMatch(
-      /drop-sheet-panel[\s\S]{0,200}?portfolio-summon-dock[\s\S]{0,80}?portfolio-summon/
+      /dock-drop[\s\S]{0,200}?portfolio-summon-dock[\s\S]{0,80}?portfolio-summon/
     );
     // Soft drop restores dock without requiring a keep-dock media-face :has
     // (CTA from the reply drawer). Fallback clears a face-lifted sheet (~170).
     expect(css).toContain('--os-thread-dock-z, 171');
     // Restore must match tuck (`.os-app-screen >`) or Read→Drop hides Mint.
     expect(css).toMatch(
-      /drop-sheet-panel\s*\)\s*\.os-app-screen\s*>\s*\.portfolio-summon-dock/
+      /dock-drop'\]\s*\.os-app-screen\s*>\s*\.portfolio-summon-dock/
     );
     expect(css).toMatch(
-      /drop-sheet-panel\s*\)\s*\.portfolio-os-layer\s*>\s*\.portfolio-summon-dock/
+      /dock-drop'\]\s*\.portfolio-os-layer\s*>\s*\.portfolio-summon-dock/
     );
     // Writing / article Read faces keep dock while soft drop is up.
     // WritingReadSheet uses replyOpen (caller thread or local drop Reply).

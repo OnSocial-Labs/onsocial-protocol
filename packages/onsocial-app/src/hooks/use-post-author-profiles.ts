@@ -135,7 +135,7 @@ function mergeAuthorSeed(
   replace = false
 ): PostAuthorProfile | null {
   const displayName = profile.displayName.trim();
-  const avatarUrl = profile.avatarUrl ?? null;
+  const avatarUrl = resolveProfileMediaUrl(profile.avatarUrl);
   const bioText = profile.bio?.trim() ?? '';
   const industryText = profile.industry?.trim() ?? '';
   if (

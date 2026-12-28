@@ -1,93 +1,109 @@
 import { cache } from 'react';
-import type { PostRow, ThreadNode } from '@onsocial/sdk';
+import type {
+  OnSocial,
+  PostRow,
+  ThreadNode,
+  ThreadPageCursor,
+} from '@onsocial/sdk';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
+import { fetchPersonalPost } from '@/lib/fetch-personal-post';
 import {
   hydrateScarceEmbedsForPosts,
   loadPostEngagementMap,
   type PostEngagementMap,
   type PostScarceEmbedMap,
 } from '@/lib/feed-paint-hydrate';
-import { fetchPersonalPost } from '@/lib/fetch-personal-post';
-import { personalPostContentPath } from '@/lib/post-routes';
+import { resolveDaoMembershipsForAccounts } from '@/lib/fetch-page-drawer-meta';
 import {
-  THREAD_REPLY_FIRST_PAGE,
-  directRepliesToTree,
-  directReplyPageHasMore,
-  graftVisibleReplies,
-  visibleReplyPaths,
-} from '@/lib/thread-first-page';
+  feedAuthorIds,
+  FEED_REVEAL_BUDGET_MS,
+  loadFeedPollTallies,
+  loadFeedQuotes,
+  quotedSeedFromFeedRows,
+  settleFeedSidePaint,
+  type FeedSidePaint,
+} from '@/lib/prepare-feed-paint';
+import {
+  flattenThreadTree,
+  hydrateThreadRows,
+  loadThreadWithRoot,
+  threadPageData,
+} from '@/lib/thread-page';
 
-export const THREAD_REPLY_PAGE_SIZE = 50;
-export const THREAD_QUOTE_PAGE_SIZE = 12;
-export const THREAD_REPLY_TREE_DEPTH = 6;
-export const THREAD_REPLY_TREE_MAX_NODES = 300;
-
-export type PersonalPostPageData = {
+export interface PersonalPostPageData {
   root: PostRow;
   replies: PostRow[];
-  /** Local and session quotes. The permalink does not prefetch that page. */
   quotes: PostRow[];
   replyTree: ThreadNode[];
   hasMoreReplies: boolean;
   /**
-   * The server already fetched the direct-reply page. An empty list is a
-   * real empty thread, not a feed seed still waiting on the indexer.
+   * False when the reply read failed, so the client retries.
+   * Absent on a feed-row seed.
    */
   directRepliesResolved?: boolean;
-  engagement: PostEngagementMap;
-  scarceEmbeds: PostScarceEmbedMap;
-};
+  /** True when `replyTree` carries its nested lines. */
+  treeResolved?: boolean;
+  /** Where the next reply page starts. */
+  replyCursor?: ThreadPageCursor | null;
+  /** Viewer whose nested replies came with the page. */
+  replyViewer?: string | null;
+  /** The first page came from the older reads, so later pages stay there. */
+  legacyReplies?: boolean;
+  /** Parent posts, root first. */
+  ancestors?: PostRow[];
+  /** Quotes, poll tallies and DAO roles for the first paint. */
+  paint?: FeedSidePaint;
+  engagement?: PostEngagementMap;
+  scarceEmbeds?: PostScarceEmbedMap;
+}
 
-/** SSR personal thread shell from indexer (wallet/ACL still client). */
+/** Permalink SSR: the post, its first reply page, and that page's paint. */
+export async function loadThreadPageData(
+  os: OnSocial,
+  rootPath: string,
+  fetchRoot: () => Promise<PostRow | null>
+): Promise<PersonalPostPageData | null> {
+  const { root, page } = await loadThreadWithRoot(os, rootPath, fetchRoot);
+  if (!root) return null;
+  const data = threadPageData(root, page);
+  const posts = [
+    root,
+    ...(data.ancestors ?? []),
+    ...flattenThreadTree(data.replyTree),
+  ];
+  const quotedFromRows = quotedSeedFromFeedRows(posts);
+  const [engagement, scarceEmbeds, paint] = await Promise.all([
+    loadPostEngagementMap(os, posts),
+    hydrateScarceEmbedsForPosts(os, posts),
+    settleFeedSidePaint({
+      capMs: FEED_REVEAL_BUDGET_MS,
+      quotes: quotedFromRows
+        ? Promise.resolve(quotedFromRows)
+        : loadFeedQuotes(posts, os),
+      tallies: loadFeedPollTallies(posts, os),
+      memberships: resolveDaoMembershipsForAccounts(
+        feedAuthorIds(posts, quotedFromRows ?? {})
+      ),
+    }).catch(() => undefined),
+  ]);
+  return { ...data, engagement, scarceEmbeds, ...(paint ? { paint } : {}) };
+}
+
+/** Permalink SSR — the post and its first reply page. */
 export const loadPersonalPostPageData = cache(
   async (
-    author: string,
+    accountId: string,
     postId: string
   ): Promise<PersonalPostPageData | null> => {
-    const accountId = author.trim();
-    const id = postId.trim();
-    if (!accountId || !id) return null;
-
+    const id = accountId.trim().toLowerCase();
+    const post = postId.trim();
+    if (!id || !post) return null;
     try {
       const os = createServerOnSocialClient();
-      const rootPath = personalPostContentPath(accountId, id);
-      const replyFetch = os.query.threads
-        .repliesByPath(rootPath, { limit: THREAD_REPLY_FIRST_PAGE })
-        .then(
-          (rows) => ({ ok: true as const, rows }),
-          () => ({ ok: false as const, rows: [] as PostRow[] })
-        );
-      const [root, replyResult] = await Promise.all([
-        fetchPersonalPost({ author: accountId, postId: id }, os),
-        replyFetch,
-      ]);
-
-      if (!root) return null;
-      const replyPage = replyResult.rows;
-      const visibleChildren = replyResult.ok
-        ? await os.query.threads
-            .visibleReplies(visibleReplyPaths(replyPage))
-            .catch(() => [] as PostRow[])
-        : [];
-      const replyTree = graftVisibleReplies(
-        directRepliesToTree(replyPage),
-        visibleChildren
-      );
-      const paintPosts = [root, ...replyPage, ...visibleChildren];
-      const [engagement, scarceEmbeds] = await Promise.all([
-        loadPostEngagementMap(os, paintPosts),
-        hydrateScarceEmbedsForPosts(os, paintPosts),
-      ]);
-      return {
-        root,
-        replies: replyPage,
-        quotes: [],
-        replyTree,
-        hasMoreReplies: directReplyPageHasMore(replyPage.length),
-        directRepliesResolved: replyResult.ok,
-        engagement,
-        scarceEmbeds,
-      };
+      return await loadThreadPageData(os, `${id}/post/${post}`, async () => {
+        const root = await fetchPersonalPost({ author: id, postId: post }, os);
+        return root ? ((await hydrateThreadRows(os, [root]))[0] ?? root) : null;
+      });
     } catch {
       return null;
     }

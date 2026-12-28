@@ -59,9 +59,9 @@ describe('APP_ACCESS_COPY', () => {
 
   it('keeps AddKey pending toast aligned with active access copy', () => {
     expect(APP_ACCESS_COPY.walletAddKeyToast).toBe(
-      'One more wallet step—day-to-day use without a prompt each time.'
+      'Approve once to skip later prompts.'
     );
-    expect(APP_ACCESS_COPY.walletAddKeyToast).toMatch(/day-to-day/i);
+    expect(APP_ACCESS_COPY.walletAddKeyToast).toMatch(/skip later prompts/i);
     expect(APP_ACCESS_COPY.walletAddKeyToast).not.toMatch(/SOCIAL rewards/i);
     expect(APP_ACCESS_COPY.walletAddKeyToast).not.toMatch(/posts and/i);
   });

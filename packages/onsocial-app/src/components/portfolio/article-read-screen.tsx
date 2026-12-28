@@ -106,6 +106,8 @@ function ArticleReaderMenu({
   return (
     <PostCardMenu
       href={postHref}
+      postId={post.postId}
+      receiptId={post.receiptId}
       openPostHref={postHref}
       accountId={post.accountId}
       authorProfile={{

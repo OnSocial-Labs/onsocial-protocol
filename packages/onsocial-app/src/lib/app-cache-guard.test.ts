@@ -12,6 +12,8 @@ const SRC = join(__dirname, '..');
  * constant — with the reason.
  */
 const NOT_CACHES: Record<string, string> = {
+  'lib/thread-session-cache.ts:pathGenerations': 'generation counters',
+  'hooks/use-post-engagement.ts:EMPTY_LAST_GOOD': 'constant',
   'components/portfolio/page-drawer-collection.tsx:EMPTY_CREATOR_FACES':
     'constant',
   'features/boost/boost-position.ts:boostReadInflight': 'in-flight dedupe',
@@ -26,7 +28,7 @@ const NOT_CACHES: Record<string, string> = {
     'one-shot intent',
   'features/scarces/collections-data.ts:collectionReadsInFlight':
     'in-flight dedupe',
-  'features/scarces/use-scarce-transfer-copies.ts:inflight': 'in-flight dedupe',
+  'features/scarces/scarce-embed-ledger.ts:batches': 'in-flight dedupe',
   'lib/account-key-posture.ts:signedCurveByAccount': 'signed-in accounts',
   'lib/app-gateway-auth.ts:silentAuthPromises': 'in-flight dedupe',
   'lib/app-gateway-auth.ts:walletAuthPromises': 'in-flight dedupe',
@@ -50,6 +52,8 @@ const NOT_CACHES: Record<string, string> = {
 
 /** Module-level sets that are not caches. Same bar as `NOT_CACHES`. */
 const NOT_SET_CACHES: Record<string, string> = {
+  'lib/compose-failure.ts:WALLET_LINES': 'constant',
+  'lib/os-write-dock-draft.ts:listeners': 'listeners',
   'components/panels/network-standing-handoff.ts:listeners': 'listeners',
   'components/portfolio/portfolio-customize.tsx:SIGNATURE_HUE_PREVIEW_KEYS':
     'constant',
@@ -181,12 +185,12 @@ const NOT_INNER_CACHES: Record<string, string> = {
   'lib/feed-threads.ts:byPath': 'call local',
   'lib/feed-threads.ts:byRef': 'call local',
   'lib/rally-season.ts:merged': 'call local',
-  'lib/thread-session-cache.ts:pathGenerations': 'generation counters',
   'lib/variation-cover-collage.ts:bySeat': 'call local',
 };
 
 const NOT_INNER_SET_CACHES: Record<string, string> = {
-  'components/providers/app-smooth-scroll-provider.tsx:live': 'live Lenis binds',
+  'components/providers/app-smooth-scroll-provider.tsx:live':
+    'live Lenis binds',
   'features/collectibles/collectibles-holding-row.tsx:asks': 'call local',
   'features/home/home-feed-visible.ts:seen': 'call local',
   'features/home/home-hashtag-search.ts:seen': 'call local',
@@ -210,7 +214,6 @@ const NOT_INNER_SET_CACHES: Record<string, string> = {
   'lib/app-near-rpc-auth.ts:allowedOrigins': 'call local',
   'lib/browser-storage.ts:keys': 'call local',
   'lib/composer-thread-draft.ts:keys': 'call local',
-  'lib/discover-moving.ts:seen': 'call local',
   'lib/discover-recommended.ts:excluded': 'call local',
   'lib/discover-recommended.ts:friendSet': 'call local',
   'lib/feed-threads.ts:members': 'call local',

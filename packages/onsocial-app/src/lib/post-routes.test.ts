@@ -205,6 +205,15 @@ describe('isOverlayPostLayerLocation', () => {
     ).toBe(true);
   });
 
+  it('is true when a post opens over another post page', () => {
+    expect(
+      isOverlayPostLayerLocation(
+        '/@alice.testnet/posts/123',
+        '/@bob.testnet/posts/456?reply=9'
+      )
+    ).toBe(true);
+  });
+
   it('is false on a real post page or a non-post location', () => {
     expect(
       isOverlayPostLayerLocation(

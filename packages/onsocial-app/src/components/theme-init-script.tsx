@@ -10,6 +10,7 @@ import {
 } from '@/lib/portfolio-owner-mark';
 import { themeInitScript } from '@/lib/theme-init';
 import { appPasskeyLockInitScript } from '@/lib/app-passkey-lock-init';
+import { osChromeStateScript } from '@/lib/os-chrome-state';
 
 /** One blocking insertion. A second hook in the root layout splits the stream. */
 export function ThemeInitScript() {
@@ -39,6 +40,10 @@ export function ThemeInitScript() {
       <script
         id="onsocial-gate-viewport"
         dangerouslySetInnerHTML={{ __html: gateViewportScript }}
+      />
+      <script
+        id="onsocial-chrome-state"
+        dangerouslySetInnerHTML={{ __html: osChromeStateScript }}
       />
     </>
   ));

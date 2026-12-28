@@ -82,7 +82,7 @@ test.describe('market discovery', () => {
     // or Retry — not an All catalog under Tickets.
     const emptyTickets = page.getByText(/Nothing in Tickets right now/);
     const ticketRow = marketListingResults(page).locator('.market-listing-row');
-    const loadError = page.getByText(/Couldn’t load listings/);
+    const loadError = page.getByText(/Couldn't load listings/);
     await expect(
       emptyTickets.or(ticketRow.first()).or(loadError)
     ).toBeVisible();
@@ -99,7 +99,7 @@ test.describe('market discovery', () => {
     const thoughtRow = marketListingResults(page).locator(
       '.market-listing-row'
     );
-    const loadError = page.getByText(/Couldn’t load listings/);
+    const loadError = page.getByText(/Couldn't load listings/);
     await expect(
       emptyThoughts.or(thoughtRow.first()).or(loadError)
     ).toBeVisible();
@@ -162,7 +162,9 @@ test.describe('market discovery', () => {
     await expect(page).toHaveURL(/\/collection\/gate-pass/);
   });
 
-  test('header Back from a listing drop returns to Market', async ({ page }) => {
+  test('header Back from a listing drop returns to Market', async ({
+    page,
+  }) => {
     await setE2eGraphMarket(page, 'live-first');
     await stubMarketLiveFirstBrowse(page);
     await gotoApp(page, '/market');

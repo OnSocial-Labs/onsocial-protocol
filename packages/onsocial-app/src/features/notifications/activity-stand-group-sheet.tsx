@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useState } from 'react';
 import { Divider, OsHugSheet } from '@onsocial/ui';
 import type { Notification } from '@onsocial/sdk';
@@ -102,10 +103,7 @@ export function ActivityStandGroupSheet({
         if (!isWalletUserCancellation(cause)) {
           setTxResult({
             type: 'error',
-            msg:
-              cause instanceof Error
-                ? cause.message
-                : 'Couldn’t update standing.',
+            msg: plainCaughtFailure('Couldn’t update standing.'),
           });
         }
       }

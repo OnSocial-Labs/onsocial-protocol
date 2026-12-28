@@ -50,6 +50,10 @@ import {
   WalletPickerTimeoutError,
 } from '@/lib/wallet-errors';
 import { watchOpenWalletPickerFocus } from '@/lib/wallet-picker-focus';
+import {
+  beginWalletSwitch,
+  type WalletSwitchAttempt,
+} from '@/lib/wallet-switch-attempt';
 /**
  * The picker just connected an account. Callers stop before signing so the
  * sheet can review that account. The next request uses the connected wallet.
@@ -86,6 +90,9 @@ import {
   rememberMlDsaKeyRejected,
   rememberWalletDirectSigning,
 } from '@/lib/wallet-direct-signing';
+
+/** Signed-out Connect must appear even if wallet restore never returns. */
+export const WALLET_RESTORE_TIMEOUT_MS = 3000;
 
 interface SigningWallet {
   wallet: NearWalletBase;
@@ -344,7 +351,8 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
   );
   // Migrate localStorage-only sessions onto the SSR hint cookie.
   useEffect(() => {
-    writeWalletAccountHintCookie(storedAccountId);
+    // Hydration renders null here; the stored id is the real one.
+    writeWalletAccountHintCookie(readStoredWalletAccountId());
   }, [storedAccountId]);
   const [liveAccountId, setAccountId] = useState<string | null | undefined>(
     undefined
@@ -417,6 +425,11 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
     generation: number;
   } | null>(null);
   const pickerGenerationRef = useRef(0);
+  /** Timed-out Switch whose picker may still settle. */
+  const abandonedSwitchRef = useRef<{
+    generation: number;
+    attempt: WalletSwitchAttempt;
+  } | null>(null);
   /** Control focused before Connect disables itself and drops focus to the body. */
   const pickerOpenerRef = useRef<HTMLElement | null>(null);
   /** Wallet accepted by the latest attempt. Stale sign-ins belong to another. */
@@ -593,10 +606,61 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
   );
 
   const walletInitCancelledRef = useRef(false);
+  const walletRestoreStartedRef = useRef(false);
+
+  const finishWalletInit = useCallback(() => {
+    if (walletInitCancelledRef.current) return;
+    walletInitDoneRef.current = true;
+    setIsLoading(false);
+  }, []);
+
+  const restoreConnectedWallet = useCallback(
+    (connector: NearConnector) => {
+      if (walletRestoreStartedRef.current || walletInitDoneRef.current) return;
+      walletRestoreStartedRef.current = true;
+      let restoreSettled = false;
+      const timeoutId = globalThis.setTimeout(() => {
+        if (!restoreSettled) finishWalletInit();
+      }, WALLET_RESTORE_TIMEOUT_MS);
+
+      void (async () => {
+        try {
+          const { wallet: connectedWallet, accounts } =
+            await connector.getConnectedWallet();
+          if (!walletInitCancelledRef.current) {
+            const nextAccountId = pickRestoredAccountId(
+              accounts,
+              readStoredWalletAccountId()
+            );
+            acceptedWalletRef.current = nextAccountId ? connectedWallet : null;
+            setWallet(nextAccountId ? connectedWallet : null);
+            setAccountId(nextAccountId);
+            resolvedAccountIdRef.current = nextAccountId;
+            writeStoredWalletAccountId(nextAccountId);
+            if (nextAccountId) {
+              void restoreSocialSessionQuietly(nextAccountId);
+            }
+          }
+        } catch {
+          // not signed in
+        } finally {
+          restoreSettled = true;
+          globalThis.clearTimeout(timeoutId);
+          finishWalletInit();
+        }
+      })();
+    },
+    [finishWalletInit, restoreSocialSessionQuietly]
+  );
 
   const ensureWalletConnector = useCallback(
     (options?: { restore?: boolean }): NearConnector => {
-      if (connectorRef.current) return connectorRef.current;
+      if (connectorRef.current) {
+        if (options?.restore !== false) {
+          restoreConnectedWallet(connectorRef.current);
+        }
+        return connectorRef.current;
+      }
       const connector = new NearConnector({
         network,
         footerBranding: {
@@ -630,6 +694,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       });
 
       connector.on('wallet:signOut', () => {
+        const previousAccountId = resolvedAccountIdRef.current;
         acceptedWalletRef.current = null;
         setWallet(null);
         setAccountId(null);
@@ -637,6 +702,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
         commitSocialSession(false);
         writeStoredWalletAccountId(null);
         invalidateAppSocialSessionCache();
+        if (previousAccountId) clearStoredPendingSessionKey(previousAccountId);
       });
 
       if (options?.restore === false) {
@@ -645,46 +711,23 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
         return connector;
       }
 
-      void (async () => {
-        try {
-          const { wallet: connectedWallet, accounts } =
-            await connector.getConnectedWallet();
-          if (!walletInitCancelledRef.current) {
-            const nextAccountId = pickRestoredAccountId(
-              accounts,
-              readStoredWalletAccountId()
-            );
-            acceptedWalletRef.current = nextAccountId ? connectedWallet : null;
-            setWallet(nextAccountId ? connectedWallet : null);
-            setAccountId(nextAccountId);
-            resolvedAccountIdRef.current = nextAccountId;
-            writeStoredWalletAccountId(nextAccountId);
-            if (nextAccountId) {
-              void restoreSocialSessionQuietly(nextAccountId);
-            }
-          }
-        } catch {
-          // not signed in
-        } finally {
-          if (!walletInitCancelledRef.current) {
-            walletInitDoneRef.current = true;
-            setIsLoading(false);
-          }
-        }
-      })();
-
+      restoreConnectedWallet(connector);
       return connector;
     },
     [
       commitSocialSession,
       dropSocialSessionOnAccountChange,
       network,
+      restoreConnectedWallet,
       restoreSocialSessionQuietly,
     ]
   );
 
   useEffect(() => {
     walletInitCancelledRef.current = false;
+    if (!walletInitDoneRef.current) {
+      walletRestoreStartedRef.current = false;
+    }
     const e2eAccount = readE2eWalletAccountId();
     if (e2eAccount) {
       walletInitDoneRef.current = true;
@@ -699,7 +742,6 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       }
       return () => {
         walletInitCancelledRef.current = true;
-        connectorRef.current?.removeAllListeners();
       };
     }
 
@@ -707,18 +749,17 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
 
     return () => {
       walletInitCancelledRef.current = true;
-      connectorRef.current?.removeAllListeners();
     };
-  }, [
-    commitSocialSession,
-    ensureSocialSession,
-    ensureWalletConnector,
-    network,
-  ]);
+  }, [commitSocialSession, ensureWalletConnector, network]);
 
   const previousViewerRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    const next = resolvedAccountId ?? null;
+    // Hydration renders no account. Read the remembered one so a reload is
+    // not treated as a switch that drops this tab's saved screens.
+    const next =
+      liveAccountId === undefined
+        ? (readE2eWalletAccountId() ?? readStoredWalletAccountId())
+        : liveAccountId;
     bindViewerScopedDrafts(next);
     const prev = previousViewerRef.current;
     if (prev === undefined) {
@@ -739,7 +780,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       previousAccountId: prev,
       nextAccountId: next,
     });
-  }, [dropSocialSessionOnAccountChange, resolvedAccountId]);
+  }, [dropSocialSessionOnAccountChange, liveAccountId, resolvedAccountId]);
 
   const openPicker = useCallback(
     async (
@@ -775,7 +816,19 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
         }
         if (pickerAttemptRef.current) continue;
 
+        const abandoned = abandonedSwitchRef.current;
+        if (abandoned) {
+          abandonedSwitchRef.current = null;
+          abandoned.attempt.settleAbandoned(true);
+        }
         const generation = ++pickerGenerationRef.current;
+        const settleAbandonedSwitch = () => {
+          const pending = abandonedSwitchRef.current;
+          if (pending?.generation !== generation) return false;
+          abandonedSwitchRef.current = null;
+          pending.attempt.settleAbandoned(false);
+          return true;
+        };
         let timedOut = false;
         let resolvePromise: (value: {
           wallet: NearWalletBase;
@@ -800,9 +853,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
             : null;
         const stopPickerFocus = watchOpenWalletPickerFocus(
           undefined,
-          active && active !== document.body
-            ? active
-            : pickerOpenerRef.current
+          active && active !== document.body ? active : pickerOpenerRef.current
         );
         const timer = setTimeout(() => {
           timedOut = true;
@@ -827,6 +878,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
           .then(
             (value) => {
               clearTimeout(timer);
+              if (settleAbandonedSwitch()) return;
               if (pickerGenerationRef.current !== generation || !value) return;
               if (timedOut) {
                 // Attempt is dead. Late match adopts quietly; anything else
@@ -863,6 +915,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
             },
             (error) => {
               clearTimeout(timer);
+              if (settleAbandonedSwitch()) return;
               if (pickerGenerationRef.current !== generation || timedOut)
                 return;
               rejectPromise(error);
@@ -1155,6 +1208,37 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
     showSessionPending,
   ]);
 
+  const disconnect = useCallback(async () => {
+    const resolvedAccountId = resolvedAccountIdRef.current;
+    const previousAccountId = resolvedAccountId;
+    clearE2eWalletAccountId();
+    abandonedSwitchRef.current?.attempt.settleAbandoned(true);
+    abandonedSwitchRef.current = null;
+    const connector = connectorRef.current;
+    try {
+      if (connector) {
+        await connector.disconnect();
+      }
+    } finally {
+      // Local sign-out still has to run when the connector throws
+      // (`No accounts found` after a cancelled Switch).
+      acceptedWalletRef.current = null;
+      setWallet(null);
+      setAccountId(null);
+      resolvedAccountIdRef.current = null;
+      commitSocialSession(false);
+      writeStoredWalletAccountId(null);
+      invalidateAppSocialSessionCache();
+      clearAppGatewayAuth(previousAccountId);
+      if (previousAccountId) clearStoredPendingSessionKey(previousAccountId);
+      resetViewerScopedClientState({
+        previousAccountId,
+        nextAccountId: null,
+      });
+      clearSessionFeedback();
+    }
+  }, [clearSessionFeedback, commitSocialSession]);
+
   const switchWallet = useCallback(async () => {
     const resolvedAccountId = resolvedAccountIdRef.current;
     if (!connectorRef.current) {
@@ -1169,9 +1253,41 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
     }
 
     const connectPromise = (async () => {
-      // Skip reuse of the current connection so the picker always opens.
-      const { wallet: connectedWallet, accountId: nextAccountId } =
-        await openPicker(null, {});
+      clearSessionFeedback();
+      abandonedSwitchRef.current?.attempt.settleAbandoned(true);
+      abandonedSwitchRef.current = null;
+      const previousWallet = acceptedWalletRef.current;
+      const attempt = await beginWalletSwitch(connector, previousWallet);
+      let picked: { wallet: NearWalletBase; accountId: string };
+      try {
+        picked = await openPicker(null, {});
+      } catch (error) {
+        acceptedWalletRef.current = previousWallet;
+        if (error instanceof WalletPickerTimeoutError) {
+          attempt.rollback({ abandoned: true });
+          abandonedSwitchRef.current = {
+            generation: pickerGenerationRef.current,
+            attempt,
+          };
+          // Switch is not session setup — don't offer Connect/resume retry.
+          setSessionFeedback({
+            type: 'error',
+            msg: txToastSession.timedOut,
+          });
+          return;
+        }
+        attempt.rollback();
+        if (
+          error instanceof WalletConnectedReviewError ||
+          isWalletUserCancellation(error)
+        ) {
+          clearSessionFeedback();
+          return;
+        }
+        throw error;
+      }
+      const { wallet: connectedWallet, accountId: nextAccountId } = picked;
+      await attempt.commit(connectedWallet);
 
       const previousAccountId = resolvedAccountId;
       acceptedWalletRef.current = connectedWallet;
@@ -1191,29 +1307,21 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
           nextAccountId,
         });
       }
-      await ensureSocialSession(nextAccountId);
-    })()
-      .catch((error) => {
-        if (error instanceof WalletPickerTimeoutError) {
-          // Switch is not session setup — don't offer Connect/resume retry.
-          setSessionFeedback({
-            type: 'error',
-            msg: txToastSession.timedOut,
-          });
-          return;
-        }
+      try {
+        await ensureSocialSession(nextAccountId);
+      } catch (error) {
+        // The new account stays connected; session setup already reported.
         if (
-          error instanceof WalletConnectedReviewError ||
-          isWalletUserCancellation(error)
+          error instanceof WalletPickerTimeoutError ||
+          error instanceof WalletConnectedReviewError
         ) {
-          clearSessionFeedback();
           return;
         }
         throw error;
-      })
-      .finally(() => {
-        connectPromiseRef.current = null;
-      });
+      }
+    })().finally(() => {
+      connectPromiseRef.current = null;
+    });
 
     connectPromiseRef.current = connectPromise;
     await connectPromise;
@@ -1224,33 +1332,6 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
     ensureWalletConnector,
     openPicker,
   ]);
-
-  const disconnect = useCallback(async () => {
-    const resolvedAccountId = resolvedAccountIdRef.current;
-    const previousAccountId = resolvedAccountId;
-    clearE2eWalletAccountId();
-    const connector = connectorRef.current;
-    try {
-      if (connector) {
-        await connector.disconnect();
-      }
-    } finally {
-      // Local sign-out still has to run when the connector throws
-      // (`No accounts found` after a cancelled Switch).
-      acceptedWalletRef.current = null;
-      setWallet(null);
-      setAccountId(null);
-      resolvedAccountIdRef.current = null;
-      commitSocialSession(false);
-      writeStoredWalletAccountId(null);
-      invalidateAppSocialSessionCache();
-      clearAppGatewayAuth(previousAccountId);
-      resetViewerScopedClientState({
-        previousAccountId,
-        nextAccountId: null,
-      });
-    }
-  }, [commitSocialSession]);
 
   const clearSocialSessionLocal = useCallback(() => {
     const resolvedAccountId = resolvedAccountIdRef.current;

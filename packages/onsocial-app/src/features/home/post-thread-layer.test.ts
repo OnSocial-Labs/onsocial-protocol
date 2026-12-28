@@ -420,6 +420,9 @@ describe('seeded thread open chunks', () => {
     expect(source).not.toContain('warmFeedOpenChunksIdle');
     expect(source).toContain('ensurePostPanelChunk');
     expect(source).toContain('postPanelChunkReady');
+    for (const kind of ['personal', 'guild', 'quotes']) {
+      expect(source).toContain(`() => loadedThreadPanel('${kind}')`);
+    }
     expect(source).toContain('warmDropPanel');
     expect(source).toContain('value={stableValue}');
     expect(source).toContain('valueRef.current.openPostThread');

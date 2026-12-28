@@ -20,8 +20,17 @@ describe('app wallet viewer reset wiring', () => {
       /disconnect[\s\S]*finally[\s\S]*resetViewerScopedClientState\(\{[\s\S]*nextAccountId:\s*null/
     );
     expect(source).toContain('previousViewerRef');
+    // Hydration's empty snapshot must not read as an account switch.
+    expect(source).toMatch(
+      /previousViewerRef[\s\S]*liveAccountId === undefined[\s\S]*readStoredWalletAccountId\(\)/
+    );
     expect(source).toContain('clearE2eWalletAccountId');
     expect(source).toContain('ensureWalletConnector');
+    expect(source).toContain('WALLET_RESTORE_TIMEOUT_MS');
+    expect(source).toMatch(
+      /disconnect[\s\S]*clearStoredPendingSessionKey\(previousAccountId\)/
+    );
+    expect(source).toMatch(/disconnect[\s\S]*clearSessionFeedback\(\)/);
     expect(source).toMatch(
       /previousViewerRef[\s\S]*resetViewerScopedClientState\(\{[\s\S]*previousAccountId:\s*prev[\s\S]*nextAccountId:\s*next/
     );
@@ -34,6 +43,9 @@ describe('app wallet viewer reset wiring', () => {
     expect(source).toContain('dropSocialSessionOnAccountChange');
     expect(source).toMatch(
       /hasSocialSession &&\s*sameWalletAccount\(socialSessionAccountId, resolvedAccountId\)/
+    );
+    expect(source).toMatch(
+      /switchWallet[\s\S]*beginWalletSwitch\(connector, previousWallet\)[\s\S]*openPicker\(null[\s\S]*attempt\.rollback\(\)[\s\S]*attempt\.commit\(connectedWallet\)/
     );
     expect(source).toMatch(
       /switchWallet[\s\S]*dropSocialSessionOnAccountChange\(\s*previousAccountId,\s*nextAccountId\s*\)[\s\S]*ensureSocialSession\(nextAccountId\)/

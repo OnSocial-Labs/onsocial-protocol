@@ -209,4 +209,21 @@ describe('cold load reveal', () => {
     expect(host?.querySelector('.home-feed-list.is-refreshing')).toBeNull();
     expect(host?.querySelector('.home-feed-list')?.textContent).toBe('Hello');
   });
+
+  it('puts the skeleton back when a later cold load has no rows', async () => {
+    await paint(true, false);
+    expect(host?.querySelector('.home-feed-list')?.textContent).toBe('Hello');
+    expect(host?.querySelector('.post-row-skeleton-list')).toBeNull();
+
+    await act(async () => {
+      root?.render(
+        createElement(ColdLoadFrame, { shown: false, refreshing: false })
+      );
+    });
+    expect(host?.querySelector('.post-row-skeleton-list')?.textContent).toBe(
+      'skeleton'
+    );
+    expect(host?.querySelector('.home-feed-list')).toBeNull();
+    expect(host?.querySelector('.home-feed-reveal')?.childElementCount).toBe(1);
+  });
 });

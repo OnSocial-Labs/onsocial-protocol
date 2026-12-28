@@ -41,7 +41,7 @@
   text-decoration: none;
 }
 
-.standing-row-main:has(.standing-row-hit) > :not(.standing-row-hit) {
+.standing-row-main > .standing-row-hit ~ :not(.standing-row-hit) {
   position: relative;
   z-index: 1;
   pointer-events: none;

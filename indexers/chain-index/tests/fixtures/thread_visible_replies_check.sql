@@ -1,5 +1,5 @@
 -- Visible line under a direct reply: the thread owner's reply wins,
--- otherwise the branch author's own continuation. A stranger's reply does not.
+-- then the branch author's own continuation, then anyone's reply.
 DELETE FROM posts_current
 WHERE post_id IN (
   'vis_root',

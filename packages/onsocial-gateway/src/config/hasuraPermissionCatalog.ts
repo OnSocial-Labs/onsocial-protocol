@@ -1185,6 +1185,17 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
     ],
   },
   {
+    name: 'scarces_tokens_current',
+    columns: [
+      'token_id',
+      'source_post_path',
+      'medium_kind',
+      'title',
+      'media',
+      'metadata',
+    ],
+  },
+  {
     name: 'scarces_app_stats',
     columns: [
       'app_id',
@@ -1427,6 +1438,7 @@ export const PUBLIC_FUNCTIONS = [
   'feed_hot',
   'feed_recent',
   'thread_visible_replies',
+  'thread_page',
 ] as const;
 
 export const ADMIN_ONLY_TABLES = [
@@ -1446,9 +1458,6 @@ export const ADMIN_ONLY_TABLES = [
 ];
 
 export const INTENTIONALLY_UNEXPOSED_RELATIONS = [
-  // quick_mint token row: token_id, source_post_path, medium_kind.
-  // Nothing reads it yet. Expose when gateway and SDK query this table.
-  'scarces_tokens_current',
   'leaderboard_agent_features',
   'leaderboard_snapshots',
   'reward_weights',

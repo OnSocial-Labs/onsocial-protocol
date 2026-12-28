@@ -85,6 +85,10 @@ test.describe('drop detail entrance @webkit', () => {
     await expect(skeleton).toHaveCount(0);
     await expect(page.locator('[data-drop-enter="stagger"]')).toHaveCount(0);
     await expect(page.locator('[data-drop-enter="instant"]')).toHaveCount(4);
+    // Activity swaps in place of its skeleton.
+    await expect(
+      collectionPageRoot(page).locator('.collection-activity-seat > *')
+    ).toHaveCount(1);
   });
 
   test('a late wallet line does not move the block below', async ({ page }) => {

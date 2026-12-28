@@ -21,6 +21,7 @@ function PostThreadReplyDockReserve() {
     <div
       ref={ref}
       className="portfolio-summon-dock is-writing is-reply-reserve"
+      suppressHydrationWarning
       aria-hidden
       inert
     >

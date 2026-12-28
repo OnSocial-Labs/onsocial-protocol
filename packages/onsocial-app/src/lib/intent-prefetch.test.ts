@@ -232,7 +232,7 @@ describe('cold route skeletons', () => {
       })
     );
 
-    expect(html).toContain('Post reach');
+    expect(html).toContain('Quotes and reposts');
     expect(html).toContain('Loading post reach');
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain('post-quotes-track');
@@ -257,9 +257,7 @@ describe('cold route skeletons', () => {
     discoverQuery.search = 'tab=profiles';
     const html = renderToStaticMarkup(createElement(DiscoverLoading));
 
-    expect(html).toMatch(
-      /id="discover-tab-profiles"[^>]*aria-selected="true"/
-    );
+    expect(html).toMatch(/id="discover-tab-profiles"[^>]*aria-selected="true"/);
     expect(html).toContain('standing-list-skeleton');
     expect(html).not.toContain('discover-trending-section');
     expect(html).not.toContain('live Discover panel');

@@ -44,7 +44,7 @@ export {
 } from './glass-sheet.js';
 export { useSheetSurfacePull } from './use-sheet-surface-pull.js';
 export { sheetPullPointerCanDrag } from './sheet-body-pull.js';
-export { useOverlayStackZ } from './overlay-stack.js';
+export { setOverlayDockClearance, useOverlayStackZ } from './overlay-stack.js';
 export {
   MOOD_BG_PRESET_MIX,
   MOOD_BG_PRESET_MIX_LIGHT,
@@ -632,4 +632,6 @@ export {
   searchFieldTrailing,
   type SearchFieldProps,
 } from './search-field.js';
-export { OsRichTextField, type OsRichTextTool } from './os-rich-text-field.js';
+// The field itself lives at `@onsocial/ui/os-rich-text-field` so TipTap stays
+// out of every page that imports this barrel.
+export type { OsRichTextTool } from './os-rich-text-field.js';

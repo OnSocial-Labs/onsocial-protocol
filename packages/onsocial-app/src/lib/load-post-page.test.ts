@@ -1,17 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
-import { THREAD_REPLY_FIRST_PAGE } from '@/lib/thread-first-page';
+import { THREAD_REPLY_FIRST_PAGE } from '@/lib/thread-page';
 
 const mocks = vi.hoisted(() => ({
   repliesByPath: vi.fn(),
   visibleReplies: vi.fn(),
-  treeByPath: vi.fn(),
+  pageByPath: vi.fn(),
   quotes: vi.fn(),
   fetchPersonalPost: vi.fn(),
   groupsPost: vi.fn(),
-  groupsQuotes: vi.fn(),
-  groupsThread: vi.fn(),
-  groupsThreadTree: vi.fn(),
   groupsByIds: vi.fn(),
   loadPostEngagementMap: vi.fn(async () => ({})),
   hydrateScarceEmbedsForPosts: vi.fn(async () => ({})),
@@ -23,14 +20,11 @@ vi.mock('@/lib/create-server-onsocial-client', () => ({
       threads: {
         repliesByPath: mocks.repliesByPath,
         visibleReplies: mocks.visibleReplies,
-        treeByPath: mocks.treeByPath,
+        pageByPath: mocks.pageByPath,
         quotes: mocks.quotes,
       },
       groups: {
         post: mocks.groupsPost,
-        quotes: mocks.groupsQuotes,
-        thread: mocks.groupsThread,
-        threadTree: mocks.groupsThreadTree,
         byIds: mocks.groupsByIds,
       },
     },
@@ -44,6 +38,10 @@ vi.mock('@/lib/fetch-personal-post', () => ({
 vi.mock('@/lib/feed-paint-hydrate', () => ({
   loadPostEngagementMap: mocks.loadPostEngagementMap,
   hydrateScarceEmbedsForPosts: mocks.hydrateScarceEmbedsForPosts,
+}));
+
+vi.mock('@/lib/fetch-page-drawer-meta', () => ({
+  resolveDaoMembershipsForAccounts: async () => ({}),
 }));
 
 import { loadGuildPostPageData } from '@/lib/load-guild-post-page';
@@ -65,18 +63,15 @@ describe('permalink first page', () => {
     mocks.repliesByPath.mockReset();
     mocks.visibleReplies.mockReset();
     mocks.visibleReplies.mockResolvedValue([]);
-    mocks.treeByPath.mockReset();
+    mocks.pageByPath.mockReset();
+    mocks.pageByPath.mockResolvedValue(null);
     mocks.quotes.mockReset();
     mocks.fetchPersonalPost.mockReset();
     mocks.groupsPost.mockReset();
-    mocks.groupsQuotes.mockReset();
-    mocks.groupsThread.mockReset();
-    mocks.groupsThreadTree.mockReset();
     mocks.groupsByIds.mockReset();
     mocks.loadPostEngagementMap.mockClear();
     mocks.hydrateScarceEmbedsForPosts.mockClear();
     mocks.quotes.mockResolvedValue([]);
-    mocks.groupsQuotes.mockResolvedValue([]);
     mocks.groupsByIds.mockResolvedValue([
       {
         groupName: ' Audit Guild ',
@@ -104,7 +99,8 @@ describe('permalink first page', () => {
       'alice.near/post/personal-fit',
       { limit: THREAD_REPLY_FIRST_PAGE }
     );
-    expect(mocks.treeByPath).not.toHaveBeenCalled();
+    expect(page?.treeResolved).toBe(true);
+    expect(page?.paint).toBeDefined();
     expect(page?.replies.map((row) => row.postId)).toEqual(['one']);
     expect(page?.replyTree[0]?.path).toBe('bob.near/post/one');
     expect(page?.replyTree[0]?.replies[0]?.post.postId).toBe('line');
@@ -130,6 +126,7 @@ describe('permalink first page', () => {
     const page = await loadPersonalPostPageData('alice.near', 'personal-full');
 
     expect(page?.hasMoreReplies).toBe(true);
+    expect(page?.replyCursor?.offset).toBe(THREAD_REPLY_FIRST_PAGE);
     expect(page?.directRepliesResolved).toBe(true);
   });
 
@@ -149,34 +146,73 @@ describe('permalink first page', () => {
     mocks.groupsPost.mockResolvedValue(
       post('root', { accountId: 'alice.near', groupId: 'dao' })
     );
-    mocks.groupsThread.mockResolvedValue([post('one', { groupId: 'dao' })]);
+    mocks.repliesByPath.mockResolvedValue([post('one', { groupId: 'dao' })]);
 
     const page = await loadGuildPostPageData('dao', 'alice.near', 'guild-fit');
 
-    expect(mocks.groupsThread).toHaveBeenCalledWith(
-      { author: 'alice.near', groupId: 'dao', postId: 'guild-fit' },
+    expect(mocks.repliesByPath).toHaveBeenCalledWith(
+      'alice.near/groups/dao/content/post/guild-fit',
       { limit: THREAD_REPLY_FIRST_PAGE }
     );
-    expect(mocks.groupsThreadTree).not.toHaveBeenCalled();
     expect(page?.replyTree[0]?.path).toBe(
       'bob.near/groups/dao/content/post/one'
     );
     expect(page?.replyTree[0]?.replies).toEqual([]);
     expect(page?.directRepliesResolved).toBe(true);
     expect(page?.quotes).toEqual([]);
-    expect(mocks.groupsQuotes).not.toHaveBeenCalled();
+    expect(mocks.quotes).not.toHaveBeenCalled();
     expect(page?.guildName).toBe('Audit Guild');
-    expect(page?.memberDriven).toBe(true);
-    expect(page?.accessGated).toBe(true);
   });
 
   it('keeps a failed guild reply query unresolved', async () => {
     mocks.groupsPost.mockResolvedValue(post('root', { groupId: 'dao' }));
-    mocks.groupsThread.mockRejectedValue(new Error('indexer'));
+    mocks.repliesByPath.mockRejectedValue(new Error('indexer'));
 
     const page = await loadGuildPostPageData('dao', 'alice.near', 'guild-fail');
 
     expect(page?.replies).toEqual([]);
     expect(page?.directRepliesResolved).toBe(false);
+  });
+
+  it('reads the post and its replies in one call when available', async () => {
+    const anchor = post('single', {
+      accountId: 'alice.near',
+      actorId: 'alice.near',
+    });
+    const parent = post('parent', { accountId: 'cara.near' });
+    mocks.pageByPath.mockResolvedValue({
+      anchor,
+      ancestors: [parent],
+      replies: [],
+      hasMore: false,
+      next: null,
+    });
+
+    const page = await loadPersonalPostPageData('alice.near', 'single');
+
+    expect(page?.root).toBe(anchor);
+    expect(page?.ancestors).toEqual([parent]);
+    expect(mocks.fetchPersonalPost).not.toHaveBeenCalled();
+    expect(mocks.repliesByPath).not.toHaveBeenCalled();
+  });
+
+  it('fills actorId from the post read when thread_page omits it', async () => {
+    const anchor = post('single', { accountId: 'alice.near' });
+    mocks.pageByPath.mockResolvedValue({
+      anchor,
+      ancestors: [],
+      replies: [],
+      hasMore: false,
+      next: null,
+    });
+    mocks.fetchPersonalPost.mockResolvedValue(
+      post('single', { accountId: 'alice.near', actorId: 'delegate.near' })
+    );
+
+    const page = await loadPersonalPostPageData('alice.near', 'single');
+
+    expect(page?.root.actorId).toBe('delegate.near');
+    expect(mocks.fetchPersonalPost).toHaveBeenCalled();
+    expect(mocks.repliesByPath).not.toHaveBeenCalled();
   });
 });

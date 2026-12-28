@@ -63,7 +63,7 @@ describe('guild loading contract', () => {
 
   it('keeps guild post write handlers stable across redraws', () => {
     const source = readFileSync(
-      join(guildDir, 'live-guild-post-panel.tsx'),
+      join(guildDir, '../home/post-thread-panel.tsx'),
       'utf8'
     );
     expect(source).toContain('const replyHandler = useCallback');
@@ -72,7 +72,7 @@ describe('guild loading contract', () => {
     expect(source).toContain('const repostHandler = useMemo');
     expect(source).toContain('const undoRepostHandler = useMemo');
     expect(source).toMatch(/const handlePollVote = useCallback/);
-    expect(source).toContain('onPollVote={handlePollVote}');
+    expect(source).toContain('onPollVote: handlePollVote');
     expect(source).not.toContain('onPollVote={(post, optionIndex) => {');
   });
 });

@@ -79,7 +79,7 @@ export function ScarceClipShareButton({
             if (result === 'failed') {
               setTxResult({
                 type: 'error',
-                msg: 'Couldn’t share this drop.',
+                msg: 'Could not share this drop.',
               });
             }
           })();

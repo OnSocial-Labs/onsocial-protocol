@@ -170,8 +170,8 @@ export function PortfolioWritingArticleActions({
         setTxResult({
           type: 'error',
           msg: bookPath
-            ? 'Couldn’t share this book.'
-            : 'Couldn’t share this article.',
+            ? 'Could not share this book.'
+            : 'Could not share this article.',
         });
       }
     })();
@@ -400,7 +400,7 @@ export function WritingReaderShareButton({
           if (result === 'failed') {
             setTxResult({
               type: 'error',
-              msg: 'Couldn’t share this book.',
+              msg: 'Could not share this book.',
             });
           }
         })();

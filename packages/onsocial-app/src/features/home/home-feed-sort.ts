@@ -3,6 +3,8 @@ import type { FeedSort } from '@onsocial/sdk';
 export type HomeFeedSort = FeedSort;
 
 export const HOME_FEED_SORT_STORAGE_KEY = 'onsocial.home.feed-sort';
+/** Lets the server seed the sort this browser last chose. */
+export const HOME_FEED_SORT_COOKIE = 'os-home-sort';
 
 export const HOME_FEED_SORTS: readonly HomeFeedSort[] = ['hot', 'recent'];
 
@@ -27,6 +29,14 @@ export function readHomeFeedSort(): HomeFeedSort {
   }
 }
 
+export function syncHomeFeedSortCookie(sort: HomeFeedSort): void {
+  if (typeof document === 'undefined') return;
+  document.cookie =
+    sort === 'recent'
+      ? `${HOME_FEED_SORT_COOKIE}=recent; Path=/; SameSite=Lax`
+      : `${HOME_FEED_SORT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
+
 export function writeHomeFeedSort(sort: HomeFeedSort): void {
   if (typeof window === 'undefined') return;
   try {
@@ -34,4 +44,5 @@ export function writeHomeFeedSort(sort: HomeFeedSort): void {
   } catch {
     // ignore quota / private mode
   }
+  syncHomeFeedSortCookie(sort);
 }

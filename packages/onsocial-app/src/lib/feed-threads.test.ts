@@ -168,7 +168,7 @@ describe('coalesceFeedThreads', () => {
     ).toEqual([{ posts: [parent], standingPeek: carolReply }]);
   });
 
-  it('keeps stood-with peek outside a long native self-thread chain', () => {
+  it('tucks a newer stood-with reply under the post it answers', () => {
     const root = post({ postId: 'root', blockTimestamp: 1 });
     const r2 = post({
       postId: 'r2',
@@ -208,10 +208,25 @@ describe('coalesceFeedThreads', () => {
       })
     ).toEqual([
       {
-        posts: [root, r2, r3, r4, r5],
+        posts: [root],
         standingPeek: bobReply,
       },
     ]);
+    const underR2 = {
+      ...bobReply,
+      parentPath: parentPathFor('alice.near', 'r2'),
+    };
+    expect(
+      coalesceFeedThreads([underR2, r5, r4, r3, r2, root], {
+        stoodWithAccountIds: new Set(['bob.near']),
+      })
+    ).toEqual([{ posts: [root, r2], standingPeek: underR2 }]);
+    const older = { ...bobReply, blockTimestamp: 0 };
+    expect(
+      coalesceFeedThreads([root, r2, older], {
+        stoodWithAccountIds: new Set(['bob.near']),
+      })
+    ).toEqual([{ posts: [root, r2] }]);
   });
 
   it('hides a self-thread rooted in a reply to someone else', () => {
@@ -409,6 +424,16 @@ describe('feedVisibleThreadSeedReplies', () => {
       parentPath: parentPathFor('alice.near', 'r1'),
     });
     expect(feedVisibleThreadSeedReplies([root, r1, r2])).toEqual([r1]);
+  });
+
+  it('seeds the reply a collapsed chain hides', () => {
+    const chain = ['root', 'r1', 'r2', 'r3'].map((postId, i, ids) =>
+      post({
+        postId,
+        ...(i ? { parentPath: parentPathFor('alice.near', ids[i - 1]!) } : {}),
+      })
+    );
+    expect(feedVisibleThreadSeedReplies(chain)).toEqual([chain[1]]);
   });
 
   it('seeds a standing peek that replies to the OP', () => {

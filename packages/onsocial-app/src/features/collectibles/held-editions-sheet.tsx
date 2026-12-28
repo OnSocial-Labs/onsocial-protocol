@@ -489,7 +489,7 @@ export function HeldEditionsSheet({
       if (result === 'copied') {
         setTxResult({ type: 'success', msg: 'Link copied.' });
       } else if (result === 'failed') {
-        setTxResult({ type: 'error', msg: "Couldn't share this copy." });
+        setTxResult({ type: 'error', msg: "Could not share this copy." });
       }
     },
     [setTxResult]

@@ -17,13 +17,16 @@ import { OsDockActivityZone } from '@/components/wallet/os-dock-activity-zone';
 import { OsDockTightenZone } from '@/components/wallet/os-dock-tighten-zone';
 
 /** Incoming face rise — unmount the swap class once the land finishes. */
-const FACE_IN_MS = 200;
+const FACE_IN_MS = 230;
 
 function dockBackWithVariant(
   navBack: ReactNode,
   variant: 'segment' | 'stacked'
 ): ReactNode {
-  if (!navBack || !isValidElement<{ variant?: 'segment' | 'stacked' }>(navBack)) {
+  if (
+    !navBack ||
+    !isValidElement<{ variant?: 'segment' | 'stacked' }>(navBack)
+  ) {
     return navBack;
   }
   return cloneElement(navBack, { variant });
@@ -171,6 +174,7 @@ export function OsDockPill({
 
   return (
     <div
+      suppressHydrationWarning
       className={`${osDockPillClassName} portfolio-summon${writingClass}${
         landing ? ' is-crossfading' : ''
       }`}

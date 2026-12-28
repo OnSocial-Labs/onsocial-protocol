@@ -8,6 +8,7 @@ import type { QueryModule } from './index.js';
 import type { Paginated, PostRow } from './types.js';
 import {
   accountFromContentPath,
+  FEED_POST_ROW_FIELDS,
   GraphQLValidationError,
   postContentPath,
 } from './_shared.js';
@@ -51,10 +52,12 @@ interface ReplyRow {
   parentAuthor: string;
   parentPath: string;
   parentType?: string;
+  rootPath?: string;
 }
 
 function mapReply(r: ReplyRow): PostRow {
   return {
+    ...(r.rootPath ? { rootPath: r.rootPath } : {}),
     accountId: r.replyAuthor,
     postId: r.replyId,
     value: r.value,
@@ -144,6 +147,10 @@ export interface ThreadTreeOptions {
   maxNodes?: number;
   /** Include quote branches while walking the tree. Defaults to true. */
   includeQuotes?: boolean;
+  /** Direct replies already fetched for the root. Skips the root reads. */
+  rootReplies?: readonly PostRow[];
+  /** Direct reply paths worth expanding. Other direct replies stay leaves. */
+  expandRootReplies?: ReadonlySet<string>;
 }
 
 interface ResolvedThreadTreeOptions {
@@ -213,6 +220,116 @@ function flattenThreadNodes(nodes: ThreadNode[]): ThreadNode[] {
     ...flattenThreadNodes(node.replies),
     ...flattenThreadNodes(node.quotes),
   ]);
+}
+
+export type ThreadPageSort = 'conversation' | 'top' | 'newest';
+
+export interface ThreadPageCursor {
+  /** Last direct reply of the previous page. */
+  blockHeight?: number;
+  path?: string;
+  /** Rows already read, for `top` and for legacy paging. */
+  offset: number;
+}
+
+export interface ThreadPageOptions {
+  limit?: number;
+  sort?: ThreadPageSort;
+  cursor?: ThreadPageCursor | null;
+  /** Keeps this account's nested replies on the page. */
+  viewer?: string | null;
+  /** Include the opened post and the posts above it. Defaults to true on the first page. */
+  withAncestors?: boolean;
+}
+
+export interface ThreadPage {
+  /** The opened post with full feed fields, when `withAncestors`. */
+  anchor: PostRow | null;
+  /** Posts above the opened one, oldest first. */
+  ancestors: PostRow[];
+  /** Direct replies in the requested order, with nested lines attached. */
+  replies: ThreadNode[];
+  hasMore: boolean;
+  next: ThreadPageCursor | null;
+}
+
+const THREAD_PAGE_MAX = 40;
+const THREAD_PAGE_FALLBACK_MS = 5 * 60 * 1000;
+/** Shared by every client: the app makes a new one per read. */
+let threadPageMissingUntil = 0;
+
+function threadPageUnavailable(err: unknown): boolean {
+  return (
+    err instanceof GraphQLValidationError && /threadPage/i.test(err.message)
+  );
+}
+
+/** Test-only: drop the missing-function latch between cases. */
+export function resetThreadPageAvailabilityForTests(): void {
+  threadPageMissingUntil = 0;
+}
+
+function heightOf(row: PostRow): number {
+  const height = Number(row.blockHeight);
+  return Number.isFinite(height) ? height : 0;
+}
+
+function comparePath(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Same order as the `thread_page` SQL function. */
+export function compareThreadPageRows(
+  sort: ThreadPageSort,
+  owner: string
+): (a: PostRow, b: PostRow) => number {
+  return (a, b) => {
+    const chrono =
+      heightOf(a) - heightOf(b) ||
+      comparePath(postContentPath(a), postContentPath(b));
+    if (sort === 'conversation') {
+      const bucket =
+        (a.accountId === owner ? 0 : 1) - (b.accountId === owner ? 0 : 1);
+      return bucket || chrono;
+    }
+    if (sort === 'top') {
+      const likes = Number(b.reactionCount ?? 0) - Number(a.reactionCount ?? 0);
+      if (likes) return likes;
+    }
+    return -chrono;
+  };
+}
+
+/** Attach descendant rows under their parents. */
+export function buildThreadPageTree(
+  direct: readonly PostRow[],
+  descendants: readonly PostRow[]
+): ThreadNode[] {
+  const byParent = new Map<string, PostRow[]>();
+  for (const row of descendants) {
+    const parent = row.parentPath?.trim();
+    if (!parent) continue;
+    const list = byParent.get(parent);
+    if (list) list.push(row);
+    else byParent.set(parent, [row]);
+  }
+  const seen = new Set<string>();
+  const build = (post: PostRow, depth: number): ThreadNode => {
+    const path = postContentPath(post);
+    seen.add(path);
+    const children = (byParent.get(path) ?? [])
+      .filter((child) => !seen.has(postContentPath(child)))
+      .sort((a, b) => heightOf(a) - heightOf(b));
+    return {
+      post,
+      path,
+      edge: 'reply',
+      depth,
+      replies: children.map((child) => build(child, depth + 1)),
+      quotes: [],
+    };
+  };
+  return direct.map((post) => build(post, 1));
 }
 
 export class ThreadsQuery {
@@ -305,7 +422,7 @@ export class ThreadsQuery {
           orderBy: [{blockHeight: ASC}, {replyAuthor: ASC}, {replyId: ASC}]
         ) {
           replyAuthor replyId value blockHeight blockTimestamp groupId
-          parentAuthor parentPath parentType
+          parentAuthor parentPath parentType rootPath
         }
       }`,
       variables,
@@ -387,6 +504,271 @@ export class ThreadsQuery {
       }
       throw err;
     }
+  }
+
+  /**
+   * One `thread_page` read: a sorted page of direct replies with nested
+   * lines, the opened post, and the posts above it. Null while the indexer
+   * does not serve that function, so callers can use `repliesByPath`.
+   */
+  async pageByPath(
+    anchorPath: string,
+    opts: ThreadPageOptions = {}
+  ): Promise<ThreadPage | null> {
+    if (Date.now() < threadPageMissingUntil) return null;
+    const anchor = anchorPath.trim();
+    const owner = accountFromContentPath(anchor);
+    const limit = positiveInt(opts.limit, 12, THREAD_PAGE_MAX);
+    const sort = opts.sort ?? 'conversation';
+    const cursor = opts.cursor ?? null;
+    const withAncestors = opts.withAncestors ?? !cursor;
+    const keyset =
+      sort !== 'top' && cursor?.blockHeight != null && Boolean(cursor.path);
+    const offset = nonNegativeInt(cursor?.offset, 0);
+    const params = [
+      '$anchor: String!',
+      '$limit: Int!',
+      '$offset: Int!',
+      '$sort: String!',
+      '$up: Boolean!',
+    ];
+    const args = [
+      'anchor_path: $anchor',
+      'row_limit: $limit',
+      'row_offset: $offset',
+      'sort: $sort',
+      'with_ancestors: $up',
+    ];
+    const variables: Record<string, unknown> = {
+      anchor,
+      limit,
+      offset: keyset ? 0 : offset,
+      sort,
+      up: withAncestors,
+    };
+    if (keyset) {
+      params.push('$afterHeight: bigint', '$afterKey: String');
+      args.push(
+        'after_block_height: $afterHeight',
+        'after_post_key: $afterKey'
+      );
+      variables.afterHeight = cursor!.blockHeight;
+      variables.afterKey = cursor!.path;
+    }
+    const viewer = opts.viewer?.trim();
+    if (viewer) {
+      params.push('$viewer: String');
+      args.push('viewer: $viewer');
+      variables.viewer = viewer;
+    }
+    let rows: PostRow[] | undefined;
+    try {
+      const res = await this._q.graphql<{ threadPage?: PostRow[] }>({
+        query: `query ThreadPage(${params.join(', ')}) {
+        threadPage(args: { ${args.join(', ')} }) {
+          ${FEED_POST_ROW_FIELDS}
+        }
+      }`,
+        variables,
+      });
+      rows = res.data?.threadPage;
+    } catch (err) {
+      if (threadPageUnavailable(err)) {
+        threadPageMissingUntil = Date.now() + THREAD_PAGE_FALLBACK_MS;
+        return null;
+      }
+      throw err;
+    }
+    if (!Array.isArray(rows)) {
+      threadPageMissingUntil = Date.now() + THREAD_PAGE_FALLBACK_MS;
+      return null;
+    }
+    const byPath = new Map(rows.map((row) => [postContentPath(row), row]));
+    const anchorRow = byPath.get(anchor) ?? null;
+    if (withAncestors && !anchorRow) return null;
+    const ancestors: PostRow[] = [];
+    let up = anchorRow?.parentPath?.trim();
+    while (up && byPath.has(up) && ancestors.length < 12) {
+      const parent = byPath.get(up)!;
+      ancestors.unshift(parent);
+      up = parent.parentPath?.trim();
+    }
+    const direct = rows
+      .filter((row) => row.parentPath?.trim() === anchor)
+      .sort(compareThreadPageRows(sort, owner));
+    const skip = new Set([
+      anchor,
+      ...ancestors.map(postContentPath),
+      ...direct.map(postContentPath),
+    ]);
+    const descendants = rows.filter((row) => !skip.has(postContentPath(row)));
+    const hasMore = direct.length >= limit;
+    const edge = direct[direct.length - 1];
+    return {
+      anchor: anchorRow,
+      ancestors,
+      replies: buildThreadPageTree(direct, descendants),
+      hasMore,
+      next:
+        hasMore && edge
+          ? {
+              blockHeight: heightOf(edge),
+              path: postContentPath(edge),
+              offset: offset + direct.length,
+            }
+          : null,
+    };
+  }
+
+  /**
+   * Replies under several parents in one read, oldest first.
+   * `author` narrows to one account's replies.
+   */
+  async repliesUnder(
+    parentPaths: readonly string[],
+    opts: { author?: string | null; limit?: number; offset?: number } = {}
+  ): Promise<PostRow[]> {
+    const paths = [
+      ...new Set(parentPaths.map((path) => path.trim()).filter(Boolean)),
+    ];
+    if (paths.length === 0) return [];
+    const author = opts.author?.trim();
+    const res = await this._q.graphql<{ threadReplies?: ReplyRow[] }>({
+      query: `query ThreadChildren($paths: [String!]!, $limit: Int!, $offset: Int!${
+        author ? ', $author: String!' : ''
+      }) {
+        threadReplies(
+          where: {parentPath: {_in: $paths}${author ? ', replyAuthor: {_eq: $author}' : ''}},
+          limit: $limit,
+          offset: $offset,
+          orderBy: [{blockHeight: ASC}, {replyAuthor: ASC}, {replyId: ASC}]
+        ) {
+          replyAuthor replyId value blockHeight blockTimestamp groupId
+          parentAuthor parentPath parentType
+        }
+      }`,
+      variables: {
+        paths,
+        limit: positiveInt(opts.limit, 50, 100),
+        offset: nonNegativeInt(opts.offset, 0),
+        ...(author ? { author } : {}),
+      },
+    });
+    const wanted = new Set(paths);
+    return (res.data?.threadReplies ?? [])
+      .map(mapReply)
+      .filter(
+        (row) =>
+          wanted.has(row.parentPath?.trim() ?? '') &&
+          (!author || row.accountId === author)
+      );
+  }
+
+  /** One account's replies anywhere in a conversation, oldest first. */
+  async repliesByAuthorInThread(
+    rootPath: string,
+    author: string,
+    opts: { limit?: number } = {}
+  ): Promise<PostRow[]> {
+    const res = await this._q.graphql<{ threadReplies?: ReplyRow[] }>({
+      query: `query ThreadAuthorReplies($rootPath: String!, $author: String!, $limit: Int!) {
+        threadReplies(
+          where: {rootPath: {_eq: $rootPath}, replyAuthor: {_eq: $author}},
+          limit: $limit,
+          orderBy: [{blockHeight: ASC}, {replyId: ASC}]
+        ) {
+          replyAuthor replyId value blockHeight blockTimestamp groupId
+          parentAuthor parentPath parentType rootPath
+        }
+      }`,
+      variables: {
+        rootPath,
+        author,
+        limit: positiveInt(opts.limit, 100, 100),
+      },
+    });
+    return (res.data?.threadReplies ?? [])
+      .map(mapReply)
+      .filter((row) => row.accountId === author);
+  }
+
+  /** Newest-first direct replies for indexers without `thread_page`. */
+  async newestRepliesByPath(
+    parentPath: string,
+    opts: { limit?: number; offset?: number } = {}
+  ): Promise<PostRow[]> {
+    const res = await this._q.graphql<{ threadReplies?: ReplyRow[] }>({
+      query: `query ThreadNewest($parentAuthor: String!, $parentPath: String!, $limit: Int!, $offset: Int!) {
+        threadReplies(
+          where: {parentAuthor: {_eq: $parentAuthor}, parentPath: {_eq: $parentPath}},
+          limit: $limit,
+          offset: $offset,
+          orderBy: [{blockHeight: DESC}, {replyAuthor: DESC}, {replyId: DESC}]
+        ) {
+          replyAuthor replyId value blockHeight blockTimestamp groupId
+          parentAuthor parentPath parentType
+        }
+      }`,
+      variables: {
+        parentAuthor: accountFromContentPath(parentPath),
+        parentPath,
+        limit: positiveInt(opts.limit, 12, 100),
+        offset: nonNegativeInt(opts.offset, 0),
+      },
+    });
+    return (res.data?.threadReplies ?? [])
+      .map(mapReply)
+      .filter((row) => row.parentPath?.trim() === parentPath);
+  }
+
+  /** Most-liked direct replies for indexers without `thread_page`. */
+  async topRepliesByPath(
+    parentPath: string,
+    opts: { limit?: number; offset?: number } = {}
+  ): Promise<PostRow[]> {
+    const res = await this._q.graphql<{ postsFeed?: PostRow[] }>({
+      query: `query ThreadTop($parentPath: String!, $limit: Int!, $offset: Int!) {
+        postsFeed(
+          where: {parentPath: {_eq: $parentPath}},
+          limit: $limit,
+          offset: $offset,
+          orderBy: [{reactionCount: DESC}, {blockHeight: DESC}, {contentPath: DESC}]
+        ) {
+          ${FEED_POST_ROW_FIELDS}
+        }
+      }`,
+      variables: {
+        parentPath,
+        limit: positiveInt(opts.limit, 12, 100),
+        offset: nonNegativeInt(opts.offset, 0),
+      },
+    });
+    return (res.data?.postsFeed ?? []).filter(
+      (row) => row.parentPath?.trim() === parentPath
+    );
+  }
+
+  /** Find a reply by its id inside one conversation. */
+  async findReply(rootPath: string, replyId: string): Promise<PostRow | null> {
+    const res = await this._q.graphql<{ threadReplies?: ReplyRow[] }>({
+      query: `query ThreadFindReply($rootPath: String!, $replyId: String!) {
+        threadReplies(
+          where: {replyId: {_eq: $replyId}, _or: [
+            {rootPath: {_eq: $rootPath}},
+            {parentPath: {_eq: $rootPath}}
+          ]},
+          limit: 1
+        ) {
+          replyAuthor replyId value blockHeight blockTimestamp groupId
+          parentAuthor parentPath parentType
+        }
+      }`,
+      variables: { rootPath, replyId },
+    });
+    const hit = (res.data?.threadReplies ?? [])
+      .map(mapReply)
+      .find((row) => row.postId === replyId);
+    return hit ?? null;
   }
 
   /**
@@ -786,12 +1168,9 @@ export class ThreadsQuery {
       count: 0,
       truncated: false,
     };
-    const { replies, quotes } = await this._children(
-      rootPath,
-      1,
-      resolved,
-      state
-    );
+    const { replies, quotes } = opts.rootReplies
+      ? await this._seededRoot(rootPath, opts, resolved, state)
+      : await this._children(rootPath, 1, resolved, state);
 
     return {
       rootPath,
@@ -800,6 +1179,29 @@ export class ThreadsQuery {
       flat: [...flattenThreadNodes(replies), ...flattenThreadNodes(quotes)],
       truncated: state.truncated,
     };
+  }
+
+  private async _seededRoot(
+    rootPath: string,
+    seed: ThreadTreeOptions,
+    opts: ResolvedThreadTreeOptions,
+    state: TreeState
+  ): Promise<{ replies: ThreadNode[]; quotes: ThreadNode[] }> {
+    const replies = await this._expandRows(
+      (seed.rootReplies ?? []).slice(0, opts.replyLimit),
+      'reply',
+      1,
+      opts,
+      state,
+      seed.expandRootReplies
+    );
+    if (!opts.includeQuotes || state.count >= opts.maxNodes) {
+      if (state.count >= opts.maxNodes) state.truncated = true;
+      return { replies, quotes: [] };
+    }
+    const quoteRows = await this._fetchAllQuotes(rootPath, opts, state);
+    const quotes = await this._expandRows(quoteRows, 'quote', 1, opts, state);
+    return { replies, quotes };
   }
 
   private async _children(
@@ -844,7 +1246,8 @@ export class ThreadsQuery {
     edge: ThreadEdge,
     depth: number,
     opts: ResolvedThreadTreeOptions,
-    state: TreeState
+    state: TreeState,
+    expandOnly?: ReadonlySet<string>
   ): Promise<ThreadNode[]> {
     const nodes: ThreadNode[] = [];
     for (const post of rows) {
@@ -866,6 +1269,7 @@ export class ThreadsQuery {
       state.count += 1;
 
       if (depth >= opts.depth || state.visited.has(path)) continue;
+      if (expandOnly && !expandOnly.has(path)) continue;
       state.visited.add(path);
 
       const children = await this._children(path, depth + 1, opts, state);

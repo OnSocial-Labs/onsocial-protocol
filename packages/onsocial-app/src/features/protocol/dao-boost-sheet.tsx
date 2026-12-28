@@ -5,6 +5,7 @@
  * via add_proposal. Position belongs to the DAO after approval.
  */
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useEffect,
   useId,
@@ -419,10 +420,7 @@ export function DaoBoostSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastGovError.actionFailed('Boost'),
+        msg: plainCaughtFailure(txToastGovError.actionFailed('Boost')),
       });
     } finally {
       setPending(false);

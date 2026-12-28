@@ -1,8 +1,4 @@
-import {
-  resolvePostMedia,
-  type OnSocial,
-  type PostData,
-} from '@onsocial/sdk';
+import { resolvePostMedia, type OnSocial, type PostData } from '@onsocial/sdk';
 import type { NearWalletBase } from '@hot-labs/near-connect';
 import type { ComposerSubmit } from '@/features/guilds/guild-composer-sheet';
 import { buildDaoPostProposalPayload } from '@/features/protocol/dao-post-proposal';
@@ -11,6 +7,10 @@ import {
   articleSnapshotExtra,
   resolveComposerArticle,
 } from '@/lib/article-post-payload';
+import {
+  withComposeFailures,
+  type DescribeTxFailure,
+} from '@/lib/compose-failure';
 import { postMetaFromText } from '@/features/home/post-mentions';
 import { placesMetaFromComposer } from '@/lib/post-place';
 import {
@@ -31,6 +31,7 @@ type TrackTransaction = (input: {
   submittedMessage: string;
   successMessage: string;
   failureMessage: string;
+  describeFailure?: DescribeTxFailure;
 }) => Promise<boolean>;
 
 /**
@@ -140,7 +141,7 @@ export async function submitDaoPostProposal(args: {
   });
 
   const actionLabel = article ? 'Article' : 'Post';
-  const confirmed = await args.trackTransaction({
+  const confirmed = await withComposeFailures(args.trackTransaction)({
     txHashes: response.txHashes,
     submittedMessage: txToastGovPending.actionSubmitted(actionLabel),
     successMessage: txToastGovSuccess.actionProposed(actionLabel),

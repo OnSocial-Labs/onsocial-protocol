@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { dismissNextDevOverlay, gotoApp } from './helpers';
 
 /**
- * Feed reader → Writing. The byline full-loads the solid shelf so Home
- * does not intercept `/writing` and the face overlay never flashes.
+ * Feed reader → Writing. The byline opens the solid shelf in-app, and the
+ * face overlay never flashes.
  */
 
 type GraphBody = { query?: string };
@@ -98,6 +98,9 @@ test('writing leaves the feed article for the solid shelf', async ({
 
   const reader = page.getByRole('dialog', { name: 'Night piece' });
   await expect(reader).toBeVisible();
+  await page.evaluate(() => {
+    (window as { __sameDocument?: boolean }).__sameDocument = true;
+  });
   await reader.getByRole('link', { name: 'Writing' }).click();
 
   await expect(page).toHaveURL(/\/@alice\.near\/writing/, { timeout: 15_000 });
@@ -105,6 +108,11 @@ test('writing leaves the feed article for the solid shelf', async ({
   await expect(
     page.locator('.portfolio-writing--list')
   ).toBeVisible({ timeout: 15_000 });
+  expect(
+    await page.evaluate(
+      () => (window as { __sameDocument?: boolean }).__sameDocument
+    )
+  ).toBe(true);
   const depthErrors = pageErrors.filter((message) =>
     /185|maximum update depth/i.test(message)
   );

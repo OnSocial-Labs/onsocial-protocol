@@ -323,7 +323,6 @@ export function QuotedPostInset({
                 <button
                   type="button"
                   className="post-card-stat post-card-stat-button"
-                  aria-label="Reply to this post"
                   onClick={() => setQuoteThreadOpen(true)}
                 >
                   <MessageRoundIcon aria-hidden />

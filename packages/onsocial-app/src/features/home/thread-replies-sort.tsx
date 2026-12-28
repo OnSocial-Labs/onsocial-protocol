@@ -10,6 +10,7 @@ import {
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
   THREAD_REPLY_SORT_OPTIONS,
+  threadReplySortLabel,
   type ThreadReplySort,
 } from '@/lib/thread-reply-sort';
 
@@ -20,8 +21,8 @@ interface ThreadRepliesSortButtonProps {
 }
 
 /**
- * `Replies ▾` — quiet section control on the thread controls row; opens the
- * sort drawer (Relevant / Trending / Recent). Ranked sorts flatten the tree.
+ * `Conversation ▾` — quiet control on the thread controls row showing the
+ * chosen sort; opens the sort drawer. Ranked sorts list direct replies.
  *
  * Above the Reply / enlarge face (80) and write dock (95) — nested-choice
  * band (130). First post/drop sheets stay at 50 so this list can sit on them.
@@ -32,11 +33,11 @@ export function ThreadRepliesSortButton({
   zIndex = SHEET_Z.overlayNested,
 }: ThreadRepliesSortButtonProps) {
   const [open, setOpen] = useState(false);
+  const label = threadReplySortLabel(sort);
 
   const items: ActionDrawerItem[] = THREAD_REPLY_SORT_OPTIONS.map((option) => ({
     id: option.id,
     label: option.label,
-    description: option.description,
     trailing:
       sort === option.id ? (
         <CheckIcon className="os-action-drawer-icon" aria-hidden />
@@ -54,20 +55,20 @@ export function ThreadRepliesSortButton({
         className="thread-replies-sort"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label="Sort replies"
+        aria-label={`Sort replies: ${label}`}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
           setOpen(true);
         }}
       >
-        Replies
+        {label}
         <ChevronDownIcon className="thread-replies-sort-chevron" aria-hidden />
       </button>
       <ActionDrawer
         open={open}
         onClose={() => setOpen(false)}
-        label="Replies"
+        label="Sort replies"
         items={items}
         zIndex={zIndex}
         keepDock

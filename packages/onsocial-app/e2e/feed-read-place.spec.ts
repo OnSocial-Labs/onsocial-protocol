@@ -134,7 +134,9 @@ test.describe('feed read on the place stack', () => {
     page,
   }) => {
     const reader = await openFeedRead(page);
-    await reader.getByRole('button', { name: 'Reply to this post' }).click();
+    await reader
+      .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
+      .click();
     await expect(page.getByRole('dialog', { name: 'Post' })).toBeVisible();
     const dock = settledNode(page, '.portfolio-summon-dock');
     await expect

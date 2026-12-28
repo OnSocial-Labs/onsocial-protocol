@@ -908,6 +908,20 @@ function PostVisualMediaBlock({
       ref={bindTileNode}
       style={tileStyle}
       className={tileClassName}
+      role={isActivatable ? (showSoundControl ? 'group' : 'button') : undefined}
+      tabIndex={isActivatable ? 0 : undefined}
+      aria-label={
+        isActivatable ? (isVideo ? 'Open video' : 'Open photo') : undefined
+      }
+      onKeyDown={
+        isActivatable
+          ? (event) => {
+              if (event.target !== event.currentTarget) return;
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              handleActivate(event);
+            }
+          : undefined
+      }
       onClick={isActivatable ? handleActivate : undefined}
       onPointerDown={
         isActivatable ? (event) => event.stopPropagation() : undefined

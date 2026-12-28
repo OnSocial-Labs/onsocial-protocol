@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useCallback,
   useEffect,
@@ -722,10 +723,7 @@ export function ScarceListForm({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.createCollectionFailed,
+        msg: plainCaughtFailure(txToastError.createCollectionFailed),
       });
     } finally {
       setPending(false);

@@ -33,4 +33,15 @@ describe('profileOnRow', () => {
     expect(first).toBe(second);
     expect(first?.displayName).toBe('Bea');
   });
+
+  it('resolves a feed ipfs avatar before the face paints', () => {
+    const post = row({
+      accountId: 'bea.near',
+      authorName: 'Bea',
+      authorAvatar: 'ipfs://bafyBeaAvatar',
+    });
+    expect(profileOnRow(post, undefined, post)?.avatarUrl).toBe(
+      'https://cdn.testnet.onsocial.id/ipfs/bafyBeaAvatar'
+    );
+  });
 });

@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useCallback,
   useEffect,
@@ -832,10 +833,7 @@ function CollectionAllowlistSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.updateAllowlistFailed,
+        msg: plainCaughtFailure(txToastError.updateAllowlistFailed),
       });
     } finally {
       setPending(false);

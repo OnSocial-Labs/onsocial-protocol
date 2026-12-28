@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { OnSocial } from './client.js';
 import { escapeLike, normalizeAppPrefix } from './query/raw.js';
+import { resetThreadPageAvailabilityForTests } from './query/threads.js';
 
 // ── Stub fetch ─────────────────────────────────────────────────────────────
 
@@ -2844,6 +2845,149 @@ describe('QueryModule', () => {
       const { os, fetch } = makeOs({ data: {} });
       await expect(os.query.reactions.statesForPosts([])).resolves.toEqual({});
       expect(fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('thread page reads', () => {
+    beforeEach(() => {
+      resetThreadPageAvailabilityForTests();
+    });
+    const row = (
+      accountId: string,
+      postId: string,
+      parentPath = '',
+      blockHeight = 10
+    ) => ({ accountId, postId, parentPath, blockHeight, value: '{}' });
+
+    it('splits one thread_page read into parents, replies and lines', async () => {
+      const { os, fetch } = makeOs({
+        data: {
+          threadPage: [
+            row('top.near', 'top'),
+            row('alice.near', 'root', 'top.near/post/top'),
+            row('bob.near', 'r1', 'alice.near/post/root', 11),
+            row('alice.near', 'own', 'alice.near/post/root', 12),
+            row('cara.near', 'line', 'bob.near/post/r1', 13),
+          ],
+        },
+      });
+      const page = await os.query.threads.pageByPath('alice.near/post/root', {
+        limit: 2,
+        viewer: 'cara.near',
+      });
+      expect(page?.anchor?.postId).toBe('root');
+      expect(page?.ancestors.map((post) => post.postId)).toEqual(['top']);
+      expect(page?.replies.map((node) => node.post.postId)).toEqual([
+        'own',
+        'r1',
+      ]);
+      expect(page?.replies[1]?.replies[0]?.post.postId).toBe('line');
+      expect(page?.next).toEqual({
+        blockHeight: 11,
+        path: 'bob.near/post/r1',
+        offset: 2,
+      });
+      const body = JSON.parse(fetch.mock.calls[0][1].body);
+      expect(body.variables).toMatchObject({
+        anchor: 'alice.near/post/root',
+        sort: 'conversation',
+        viewer: 'cara.near',
+        up: true,
+      });
+    });
+
+    it('pages top replies by offset and falls back when missing', async () => {
+      const { os, fetch } = makeOs({ data: { threadPage: [] } });
+      await os.query.threads.pageByPath('alice.near/post/root', {
+        sort: 'top',
+        cursor: { blockHeight: 11, path: 'bob.near/post/r1', offset: 12 },
+      });
+      const body = JSON.parse(fetch.mock.calls[0][1].body);
+      expect(body.variables.offset).toBe(12);
+      expect(body.variables.afterHeight).toBeUndefined();
+
+      const missing = makeOs({ data: {} });
+      await expect(
+        missing.os.query.threads.pageByPath('alice.near/post/root')
+      ).resolves.toBeNull();
+    });
+
+    it('does not latch thread_page off for an unrelated validation error', async () => {
+      const broken = makeOs({
+        errors: [
+          { message: "field 'postsFeed' not found in type: 'query_root'" },
+        ],
+      });
+      await expect(
+        broken.os.query.threads.pageByPath('alice.near/post/root')
+      ).rejects.toThrow(/postsFeed/);
+
+      const { os } = makeOs({
+        data: {
+          threadPage: [row('alice.near', 'root')],
+        },
+      });
+      const page = await os.query.threads.pageByPath('alice.near/post/root');
+      expect(page?.anchor?.postId).toBe('root');
+    });
+
+    it('latches only when threadPage itself is missing', async () => {
+      const missing = makeOs({
+        errors: [
+          { message: "field 'threadPage' not found in type: 'query_root'" },
+        ],
+      });
+      await expect(
+        missing.os.query.threads.pageByPath('alice.near/post/root')
+      ).resolves.toBeNull();
+
+      const { os, fetch } = makeOs({
+        data: { threadPage: [row('alice.near', 'root')] },
+      });
+      await expect(
+        os.query.threads.pageByPath('alice.near/post/root')
+      ).resolves.toBeNull();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('finds a reply inside its conversation', async () => {
+      const { os, fetch } = makeOs({
+        data: {
+          threadReplies: [
+            {
+              replyAuthor: 'bob.near',
+              replyId: 'r9',
+              value: '{}',
+              blockHeight: 10,
+              blockTimestamp: 20,
+              groupId: '',
+              parentAuthor: 'alice.near',
+              parentPath: 'alice.near/post/root',
+              parentType: 'post',
+            },
+          ],
+        },
+      });
+      const hit = await os.query.threads.findReply(
+        'alice.near/post/root',
+        'r9'
+      );
+      expect(hit?.postId).toBe('r9');
+      const body = JSON.parse(fetch.mock.calls[0][1].body);
+      expect(body.variables).toEqual({
+        rootPath: 'alice.near/post/root',
+        replyId: 'r9',
+      });
+      const mine = await os.query.threads.repliesByAuthorInThread(
+        'alice.near/post/root',
+        'bob.near'
+      );
+      expect(mine.map((post) => post.postId)).toEqual(['r9']);
+      expect(JSON.parse(fetch.mock.calls[1][1].body).variables).toEqual({
+        rootPath: 'alice.near/post/root',
+        author: 'bob.near',
+        limit: 100,
+      });
     });
   });
 

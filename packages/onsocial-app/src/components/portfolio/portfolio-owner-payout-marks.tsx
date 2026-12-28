@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -180,10 +181,7 @@ export function PortfolioOwnerPayoutMarks({
       if (!isWalletUserCancellation(cause)) {
         setTxResult({
           type: 'error',
-          msg:
-            cause instanceof Error
-              ? cause.message
-              : txToastError.claimSupportFailed,
+          msg: plainCaughtFailure(txToastError.claimSupportFailed),
         });
       }
     } finally {

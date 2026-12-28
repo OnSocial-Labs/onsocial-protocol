@@ -76,7 +76,9 @@ test('composer first avatar matches the Post page gap', async ({ page }) => {
   expect(postPageGap).not.toBeNull();
 
   const root = page.locator('.guild-thread-root');
-  await root.getByRole('button', { name: 'Reply to this post' }).click();
+  await root
+    .getByRole('button', { name: /^Reply(, \d+ repl(y|ies))?$/ })
+    .click();
   await page.getByRole('button', { name: 'Open full composer' }).click();
   await page
     .getByRole('dialog', { name: 'Reply' })

@@ -1,8 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { postContentPath, type PostRow } from '@onsocial/sdk';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { emptyCopyWhenOffline } from '@/lib/empty-copy';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import {
@@ -12,6 +20,7 @@ import {
 import { recordViewerAmplifyConfirmed } from '@/lib/home-feed-amplify-epoch';
 import { fillEngagementSeedFromFeedRows } from '@/lib/engagement-row-seed';
 import {
+  copyGlobalPostEngagementMap,
   foldGlobalPostEngagement,
   getGlobalPostEngagementVersion,
   isGlobalReactionPending,
@@ -28,7 +37,12 @@ import {
   type EngagementMap,
   type PostEngagement,
 } from '@/lib/post-engagement-model';
+import { loadEngagementFetches } from '@/lib/engagement-fetch-cache';
 import { postKey } from '@/lib/post-display';
+import {
+  loadViewerOverlays,
+  rememberViewerOverlays,
+} from '@/lib/viewer-overlay-cache';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
 export type {
@@ -434,15 +448,17 @@ export function resolveBandEngagement(input: {
         good.threadCountsReady || seeded.threadCountsReady;
       const reactionCountReady =
         good.reactionCountReady || seeded.reactionCountReady;
+      const colour =
+        !good.viewerFlagsReady && seeded.viewerFlagsReady ? seeded : good;
       next[key] = {
         ...seeded,
-        viewerReacted: good.viewerReacted,
-        viewerAmplified: good.viewerAmplified,
-        viewerSaved: good.viewerSaved,
-        viewerReposted: good.viewerReposted,
-        viewerRepostId: good.viewerRepostId,
-        viewerRepostGroupId: good.viewerRepostGroupId,
-        viewerFlagsReady: good.viewerFlagsReady || seeded.viewerFlagsReady,
+        viewerReacted: colour.viewerReacted,
+        viewerAmplified: colour.viewerAmplified,
+        viewerSaved: colour.viewerSaved,
+        viewerReposted: colour.viewerReposted,
+        viewerRepostId: colour.viewerRepostId,
+        viewerRepostGroupId: colour.viewerRepostGroupId,
+        viewerFlagsReady: colour.viewerFlagsReady,
         amplifyCountReady,
         threadCountsReady,
         reactionCountReady,
@@ -748,6 +764,49 @@ export function mergeEngagementSoftUpgrade(
   return merged;
 }
 
+const EMPTY_LAST_GOOD: ReadonlyMap<string, PostEngagement> = new Map();
+
+function globalEngagementSnapshot(version: number) {
+  return { version, rows: copyGlobalPostEngagementMap() };
+}
+
+/** Fill a live map from a new seed and upgrade rows it already holds. */
+function foldEngagementSeed(
+  prev: EngagementMap,
+  seed: EngagementMap,
+  lastGood: ReadonlyMap<string, PostEngagement>,
+  pending: {
+    reactions: Set<string>;
+    saves: Set<string>;
+    unreposted: Set<string>;
+  }
+): { map: EngagementMap; upgraded: EngagementMap } {
+  const seedKeys = Object.keys(seed);
+  if (seedKeys.length === 0) return { map: prev, upgraded: {} };
+  const filled = resolveBandEngagement({
+    live: prev,
+    seed,
+    lastGood,
+    keys: seedKeys,
+  });
+  const upgraded = mergeEngagementSoftUpgrade(
+    filled,
+    seed,
+    pending.reactions,
+    pending.saves,
+    pending.unreposted
+  );
+  let changed = filled !== prev;
+  const next: EngagementMap = { ...filled };
+  for (const [key, row] of Object.entries(upgraded)) {
+    if (next[key] !== row) {
+      next[key] = row;
+      changed = true;
+    }
+  }
+  return { map: changed ? next : prev, upgraded };
+}
+
 /**
  * Batched engagement state (reply/quote/reaction/amplify/save + viewer flags)
  * for a list of visible posts, plus optimistic reaction / save toggles.
@@ -791,19 +850,14 @@ export function usePostEngagement(
     () => new Set()
   );
   /** Same-tab bus — feed ↔ open post share optimistic/confirmed toggles. */
-  const [globalEngagementSync, setGlobalEngagementSync] = useState(
-    getGlobalPostEngagementVersion
+  const [globalEngagementSync, setGlobalEngagementSync] = useState(() =>
+    globalEngagementSnapshot(getGlobalPostEngagementVersion())
   );
   const pendingReactionKeysRef = useRef(pendingReactionKeys);
   const pendingSaveKeysRef = useRef(pendingSaveKeys);
   const unrepostedKeysRef = useRef(unrepostedKeys);
   const pendingShareKeysRef = useRef(pendingShareKeys);
   const engagementRef = useRef(engagement);
-  pendingReactionKeysRef.current = pendingReactionKeys;
-  pendingSaveKeysRef.current = pendingSaveKeys;
-  unrepostedKeysRef.current = unrepostedKeys;
-  pendingShareKeysRef.current = pendingShareKeys;
-  engagementRef.current = engagement;
   const loadIdRef = useRef(0);
   const initialRef = useRef<EngagementMap | null>(seededInitial);
   const viewerOverlayRef = useRef<{
@@ -811,7 +865,11 @@ export function usePostEngagement(
     keys: Set<string>;
   } | null>(null);
   /** Survives prune — scroll-back paints counts + colour without waiting. */
-  const lastGoodRef = useRef<Map<string, PostEngagement>>(new Map());
+  const [lastGoodStore] = useState(() => new Map<string, PostEngagement>());
+  const lastGoodRef = useRef(lastGoodStore);
+  const [engagementAccount, setEngagementAccount] = useState<string | null>(
+    accountId ?? null
+  );
   const lastGoodAccountRef = useRef<string | null>(accountId ?? null);
   const [fetchRetryEpoch, setFetchRetryEpoch] = useState(0);
   const fetchRetryCountRef = useRef(0);
@@ -828,95 +886,27 @@ export function usePostEngagement(
       setFetchRetryEpoch((epoch) => epoch + 1);
     }, step.delayMs);
   };
-  let accountSwitched = false;
-  if (lastGoodAccountRef.current !== (accountId ?? null)) {
-    accountSwitched = true;
-    const nextAccount = accountId ?? null;
-    // Invalidate in-flight soft-fills so a late then() cannot paint the
-    // previous wallet's likes onto this account.
-    loadIdRef.current = engagementLoadIdAfterAccountSwitch(
-      lastGoodAccountRef.current,
-      nextAccount,
-      loadIdRef.current
-    );
-    lastGoodAccountRef.current = nextAccount;
-    lastGoodRef.current.clear();
-    viewerOverlayRef.current = null;
-    fetchRetryCountRef.current = 0;
-    if (fetchRetryTimerRef.current) {
-      clearTimeout(fetchRetryTimerRef.current);
-      fetchRetryTimerRef.current = null;
-    }
-    pendingReactionKeysRef.current = new Set();
-    pendingSaveKeysRef.current = new Set();
-    unrepostedKeysRef.current = new Set();
-    pendingShareKeysRef.current = new Set();
+  const viewerAccount = accountId ?? null;
+  const accountSwitched = engagementAccount !== viewerAccount;
+  const lastGood = accountSwitched ? EMPTY_LAST_GOOD : lastGoodStore;
+  if (accountSwitched) {
+    setEngagementAccount(viewerAccount);
     setPendingReactionKeys(new Set());
     setPendingSaveKeys(new Set());
     setUnrepostedKeys(new Set());
     setPendingShareKeys(new Set());
-    setEngagement((prev) => engagementForAccountChange(prev, nextAccount));
+    setEngagement((prev) => engagementForAccountChange(prev, viewerAccount));
   }
 
   useEffect(() => {
     return subscribeGlobalPostEngagement(() => {
-      setGlobalEngagementSync(getGlobalPostEngagementVersion());
+      setGlobalEngagementSync(
+        globalEngagementSnapshot(getGlobalPostEngagementVersion())
+      );
     });
   }, []);
   const incomingInitial = seededInitial;
-  if (incomingInitial !== initialRef.current) {
-    const foldSeed = (
-      prev: EngagementMap,
-      remember: boolean
-    ): EngagementMap => {
-      if (Object.keys(incomingInitial).length === 0) return prev;
-      const lastGood = lastGoodRef.current;
-      const seedKeys = Object.keys(incomingInitial);
-      const filled = resolveBandEngagement({
-        live: prev,
-        seed: incomingInitial,
-        lastGood,
-        keys: seedKeys,
-      });
-      const upgraded = mergeEngagementSoftUpgrade(
-        filled,
-        incomingInitial,
-        pendingReactionKeysRef.current,
-        pendingSaveKeysRef.current,
-        unrepostedKeysRef.current
-      );
-      let changed = filled !== prev;
-      const next: EngagementMap = { ...filled };
-      for (const [key, row] of Object.entries(upgraded)) {
-        if (next[key] !== row) {
-          next[key] = row;
-          changed = true;
-        }
-        if (remember) rememberEngagementLastGood(lastGood, key, next[key]!);
-      }
-      return changed ? next : prev;
-    };
-    /*
-     * Render-phase setState always schedules another pass, even when the
-     * reducer returns the same map. Essay actions pass `[post]`, a new array
-     * each paint, so the seed object is new while the counts are not.
-     * Publishing that loops the open. Only publish a real change.
-     * rememberEngagementLastGood runs once, on the map that will commit
-     * (post account-switch when that happened this render).
-     */
-    const base = accountSwitched
-      ? engagementForAccountChange(engagementRef.current, accountId ?? null)
-      : engagementRef.current;
-    const folded = foldSeed(base, false);
-    initialRef.current = incomingInitial;
-    if (folded !== base) {
-      setEngagement((prev) => foldSeed(prev, true));
-    } else {
-      foldSeed(base, true);
-    }
-  }
   const onErrorRef = useRef(opts.onError);
-  onErrorRef.current = opts.onError;
 
   const targets = useMemo(
     () =>
@@ -929,7 +919,68 @@ export function usePostEngagement(
     [posts]
   );
   const targetsRef = useRef(targets);
-  targetsRef.current = targets;
+  useLayoutEffect(() => {
+    if (lastGoodAccountRef.current !== viewerAccount) {
+      // Invalidate in-flight soft-fills so a late then() cannot paint the
+      // previous wallet's likes onto this account.
+      loadIdRef.current = engagementLoadIdAfterAccountSwitch(
+        lastGoodAccountRef.current,
+        viewerAccount,
+        loadIdRef.current
+      );
+      lastGoodAccountRef.current = viewerAccount;
+      lastGoodRef.current.clear();
+      viewerOverlayRef.current = null;
+      fetchRetryCountRef.current = 0;
+      if (fetchRetryTimerRef.current) {
+        clearTimeout(fetchRetryTimerRef.current);
+        fetchRetryTimerRef.current = null;
+      }
+    }
+    pendingReactionKeysRef.current = pendingReactionKeys;
+    pendingSaveKeysRef.current = pendingSaveKeys;
+    unrepostedKeysRef.current = unrepostedKeys;
+    pendingShareKeysRef.current = pendingShareKeys;
+    engagementRef.current = engagement;
+    onErrorRef.current = opts.onError;
+    targetsRef.current = targets;
+    if (initialRef.current !== incomingInitial) {
+      initialRef.current = incomingInitial;
+      const pending = {
+        reactions: pendingReactionKeys,
+        saves: pendingSaveKeys,
+        unreposted: unrepostedKeys,
+      };
+      const store = lastGoodRef.current;
+      const folded = foldEngagementSeed(
+        engagement,
+        incomingInitial,
+        store,
+        pending
+      );
+      for (const [key, row] of Object.entries(folded.upgraded)) {
+        rememberEngagementLastGood(store, key, row);
+      }
+      // Essay actions pass a new array each paint. Only publish a real change.
+      if (folded.map !== engagement) {
+        engagementRef.current = folded.map;
+        setEngagement(
+          (prev) =>
+            foldEngagementSeed(prev, incomingInitial, store, pending).map
+        );
+      }
+    }
+  }, [
+    viewerAccount,
+    pendingReactionKeys,
+    pendingSaveKeys,
+    unrepostedKeys,
+    pendingShareKeys,
+    engagement,
+    opts.onError,
+    targets,
+    incomingInitial,
+  ]);
   const targetsSignature = useMemo(
     () => targets.map((t) => t.path).join('\n') + `\n@${accountId ?? ''}`,
     [targets, accountId]
@@ -1073,111 +1124,48 @@ export function usePostEngagement(
     // Counts already on the row stay. A signed-in viewer only picks up
     // their own like, save, and repost — a recount would roll the numbers.
     // Overlay must not use loadId cancel: scroll thrash was dropping colour.
-    if (missing.length === 0) {
-      if (overlayFor.length === 0 || !accountId) return;
+    const missingKeys = new Set(missing.map((target) => target.key));
+    const overlayRows = overlayFor.filter(
+      (target) => !missingKeys.has(target.key)
+    );
+    if (overlayRows.length > 0 && accountId) {
       const viewerId = accountId;
-      const paths = overlayFor.map((target) => target.path);
-      const overlayRows = overlayFor;
-      const { countPaths, colourPaths } = partitionOverlayAmplifyPaths(
+      const { countPaths } = partitionOverlayAmplifyPaths(
         overlayRows,
         engagementRef.current
       );
       const countPathSet = new Set(countPaths);
-      void Promise.allSettled([
-        client.query.reactions.statesForPosts(
-          overlayRows.map((target) => ({
-            owner: target.owner,
-            postId: target.postId,
-          })),
-          { viewer: viewerId }
-        ),
-        client.query.saves.forPaths(viewerId, paths),
-        client.query.threads.viewerReposts(viewerId, paths),
-        countPaths.length > 0
-          ? client.query.socialSpend.amplifyCountsForPostPaths(countPaths, {
-              viewer: viewerId,
-            })
-          : Promise.resolve(
-              {} as Record<
-                string,
-                { amplifyCount: number; viewerAmplified: boolean }
-              >
-            ),
-        colourPaths.length > 0
-          ? client.query.socialSpend.viewerAmplifiedForPostPaths(
-              viewerId,
-              colourPaths
-            )
-          : Promise.resolve({} as Record<string, boolean>),
-      ]).then(
-        ([
-          reactionResult,
-          savesResult,
-          viewerRepostResult,
-          amplifyCountsResult,
-          amplifyColourResult,
-        ]) => {
+      void loadViewerOverlays(client, viewerId, overlayRows, (target) =>
+        countPathSet.has(target.path)
+      ).then(
+        (overlays) => {
           if (lastGoodAccountRef.current !== viewerId) return;
-          if (
-            reactionResult.status !== 'fulfilled' ||
-            savesResult.status !== 'fulfilled' ||
-            viewerRepostResult.status !== 'fulfilled' ||
-            amplifyCountsResult.status !== 'fulfilled' ||
-            amplifyColourResult.status !== 'fulfilled'
-          ) {
-            // Do not mark overlay done — failed amplify/repost must retry.
-            scheduleFetchRetry();
-            return;
-          }
-          fetchRetryCountRef.current = 0;
-          const reactionStates = reactionResult.value;
-          const savedPaths = new Set(
-            savesResult.value.map((row) => row.contentPath)
-          );
-          const viewerReposts = new Map(
-            viewerRepostResult.value.map((row) => [row.refPath, row])
-          );
-          const amplifyCounts = amplifyCountsResult.value;
-          const amplifyColour = amplifyColourResult.value;
+          // Rows still missing counts own the retry budget on this pass.
+          if (missing.length === 0) fetchRetryCountRef.current = 0;
           const liveKeys = new Set(targetsRef.current.map((row) => row.key));
-          const painted: typeof overlayRows = [];
+          const painted = overlayRows.filter((target) =>
+            liveKeys.has(target.key)
+          );
+          rememberOverlay(painted);
           setEngagement((current) => {
             let changed = false;
             const next: EngagementMap = { ...current };
             const pendingReactions = pendingReactionKeysRef.current;
             const pendingSaves = pendingSaveKeysRef.current;
             const unreposted = unrepostedKeysRef.current;
-            for (const target of overlayRows) {
-              if (!liveKeys.has(target.key)) continue;
+            for (const target of painted) {
               const previous = current[target.key];
-              if (!previous) continue;
-              const reactions =
-                reactionStates[`${target.owner}:${target.postId}`];
-              const viewerRepost = viewerReposts.get(target.path);
-              let viewerAmplified = previous.viewerAmplified;
-              let amplifyCount: number | undefined;
-              if (countPathSet.has(target.path)) {
-                const amplify = amplifyCounts[target.path];
-                viewerAmplified = Boolean(amplify?.viewerAmplified);
-                amplifyCount = amplify?.amplifyCount;
-              } else {
-                viewerAmplified = Boolean(amplifyColour[target.path]);
-              }
+              const overlay = overlays[target.key];
+              if (!previous || !overlay) continue;
+              const { amplifyCount, reactionCount, ...flags } = overlay;
               const row = applyViewerOverlayEngagement(
                 previous,
                 {
-                  viewerReacted: (reactions?.viewerReacted.length ?? 0) > 0,
-                  viewerSaved: savedPaths.has(target.path),
-                  viewerAmplified,
-                  viewerReposted: Boolean(viewerRepost),
-                  viewerRepostId: viewerRepost?.repostId ?? null,
-                  viewerRepostGroupId: viewerRepost?.groupId ?? null,
-                  amplifyCount,
-                  ...(previous.reactionCountReady
+                  ...flags,
+                  ...(previous.amplifyCountReady || amplifyCount == null
                     ? {}
-                    : {
-                        reactionCount: reactions?.counts.total ?? 0,
-                      }),
+                    : { amplifyCount }),
+                  ...(previous.reactionCountReady ? {} : { reactionCount }),
                 },
                 {
                   pendingReaction: pendingReactions.has(target.key),
@@ -1185,7 +1173,6 @@ export function usePostEngagement(
                   unreposted: unreposted.has(target.key),
                 }
               );
-              painted.push(target);
               if (samePostEngagement(previous, row)) continue;
               next[target.key] = row;
               rememberEngagementLastGood(lastGood, target.key, row);
@@ -1193,121 +1180,84 @@ export function usePostEngagement(
             }
             return changed ? next : current;
           });
-          rememberOverlay(painted);
+        },
+        () => {
+          if (lastGoodAccountRef.current !== viewerId) return;
+          // Do not mark overlay done — failed amplify/repost must retry.
+          scheduleFetchRetry();
         }
       );
-      return;
     }
+    if (missing.length === 0) return;
 
     const loadId = ++loadIdRef.current;
     const pending = missing;
-    const paths = pending.map((target) => target.path);
 
-    void Promise.allSettled([
-      client.query.threads.countsByPaths(paths),
-      client.query.reactions.statesForPosts(
-        pending.map((t) => ({ owner: t.owner, postId: t.postId })),
-        accountId ? { viewer: accountId } : {}
-      ),
-      client.query.socialSpend.amplifyCountsForPostPaths(
-        paths,
-        accountId ? { viewer: accountId } : {}
-      ),
-      accountId
-        ? client.query.saves.forPaths(accountId, paths)
-        : Promise.resolve([]),
-      accountId
-        ? client.query.threads.viewerReposts(accountId, paths)
-        : Promise.resolve([]),
-    ]).then(
-      ([
-        threadResult,
-        reactionResult,
-        amplifyResult,
-        savesResult,
-        viewerRepostResult,
-      ]) => {
+    void loadEngagementFetches(client, accountId ?? null, pending).then(
+      (fetched) => {
         if (loadIdRef.current !== loadId) return;
+        const rows = Object.values(fetched);
         if (
-          threadResult.status === 'rejected' &&
-          reactionResult.status === 'rejected' &&
-          amplifyResult.status === 'rejected'
+          rows.every(
+            (row) => !row.threadsOk && !row.reactionsOk && !row.amplifyOk
+          )
         ) {
           scheduleFetchRetry();
           return;
         }
 
-        const threadsOk = threadResult.status === 'fulfilled';
-        const reactionsOk = reactionResult.status === 'fulfilled';
-        const amplifyOk = amplifyResult.status === 'fulfilled';
-        const savesOk = !accountId || savesResult.status === 'fulfilled';
-        const viewerReady = accountId ? reactionsOk && savesOk : true;
-        // Reset and schedule are mutually exclusive in this then() — never
-        // clear the budget on the same pass that queues another attempt.
-        let needsRetry = !shouldResetEngagementFetchRetry({
-          threadsOk,
-          reactionsOk,
-          amplifyOk,
-          viewerReady,
-        });
-
-        const threadCounts = threadsOk ? threadResult.value : {};
-        const reactionStates = reactionsOk ? reactionResult.value : {};
-        const amplifyCounts = amplifyOk ? amplifyResult.value : {};
-        const savedPaths = new Set(
-          savesResult.status === 'fulfilled'
-            ? savesResult.value.map((row) => row.contentPath)
-            : []
-        );
-        const viewerReposts = new Map(
-          (viewerRepostResult.status === 'fulfilled'
-            ? viewerRepostResult.value
-            : []
-          ).map((row) => [row.refPath, row])
-        );
-
         const liveKeys = new Set(targetsRef.current.map((row) => row.key));
         const next: EngagementMap = {};
         const overlayPainted: typeof pending = [];
-        const repostsOk =
-          !accountId || viewerRepostResult.status === 'fulfilled';
+        const complete: EngagementMap = {};
+        let needsRetry = false;
         for (const target of pending) {
           if (!liveKeys.has(target.key)) continue;
-          const counts = threadCounts[target.path];
-          const reactions = reactionStates[`${target.owner}:${target.postId}`];
-          const amplify = amplifyCounts[target.path];
-          const viewerRepost = viewerReposts.get(target.path);
-          const previous = engagementRef.current[target.key];
+          const read = fetched[target.key];
+          if (!read) {
+            needsRetry = true;
+            continue;
+          }
+          const viewerReady = accountId
+            ? read.reactionsOk && read.savesOk
+            : true;
+          const repostsOk = !accountId || read.repostsOk;
+          if (
+            !shouldResetEngagementFetchRetry({
+              threadsOk: read.threadsOk,
+              reactionsOk: read.reactionsOk,
+              amplifyOk: read.amplifyOk,
+              viewerReady,
+            })
+          ) {
+            needsRetry = true;
+          }
           const row = engagementFromPartialFetch({
-            previous,
-            threadsOk,
-            reactionsOk,
-            amplifyOk,
+            previous: engagementRef.current[target.key],
+            threadsOk: read.threadsOk,
+            reactionsOk: read.reactionsOk,
+            amplifyOk: read.amplifyOk,
             viewerReady,
             repostsOk,
-            counts: counts
-              ? {
-                  replyCount: counts.replyCount,
-                  quoteCount: counts.quoteCount,
-                  repostCount: counts.repostCount,
-                }
-              : null,
-            reactionTotal: reactions?.counts.total,
-            viewerReacted: (reactions?.viewerReacted.length ?? 0) > 0,
-            amplifyCount: amplify?.amplifyCount,
-            viewerAmplified: amplify?.viewerAmplified,
-            viewerSaved: savedPaths.has(target.path),
-            viewerReposted: Boolean(viewerRepost),
-            viewerRepostId: viewerRepost?.repostId ?? null,
-            viewerRepostGroupId: viewerRepost?.groupId ?? null,
+            counts: read.counts,
+            reactionTotal: read.reactionTotal,
+            viewerReacted: read.viewerReacted,
+            amplifyCount: read.amplifyCount,
+            viewerAmplified: read.viewerAmplified,
+            viewerSaved: read.viewerSaved,
+            viewerReposted: read.viewerReposted,
+            viewerRepostId: read.viewerRepostId,
+            viewerRepostGroupId: read.viewerRepostGroupId,
           });
           next[target.key] = row;
           rememberEngagementLastGood(lastGood, target.key, row);
           if (engagementNeedsCountSoftFill(row)) {
             needsRetry = true;
           }
-          if (row.viewerFlagsReady) overlayPainted.push(target);
-          else if (accountId) needsRetry = true;
+          if (row.viewerFlagsReady) {
+            overlayPainted.push(target);
+            if (read.amplifyOk && repostsOk) complete[target.key] = row;
+          } else if (accountId) needsRetry = true;
         }
         if (needsRetry) {
           scheduleFetchRetry();
@@ -1316,6 +1266,7 @@ export function usePostEngagement(
         }
         if (accountId && overlayPainted.length > 0) {
           rememberOverlay(overlayPainted);
+          rememberViewerOverlays(accountId, complete);
         }
         setEngagement((current) => ({
           ...current,
@@ -1331,8 +1282,10 @@ export function usePostEngagement(
           if (current.size === 0) return current;
           const nextKeys = new Set(current);
           for (const target of pending) {
-            const viewerRepost = viewerReposts.get(target.path);
-            if (nextKeys.has(target.key) && !viewerRepost) {
+            if (
+              nextKeys.has(target.key) &&
+              !fetched[target.key]?.viewerReposted
+            ) {
               nextKeys.delete(target.key);
             }
           }
@@ -1415,9 +1368,7 @@ export function usePostEngagement(
         setEngagement((current) => ({ ...current, [key]: previous }));
         if (!isWalletUserCancellation(cause)) {
           onErrorRef.current?.(
-            cause instanceof Error
-              ? cause.message
-              : 'Could not update reaction.'
+            emptyCopyWhenOffline('Could not update this like.')
           );
         }
       } finally {
@@ -1497,7 +1448,7 @@ export function usePostEngagement(
         setEngagement((current) => ({ ...current, [key]: previous }));
         if (!isWalletUserCancellation(cause)) {
           onErrorRef.current?.(
-            cause instanceof Error ? cause.message : 'Could not update save.'
+            emptyCopyWhenOffline('Could not update this save.')
           );
         }
       } finally {
@@ -1687,12 +1638,15 @@ export function usePostEngagement(
       foldGlobalPostEngagement(
         resolveBandEngagement({
           live: engagement,
-          seed: initialRef.current,
-          lastGood: lastGoodRef.current,
+          seed: incomingInitial,
+          lastGood,
           keys: targets.map((target) => target.key),
-        })
+        }),
+        globalEngagementSync.version === getGlobalPostEngagementVersion()
+          ? globalEngagementSync.rows
+          : copyGlobalPostEngagementMap()
       ),
-    [engagement, targets, incomingInitial, globalEngagementSync]
+    [engagement, targets, incomingInitial, lastGood, globalEngagementSync]
   );
 
   return {

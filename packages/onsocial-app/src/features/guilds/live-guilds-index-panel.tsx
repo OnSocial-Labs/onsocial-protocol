@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Divider, OsIconAction, SearchIcon } from '@onsocial/ui';
 import {
   LauncherHomeMineStatus,
@@ -79,6 +79,8 @@ export function LiveGuildsIndexPanel({
   }, [accountId, myGuilds]);
 
   useEffect(() => {
+    const scrollRoot = scrollRootRef.current;
+    const scrollMemory = scrollMemoryRef.current;
     return () => {
       writeLauncherMineSession({
         kind: 'guilds',
@@ -87,25 +89,19 @@ export function LiveGuildsIndexPanel({
       });
       writeLauncherHomeScroll(
         'guilds',
-        scrollTopToPersist(
-          scrollMemoryRef.current,
-          scrollRootRef.current?.scrollTop ?? 0
-        )
+        scrollTopToPersist(scrollMemory, scrollRoot?.scrollTop ?? 0)
       );
     };
   }, []);
 
   const discoverGuildsHref = appDiscoverTabHref('guilds');
 
-  useLayoutEffect(() => {
-    if (!accountId) {
-      setMyGuilds(null);
-      setLoadError(null);
-      return;
-    }
-    setMyGuilds(readMergedLauncherGuildMine(accountId));
+  const [listedFor, setListedFor] = useState(accountId);
+  if (listedFor !== accountId) {
+    setListedFor(accountId);
+    setMyGuilds(accountId ? readMergedLauncherGuildMine(accountId) : null);
     setLoadError(null);
-  }, [accountId]);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -121,12 +117,9 @@ export function LiveGuildsIndexPanel({
       void (async () => {
         try {
           const client = createReadOnlyOnSocialClient();
-          const { items } = await client.query.groups.membershipsBy(
-            accountId,
-            {
-              limit: GUILD_LAUNCHER_MINE_LIMIT,
-            }
-          );
+          const { items } = await client.query.groups.membershipsBy(accountId, {
+            limit: GUILD_LAUNCHER_MINE_LIMIT,
+          });
           if (cancelled) return;
           const apiRows = items.map((row) =>
             guildSummaryCardFromMembership(row)

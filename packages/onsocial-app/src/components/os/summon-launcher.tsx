@@ -633,6 +633,7 @@ export function SummonLauncher({
       {!hideTrigger ? (
         <div
           ref={summonDockRef}
+          suppressHydrationWarning
           className={`portfolio-summon-dock${open ? ' is-launcher-open' : ''}${dockHidden ? ' is-scroll-hidden' : ''}${write ? ' is-writing' : ''}`}
           data-mood={dockMoodId ?? undefined}
           style={dockMoodStyle}

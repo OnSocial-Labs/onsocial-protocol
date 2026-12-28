@@ -90,7 +90,7 @@ async function stubArticleMarketLink(page: Page): Promise<void> {
                 author: WRITING,
                 blockHeight: 10,
                 blockTimestamp: 100,
-                tokenId: null,
+                tokenId: 's:1',
                 collectionId: null,
                 listingId: null,
                 ownerId: WRITING,

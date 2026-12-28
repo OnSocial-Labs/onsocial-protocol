@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { EMPTY_POST_ENGAGEMENT, type PostEngagement } from '@/lib/post-engagement-model';
+import {
+  EMPTY_POST_ENGAGEMENT,
+  type PostEngagement,
+} from '@/lib/post-engagement-model';
 import {
   clearGlobalPostEngagement,
   foldGlobalPostEngagement,
@@ -75,6 +78,46 @@ describe('post engagement global bus', () => {
     await Promise.resolve();
     expect(getGlobalPostEngagement(key)).toBeUndefined();
     off();
+  });
+
+  it('keeps known viewer colour when an unread row publishes a reply or quote', () => {
+    const key = 'dana.near:4';
+    const unread = row({
+      viewerFlagsReady: false,
+      replyCount: 2,
+      replyRoll: 1,
+      quoteCount: 1,
+      shareRoll: 1,
+    });
+    const known = row({
+      viewerReacted: true,
+      viewerSaved: true,
+      viewerAmplified: true,
+      viewerReposted: true,
+      viewerRepostId: 'r1',
+    });
+    publishGlobalPostEngagement(key, unread);
+    expect(foldGlobalPostEngagement({ [key]: known })[key]).toMatchObject({
+      viewerReacted: true,
+      viewerSaved: true,
+      viewerAmplified: true,
+      viewerReposted: true,
+      viewerRepostId: 'r1',
+      viewerFlagsReady: true,
+      replyCount: 2,
+    });
+
+    publishGlobalPostEngagement(key, known);
+    publishGlobalPostEngagement(key, {
+      ...unread,
+      viewerAmplified: true,
+      amplifyRoll: 1,
+    });
+    expect(getGlobalPostEngagement(key)).toMatchObject({
+      viewerReacted: true,
+      viewerFlagsReady: true,
+      amplifyRoll: 1,
+    });
   });
 
   it('tracks share pending across instances like reaction pending', async () => {

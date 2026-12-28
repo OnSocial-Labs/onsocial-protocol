@@ -29,6 +29,20 @@ export function nearExplorerTxHref(
   return `${ACTIVE_NEAR_EXPLORER_URL}/txns/${hash}`;
 }
 
+const NEAR_RECEIPT_ID = /^[1-9A-HJ-NP-Za-km-z]{32,64}$/;
+
+/**
+ * Nearblocks opens a receipt at `/hash/{id}` and lands on its transaction.
+ * Stub ids from tests are not receipt ids.
+ */
+export function nearExplorerReceiptHref(
+  receiptId: string | null | undefined
+): string | null {
+  const id = typeof receiptId === 'string' ? receiptId.trim() : '';
+  if (!NEAR_RECEIPT_ID.test(id)) return null;
+  return `${ACTIVE_NEAR_EXPLORER_URL}/hash/${id}`;
+}
+
 export const SOCIAL_TOKEN_CONTRACT =
   ACTIVE_NEAR_NETWORK === 'mainnet'
     ? 'token.onsocial.near'

@@ -18,7 +18,14 @@ import { collectionCreatorFaceSeed } from '@/features/scarces/collection-creator
 import { DropPlaceLink } from '@/features/scarces/drop-place-open';
 import type { CollectionView } from '@/features/scarces/collections-data';
 import { parseInAppDropLayerHref } from '@/lib/app-routes';
-import { isAppPostSheetHref } from '@/lib/post-routes';
+import {
+  isAppPostSheetHref,
+  parseGuildPostLayerHref,
+  parseInAppPostLayerHref,
+} from '@/lib/post-routes';
+import { warmGuildChannelTitles } from '@/lib/guild-channel-titles';
+import { onPressIntent } from '@/lib/press-intent';
+import { threadContentPath, warmThreadOpen } from '@/lib/thread-first-page';
 import { ProtocolNameTrailing } from '@/features/protocol/protocol-name-trailing';
 import type { PostRelationContext } from '@/lib/post-relation';
 import {
@@ -26,39 +33,16 @@ import {
   launcherRelationLead,
 } from '@/lib/launcher-post-peek';
 
-export function LauncherPeekList({
-  children,
-  'aria-label': ariaLabel,
-}: {
-  children: ReactNode;
-  'aria-label': string;
-}) {
-  return (
-    <ul className="launcher-peek-list" aria-label={ariaLabel}>
-      {children}
-    </ul>
-  );
-}
-
-export function LauncherPeekRow({
-  href,
-  title,
-  meta,
-}: {
-  href: string;
-  title: string;
-  meta: ReactNode;
-}) {
-  return (
-    <li>
-      <Link href={href} className="launcher-peek-row" scroll={false}>
-        <span className="launcher-peek-row-copy">
-          <span className="launcher-peek-row-title">{title}</span>
-          <span className="launcher-peek-row-meta">{meta}</span>
-        </span>
-      </Link>
-    </li>
-  );
+function warmPeekThread(href: string) {
+  const personal = parseInAppPostLayerHref(href);
+  if (personal) {
+    void warmThreadOpen(threadContentPath(personal), 'personal');
+    return;
+  }
+  const guild = parseGuildPostLayerHref(href);
+  if (!guild) return;
+  void warmThreadOpen(threadContentPath(guild), 'guild');
+  warmGuildChannelTitles(guild.groupId);
 }
 
 function LauncherPeekRelation({
@@ -86,14 +70,7 @@ function LauncherPeekRelation({
     <span className="launcher-home-peek-relation">
       {relation.verb}{' '}
       {target.name ? (
-        <>
-          <span className="launcher-home-peek-relation-name">
-            {target.name}
-          </span>{' '}
-          <span className="launcher-home-peek-relation-handle">
-            @{target.handle}
-          </span>
-        </>
+        <span className="launcher-home-peek-relation-name">{target.name}</span>
       ) : (
         <span className="launcher-home-peek-relation-handle">
           @{target.handle}
@@ -280,7 +257,12 @@ export function LauncherSocialPeekRow({
               href={href}
               className="standing-row-hit"
               scroll={false}
+              prefetch={false}
               aria-label={ariaLabel}
+              onPointerDown={(event) => {
+                if (!event.isPrimary || event.button !== 0) return;
+                onPressIntent(event, () => warmPeekThread(href));
+              }}
               onClick={(event: MouseEvent<HTMLAnchorElement>) => {
                 if (!isUnmodifiedPrimaryClick(event)) return;
                 if (!isAppPostSheetHref(href)) return;

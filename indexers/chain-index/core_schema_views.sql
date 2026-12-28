@@ -1260,6 +1260,7 @@ DROP FUNCTION IF EXISTS feed_hot(integer, integer, text, text, text, text[], boo
 DROP FUNCTION IF EXISTS feed_recent(integer, integer, text, text, text, text[], boolean, text, text);
 DROP FUNCTION IF EXISTS feed_recent(integer, integer, text, text, text, text[], boolean, text, text, bigint);
 DROP FUNCTION IF EXISTS feed_recent(integer, integer, text, text, text, text[], boolean, text, text, bigint, text);
+DROP FUNCTION IF EXISTS thread_page(text, integer, integer, text, bigint, text, text, boolean);
 
 CREATE OR REPLACE VIEW posts_feed AS
 SELECT
@@ -1973,8 +1974,8 @@ WHERE parent_author IS NOT NULL
   AND parent_author != '';
 
 -- One visible reply under each direct reply on the open thread.
--- The thread page shows the root author's reply when one exists, otherwise
--- the branch author's own continuation. Other replies stay on the walk.
+-- The thread page shows the root author's reply when one exists, then the
+-- branch author's own continuation, then the oldest reply from anyone.
 -- `paths` is the direct-reply page (at most 12), so this stays one index lookup.
 CREATE OR REPLACE FUNCTION thread_visible_replies(paths text[])
 RETURNS SETOF thread_replies
@@ -2002,24 +2003,253 @@ AS $$
   )
     AND p.parent_author IS NOT NULL
     AND btrim(p.parent_author) <> ''
-    AND (
-      (
-        p.root_author IS NOT NULL
-        AND btrim(p.root_author) <> ''
-        AND p.account_id = p.root_author
-      )
-      OR p.account_id = p.parent_author
-    )
   ORDER BY
     p.parent_path,
     CASE
       WHEN p.root_author IS NOT NULL
         AND btrim(p.root_author) <> ''
         AND p.account_id = p.root_author THEN 0
-      ELSE 1
+      WHEN p.account_id = p.parent_author THEN 1
+      ELSE 2
     END,
     p.block_height ASC NULLS LAST,
     p.post_id ASC;
+$$;
+
+-- One read for a thread page: the sorted direct replies, the posts above the
+-- opened one, the opened post, and the nested lines under each reply.
+-- sort: conversation (opened author's replies first, then oldest),
+--       top (most liked), newest.
+-- Keyset for conversation and newest is the previous page's last
+-- (block_height, content_path). top pages by row_offset.
+-- Output stays within 100 rows. Direct replies, the opened post, and
+-- ancestors stay; nested lines take whatever seats remain. Fold counts
+-- are each row's reply_count.
+CREATE OR REPLACE FUNCTION thread_page(
+  anchor_path text,
+  row_limit integer,
+  row_offset integer DEFAULT 0,
+  sort text DEFAULT 'conversation',
+  after_block_height bigint DEFAULT NULL,
+  after_post_key text DEFAULT NULL,
+  viewer text DEFAULT NULL,
+  with_ancestors boolean DEFAULT true
+)
+RETURNS SETOF posts_feed
+LANGUAGE sql
+STABLE
+AS $$
+  WITH RECURSIVE args AS (
+    SELECT
+      btrim(COALESCE(thread_page.anchor_path, '')) AS anchor,
+      split_part(btrim(COALESCE(thread_page.anchor_path, '')), '/', 1) AS owner,
+      LEAST(GREATEST(COALESCE(thread_page.row_limit, 0), 0), 40) AS lim,
+      GREATEST(COALESCE(thread_page.row_offset, 0), 0) AS off,
+      CASE
+        WHEN thread_page.sort IN ('top', 'newest') THEN thread_page.sort
+        ELSE 'conversation'
+      END AS mode,
+      NULLIF(btrim(COALESCE(thread_page.viewer, '')), '') AS me,
+      CASE
+        WHEN thread_page.after_block_height IS NOT NULL
+          AND btrim(COALESCE(thread_page.after_post_key, '')) <> ''
+        THEN thread_page.after_block_height
+      END AS after_height,
+      btrim(COALESCE(thread_page.after_post_key, '')) COLLATE "C" AS after_key
+  ),
+  anchor AS MATERIALIZED (
+    SELECT
+      p.account_id,
+      p.post_id,
+      COALESCE(p.parent_path, '') AS parent_path
+    FROM posts_current p, args a
+    WHERE p.account_id = a.owner
+      AND p.post_id = regexp_replace(a.anchor, '^.*/post/', '')
+      AND post_content_path(p.account_id, p.post_id, p.group_id) = a.anchor
+  ),
+  ancestors AS (
+    SELECT
+      p.account_id,
+      p.post_id,
+      COALESCE(p.parent_path, '') AS parent_path,
+      1 AS hop
+    FROM anchor an
+    JOIN posts_current p
+      ON p.account_id = split_part(an.parent_path, '/', 1)
+     AND p.post_id = regexp_replace(an.parent_path, '^.*/post/', '')
+    WHERE COALESCE(thread_page.with_ancestors, true)
+      AND an.parent_path <> ''
+    UNION ALL
+    SELECT
+      p.account_id,
+      p.post_id,
+      COALESCE(p.parent_path, ''),
+      up.hop + 1
+    FROM ancestors up
+    JOIN posts_current p
+      ON p.account_id = split_part(up.parent_path, '/', 1)
+     AND p.post_id = regexp_replace(up.parent_path, '^.*/post/', '')
+    WHERE up.parent_path <> ''
+      AND up.hop < 12
+  ),
+  direct AS (
+    SELECT
+      p.account_id,
+      p.post_id,
+      COALESCE(p.block_height, 0) AS height,
+      -- Byte order, matching the SDK's compareThreadPageRows.
+      post_content_path(p.account_id, p.post_id, p.group_id) COLLATE "C" AS path,
+      CASE WHEN p.account_id = a.owner THEN 0 ELSE 1 END AS bucket,
+      CASE
+        WHEN a.mode = 'top' THEN COALESCE((
+          SELECT SUM(rc.reaction_count)::bigint
+          FROM reaction_counts rc
+          WHERE rc.post_owner = p.account_id
+            AND rc.post_path = 'post/' || p.post_id
+        ), 0)
+        ELSE 0
+      END AS likes
+    FROM posts_current p, args a
+    WHERE p.parent_path = a.anchor
+      AND p.parent_path <> ''
+      AND p.parent_author IS NOT NULL
+      AND btrim(p.parent_author) <> ''
+  ),
+  page AS MATERIALIZED (
+    SELECT
+      d.account_id,
+      d.post_id,
+      d.path,
+      row_number() OVER (
+        ORDER BY
+          CASE WHEN a.mode = 'conversation' THEN d.bucket ELSE 0 END,
+          CASE WHEN a.mode = 'conversation' THEN d.height ELSE 0 END,
+          CASE WHEN a.mode = 'conversation' THEN d.path ELSE '' END,
+          CASE WHEN a.mode = 'top' THEN d.likes ELSE 0 END DESC,
+          CASE WHEN a.mode <> 'conversation' THEN d.height ELSE 0 END DESC,
+          CASE WHEN a.mode <> 'conversation' THEN d.path ELSE '' END DESC
+      ) AS ord
+    FROM direct d, args a
+    WHERE a.after_height IS NULL
+      OR a.mode = 'top'
+      OR (
+        a.mode = 'conversation'
+        AND ROW(d.bucket, d.height, d.path) > ROW(
+          CASE WHEN split_part(a.after_key, '/', 1) = a.owner THEN 0 ELSE 1 END,
+          a.after_height,
+          a.after_key
+        )
+      )
+      OR (
+        a.mode = 'newest'
+        AND ROW(d.height, d.path) < ROW(a.after_height, a.after_key)
+      )
+    ORDER BY ord
+    LIMIT (SELECT lim FROM args)
+    OFFSET (
+      SELECT CASE WHEN after_height IS NOT NULL AND mode <> 'top' THEN 0 ELSE off END
+      FROM args
+    )
+  ),
+  -- One line per branch: the owner's own run, then two replies from anyone.
+  lines AS (
+    SELECT
+      pg.account_id,
+      pg.post_id,
+      pg.path COLLATE "default" AS path,
+      pg.account_id AS branch,
+      1 AS depth,
+      0 AS steps,
+      pg.account_id = a.owner AS owner_run,
+      true AS on_line
+    FROM page pg, args a
+    WHERE a.mode = 'conversation'
+    UNION ALL
+    SELECT
+      c.account_id,
+      c.post_id,
+      post_content_path(c.account_id, c.post_id, c.group_id),
+      l.branch,
+      l.depth + 1,
+      CASE
+        WHEN l.owner_run AND c.account_id = a.owner THEN l.steps
+        ELSE l.steps + 1
+      END,
+      l.owner_run AND c.account_id = a.owner,
+      l.on_line AND c.rank = 1
+    FROM lines l
+    CROSS JOIN args a
+    JOIN LATERAL (
+      SELECT
+        k.account_id,
+        k.post_id,
+        k.group_id,
+        row_number() OVER (
+          ORDER BY
+            CASE
+              WHEN l.owner_run AND k.account_id = a.owner THEN 0
+              WHEN k.account_id = a.me AND a.me <> a.owner THEN 1
+              WHEN k.account_id = a.owner THEN 2
+              WHEN k.account_id = l.branch THEN 3
+              ELSE 4
+            END,
+            k.block_height ASC NULLS LAST,
+            k.post_id ASC
+        ) AS rank
+      FROM posts_current k
+      WHERE k.parent_path = l.path
+        AND k.parent_path <> ''
+        AND k.parent_author IS NOT NULL
+        AND btrim(k.parent_author) <> ''
+        AND (
+          (l.on_line AND (l.steps < 2 OR (l.owner_run AND k.account_id = a.owner)))
+          OR (k.account_id = a.me AND a.me <> a.owner)
+        )
+    ) c ON c.rank = 1
+    WHERE l.depth < 8
+  ),
+  picked AS MATERIALIZED (
+    SELECT account_id, post_id, 0 AS part, ord::bigint AS seq FROM page
+    UNION ALL
+    SELECT account_id, post_id, 1, 0 FROM anchor
+    WHERE COALESCE(thread_page.with_ancestors, true)
+    UNION ALL
+    SELECT account_id, post_id, 2, hop FROM ancestors
+    UNION ALL
+    SELECT account_id, post_id, 3, depth FROM lines WHERE depth > 1
+  ),
+  kept AS MATERIALIZED (
+    SELECT DISTINCT ON (account_id, post_id) account_id, post_id, part, seq
+    FROM picked
+    ORDER BY account_id, post_id, part, seq
+  ),
+  bounded AS MATERIALIZED (
+    SELECT account_id, post_id, part, seq
+    FROM kept
+    WHERE part < 3
+    UNION ALL
+    SELECT account_id, post_id, part, seq
+    FROM (
+      SELECT account_id, post_id, part, seq
+      FROM kept
+      WHERE part = 3
+      ORDER BY seq
+      LIMIT GREATEST(
+        0,
+        100 - (SELECT COUNT(*)::int FROM kept WHERE part < 3)
+      )
+    ) nested
+  )
+  SELECT f.*
+  FROM bounded b
+  JOIN LATERAL (
+    SELECT *
+    FROM posts_feed f
+    WHERE f.account_id = b.account_id
+      AND f.post_id = b.post_id
+    OFFSET 0
+  ) f ON true
+  ORDER BY b.part, b.seq;
 $$;
 
 -- ────────────────────────────────────────────────────────────────────────────

@@ -69,16 +69,17 @@ import {
 import {
   shouldAdoptSpeculativeFeedPage,
   shouldRequestSpeculativeFeedPage,
-  speculativeFeedKeepsPaint,
 } from '@/features/home/home-feed-speculative';
 import {
   readStoredHomeFeedLens,
   resolveHomeFeedLens,
+  syncHomeFeedLensCookie,
   writeStoredHomeFeedLens,
   type HomeFeedLens,
 } from '@/features/home/home-feed-lens';
 import {
   readHomeFeedSort,
+  syncHomeFeedSortCookie,
   writeHomeFeedSort,
   type HomeFeedSort,
 } from '@/features/home/home-feed-sort';
@@ -135,6 +136,8 @@ import {
   useInfiniteScrollSentinel,
 } from '@/hooks/use-infinite-scroll-sentinel';
 import { useListScrollRestore } from '@/hooks/use-list-scroll-restore';
+import { readStoredWalletAccountId } from '@/hooks/use-wallet-storage-hint';
+import { readE2eWalletAccountId } from '@/lib/e2e-wallet-account';
 import { sortPostsByHot } from '@/lib/amplify-heat';
 import { seedScarceEmbedsFromSsr } from '@/features/scarces/scarce-embed-ledger';
 import {
@@ -165,9 +168,10 @@ import {
   subscribeViewerAmplifyConfirmed,
 } from '@/lib/home-feed-amplify-epoch';
 import { accountIdsEqual } from '@/lib/account-match';
+import { seedPollTallies } from '@/lib/poll-vote-cache';
 import {
-  HOME_FEED_SSR_SESSION_KEY,
   clampHomeFeedCursorAfterTrim,
+  homeFeedRestoredViewerMismatch,
   homeFeedSessionKey,
   parseHomeFeedSessionKey,
   homeFeedSessionProbeDelayMs,
@@ -185,7 +189,11 @@ import {
   type FeedBlockKeyState,
 } from '@/lib/feed-threads';
 import { jumpFeedToNewest } from '@/lib/feed-jump-to-newest';
-import { warmFeedOpenChunks } from '@/lib/thread-first-page';
+import {
+  scheduleThreadIdle,
+  warmFeedOpenChunks,
+} from '@/lib/thread-first-page';
+import { warmAccountChunks } from '@/lib/deferred-chunk';
 import {
   reconcileFeedRows,
   selectFeedReconcileTargets,
@@ -253,6 +261,7 @@ function HomeFeedLoadMoreFooter({
 
 export const HomePagePanel = memo(function HomePagePanel({
   initialPage = null,
+  initialSort = 'hot',
   initialEngagement = null,
   initialScarceEmbeds = null,
   initialQuoted = null,
@@ -260,6 +269,7 @@ export const HomePagePanel = memo(function HomePagePanel({
   initialMemberships = null,
 }: {
   initialPage?: Paginated<PostRow> | null;
+  initialSort?: HomeFeedSort;
   initialEngagement?: Record<string, PostEngagement> | null;
   initialScarceEmbeds?: Record<string, PostScarceEmbed> | null;
   initialQuoted?: FeedQuoteSeed | null;
@@ -327,6 +337,11 @@ export const HomePagePanel = memo(function HomePagePanel({
   pollSeedRef.current = pollSeed;
   daoSeedRef.current = daoSeed;
   engagementSeedRef.current = engagementSeed;
+  // Before the list's poll read, so a guest reuses the server's totals.
+  useLayoutEffect(() => {
+    if (!initialPage || !initialTallies || restoredSessionRef.current) return;
+    seedPollTallies(initialPage.items, initialTallies);
+  }, [initialPage, initialTallies]);
   const sidePaintSavedRef = useRef(
     serverPainted ||
       (restoredSession?.quoted != null &&
@@ -388,6 +403,9 @@ export const HomePagePanel = memo(function HomePagePanel({
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [engagementError, setEngagementError] = useState<string | null>(null);
+  const onEngagementError = useCallback((message: string) => {
+    setEngagementError(message);
+  }, []);
   const [hiddenWalkGaveUp, setHiddenWalkGaveUp] = useState(false);
   const hiddenWalksRef = useRef(0);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -396,12 +414,11 @@ export const HomePagePanel = memo(function HomePagePanel({
   );
   const [lens, setLens] = useState<HomeFeedLens>('global');
   const [lensReady, setLensReady] = useState(false);
-  const [sort, setSort] = useState<HomeFeedSort>('hot');
+  const [sort, setSort] = useState<HomeFeedSort>(initialSort);
   const [ssrBootstrapDone, setSsrBootstrapDone] = useState(
     () => restoredSession != null || initialPage != null
   );
   const sortInitializedRef = useRef(false);
-  const sortUserChangedRef = useRef(false);
   const sortJumpPendingRef = useRef(false);
   const [savedFeeds, setSavedFeeds] = useState<HomeSavedFeed[]>([]);
   const [savedFeedSheetOpen, setSavedFeedSheetOpen] = useState(false);
@@ -511,14 +528,21 @@ export const HomePagePanel = memo(function HomePagePanel({
   const ssrBootstrapDoneRef = useRef(
     restoredSession != null || initialPage != null
   );
-  /** Skip duplicate global/hot fetch after SSR seed; cleared on lens/sort/focus. */
+  /** Skip duplicate global fetch after SSR seed; cleared on lens/sort/focus. */
   const ssrHotGlobalSkipRef = useRef(
     restoredSession == null && initialPage != null
   );
   const ssrHotGlobalReloadNonceRef = useRef(0);
   const feedSessionKeyRef = useRef<string | null>(
     restoredSession?.sessionKey ??
-      (initialPage != null ? HOME_FEED_SSR_SESSION_KEY : null)
+      (initialPage != null
+        ? homeFeedSessionKey({
+            lens: 'global',
+            sort: initialSort,
+            focusKey: null,
+            accountId: null,
+          })
+        : null)
   );
   const paintedViewerAccountIdRef = useRef<string | null>(
     restoredSession?.viewerAccountId ?? accountId
@@ -526,7 +550,10 @@ export const HomePagePanel = memo(function HomePagePanel({
   const connectedViewerRef = useRef(accountId);
   connectedViewerRef.current = accountId;
 
+  /** Nothing is saved before the tab's stored list has been read. */
+  const sessionRestoreCheckedRef = useRef(restoredSession != null);
   const persistFeedSession = useCallback((options?: { storage?: boolean }) => {
+    if (!sessionRestoreCheckedRef.current) return;
     const painted = paintedViewerAccountIdRef.current;
     const connected = connectedViewerRef.current;
     if (
@@ -593,6 +620,8 @@ export const HomePagePanel = memo(function HomePagePanel({
    */
   useLayoutEffect(() => {
     if (restoredSessionRef.current || walletLoading) return;
+    if (sessionRestoreCheckedRef.current) return;
+    sessionRestoreCheckedRef.current = true;
     const snap = peekHomeFeedSession(undefined, {
       viewerAccountId: accountId,
     });
@@ -723,40 +752,54 @@ export const HomePagePanel = memo(function HomePagePanel({
   }, [posts]);
 
   /**
-   * Cold first visit — ask for the public hot page before the wallet and
-   * lens resolve. The main load adopts it like the SSR hot seed, or
-   * soft-refreshes into the stored lens/sort while these rows stay up.
+   * Cold open — ask for the feed this browser expects (Pulse for a
+   * remembered account) before the wallet finishes restoring. The main load
+   * reuses that request only when the settled account, lens, and sort match.
    */
-  const [speculativePage, setSpeculativePage] =
-    useState<Paginated<PostRow> | null>(null);
-  const speculativeRequestedRef = useRef(false);
-  useEffect(() => {
-    if (speculativeRequestedRef.current) return;
-    const focus = parseHomeFeedFocus({
-      tag: tagParam,
-      ticker: tickerParam,
-      place: placeParam,
+  const earlyFeedRef = useRef<{
+    sessionKey: string;
+    request: ReturnType<typeof fetchHomeFeedPageClient>;
+    reloadNonce: number | null;
+  } | null>(null);
+  const earlyFeedRequestedRef = useRef(false);
+  useLayoutEffect(() => {
+    if (earlyFeedRequestedRef.current) return;
+    earlyFeedRequestedRef.current = true;
+    const expectedAccount = walletLoading
+      ? (readE2eWalletAccountId() ?? accountId ?? readStoredWalletAccountId())
+      : accountId;
+    const expectedLens = readStoredHomeFeedLens(expectedAccount != null);
+    const expectedSort = readHomeFeedSort();
+    if (expectedAccount) syncHomeFeedLensCookie(expectedLens);
+    const expectedKey = homeFeedSessionKey({
+      lens: expectedLens,
+      sort: expectedSort,
+      focusKey: null,
+      accountId: expectedAccount,
     });
     if (
       !shouldRequestSpeculativeFeedPage({
         restoredSession: restoredSessionRef.current,
-        initialPage,
-        hasFocus: focus != null,
+        hasFocus: activeFocus != null,
+        seededKey: feedSessionKeyRef.current,
+        expectedKey,
       })
     ) {
       return;
     }
-    speculativeRequestedRef.current = true;
-    let cancelled = false;
-    void fetchHomeFeedPageClient('global', null, { offset: 0 }, null, 'hot')
-      .then((result) => {
-        if (!cancelled) setSpeculativePage(result.page);
-      })
-      .catch(() => {
-        // The gated load that follows owns the error surface.
-      });
-    return () => {
-      cancelled = true;
+    const request = fetchHomeFeedPageClient(
+      expectedLens,
+      expectedAccount,
+      { offset: 0 },
+      null,
+      expectedSort
+    );
+    // The main load owns the error surface and retries a failed early read.
+    request.catch(() => {});
+    earlyFeedRef.current = {
+      sessionKey: expectedKey,
+      request,
+      reloadNonce: null,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -772,6 +815,16 @@ export const HomePagePanel = memo(function HomePagePanel({
     warmFeedOpenChunks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [posts.length > 0]);
+
+  const accountWarmRef = useRef(false);
+  const feedOnScreen = lensReady && posts.length > 0;
+  useEffect(() => {
+    if (accountWarmRef.current || !feedOnScreen || !isConnected) return;
+    return scheduleThreadIdle(() => {
+      accountWarmRef.current = true;
+      warmAccountChunks();
+    });
+  }, [feedOnScreen, isConnected]);
 
   useListScrollRestore(scrollRootRef, scrollMemoryRef, visiblePosts.length);
 
@@ -799,11 +852,28 @@ export const HomePagePanel = memo(function HomePagePanel({
 
   const prevConnectedViewerRef = useRef<string | null | undefined>(undefined);
   useLayoutEffect(() => {
+    // The account this page settles on is not a switch. Only rows painted
+    // for someone else (a public seed under a signed-in viewer) clear.
+    if (walletLoading) return;
     const prev = prevConnectedViewerRef.current;
     prevConnectedViewerRef.current = accountId;
-    if (prev === undefined) return;
-    if ((prev ?? null) === (accountId ?? null)) return;
-    if (prev != null && accountId != null && accountIdsEqual(prev, accountId)) {
+    if (prev === undefined) {
+      if (postsLengthRef.current === 0) {
+        paintedViewerAccountIdRef.current = accountId;
+        return;
+      }
+      if (
+        !homeFeedRestoredViewerMismatch(
+          paintedViewerAccountIdRef.current ?? undefined,
+          accountId
+        )
+      ) {
+        return;
+      }
+    } else if (
+      (prev ?? null) === (accountId ?? null) ||
+      (prev != null && accountId != null && accountIdsEqual(prev, accountId))
+    ) {
       return;
     }
 
@@ -822,7 +892,6 @@ export const HomePagePanel = memo(function HomePagePanel({
     ssrHotGlobalSkipRef.current = false;
     setPosts([]);
     setLoadError(null);
-    setEngagementError(null);
     setQuotedSeed({});
     setPollSeed({});
     setDaoSeed({});
@@ -834,7 +903,11 @@ export const HomePagePanel = memo(function HomePagePanel({
     sidePaintSavedRef.current = false;
     sessionRestoreReloadNonceRef.current += 1;
     setReloadNonce((value) => value + 1);
-  }, [accountId, clearFeedPageCursor]);
+    jumpFeedToNewest(scrollRootRef.current);
+    scrollMemoryRef.current = createListScrollMemory(0);
+    reRankAnchorRef.current = null;
+    setReRankAnchor(null);
+  }, [accountId, clearFeedPageCursor, walletLoading]);
 
   useEffect(() => {
     isRefreshingRef.current = isRefreshing;
@@ -870,28 +943,34 @@ export const HomePagePanel = memo(function HomePagePanel({
     ssrBootstrapDoneRef.current = ssrBootstrapDone;
   }, [ssrBootstrapDone]);
 
-  useEffect(() => {
-    if (walletLoading) return;
-    setLens(readStoredHomeFeedLens(isConnected));
+  // This tab's sort wins over the shared cookie the server seeded from.
+  useLayoutEffect(() => {
+    if (sortInitializedRef.current) return;
+    sortInitializedRef.current = true;
     const storedSort = readHomeFeedSort();
-    if (!sortInitializedRef.current) {
-      sortInitializedRef.current = true;
-      if (!sortUserChangedRef.current) {
-        setSort(storedSort);
-      }
-    }
-    // SSR seed is always hot — if the user prefers Recent, soft-refetch
-    // without treating the hot seed as a finished bootstrap for that sort.
-    if (
-      storedSort !== 'hot' &&
-      initialPage != null &&
-      ssrBootstrapDoneRef.current
-    ) {
-      setSsrBootstrapDone(false);
-      ssrBootstrapDoneRef.current = false;
-    }
+    syncHomeFeedSortCookie(storedSort);
+    if (storedSort === initialSort) return;
+    setSort(storedSort);
+    if (initialPage == null || restoredSessionRef.current) return;
+    // Another tab's sort was seeded. Show the skeleton until this one loads.
+    postsRef.current = [];
+    postsLengthRef.current = 0;
+    seenPostKeysRef.current = new Set();
+    feedSessionKeyRef.current = null;
+    ssrHotGlobalSkipRef.current = false;
+    ssrBootstrapDoneRef.current = false;
+    isLoadingRef.current = true;
+    clearFeedPageCursor();
+    setPosts([]);
+    setSsrBootstrapDone(false);
+    setIsLoading(true);
+  }, [clearFeedPageCursor, initialPage, initialSort]);
+
+  useLayoutEffect(() => {
+    setLens(readStoredHomeFeedLens(isConnected));
+    if (walletLoading) return;
     setLensReady(true);
-  }, [isConnected, walletLoading, initialPage]);
+  }, [isConnected, walletLoading]);
 
   useEffect(() => {
     setSavedFeeds(readHomeSavedFeeds());
@@ -923,7 +1002,6 @@ export const HomePagePanel = memo(function HomePagePanel({
   );
 
   const handleSortChange = useCallback((next: HomeFeedSort) => {
-    sortUserChangedRef.current = true;
     sortJumpPendingRef.current = true;
     setSort(next);
     writeHomeFeedSort(next);
@@ -1029,101 +1107,36 @@ export const HomePagePanel = memo(function HomePagePanel({
       restoredSessionRef.current = null;
     }
 
-    // Speculative cold-start page — same adoption as the SSR hot seed below.
-    if (
+    const early = earlyFeedRef.current;
+    const earlyFeed =
+      early &&
       shouldAdoptSpeculativeFeedPage({
-        speculativePage,
-        initialPage,
+        earlyKey: early.sessionKey,
+        sessionKey,
         hasFocus: focus != null,
-        postsLength: postsLengthRef.current,
-        bootstrapDone: ssrBootstrapDoneRef.current,
       }) &&
-      speculativePage
-    ) {
-      setPosts(speculativePage.items);
-      postsRef.current = speculativePage.items;
-      postsLengthRef.current = speculativePage.items.length;
-      setEngagementSeed((current) =>
-        fillEngagementSeedFromFeedRows(current, speculativePage.items)
-      );
-      applyFeedPageCursor(speculativePage);
-      feedSessionKeyRef.current = HOME_FEED_SSR_SESSION_KEY;
-      paintedViewerAccountIdRef.current = accountId;
-      if (speculativeFeedKeepsPaint(activeLens, sort)) {
-        ssrHotGlobalSkipRef.current = true;
-        ssrHotGlobalReloadNonceRef.current = reloadNonce;
-        setSsrBootstrapDone(true);
-        ssrBootstrapDoneRef.current = true;
-        releaseColdLoad(speculativePage.items);
-        return;
-      }
-      // Stored standing lens or Recent sort — keep these rows on screen
-      // while the gated load below soft-refreshes into them.
-    }
+      (early.reloadNonce == null || early.reloadNonce === reloadNonce)
+        ? early
+        : null;
+    if (earlyFeed) earlyFeed.reloadNonce = reloadNonce;
+    else earlyFeedRef.current = null;
 
-    // Paint SSR hot feed immediately; standing / non-hot sorts soft-upgrade.
-    const canUseSsrBootstrap =
-      !ssrBootstrapDoneRef.current &&
-      initialPage != null &&
-      !focus &&
-      sort === 'hot' &&
-      (walletLoading || !lensReady || activeLens === 'global');
-
-    if (canUseSsrBootstrap) {
-      setSsrBootstrapDone(true);
-      ssrBootstrapDoneRef.current = true;
-      isLoadingRef.current = false;
-      isRefreshingRef.current = false;
-      setIsLoading(false);
-      // Assume SSR hot matches until standing lens needs a client upgrade.
-      ssrHotGlobalSkipRef.current = true;
-      ssrHotGlobalReloadNonceRef.current = reloadNonce;
-      // Soft-upgrade standing once wallet + lens are ready.
-      if (walletLoading || !lensReady) return;
-      if (!isHomeFeedSocialLens(activeLens) || !accountId) return;
-      ssrHotGlobalSkipRef.current = false;
-    }
-
+    // The seeded global page for this sort is already on screen.
     if (
       focus ||
-      sort !== 'hot' ||
       activeLens !== 'global' ||
       feedSessionKeyRef.current !== sessionKey
     ) {
       ssrHotGlobalSkipRef.current = false;
     }
 
-    // Second effect run after wallet/lens ready still skips duplicate global/hot.
-    if (
-      ssrHotGlobalSkipRef.current &&
-      !focus &&
-      sort === 'hot' &&
-      activeLens === 'global' &&
-      reloadNonce === ssrHotGlobalReloadNonceRef.current
-    ) {
-      releaseColdLoad(postsRef.current);
-      return;
-    }
-
-    // Stored Recent (or other non-hot): keep hot SSR rows visible while
-    // soft-refreshing into the preferred sort.
-    if (
-      !focus &&
-      initialPage != null &&
-      sort !== 'hot' &&
-      !ssrBootstrapDoneRef.current &&
-      postsLengthRef.current > 0
-    ) {
-      // Fall through with keepPrevious below.
-    }
-
-    // Explicit reload (amplify reconcile, pull) may refresh global hot once.
-    if (
-      ssrHotGlobalSkipRef.current &&
-      activeLens === 'global' &&
-      sort === 'hot' &&
-      !focus
-    ) {
+    if (ssrHotGlobalSkipRef.current) {
+      if (reloadNonce === ssrHotGlobalReloadNonceRef.current) {
+        earlyFeedRef.current = null;
+        releaseColdLoad(postsRef.current);
+        return;
+      }
+      // Explicit reload (amplify reconcile, pull) may refresh once.
       ssrHotGlobalReloadNonceRef.current = reloadNonce;
     }
 
@@ -1136,7 +1149,6 @@ export const HomePagePanel = memo(function HomePagePanel({
     const previousBeforeKey = nextBeforeEventKeyRef.current;
     hiddenWalksRef.current = 0;
     setHiddenWalkGaveUp(false);
-    setEngagementError(null);
     setLoadError(null);
     clearUnseenPosts();
 
@@ -1178,20 +1190,25 @@ export const HomePagePanel = memo(function HomePagePanel({
 
     void (async () => {
       try {
+        const fetchHead = () =>
+          fetchHomeFeedPageClient(
+            activeLens,
+            accountId,
+            { offset: 0 },
+            null,
+            sort
+          );
         const result = focus
           ? {
               page: await loadFocusedFeedPage(focus, { offset: 0 }, { sort }),
               standingSources: null as string[] | null,
             }
-          : await fetchHomeFeedPageClient(
-              activeLens,
-              accountId,
-              { offset: 0 },
-              null,
-              sort
-            );
+          : await (earlyFeed
+              ? earlyFeed.request.catch(fetchHead)
+              : fetchHead());
 
         if (!isCurrentLoadingRequest(loadIdRef.current, loadId)) return;
+        earlyFeedRef.current = null;
 
         const standingArriving =
           Boolean(result.standingSources?.length) &&
@@ -1258,6 +1275,7 @@ export const HomePagePanel = memo(function HomePagePanel({
         }
       } catch {
         if (!isCurrentLoadingRequest(loadIdRef.current, loadId)) return;
+        earlyFeedRef.current = null;
         setLoadError('Could not load feed.');
         if (keepPrevious) {
           standingSourcesRef.current = previousStandingSources;
@@ -1296,12 +1314,10 @@ export const HomePagePanel = memo(function HomePagePanel({
     clearFeedPageCursor,
     clearUnseenPosts,
     holdFeedScrollAnchor,
-    initialPage,
     serverPainted,
     lensReady,
     reloadNonce,
     sort,
-    speculativePage,
     tagParam,
     tickerParam,
     placeParam,
@@ -2059,7 +2075,6 @@ export const HomePagePanel = memo(function HomePagePanel({
               <ListLoadError message={loadError} onRetry={retryLoad} />
             )
           ) : null}
-
           {engagementError ? (
             <OsChromeListAlert message={engagementError} />
           ) : null}
@@ -2102,7 +2117,7 @@ export const HomePagePanel = memo(function HomePagePanel({
                   onQuote={quoteHandler}
                   onRepost={repostHandler}
                   onUndoRepost={undoRepostHandler}
-                  onEngagementError={setEngagementError}
+                  onEngagementError={onEngagementError}
                 />
                 <HomeFeedLoadMoreFooter
                   loadMoreSentinelRef={loadMoreRef}

@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useCallback,
   useEffect,
@@ -239,10 +240,7 @@ export function SeriesEditSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.saveSeriesFailed,
+        msg: plainCaughtFailure(txToastError.saveSeriesFailed),
       });
     } finally {
       setPending(false);

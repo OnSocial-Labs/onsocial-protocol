@@ -1,4 +1,8 @@
-import type { OwnedScarcesPage } from '@/features/market/market-listings';
+import type {
+  OwnedListedState,
+  OwnedScarceItem,
+  OwnedScarcesPage,
+} from '@/features/market/market-listings';
 import {
   collectionIdFromTokenId,
   OWNED_PAGE_SIZE,
@@ -84,10 +88,65 @@ export function putOwnedVaultPage(
   }
 }
 
+const scanPages = createAppCache<OwnedScarcesPage>({
+  name: 'owned-scan-page',
+  max: 40,
+  ttlMs: TTL_MS,
+  viewer: true,
+});
+
+/** Ownership checks on many posts walk the same holdings pages once. */
+export async function sharedOwnedScanPage(
+  accountId: string,
+  fromEnd: number,
+  read: () => Promise<OwnedScarcesPage>
+): Promise<OwnedScarcesPage> {
+  const key = `${ownerKey(accountId)}\n${fromEnd}`;
+  const page = scanPages.get(key) ?? (await scanPages.load(key, read));
+  return { ...page, items: filterHiddenOwnedTokens(accountId, page.items) };
+}
+
+export const ownedTransferCopies = createAppCache<OwnedScarceItem[]>({
+  name: 'scarce-transfer-copies',
+  max: 60,
+  ttlMs: TTL_MS,
+  viewer: true,
+});
+
+const listedStates = createAppCache<Map<string, OwnedListedState>>({
+  name: 'owner-listed-states',
+  max: OWNED_VAULT_PAGE_LIMIT,
+  ttlMs: TTL_MS,
+  viewer: true,
+});
+
+/** One read of an owner's listings for every holdings check in this window. */
+export function sharedOwnerListedStates(
+  accountId: string,
+  read: () => Promise<Map<string, OwnedListedState>>
+): Promise<Map<string, OwnedListedState>> {
+  if (typeof window === 'undefined') return read();
+  const key = ownerKey(accountId);
+  const cached = listedStates.get(key);
+  return cached ? Promise.resolve(cached) : listedStates.load(key, read);
+}
+
+export function forgetOwnerListedStates(accountId: string): void {
+  listedStates.delete(ownerKey(accountId));
+}
+
 export function invalidateOwnedVaultCache(accountId?: string): void {
+  ownedTransferCopies.clear();
   if (!accountId?.trim()) {
     pageZeroByOwner.clear();
+    scanPages.clear();
+    listedStates.clear();
     return;
   }
-  pageZeroByOwner.delete(ownerKey(accountId));
+  const owner = ownerKey(accountId);
+  pageZeroByOwner.delete(owner);
+  listedStates.delete(owner);
+  for (const key of scanPages.keys()) {
+    if (key.startsWith(`${owner}\n`)) scanPages.delete(key);
+  }
 }

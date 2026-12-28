@@ -229,7 +229,7 @@ export function AppStorageSharePanel({
         submittedMessage: txToastConfirming.fundingSharePool,
         successMessage: txToastSuccess.sharePoolFunded,
         failureMessage: txToastError.sharePoolFundFailed,
-        onFailure: (message) => onError(message),
+        onFailure: () => onError(null),
       });
       if (!confirmed) return;
     } catch (err) {
@@ -274,7 +274,7 @@ export function AppStorageSharePanel({
         submittedMessage: txToastConfirming.sharingStorage,
         successMessage: txToastSuccess.storageShared,
         failureMessage: txToastError.storageShareFailed,
-        onFailure: (message) => onError(message),
+        onFailure: () => onError(null),
       });
       if (!confirmed) return;
     } catch (err) {

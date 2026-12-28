@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, type RefObject } from 'react';
+import { useDockLayer } from '@/lib/dock-layer';
 
 const OCCUPIED_VAR = '--os-summon-dock-occupied';
 
@@ -13,6 +14,7 @@ export function useSummonDockOccupiedHeight(
   dockRef: RefObject<HTMLElement | null>,
   enabled: boolean
 ): void {
+  useDockLayer(dockRef, enabled);
   useLayoutEffect(() => {
     if (!enabled) return;
     const dock = dockRef.current;

@@ -1,17 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
-import type { GuildPostPageData } from '@/lib/load-guild-post-page';
+import { clearViewerAppCaches } from '@/lib/app-cache';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
 import {
   captureThreadSessionGeneration,
-  clearGuildThreadSessionCache,
   clearThreadSessionCache,
   invalidateThreadSession,
-  readGuildThreadSession,
   readThreadSession,
   THREAD_SESSION_STALE_MS,
-  threadSessionIsStale,
-  writeGuildThreadSession,
+  threadSessionIsFresh,
   writeThreadSession,
 } from './thread-session-cache';
 
@@ -32,6 +29,8 @@ function data(postId: string): PersonalPostPageData {
     quotes: [],
     replyTree: [],
     hasMoreReplies: false,
+    directRepliesResolved: true,
+    treeResolved: true,
     engagement: {},
     scarceEmbeds: {},
   };
@@ -51,7 +50,13 @@ describe('thread-session-cache', () => {
     const hit = readThreadSession('alice.near/post/x');
     expect(hit?.root.postId).toBe('x');
     expect(typeof hit?.fetchedAt).toBe('number');
-    expect(threadSessionIsStale('alice.near/post/x')).toBe(false);
+    expect(threadSessionIsFresh('alice.near/post/x')).toBe(true);
+  });
+
+  it('drops snapshots when the viewer changes', () => {
+    writeThreadSession('alice.near/post/x', data('x'));
+    clearViewerAppCaches();
+    expect(readThreadSession('alice.near/post/x')).toBeNull();
   });
 
   it('marks a snapshot stale after the freshness window and still paints it', () => {
@@ -60,9 +65,26 @@ describe('thread-session-cache', () => {
     const spy = vi
       .spyOn(Date, 'now')
       .mockReturnValue(now + THREAD_SESSION_STALE_MS + 1);
-    expect(threadSessionIsStale('alice.near/post/x')).toBe(true);
+    expect(threadSessionIsFresh('alice.near/post/x')).toBe(false);
     expect(readThreadSession('alice.near/post/x')?.root.postId).toBe('x');
     spy.mockRestore();
+  });
+
+  it('does not treat an unresolved snapshot as fresh', () => {
+    writeThreadSession('alice.near/post/x', {
+      ...data('x'),
+      treeResolved: false,
+    });
+    expect(threadSessionIsFresh('alice.near/post/x')).toBe(false);
+  });
+
+  it('serves guild threads from the same store without colliding', () => {
+    const guild = 'alice.near/groups/builddao/content/post/x';
+    writeThreadSession('alice.near/post/x', data('x'));
+    expect(readThreadSession(guild)).toBeNull();
+    writeThreadSession(guild, data('g'));
+    expect(readThreadSession(guild)?.root.postId).toBe('g');
+    expect(readThreadSession('alice.near/post/x')?.root.postId).toBe('x');
   });
 
   it('overwrites an existing entry', () => {
@@ -114,59 +136,5 @@ describe('thread-session-cache', () => {
     invalidateThreadSession('alice.near/post/x');
     writeThreadSession('alice.near/post/x', data('x'), started);
     expect(readThreadSession('alice.near/post/x')).toBeNull();
-  });
-});
-
-function guildData(postId: string): GuildPostPageData {
-  return {
-    root: root(postId),
-    replies: [],
-    quotes: [],
-    replyTree: [],
-    hasMoreReplies: false,
-    guildName: 'BuilderDAO',
-    memberDriven: true,
-    accessGated: false,
-    engagement: {},
-    scarceEmbeds: {},
-  };
-}
-
-describe('guild thread-session-cache', () => {
-  beforeEach(() => {
-    clearGuildThreadSessionCache();
-  });
-
-  const guildPath = (postId: string) =>
-    `alice.near/groups/builddao/content/post/${postId}`;
-
-  it('returns null for a thread never fetched', () => {
-    expect(readGuildThreadSession(guildPath('x'))).toBeNull();
-  });
-
-  it('round-trips a written snapshot with guild meta and a fetchedAt stamp', () => {
-    writeGuildThreadSession(guildPath('x'), guildData('x'));
-    const hit = readGuildThreadSession(guildPath('x'));
-    expect(hit?.root.postId).toBe('x');
-    expect(hit?.guildName).toBe('BuilderDAO');
-    expect(hit?.memberDriven).toBe(true);
-    expect(typeof hit?.fetchedAt).toBe('number');
-  });
-
-  it('evicts the least recently touched thread past the cap', () => {
-    for (let index = 0; index < 16; index += 1) {
-      writeGuildThreadSession(guildPath(`p${index}`), guildData(`p${index}`));
-    }
-    expect(readGuildThreadSession(guildPath('p0'))).toBeNull();
-    expect(readGuildThreadSession(guildPath('p15'))).not.toBeNull();
-  });
-
-  it('guild and personal stores do not share entries', () => {
-    writeThreadSession('alice.near/post/x', data('x'));
-    expect(readGuildThreadSession('alice.near/post/x')).toBeNull();
-    writeGuildThreadSession(guildPath('y'), guildData('y'));
-    expect(
-      readThreadSession('alice.near/groups/builddao/content/post/y')
-    ).toBeNull();
   });
 });

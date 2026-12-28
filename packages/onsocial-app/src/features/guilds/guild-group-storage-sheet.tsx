@@ -335,7 +335,7 @@ export function GuildGroupStorageSheet({
         submittedMessage: txToastConfirming.fundingGroupStorage,
         successMessage: txToastSuccess.groupStorageFunded,
         failureMessage: txToastError.groupStorageFundFailed,
-        onFailure: (message) => setError(message),
+        onFailure: () => setError(null),
       });
       if (!confirmed) return;
     } catch (err) {
@@ -384,7 +384,7 @@ export function GuildGroupStorageSheet({
         submittedMessage: txToastConfirming.grantingGroupStorage,
         successMessage: txToastSuccess.groupStorageGranted,
         failureMessage: txToastError.groupStorageGrantFailed,
-        onFailure: (message) => setError(message),
+        onFailure: () => setError(null),
       });
       if (!confirmed) return;
       setPendingGrantTargets((current) => [
@@ -438,7 +438,7 @@ export function GuildGroupStorageSheet({
         submittedMessage: txToastConfirming.settingGroupStorageDefault,
         successMessage: txToastSuccess.groupStorageDefaultSet,
         failureMessage: txToastError.groupStorageDefaultFailed,
-        onFailure: (message) => setError(message),
+        onFailure: () => setError(null),
       });
       if (!confirmed) return;
     } catch (err) {
@@ -480,7 +480,7 @@ export function GuildGroupStorageSheet({
         submittedMessage: txToastConfirming.settingGroupStorageDefault,
         successMessage: txToastSuccess.groupStorageDefaultSet,
         failureMessage: txToastError.groupStorageDefaultFailed,
-        onFailure: (message) => setError(message),
+        onFailure: () => setError(null),
       });
       if (!confirmed) return;
     } catch (err) {
@@ -522,7 +522,7 @@ export function GuildGroupStorageSheet({
         submittedMessage: txToastConfirming.revokingGroupStorage,
         successMessage: txToastSuccess.groupStorageRevoked,
         failureMessage: txToastError.groupStorageRevokeFailed,
-        onFailure: (message) => setError(message),
+        onFailure: () => setError(null),
       });
       if (!confirmed) return;
     } catch (err) {

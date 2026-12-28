@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import {
   useCallback,
   useEffect,
@@ -520,7 +521,7 @@ export function PortfolioBoostSheet({
       if (!isWalletUserCancellation(cause)) {
         setTxResult({
           type: 'error',
-          msg: cause instanceof Error ? cause.message : input.failureMessage,
+          msg: plainCaughtFailure(input.failureMessage),
         });
       }
     } finally {

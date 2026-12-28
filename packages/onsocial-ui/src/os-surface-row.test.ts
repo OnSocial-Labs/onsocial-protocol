@@ -30,6 +30,15 @@ describe('OsSurfaceRow', () => {
     expect(typeof OsSurfaceRow).toBe('function');
   });
 
+  it('renders a switch row only when checked is set', () => {
+    const toggle = OsSurfaceRow({ label: 'Safe mode', checked: false });
+    expect(toggle.props.role).toBe('switch');
+    expect(toggle.props['aria-checked']).toBe(false);
+    const plain = OsSurfaceRow({ label: 'Edit profile' });
+    expect(plain.props.role).toBeUndefined();
+    expect(plain.props['aria-checked']).toBeUndefined();
+  });
+
   it('wires navigate rows for ProtocolMotionArrow group hover', () => {
     const source = readFileSync(join(here, 'os-surface-row.tsx'), 'utf8');
     const css = readFileSync(

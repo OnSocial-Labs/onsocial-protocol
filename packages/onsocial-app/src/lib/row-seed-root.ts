@@ -40,6 +40,57 @@ export function isSolidThreadRootSeed(
   return true;
 }
 
+const FILLABLE_ROOT_FIELDS = [
+  'channel',
+  'kind',
+  'audiences',
+  'receiptId',
+  'parentPath',
+  'parentAuthor',
+  'parentType',
+  'refPath',
+  'refAuthor',
+  'refType',
+  'rootPath',
+  'rootAuthor',
+  'actorId',
+  'authorName',
+  'authorAvatar',
+  'groupName',
+] as const satisfies readonly (keyof PostRow)[];
+
+/**
+ * Keep the painted row and add the fields it was opened without. Returns
+ * the same object when nothing is missing.
+ */
+export function fillThreadRootSeed(painted: PostRow, full: PostRow): PostRow {
+  let next: PostRow | null = null;
+  const set = <K extends keyof PostRow>(key: K, value: PostRow[K]) => {
+    next ??= { ...painted };
+    next[key] = value;
+  };
+  for (const key of FILLABLE_ROOT_FIELDS) {
+    const value = full[key];
+    if (painted[key] == null && value != null && value !== '') {
+      set(key, value);
+    }
+  }
+  if (heightOf(painted.blockHeight) <= 0 && heightOf(full.blockHeight) > 0) {
+    set('blockHeight', full.blockHeight);
+    set('blockTimestamp', full.blockTimestamp);
+  }
+  return next ?? painted;
+}
+
+/** A reopened thread keeps the tapped row unless that row is a shell. */
+export function reopenedThreadRoot(
+  tapped: PostRow | null | undefined,
+  saved: PostRow
+): PostRow {
+  if (!tapped || !isSolidThreadRootSeed(tapped)) return saved;
+  return fillThreadRootSeed(tapped, saved);
+}
+
 /**
  * Background feed-row refresh may keep the painted OP (revision only).
  * Thin Talked about shells are not solid — soft-fill the fetched root.

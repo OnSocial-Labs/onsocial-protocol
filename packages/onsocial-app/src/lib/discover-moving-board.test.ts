@@ -108,6 +108,35 @@ describe('mergeMovingBoardSoft', () => {
     expect(merged.postedCapped).toBe(true);
   });
 
+  it('keeps a Talked about conversation in place across refreshes', () => {
+    const answered = { accountId: 'a.near', postId: '1' } as never;
+    const talk = (postId: string, parent: string, extra = {}) =>
+      ({
+        accountId: 'r.near',
+        postId,
+        parentAuthor: 'a.near',
+        parentPath: `a.near/post/${parent}`,
+        ...extra,
+      }) as never;
+    const prev = movingBoardFromSeed({
+      talkedAbout: [talk('r1', '1', { answered }), talk('r2', '2')],
+    });
+    const next = movingBoardFromSeed({
+      talkedAbout: [talk('r2', '2'), talk('r3', '1')],
+    });
+    const merged = mergeMovingBoardSoft(prev, next).board;
+    expect(merged.talkedAbout.map((row) => row.postId)).toEqual(['r3', 'r2']);
+    expect(merged.talkedAbout[0]?.answered).toBe(answered);
+
+    const failed = movingBoardFromSeed({ talkedAboutFailed: true });
+    const held = mergeMovingBoardSoft(prev, failed).board;
+    expect(held.talkedAbout).toHaveLength(2);
+    expect(held.talkedAboutFailed).toBe(false);
+    expect(
+      mergeMovingBoardSoft(emptyMovingBoard(), failed).board.talkedAboutFailed
+    ).toBe(true);
+  });
+
   it('holds a painted strip through one empty soft poll, then clears', () => {
     const prev = movingBoardFromSeed({
       posts: [{ accountId: 'a.near', postId: '1' } as never],
@@ -260,5 +289,11 @@ describe('loadMovingBoard', () => {
     const board = await loadMovingBoard(os as never);
     expect(board.postedCount).toBe(2);
     expect(board.postedCapped).toBe(false);
+    expect(board.talkedAboutFailed).toBe(false);
+
+    fetchTalkedAboutPosts.mockRejectedValueOnce(new Error('down'));
+    const failed = await loadMovingBoard(os as never);
+    expect(failed.talkedAbout).toEqual([]);
+    expect(failed.talkedAboutFailed).toBe(true);
   });
 });

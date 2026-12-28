@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useId, useState } from 'react';
 import {
   ChevronLeftIcon,
@@ -225,10 +226,7 @@ export function PortfolioRallySheet({
       if (!isWalletUserCancellation(cause)) {
         setTxResult({
           type: 'error',
-          msg:
-            cause instanceof Error
-              ? cause.message
-              : txToastError.joinRallyFailed,
+          msg: plainCaughtFailure(txToastError.joinRallyFailed),
         });
       }
     } finally {
@@ -271,10 +269,7 @@ export function PortfolioRallySheet({
       if (!isWalletUserCancellation(cause)) {
         setTxResult({
           type: 'error',
-          msg:
-            cause instanceof Error
-              ? cause.message
-              : txToastError.collectSocialFailed,
+          msg: plainCaughtFailure(txToastError.collectSocialFailed),
         });
       }
     } finally {

@@ -6,18 +6,21 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type RefObject,
 } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { PostRow } from '@onsocial/sdk';
 import { postKey } from '@/lib/post-display';
 import { replacePlaceLayer } from '@/lib/place-history';
-import { pinOpenedPostUnderHeaderSeat } from '@/hooks/use-land-opened-post';
+import { pinFocusReplySeat } from '@/hooks/use-land-opened-post';
 import {
-  openedPostInUnderHeaderBand,
+  queryThreadFocusOrOpenedPost,
   scrollOpenedPostAboveWriteDock,
 } from '@/lib/thread-open';
 import {
   isOverlayPostLayerLocation,
+  parseGuildPostLayerHref,
+  parseInAppPostLayerHref,
   readThreadFocusReplyId,
   THREAD_FOCUS_REPLY_QUERY,
 } from '@/lib/post-routes';
@@ -33,20 +36,25 @@ export function useThreadFocusReply(
   ready: boolean,
   replyPresenceKey: string,
   options?: {
-    onFocusReply?: () => void;
+    /** The thread this focus belongs to. Other threads are never searched. */
+    scopeRef?: RefObject<HTMLElement | null>;
+    /** A covered thread leaves the focus query to the thread in front. */
+    parked?: boolean;
+    /** Post this thread shows. A query for another post is left alone. */
+    threadPostId?: string;
     /** Window key for a pending postId — rematerializes the row before scroll. */
     resolveFocusRowKey?: (postId: string) => string | null;
+    /** Post id of the post this reply answers. */
+    answeredPostId?: (postId: string) => string | null;
     /** Instant window scroll (Lenis-safe); prefer over smooth scrollIntoView. */
     revealRow?: (key: string) => boolean;
     /** Drop OP land re-pin so focus scroll is not undone (~1.2s seat guard). */
     releaseLandSeatGuard?: () => void;
     /**
-     * Reply only lives behind a fold coil on this page. Return it so we can
-     * open the post it answered (Talked about / cite land).
+     * Bring a reply that is folded or beyond the loaded rows into this
+     * thread. Resolves false when the thread does not hold it.
      */
-    resolveFoldedFocusPost?: (postId: string) => PostRow | null;
-    /** Open the folded cite’s land page. True when navigation started. */
-    openFoldedFocus?: (post: PostRow) => boolean;
+    findMissingReply?: (postId: string) => Promise<boolean> | null;
   }
 ) {
   const router = useRouter();
@@ -62,20 +70,11 @@ export function useThreadFocusReply(
   const clearedQueryRef = useRef(false);
   const pendingSeatRef = useRef<ThreadFocusSeat>('underHeader');
   const focusedPostIdRef = useRef<string | null>(null);
-  const onFocusReplyRef = useRef(options?.onFocusReply);
-  const resolveFocusRowKeyRef = useRef(options?.resolveFocusRowKey);
-  const revealRowRef = useRef(options?.revealRow);
-  const releaseLandSeatGuardRef = useRef(options?.releaseLandSeatGuard);
-  const resolveFoldedFocusPostRef = useRef(options?.resolveFoldedFocusPost);
-  const openFoldedFocusRef = useRef(options?.openFoldedFocus);
+  const optionsRef = useRef(options);
+  const searchedEpochRef = useRef(-1);
   const releaseFocusSeatRef = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    onFocusReplyRef.current = options?.onFocusReply;
-    resolveFocusRowKeyRef.current = options?.resolveFocusRowKey;
-    revealRowRef.current = options?.revealRow;
-    releaseLandSeatGuardRef.current = options?.releaseLandSeatGuard;
-    resolveFoldedFocusPostRef.current = options?.resolveFoldedFocusPost;
-    openFoldedFocusRef.current = options?.openFoldedFocus;
+  useLayoutEffect(() => {
+    optionsRef.current = options;
   });
 
   useEffect(() => {
@@ -86,11 +85,7 @@ export function useThreadFocusReply(
   }, []);
 
   const beginFocus = useCallback(
-    (
-      replyId: string,
-      seat: ThreadFocusSeat = 'underHeader',
-      force = false
-    ) => {
+    (replyId: string, seat: ThreadFocusSeat = 'underHeader', force = false) => {
       const id = replyId.trim();
       if (!id) return;
       // Dock + subscribe can confirm the same reply twice — do not clear the
@@ -109,7 +104,6 @@ export function useThreadFocusReply(
       // Drop any prior pulse so the green animation can restart.
       setHighlightKey(null);
       setFocusEpoch((epoch) => epoch + 1);
-      onFocusReplyRef.current?.();
     },
     []
   );
@@ -120,6 +114,11 @@ export function useThreadFocusReply(
       typeof window === 'undefined'
         ? ''
         : `${window.location.pathname}${window.location.search}`;
+    const own = optionsRef.current?.threadPostId;
+    const shown =
+      parseInAppPostLayerHref(locationHref) ??
+      parseGuildPostLayerHref(locationHref);
+    if (own && shown && shown.postId !== own) return;
     const overlay = isOverlayPostLayerLocation(pathname, locationHref);
     const source = overlay
       ? new URLSearchParams(window.location.search)
@@ -144,10 +143,10 @@ export function useThreadFocusReply(
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }, [beginFocus, pathname, router, searchParams]);
 
+  const parked = options?.parked === true;
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot URL strip mirrors the pending focus target into state so windowing can pin its row
-    stripFocusQuery();
-  }, [stripFocusQuery]);
+    if (!parked) stripFocusQuery();
+  }, [parked, stripFocusQuery]);
 
   const requestFocus = useCallback(
     (
@@ -185,18 +184,25 @@ export function useThreadFocusReply(
       const targetId = pendingPostIdRef.current;
       if (!targetId) return;
       const seat = pendingSeatRef.current;
-      const rowKey = resolveFocusRowKeyRef.current?.(targetId) ?? null;
+      const current = optionsRef.current;
+      const rowKey = current?.resolveFocusRowKey?.(targetId) ?? null;
       // Stop OP land re-pin before we move — otherwise the seat guard
       // scrolls back to the root after this highlight sticks.
-      releaseLandSeatGuardRef.current?.();
+      current?.releaseLandSeatGuard?.();
 
       if (!rowKey) {
-        const folded =
-          resolveFoldedFocusPostRef.current?.(targetId) ?? null;
-        if (folded) {
-          clearPending();
-          openFoldedFocusRef.current?.(folded);
-          return;
+        if (searchedEpochRef.current !== focusEpoch) {
+          const search = current?.findMissingReply?.(targetId) ?? null;
+          if (search) {
+            searchedEpochRef.current = focusEpoch;
+            void search.then(
+              (found) => {
+                if (found || pendingPostIdRef.current !== targetId) return;
+                if (searchedEpochRef.current === focusEpoch) clearPending();
+              },
+              () => undefined
+            );
+          }
         }
         attempts += 1;
         if (attempts < SCROLL_MAX_ATTEMPTS) {
@@ -211,11 +217,10 @@ export function useThreadFocusReply(
       // under-header pin. Compose must not center: that is the above-then-below
       // jump (reveal centers, dock land adjusts). Pinned pending row mounts it.
       if (seat !== 'compose') {
-        revealRowRef.current?.(rowKey);
+        current?.revealRow?.(rowKey);
       }
-      const node = document.querySelector<HTMLElement>(
-        `[data-thread-focus-reply="${CSS.escape(targetId)}"]`
-      );
+      const scope = current?.scopeRef ? current.scopeRef.current : document;
+      const node = queryThreadFocusOrOpenedPost(targetId, scope);
       if (!node) {
         attempts += 1;
         if (attempts < SCROLL_MAX_ATTEMPTS) {
@@ -226,15 +231,17 @@ export function useThreadFocusReply(
         return;
       }
 
+      releaseFocusSeatRef.current?.();
+      releaseFocusSeatRef.current = null;
       if (seat === 'compose') {
-        releaseFocusSeatRef.current?.();
-        releaseFocusSeatRef.current = null;
-        // One pass only — keep the new reply above the write dock.
+        // One pass only — keep the new reply in view above the write dock.
         scrollOpenedPostAboveWriteDock(node);
-      } else if (!openedPostInUnderHeaderBand(node)) {
-        // Shared under-header seat — skip when already on the line (idempotent).
-        releaseFocusSeatRef.current?.();
-        releaseFocusSeatRef.current = pinOpenedPostUnderHeaderSeat(node);
+      } else {
+        const answeredId = current?.answeredPostId?.(targetId);
+        releaseFocusSeatRef.current = pinFocusReplySeat(
+          node,
+          answeredId ? queryThreadFocusOrOpenedPost(answeredId, scope) : null
+        );
       }
       const key = node.dataset.threadFocusKey?.trim() || rowKey || null;
       if (key) {
@@ -265,5 +272,11 @@ export function useThreadFocusReply(
 
   // pendingPostId stays set through the highlight pulse so windowing keeps
   // the focused row mounted across reconcile (same postKey identity).
-  return { requestFocus, isHighlighted, pendingPostId };
+  return {
+    requestFocus,
+    isHighlighted,
+    pendingPostId,
+    /** A focus has landed, or there is none left to land. */
+    seated: highlightKey !== null || (focusEpoch > 0 && pendingPostId === null),
+  };
 }

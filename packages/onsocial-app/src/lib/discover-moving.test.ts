@@ -21,13 +21,10 @@ import {
   selectHotPosts,
   catchUpThreadRef,
   catchUpThreadRefReady,
-  foldedCiteFocusHref,
   indexedConversationRootRef,
   repliedToThreadFocusHref,
-  threadRootRefFromReply,
-  talkedAboutParentRefs,
+  talkedAboutKey,
   talkedAboutReplies,
-  talkedAboutThreadHref,
 } from './discover-moving';
 import type { PostRow } from '@onsocial/sdk';
 
@@ -220,21 +217,14 @@ describe('discover-moving', () => {
     ).toEqual({ author: 'alice.near', postId: 'g1' });
   });
 
-  it('lists talked-about threads once, newest reply first', () => {
-    expect(
-      talkedAboutParentRefs(
-        [
-          { parentAuthor: 'alice.near', parentPath: 'alice.near/post/a' },
-          { parentAuthor: 'bob.near', parentPath: 'bob.near/post/b' },
-          { parentAuthor: 'alice.near', parentPath: 'alice.near/post/a' },
-          { parentAuthor: 'cara.near', parentPath: 'cara.near/post/c' },
-        ],
-        2
-      )
-    ).toEqual([
-      { author: 'alice.near', postId: 'a' },
-      { author: 'bob.near', postId: 'b' },
-    ]);
+  it('keys Talked about rows by the conversation they answer', () => {
+    const answer = {
+      parentAuthor: 'alice.near',
+      parentPath: 'alice.near/post/a',
+    };
+    expect(talkedAboutKey({ ...post('bob.near', 'r1'), ...answer })).toBe(
+      talkedAboutKey({ ...post('cara.near', 'r2'), ...answer })
+    );
   });
 
   it('keeps the first reply per parent, newest conversation first', () => {
@@ -262,7 +252,7 @@ describe('discover-moving', () => {
 
   it('opens the parent thread focused on the reply that moved it', () => {
     expect(
-      talkedAboutThreadHref({
+      repliedToThreadFocusHref({
         ...post('bob.near', 'r1'),
         parentAuthor: 'alice.near',
         parentPath: 'alice.near/post/root-1',
@@ -270,27 +260,17 @@ describe('discover-moving', () => {
     ).toBe('/@alice.near/posts/root-1?reply=r1');
   });
 
-  it('resolves conversation root from rootPath when indexed', () => {
-    expect(
-      threadRootRefFromReply({
-        parentAuthor: 'bob.near',
-        parentPath: 'bob.near/post/mid',
-        rootAuthor: 'alice.near',
-        rootPath: 'alice.near/post/root-1',
-      })
-    ).toEqual({ author: 'alice.near', postId: 'root-1' });
-  });
-
   it('lands Talked about on the parent the reply answered', () => {
-    expect(
-      talkedAboutThreadHref({
-        ...post('cara.near', 'nested'),
-        parentAuthor: 'bob.near',
-        parentPath: 'bob.near/post/mid',
-        rootAuthor: 'alice.near',
-        rootPath: 'alice.near/post/root-1',
-      })
-    ).toBe('/@bob.near/posts/mid?reply=nested');
+    const nested = {
+      ...post('cara.near', 'nested'),
+      parentAuthor: 'bob.near',
+      parentPath: 'bob.near/post/mid',
+      rootAuthor: 'alice.near',
+      rootPath: 'alice.near/post/root-1',
+    };
+    expect(repliedToThreadFocusHref(nested)).toBe(
+      '/@bob.near/posts/mid?reply=nested'
+    );
     expect(
       repliedToThreadFocusHref({
         ...post('cara.near', 'nested'),
@@ -359,20 +339,6 @@ describe('discover-moving', () => {
         hasAncestorTop: false,
       })
     ).toBe(true);
-  });
-
-  it('folded cite href opens the answered post unless that is the opened page', () => {
-    const nested = {
-      ...post('cara.near', 'nested'),
-      parentAuthor: 'bob.near',
-      parentPath: 'bob.near/post/mid',
-    };
-    expect(foldedCiteFocusHref(nested, 'root-1')).toBe(
-      '/@bob.near/posts/mid?reply=nested'
-    );
-    expect(foldedCiteFocusHref(nested, 'mid')).toBe(
-      '/@cara.near/posts/nested?reply=nested'
-    );
   });
 
   it('keeps the newest sale per drop', () => {

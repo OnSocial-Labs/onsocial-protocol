@@ -105,6 +105,8 @@ export interface OsSurfaceRowProps {
   badge?: ReactNode;
   /** Selection chrome (customize options). */
   active?: boolean;
+  /** Switch state — renders the button row as `role="switch"`. */
+  checked?: boolean;
   href?: string;
   external?: boolean;
   disabled?: boolean;
@@ -173,6 +175,7 @@ export function OsSurfaceRow({
   trailing,
   badge,
   active = false,
+  checked,
   href,
   external = false,
   disabled = false,
@@ -238,6 +241,8 @@ export function OsSurfaceRow({
       className={rowClass}
       disabled={disabled}
       aria-disabled={disabled || undefined}
+      role={checked === undefined ? undefined : 'switch'}
+      aria-checked={checked}
       onClick={onClick as MouseEventHandler<HTMLButtonElement> | undefined}
     >
       {content}

@@ -1,7 +1,11 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchDaoRolesPage } from '@/lib/fetch-dao-roles-client';
+import {
+  clearDaoRolesClientCacheForTests,
+  fetchDaoMembershipsClient,
+  fetchDaoRolesPage,
+} from '@/lib/fetch-dao-roles-client';
 import {
   FeedDaoMembershipsProvider,
   useProtocolDaoMemberships,
@@ -9,6 +13,7 @@ import {
 
 describe('fetchDaoRolesPage', () => {
   afterEach(() => {
+    clearDaoRolesClientCacheForTests();
     vi.unstubAllGlobals();
   });
 
@@ -54,6 +59,57 @@ describe('fetchDaoRolesPage', () => {
     expect(url).toContain('accountIds=bob.near');
     expect(roles['alice.near']?.governance).toBe('council');
     expect(roles['bob.near']?.governance).toBeNull();
+  });
+
+  it('lets a face mark join the page read instead of asking again', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            accounts: [
+              {
+                accountId: 'cara.near',
+                memberships: {
+                  governance: 'council',
+                  treasury: null,
+                  proposer: { governance: false, treasury: false },
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const page = fetchDaoRolesPage(['cara.near']);
+    const mark = fetchDaoMembershipsClient('Cara.near');
+    await page;
+    expect((await mark).governance).toBe('council');
+    expect((await fetchDaoMembershipsClient('cara.near')).governance).toBe(
+      'council'
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks per account when the page read fails', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo) =>
+      String(input).includes('accountIds=')
+        ? new Response('{}', { status: 502 })
+        : new Response(
+            JSON.stringify({
+              memberships: { governance: 'guardians', treasury: null },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const page = fetchDaoRolesPage(['dan.near']);
+    const mark = fetchDaoMembershipsClient('dan.near');
+    expect(await page).toEqual({});
+    expect((await mark).governance).toBe('guardians');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -3,8 +3,6 @@
 import { useEffect, useState } from 'react';
 import type { HashtagCount, TickerCount } from '@onsocial/sdk';
 import { OsHugSheet, SearchField, useScrollLock } from '@onsocial/ui';
-import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
-import { DiscoverFocusListSkeleton } from '@/features/discover/discover-loading-skeleton';
 import {
   formatTickerDisplay,
   homeFeedFocusKey,
@@ -68,6 +66,21 @@ async function loadFocusSuggestions(query: string): Promise<SuggestRow[]> {
   return rows;
 }
 
+function SuggestListSkeleton() {
+  return (
+    <div className="home-saved-feed-sheet-list is-skeleton" aria-hidden>
+      {Array.from({ length: SUGGEST_LIMIT }, (_, index) => (
+        <div key={index} className="home-hashtag-suggest-item">
+          <span className="home-hashtag-suggest-tag">
+            <span className="standing-row-shimmer standing-row-shimmer-line" />
+          </span>
+          <span className="standing-row-shimmer standing-row-shimmer-line home-saved-feed-sheet-shimmer-meta" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function HomeSavedFeedSheet({
   open,
   onClose,
@@ -82,7 +95,7 @@ export function HomeSavedFeedSheet({
   const [closing, setClosing] = useState(false);
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState<SuggestRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const sheetOpen = open && !closing;
   useScrollLock(open || closing);
 
@@ -91,7 +104,7 @@ export function HomeSavedFeedSheet({
       setClosing(false);
       setQuery('');
       setRows([]);
-      setLoading(false);
+      setLoading(true);
     }
   }, [open]);
 
@@ -135,7 +148,6 @@ export function HomeSavedFeedSheet({
         onClose();
       }}
       label="Add feed"
-      copy="Pick a #topic or $ticker. Saved on this device."
       closeAriaLabel="Close"
       backdropLabel="Close add feed"
       zIndex={SHEET_Z.list}
@@ -173,10 +185,10 @@ export function HomeSavedFeedSheet({
         {loading && rows.length === 0 ? (
           <>
             <p className="sr-only">Loading topics and tickers…</p>
-            <DiscoverFocusListSkeleton rows={6} />
+            <SuggestListSkeleton />
           </>
         ) : (
-          <OsPageBodyAppear>
+          <>
             {!loading && rows.length === 0 ? (
               <p className="home-saved-feed-sheet-state">
                 No topics or tickers found.
@@ -247,7 +259,7 @@ export function HomeSavedFeedSheet({
                 );
               })}
             </div>
-          </OsPageBodyAppear>
+          </>
         )}
       </div>
     </OsHugSheet>

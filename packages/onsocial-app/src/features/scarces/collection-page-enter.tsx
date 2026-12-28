@@ -3,7 +3,6 @@
 import {
   useLayoutEffect,
   useState,
-  useSyncExternalStore,
   type AnimationEvent,
   type CSSProperties,
   type ReactNode,
@@ -15,8 +14,6 @@ export const DROP_ENTER_BLOCK_COUNT = 4;
 
 /** 60ms sits in the 50–80ms stagger window. */
 export const DROP_ENTER_DELAY_STEP_MS = 60;
-
-export type SeatPhase = 'hold' | 'leave' | 'off';
 
 /**
  * First paint already has a real drop: route seed, view cache, or the
@@ -61,37 +58,6 @@ export function dropEnterShouldPlay(opts: {
     return false;
   }
   return true;
-}
-
-/**
- * One-way skeleton → content. A later pending (refresh) stays `off`
- * so the cover does not replay.
- */
-export function nextSeatPhase(opts: {
-  phase: SeatPhase;
-  pending: boolean;
-  reducedMotion: boolean;
-  startedPending: boolean;
-}): SeatPhase {
-  if (!opts.startedPending || opts.phase === 'off' || opts.phase === 'leave') {
-    return opts.phase === 'leave' && opts.startedPending ? 'leave' : 'off';
-  }
-  if (opts.pending) return 'hold';
-  return opts.reducedMotion ? 'off' : 'leave';
-}
-
-function subscribeReducedMotion(onChange: () => void) {
-  const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
-}
-
-export function useDropReducedMotion(): boolean {
-  return useSyncExternalStore(
-    subscribeReducedMotion,
-    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-    () => false
-  );
 }
 
 export function CollectionDropEnter({
@@ -144,11 +110,7 @@ export function CollectionDropEnter({
   );
 }
 
-/**
- * Tracks / activity skeleton leaves with the route skeleton fade
- * (`.os-route-skeleton.is-done`). Mounting already settled skips it.
- * A later pending paints the skeleton again without replaying the fade.
- */
+/** Reserved tracks / activity seat: content swaps in place of the skeleton. */
 export function CollectionSeatSettle({
   pending,
   skeleton,
@@ -158,41 +120,5 @@ export function CollectionSeatSettle({
   skeleton: ReactNode;
   children?: ReactNode;
 }) {
-  const reducedMotion = useDropReducedMotion();
-  const [startedPending] = useState(pending);
-  const [phase, setPhase] = useState<SeatPhase>(pending ? 'hold' : 'off');
-  const [pendingSnap, setPendingSnap] = useState(pending);
-  if (pending !== pendingSnap) {
-    setPendingSnap(pending);
-    const next = nextSeatPhase({
-      phase,
-      pending,
-      reducedMotion,
-      startedPending,
-    });
-    if (next !== phase) setPhase(next);
-  }
-
-  useLayoutEffect(() => {
-    if (phase !== 'leave') return;
-    const timer = window.setTimeout(
-      () => setPhase('off'),
-      readMotionAppearMs()
-    );
-    return () => window.clearTimeout(timer);
-  }, [phase]);
-
-  if (!startedPending || phase === 'off') {
-    return pending ? skeleton : children;
-  }
-  if (phase === 'hold') return skeleton;
-
-  return (
-    <div className="collection-seat-settle">
-      {children}
-      <div className="os-route-skeleton is-done" aria-hidden>
-        {skeleton}
-      </div>
-    </div>
-  );
+  return pending ? skeleton : children;
 }

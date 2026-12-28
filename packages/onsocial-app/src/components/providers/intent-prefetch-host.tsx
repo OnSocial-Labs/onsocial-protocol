@@ -8,6 +8,12 @@ import {
   readDocumentEntryPathname,
   type IntentPrefetchKind,
 } from '@/lib/intent-prefetch';
+import { prefetchPortfolioHref } from '@/components/portfolio/account-place-link';
+import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
+import { isPlaceLayerHref } from '@/lib/post-routes';
+import { onPressIntent } from '@/lib/press-intent';
+
+const PROFILE_HOVER_INTENT_MS = 100;
 
 function linkFromTarget(target: EventTarget | null): HTMLAnchorElement | null {
   if (!(target instanceof Element)) return null;
@@ -54,6 +60,18 @@ export function IntentPrefetchHost() {
 
   useEffect(() => {
     const session = createIntentPrefetchSession((href) => {
+      // Posts, quotes, and Drops open over this screen from their own chunks.
+      if (isPlaceLayerHref(href)) return;
+      if (portfolioSwipeOpensPage(href)) {
+        prefetchPortfolioHref(
+          routerRef.current.prefetch as (
+            href: string,
+            options?: { kind: 'full' }
+          ) => void,
+          href
+        );
+        return;
+      }
       routerRef.current.prefetch(href);
     });
 
@@ -77,15 +95,32 @@ export function IntentPrefetchHost() {
     const onScroll = () => {
       session.noteScroll(performance.now());
     };
+    let hoverTimer = 0;
     const onPointerOver = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
       const anchor = pointerEnteredLink(event);
       if (!anchor) return;
-      request(anchor, 'pointerenter', false);
+      window.clearTimeout(hoverTimer);
+      if (!portfolioSwipeOpensPage(anchor.getAttribute('href'))) {
+        request(anchor, 'pointerenter', false);
+        return;
+      }
+      // A full profile payload waits for a resting hover.
+      hoverTimer = window.setTimeout(() => {
+        if (anchor.isConnected && anchor.matches(':hover')) {
+          request(anchor, 'pointerenter', false);
+        }
+      }, PROFILE_HOVER_INTENT_MS);
     };
-    const onTouchStart = (event: TouchEvent) => {
+    let cancelPress = () => {};
+    const onTouchStart = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch' || !event.isPrimary) return;
       const anchor = linkFromTarget(event.target);
       if (!anchor) return;
-      request(anchor, 'touchstart', false);
+      cancelPress();
+      cancelPress = onPressIntent(event, () =>
+        request(anchor, 'touchstart', false)
+      );
     };
     const onFocusIn = (event: FocusEvent) => {
       const anchor = linkFromTarget(event.target);
@@ -95,12 +130,14 @@ export function IntentPrefetchHost() {
 
     document.addEventListener('scroll', onScroll, true);
     document.addEventListener('pointerover', onPointerOver, true);
-    document.addEventListener('touchstart', onTouchStart, true);
+    document.addEventListener('pointerdown', onTouchStart, true);
     document.addEventListener('focusin', onFocusIn, true);
     return () => {
+      cancelPress();
+      window.clearTimeout(hoverTimer);
       document.removeEventListener('scroll', onScroll, true);
       document.removeEventListener('pointerover', onPointerOver, true);
-      document.removeEventListener('touchstart', onTouchStart, true);
+      document.removeEventListener('pointerdown', onTouchStart, true);
       document.removeEventListener('focusin', onFocusIn, true);
     };
   }, []);

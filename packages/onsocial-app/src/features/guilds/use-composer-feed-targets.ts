@@ -11,6 +11,8 @@ import {
   type GuildViewerAccess,
 } from '@/features/guilds/guild-structure';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { emptyCopyWhenOffline } from '@/lib/empty-copy';
+import { txToastError } from '@/lib/transaction-toast-copy';
 
 export const COMPOSER_PERSONAL_TARGET = 'personal';
 
@@ -33,9 +35,8 @@ export function useComposerFeedTargets(args: {
   active: boolean;
   accountId: string | null | undefined;
   targetId: string;
-  onError?: (message: string) => void;
 }) {
-  const { active, accountId, targetId, onError } = args;
+  const { active, accountId, targetId } = args;
   const [memberships, setMemberships] = useState<GroupMembershipCurrentRow[]>(
     []
   );
@@ -43,12 +44,17 @@ export function useComposerFeedTargets(args: {
   const [guildName, setGuildName] = useState('');
   const [spaceId, setSpaceId] = useState('general');
   const [guildLoading, setGuildLoading] = useState(false);
+  const [roomless, setRoomless] = useState<{
+    targetId: string;
+    message: string;
+  } | null>(null);
 
   const resetGuildState = useCallback(() => {
     setGuildSpaces([]);
     setGuildName('');
     setSpaceId('general');
     setGuildLoading(false);
+    setRoomless(null);
   }, []);
 
   useEffect(() => {
@@ -88,6 +94,7 @@ export function useComposerFeedTargets(args: {
 
     let cancelled = false;
     setGuildLoading(true);
+    setRoomless(null);
     setGuildName(guildDisplayName(membership.groupName, targetId));
     const client = createReadOnlyOnSocialClient();
     void (async () => {
@@ -99,12 +106,12 @@ export function useComposerFeedTargets(args: {
           const config = normalizeGuildConfig(targetId, raw);
           const spaces = composerGuildSpaces(config.structure, access);
           setGuildName(
-            guildDisplayName(
-              config.name || membership.groupName,
-              targetId
-            )
+            guildDisplayName(config.name || membership.groupName, targetId)
           );
           setGuildSpaces(spaces);
+          if (spaces.length === 0) {
+            setRoomless({ targetId, message: txToastError.composeNoGuildRoom });
+          }
           const preferred =
             defaultComposerSpace(config.structure, access)?.id ??
             spaces[0]?.id ??
@@ -115,12 +122,19 @@ export function useComposerFeedTargets(args: {
         } else {
           setGuildName(guildDisplayName(membership.groupName, targetId));
           setGuildSpaces([]);
+          setRoomless({
+            targetId,
+            message: emptyCopyWhenOffline('Could not load that guild’s rooms.'),
+          });
         }
       } catch {
         if (!cancelled) {
           setGuildName(guildDisplayName(membership.groupName, targetId));
           setGuildSpaces([]);
-          onError?.('Could not load that guild’s rooms.');
+          setRoomless({
+            targetId,
+            message: emptyCopyWhenOffline('Could not load that guild’s rooms.'),
+          });
         }
       } finally {
         if (!cancelled) setGuildLoading(false);
@@ -130,7 +144,7 @@ export function useComposerFeedTargets(args: {
     return () => {
       cancelled = true;
     };
-  }, [active, targetId, memberships, onError]);
+  }, [active, targetId, memberships]);
 
   const feedTargetOptions = useMemo(() => {
     const options = [{ id: COMPOSER_PERSONAL_TARGET, label: 'Public' }];
@@ -150,7 +164,9 @@ export function useComposerFeedTargets(args: {
       return null;
     }
     return (
-      guildSpaces.find((space) => space.id === spaceId) ?? guildSpaces[0] ?? null
+      guildSpaces.find((space) => space.id === spaceId) ??
+      guildSpaces[0] ??
+      null
     );
   }, [targetId, guildSpaces, spaceId]);
 
@@ -179,6 +195,8 @@ export function useComposerFeedTargets(args: {
     destination,
     selectedSpace,
     guildLoading,
+    roomsError:
+      active && roomless?.targetId === targetId ? roomless.message : null,
     spaceId,
     setSpaceId,
     resetGuildState,

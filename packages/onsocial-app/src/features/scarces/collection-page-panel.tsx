@@ -55,6 +55,11 @@ import {
   CollectionAboutSheet,
   CollectionAboutTeaser,
 } from '@/features/scarces/collection-about-sheet';
+import {
+  forgetCollectionActivity,
+  loadCollectionActivity,
+  peekCollectionActivity,
+} from '@/features/scarces/collection-activity-cache';
 import { mapCollectionActivityRows } from '@/features/scarces/collection-activity-map';
 import {
   CollectionActivityRows,
@@ -558,13 +563,22 @@ export function CollectionPagePanel({
   const [activityFetched, setActivityFetched] = useState<{
     key: string;
     rows: CollectionActivityRow[];
-  } | null>(() =>
-    initial != null &&
-    !collectionViewNeedsCatalogSoftFill(initial) &&
-    activityFromRoute
-      ? { key: ssrActivityKey, rows: initialActivity }
-      : null
-  );
+  } | null>(() => {
+    if (
+      initial != null &&
+      !collectionViewNeedsCatalogSoftFill(initial) &&
+      activityFromRoute
+    ) {
+      return { key: ssrActivityKey, rows: initialActivity };
+    }
+    const warmed =
+      typeof window === 'undefined'
+        ? undefined
+        : peekCollectionActivity(collectionId);
+    return warmed
+      ? { key: ssrActivityKey, rows: mapCollectionActivityRows(warmed) }
+      : null;
+  });
   const initialCreatorId =
     initial?.creatorId?.trim() || liveView?.creatorId?.trim() || '';
   const [seededCreatorFace] = useState(() => {
@@ -759,9 +773,8 @@ export function CollectionPagePanel({
     }
     let cancelled = false;
     const key = activityRequestKey;
-    const client = createReadOnlyOnSocialClient();
-    void client.query.scarces
-      .collection(collectionId, { limit: 48 })
+    if (refreshKey > 0) forgetCollectionActivity(collectionId);
+    void loadCollectionActivity(collectionId)
       .then((rows) => {
         if (cancelled) return;
         setActivityFetched({
@@ -770,7 +783,10 @@ export function CollectionPagePanel({
         });
       })
       .catch(() => {
-        if (!cancelled) setActivityFetched({ key, rows: [] });
+        if (cancelled) return;
+        setActivityFetched((prev) =>
+          prev?.key === key ? prev : { key, rows: [] }
+        );
       });
     return () => {
       cancelled = true;

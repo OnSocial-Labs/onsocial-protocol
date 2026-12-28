@@ -12,12 +12,13 @@ import {
 import { dispatchPersonalReplyConfirmed } from '@/features/scarces/drop-compose-host';
 import { submitPersonalPost } from '@/features/home/submit-personal-post';
 import { useOnSocialWriter } from '@/hooks/use-onsocial-writer';
-import { isWalletUserCancellation } from '@/lib/wallet-errors';
+import { useComposeFailure } from '@/hooks/use-compose-failure';
 import {
   WRITE_DOCK_ADD_REPLY_PLACEHOLDER,
   writeDockDraftKey,
 } from '@/lib/os-write-dock';
 import { postKey } from '@/lib/post-display';
+import { settleReplyConfirmation } from '@/lib/reply-posted';
 
 export function useReplyWriteDock({
   target,
@@ -31,6 +32,7 @@ export function useReplyWriteDock({
   draftKey,
   onExpand,
   onClearReply,
+  onSending,
   onConfirmed,
 }: {
   target: PostRow | null;
@@ -44,13 +46,15 @@ export function useReplyWriteDock({
   draftKey?: string;
   onExpand?: (payload: WriteDockSubmit) => void;
   onClearReply?: () => void;
+  /** The reply in flight, then null once it settles. */
+  onSending?: (reply: PostRow | null, target: PostRow) => void;
   onConfirmed?: (reply: PostRow, target: PostRow) => void;
 }) {
   const { isConnected, connect, accountId } = useAppWallet();
   const { withClient } = useOnSocialWriter();
-  const { trackTransaction } = useAppTransactionFeedback();
+  const { trackTransaction, setTxResult } = useAppTransactionFeedback();
+  const reportFailure = useComposeFailure();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const blocked = Boolean(blockedMessage?.trim());
   const locked = disabled || blocked || accessPending;
   const gateBusy = pending || accessPending || blocked;
@@ -63,7 +67,6 @@ export function useReplyWriteDock({
         return false;
       }
       setPending(true);
-      setError(null);
       try {
         const { client } = await withClient();
         const result = await submitPersonalPost({
@@ -73,6 +76,9 @@ export function useReplyWriteDock({
           target,
           payload,
           trackTransaction,
+          onSending: onSending
+            ? (reply) => onSending(reply, target)
+            : undefined,
         });
         if (result.confirmed && result.optimisticPost) {
           dispatchPersonalReplyConfirmed({
@@ -80,19 +86,19 @@ export function useReplyWriteDock({
             reply: result.optimisticPost,
           });
           onConfirmed?.(result.optimisticPost, target);
+          settleReplyConfirmation(
+            result.optimisticPost,
+            result.txHashes ?? [],
+            setTxResult
+          );
           return true;
         }
         return false;
       } catch (cause) {
-        if (!isWalletUserCancellation(cause)) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : 'Could not reply to this post.'
-          );
-        }
+        reportFailure(cause, 'reply');
         return false;
       } finally {
+        onSending?.(null, target);
         setPending(false);
       }
     },
@@ -102,6 +108,9 @@ export function useReplyWriteDock({
       gateBusy,
       isConnected,
       onConfirmed,
+      onSending,
+      reportFailure,
+      setTxResult,
       target,
       trackTransaction,
       withClient,
@@ -117,12 +126,11 @@ export function useReplyWriteDock({
       ariaLabel: blockedCopy
         ? blockedCopy
         : accessPending
-          ? 'Checking reply'
+          ? 'Checking access'
           : (placeholder ?? 'Reply'),
       disabled: locked,
       pending,
       accessPending,
-      error: blocked || accessPending ? null : error,
       above,
       revision,
       draftKey:
@@ -140,7 +148,6 @@ export function useReplyWriteDock({
     blockedMessage,
     draftKey,
     enabled,
-    error,
     locked,
     onClearReply,
     onExpand,

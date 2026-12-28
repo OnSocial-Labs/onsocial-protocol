@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AmountField, AmountFieldMetaRow, TokenIcon } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -335,10 +336,7 @@ export function EndorsementSupportForm({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.endorsementSupportFailed,
+        msg: plainCaughtFailure(txToastError.endorsementSupportFailed),
       });
     } finally {
       setPending(false);

@@ -40,10 +40,12 @@ describe('PostQuotesTrackSkeleton', () => {
 describe('PostQuotesRouteLoading', () => {
   it('paints Post reach chrome with an inert track and list skeleton', () => {
     const html = renderToStaticMarkup(
-      createElement(PostQuotesRouteLoading, { backHref: '/@alice.testnet/posts/1' })
+      createElement(PostQuotesRouteLoading, {
+        backHref: '/@alice.testnet/posts/1',
+      })
     );
 
-    expect(html).toContain('Post reach');
+    expect(html).toContain('Quotes and reposts');
     expect(html).toContain('Loading post reach');
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain('post-quotes-track');

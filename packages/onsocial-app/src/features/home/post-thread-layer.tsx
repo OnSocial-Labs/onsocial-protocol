@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentType,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -25,11 +26,15 @@ import {
   GLASS_SHEET_MEDIA_FACE_LIFT,
   OsPageSheet,
   resolveGlassSheetZIndex,
+  setOverlayDockClearance,
 } from '@onsocial/ui';
+import { publishDockLayer } from '@/lib/dock-layer';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
 import { DockScrollHoldProvider } from '@/contexts/dock-chrome-context';
 import { isWritingShelfHref } from '@/components/portfolio/account-place-link';
+import { endPortfolioShelfHop } from '@/lib/portfolio-shelf-hop';
+import { clearParkedShelfHopArticle } from '@/lib/shelf-hop-article-park';
 import { setOpenFeedReadKey } from '@/features/home/feed-read-bridge';
 import {
   feedReadPromoteHistorySteps,
@@ -102,10 +107,12 @@ import {
   parseGuildPostLayerHref,
   parseGuildPostQuotesHref,
   parseInAppPostLayerHref,
+  isPlaceLayerHref,
   parseInAppPostQuotesHref,
   personalPostPath,
   postQuotesPath,
   readPostQuotesTabFromHref,
+  readThreadFocusReplyId,
   withPostQuotesTab,
   type PostQuotesTab,
 } from '@/lib/post-routes';
@@ -127,6 +134,7 @@ import {
 import { warmGuildChannelTitles } from '@/lib/guild-channel-titles';
 import {
   ensurePostPanelChunk,
+  loadedThreadPanel,
   postPanelChunkReady,
   threadContentPath,
   warmDropPanel,
@@ -163,6 +171,7 @@ import {
   withoutClosingLayer,
   withoutPlaceLayerHistoryState,
 } from '@/lib/place-history';
+import { closeTopDrawer } from '@/lib/drawer-back';
 import {
   absorbMediaFaceHistoryClaims,
   historyHasMediaFace,
@@ -187,42 +196,68 @@ import {
 /*
  * Seeded feed opens already paint the root — never put a full-page skeleton
  * in `dynamic` `loading` for post/quotes. Cold opens keep the OsRouteSettle
- * cover; chunk suspend uses null so a warm open does not flash empty thread
- * chrome. Soft Drop is different: the sheet starts empty until the panel
+ * cover; chunk suspend uses null. Soft Drop is different: the sheet starts empty until the panel
  * chunk lands — DropLayerSheet Suspense uses DropLayerPanelPending (same cold
  * jacket) so header ‹ can close during the gap (navigateDropPlace awaits warm
  * first for the common tap path).
  */
-const LivePersonalPostPanel = dynamic(
-  () =>
-    import('@/features/home/live-personal-post-panel').then(
-      (mod) => mod.LivePersonalPostPanel
-    ),
-  { ssr: false }
+/**
+ * `dynamic` suspends on its first render even when the chunk is loaded, which
+ * paints an empty sheet. Render a loaded panel directly; keep the choice for
+ * the life of the mount so the panel never remounts.
+ */
+function warmThreadPanel<P extends object>(
+  loaded: () => ComponentType<P> | null,
+  Lazy: ComponentType<P>
+): ComponentType<P> {
+  return function WarmThreadPanel(props: P) {
+    const [Panel] = useState(() => loaded() ?? Lazy);
+    return <Panel {...props} />;
+  };
+}
+
+const LivePersonalPostPanel = warmThreadPanel(
+  () => loadedThreadPanel('personal'),
+  dynamic(
+    () =>
+      import('@/features/home/live-personal-post-panel').then(
+        (mod) => mod.LivePersonalPostPanel
+      ),
+    { ssr: false }
+  )
 );
 
-const CollectionPagePanel = dynamic(
-  () =>
-    import('@/features/scarces/collection-page-panel').then(
-      (mod) => mod.CollectionPagePanel
-    ),
-  { ssr: false }
+const CollectionPagePanel = warmThreadPanel(
+  () => loadedThreadPanel('drop'),
+  dynamic(
+    () =>
+      import('@/features/scarces/collection-page-panel').then(
+        (mod) => mod.CollectionPagePanel
+      ),
+    { ssr: false }
+  )
 );
 
-const LiveGuildPostPanel = dynamic(
-  () =>
-    import('@/features/guilds/live-guild-post-panel').then(
-      (mod) => mod.LiveGuildPostPanel
-    ),
-  { ssr: false }
+const LiveGuildPostPanel = warmThreadPanel(
+  () => loadedThreadPanel('guild'),
+  dynamic(
+    () =>
+      import('@/features/guilds/live-guild-post-panel').then(
+        (mod) => mod.LiveGuildPostPanel
+      ),
+    { ssr: false }
+  )
 );
 
-const PostQuotesPanel = dynamic(
-  () =>
-    import('@/features/home/post-quotes-panel').then(
-      (mod) => mod.PostQuotesPanel
-    ),
-  { ssr: false }
+const PostQuotesPanel = warmThreadPanel(
+  () => loadedThreadPanel('quotes'),
+  dynamic(
+    () =>
+      import('@/features/home/post-quotes-panel').then(
+        (mod) => mod.PostQuotesPanel
+      ),
+    { ssr: false }
+  )
 );
 
 /**
@@ -281,6 +316,8 @@ type PostThreadLayerTarget = {
    * into the sheet so the chain does not soft-fill after appear.
    */
   seedReplies?: PostRow[] | null;
+  /** Opened on a reply. The cover holds until that reply is seated. */
+  focusReply?: boolean;
   zIndex: number;
   /** Glass lifts this sheet when a media face was already open. */
   openedAboveMediaFace: boolean;
@@ -445,7 +482,11 @@ const NOOP_LAYER: PostThreadLayerValue = {
   leaveToProfile: () => false,
 };
 
-/** Mounted place screens, including one that is still closing. */
+/**
+ * Place screens that still cover the column underneath.
+ * A sheet playing its close is leaving and no longer takes taps, so the
+ * column can open the next post while that exit finishes.
+ */
 export function usePlaceDepth(): number {
   return useContext(PlaceDepthContext);
 }
@@ -585,8 +626,6 @@ function seedGuildThread(
     replyTree: directRepliesToTree(replies),
     hasMoreReplies: false,
     guildName: guildNameForThreadSeed(root),
-    memberDriven: false,
-    accessGated: false,
     engagement: rootEngagement ? { [postKey(root)]: rootEngagement } : {},
     scarceEmbeds: scarceEmbedsForOpenRoot(root),
   };
@@ -685,7 +724,9 @@ function PostThreadSheet({
     layer.kind === 'quotes' ? `:${layer.tab}` : ''
   }`;
   const seededRoot =
-    (layer.kind === 'post' && isSolidThreadRootSeed(layer.root)) ||
+    (layer.kind === 'post' &&
+      !layer.focusReply &&
+      isSolidThreadRootSeed(layer.root)) ||
     (layer.kind === 'quotes' && isSolidThreadRootSeed(layer.initial?.root));
   const [paintedForKey, setPaintedForKey] = useState<string | null>(() =>
     seededRoot ? layerKey : null
@@ -706,12 +747,19 @@ function PostThreadSheet({
       : null;
   const initial = useMemo(
     () =>
-      layer.kind === 'post' && layer.root
+      layer.kind === 'post' && layer.root && !layer.groupId
         ? seedEmbeddedThread(
             layer.root,
             layer.rootEngagement,
             layer.seedReplies
           )
+        : null,
+    [layer]
+  );
+  const guildInitial = useMemo(
+    () =>
+      layer.kind === 'post' && layer.root && layer.groupId
+        ? seedGuildThread(layer.root, layer.rootEngagement, layer.seedReplies)
         : null,
     [layer]
   );
@@ -749,7 +797,15 @@ function PostThreadSheet({
     const anchor = node.closest('a');
     if (!(anchor instanceof HTMLAnchorElement)) return;
     const href = anchor.getAttribute('href');
-    if (!href || !isPortfolioFaceHref(href)) return;
+    if (!href) return;
+    if (!isPortfolioFaceHref(href)) {
+      // Other page links inside the sheet leave the same way, so Back
+      // returns to this post. Portaled drawers keep their own handlers.
+      if (!event.currentTarget.contains(anchor)) return;
+      if (anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+      if (!href.startsWith('/') || href.startsWith('//')) return;
+      if (isPlaceLayerHref(href) || isWritingShelfHref(href)) return;
+    }
     event.preventDefault();
     event.stopPropagation();
     onOpenProfile(href);
@@ -857,15 +913,7 @@ function PostThreadSheet({
                           groupId={layer.groupId}
                           author={layer.accountId}
                           postId={layer.postId}
-                          initial={
-                            layer.root
-                              ? seedGuildThread(
-                                  layer.root,
-                                  layer.rootEngagement,
-                                  layer.seedReplies
-                                )
-                              : null
-                          }
+                          initial={guildInitial}
                           embedded
                           replyDockEnabled={open && !parked}
                           parked={parked}
@@ -1286,13 +1334,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     if (live && top?.kind === 'drop' && rendered != null) {
       dock = Math.max(dock ?? SHEET_Z.launcher, rendered + 1);
     }
-    if (dock != null) {
-      document.body.style.setProperty('--os-thread-dock-z', String(dock));
-    } else {
-      document.body.style.removeProperty('--os-thread-dock-z');
-    }
+    publishDockLayer('--os-thread-dock-z', dock != null ? String(dock) : null);
+    setOverlayDockClearance(dock ?? 0);
     return () => {
-      document.body.style.removeProperty('--os-thread-dock-z');
+      publishDockLayer('--os-thread-dock-z', null);
+      setOverlayDockClearance(0);
     };
   }, [closingId, onProfileHop, stack]);
 
@@ -1450,7 +1496,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         seedPostAuthorProfilesFromFeed(faces, { notify: true });
         seedGuildDisplayNamesFromFeed(faces, { notify: true });
       }
-      warmThreadOpen(
+      void warmThreadOpen(
         threadContentPath(parsed),
         parsed.groupId ? 'guild' : 'personal'
       );
@@ -1459,10 +1505,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         ? canonicalizePostLayerHref(href)
         : canonicalizeGuildPostLayerHref(href);
       if (!canonical) return false;
+      const focusReply = Boolean(
+        readThreadFocusReplyId(new URLSearchParams(href.split('?')[1] ?? ''))
+      );
 
       const panelKind = parsed.groupId ? 'guild' : 'personal';
       const warmPanelChunk = () => {
-        void ensurePostPanelChunk(panelKind);
+        ensurePostPanelChunk(panelKind).catch(() =>
+          window.location.assign(canonical)
+        );
       };
 
       // Parked Read → Open post must commit the stack before history moves.
@@ -1517,6 +1568,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           root,
           rootEngagement,
           seedReplies,
+          focusReply,
           zIndex: readHost
             ? nextStackedLayerZ([readHost])
             : nextPostLayerZIndex(null, false),
@@ -1613,6 +1665,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             root,
             rootEngagement,
             seedReplies,
+            focusReply,
             zIndex: placed.zIndex,
             openedAboveMediaFace: placed.openedAboveMediaFace,
           };
@@ -1641,6 +1694,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           root,
           rootEngagement,
           seedReplies,
+          focusReply,
           zIndex: nextStackedLayerZ(liveStack),
           openedAboveMediaFace: isOsMediaFaceOpen(),
         };
@@ -1666,7 +1720,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       if (postPanelChunkReady(panelKind)) {
         commitOpen();
       } else {
-        void ensurePostPanelChunk(panelKind).then(commitOpen);
+        ensurePostPanelChunk(panelKind).then(commitOpen, () =>
+          window.location.assign(canonical)
+        );
       }
       return true;
     },
@@ -1728,7 +1784,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return true;
       }
 
-      void warmQuotesOpen().then(() => {
+      const commitQuotes = () => {
         const next: QuotesLayerTarget = {
           id: `quotes-layer-${++seqRef.current}`,
           kind: 'quotes',
@@ -1775,7 +1831,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         }
         commitFirstPlaceLayer(canonical);
         return true;
-      });
+      };
+      if (loadedThreadPanel('quotes')) {
+        commitQuotes();
+      } else {
+        warmQuotesOpen().then(commitQuotes, () =>
+          window.location.assign(canonical)
+        );
+      }
       return true;
     },
     [publishClosingHistory, releaseParkedHop, stampUnderlay]
@@ -2212,7 +2275,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       releaseParkedHop();
       const parsed = parseInAppDropLayerHref(href);
       if (!parsed) return false;
-      void warmDropPanel();
+      warmDropPanel().catch(() => undefined);
       const canonical = canonicalizeDropLayerHref(href);
       if (!canonical) return false;
 
@@ -2347,6 +2410,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const guard = getPlaceHistoryGuard();
+    guard.closeDrawer = () => {
+      if (closePopPendingRef.current || closingIdRef.current) return false;
+      if (profileHopRef.current) return false;
+      const top = stackRef.current[stackRef.current.length - 1];
+      const onThread = top
+        ? top.kind === 'post' || top.kind === 'quotes'
+        : document.querySelector('[data-thread-opened-post]') != null;
+      return onThread && closeTopDrawer();
+    };
     guard.closeTop = () => {
       // The sheet is already animating closed. Another Back must not leave the page.
       if (closingIdRef.current) return true;
@@ -2518,8 +2590,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       };
       const guard = getPlaceHistoryGuard();
       const depth = guard.depth;
-      const mediaOnTop =
-        typeof window !== 'undefined' && historyHasMediaFace();
+      const mediaOnTop = typeof window !== 'undefined' && historyHasMediaFace();
       // A postcard owns the top history entry and strips the place keys, so
       // the usual place-layer pop would skip and Back would open /collection.
       const steps = mediaOnTop
@@ -2599,7 +2670,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       }
       const go = () => {
         if (writing) {
-          window.location.assign(href);
+          // Inside an account route the Writing intercept would open the
+          // overlay. From anywhere else the proxy serves the solid shelf.
+          if (pathname.startsWith('/@')) {
+            window.location.assign(href);
+            return;
+          }
+          endPortfolioShelfHop();
+          clearParkedShelfHopArticle();
+          router.push(href);
           return;
         }
         if (!isSameAppLocation(pathname, routerSearch, href)) router.push(href);
@@ -2696,7 +2775,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   // Cards subscribe to this context. A new value on every path change
   // re-renders every visible post in the same tap that opens the sheet.
   const valueRef = useRef(value);
-  valueRef.current = value;
+  useLayoutEffect(() => {
+    valueRef.current = value;
+  }, [value]);
   const stableValue = useMemo<PostThreadLayerValue>(
     () => ({
       openPostThread: (input) => valueRef.current.openPostThread(input),
@@ -2766,7 +2847,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         fallbackHref={underlayPath ?? '/home'}
         onBack={closePostThread}
       />
-      <PlaceDepthContext.Provider value={onProfileHop ? 0 : stack.length}>
+      <PlaceDepthContext.Provider
+        value={onProfileHop ? 0 : withoutClosingLayer(stack, closingId).length}
+      >
         {children}
       </PlaceDepthContext.Provider>
       {stack.map((entry) => {

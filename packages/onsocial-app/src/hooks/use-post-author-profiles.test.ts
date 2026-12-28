@@ -150,6 +150,19 @@ describe('post author profile seeding', () => {
     unsubscribe();
   });
 
+  it('stores a resolved CDN avatar when the seed still has an ipfs ref', () => {
+    seedPostAuthorProfile({
+      accountId: 'ipfs-author.testnet',
+      displayName: 'Ipfs Author',
+      avatarUrl: 'ipfs://bafyAuthorAvatar',
+    });
+    expect(
+      selectPostAuthorProfiles(['ipfs-author.testnet'], true)[
+        'ipfs-author.testnet'
+      ]?.avatarUrl
+    ).toBe('https://cdn.testnet.onsocial.id/ipfs/bafyAuthorAvatar');
+  });
+
   it('keeps a warm process cache off the server snapshot', () => {
     seedPostAuthorProfile({
       accountId: 'warm-author.testnet',

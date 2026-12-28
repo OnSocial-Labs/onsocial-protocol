@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useId, useState } from 'react';
 import {
   OsHugSheet,
@@ -115,10 +116,7 @@ export function HubPublishAccessSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.requestStoreAccessFailed,
+        msg: plainCaughtFailure(txToastError.requestStoreAccessFailed),
       });
     } finally {
       setPending(false);
@@ -154,10 +152,7 @@ export function HubPublishAccessSheet({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.withdrawStoreAccessFailed,
+        msg: plainCaughtFailure(txToastError.withdrawStoreAccessFailed),
       });
     } finally {
       setPending(false);

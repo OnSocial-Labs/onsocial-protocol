@@ -522,6 +522,17 @@ describe('signed-out wallet picker', () => {
     vi.unstubAllGlobals();
   });
 
+  it('shows signed-out Connect when wallet restore never returns', async () => {
+    harness.getConnectedWallet.mockImplementation(() => new Promise(() => {}));
+    await mount(createElement(Probe));
+    expect(apiRef.current?.isLoading).toBe(true);
+    await expect
+      .poll(() => apiRef.current?.isLoading, { interval: 50, timeout: 5000 })
+      .toBe(false);
+    expect(apiRef.current?.accountId).toBeNull();
+    expect(apiRef.current?.isConnected).toBe(false);
+  });
+
   it('opens one picker after init, throws while init is running, and keeps a signed-in wallet', async () => {
     const signedIn = makeWallet('alice.near');
     harness.getConnectedWallet.mockResolvedValue({
@@ -1778,6 +1789,9 @@ describe('signed-out wallet picker', () => {
     function statusNode() {
       return renderer!.root.findAll((node) => node.props?.role === 'status')[0];
     }
+    function alertNode() {
+      return renderer!.root.findAll((node) => node.props?.role === 'alert')[0];
+    }
     await act(async () => {
       renderer = create(toast({ type: 'success', msg: 'Saved.' }));
     });
@@ -1793,7 +1807,8 @@ describe('signed-out wallet picker', () => {
     await act(async () => {
       renderer = create(toast({ type: 'error', msg: 'Failed.' }));
     });
-    expect(statusNode().props.className).toContain('is-error');
+    expect(alertNode().props.className).toContain('is-error');
+    expect(alertNode().props['aria-live']).toBe('assertive');
     await act(async () => {
       renderer = create(toast(info));
     });

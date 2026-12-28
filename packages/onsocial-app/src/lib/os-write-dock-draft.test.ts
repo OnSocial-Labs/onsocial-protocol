@@ -3,6 +3,9 @@ import {
   clearWriteDockDraft,
   dropWriteDockDraftMemory,
   readWriteDockDraft,
+  returnComposerDraft,
+  subscribeWriteDockDraft,
+  WRITE_DOCK_REPLY_DRAFT_LIMIT,
   writeDockDraftFromComposer,
   writeDockDraftIsDirty,
   writeDockExpandSeed,
@@ -14,7 +17,10 @@ describe('write dock draft', () => {
   it('round-trips text and files, then clears', () => {
     const file = new File(['x'], 'shot.png', { type: 'image/png' });
     writeWriteDockDraft('post:a', { text: 'hello', files: [file] });
-    expect(readWriteDockDraft('post:a')).toEqual({ text: 'hello', files: [file] });
+    expect(readWriteDockDraft('post:a')).toEqual({
+      text: 'hello',
+      files: [file],
+    });
     clearWriteDockDraft('post:a');
     expect(readWriteDockDraft('post:a')).toEqual({ text: '', files: [] });
   });
@@ -95,5 +101,38 @@ describe('write dock draft', () => {
       writeDockExpandSeed('post:expand', { text: 'hello', files: [file] })
     ).toEqual({ initialText: 'hello', initialFiles: [file] });
     clearWriteDockDraft('post:expand');
+  });
+
+  it('hands a composer draft back to the reply box', () => {
+    const heard: string[] = [];
+    const stop = subscribeWriteDockDraft((key) => heard.push(key));
+    returnComposerDraft('post:back', { text: 'edited', files: [] });
+    stop();
+    expect(heard).toEqual(['post:back']);
+    expect(readWriteDockDraft('post:back').text).toBe('edited');
+    clearWriteDockDraft('post:back');
+  });
+
+  it('tells the reply box when a posted draft is cleared', () => {
+    const heard: string[] = [];
+    writeWriteDockDraft('post:posted', { text: 'sent', files: [] });
+    const stop = subscribeWriteDockDraft((key) => heard.push(key));
+    clearWriteDockDraft('post:posted');
+    stop();
+    expect(heard).toEqual(['post:posted']);
+    expect(readWriteDockDraft('post:posted')).toEqual({ text: '', files: [] });
+  });
+
+  it('keeps only the newest reply drafts', () => {
+    writeWriteDockDraft('dm:kept', { text: 'dm', files: [] });
+    const keys = Array.from(
+      { length: WRITE_DOCK_REPLY_DRAFT_LIMIT + 1 },
+      (_, index) => `post:cap${index}`
+    );
+    for (const key of keys) writeWriteDockDraft(key, { text: key, files: [] });
+    expect(readWriteDockDraft(keys[0]!).text).toBe('');
+    expect(readWriteDockDraft(keys[1]!).text).toBe(keys[1]);
+    expect(readWriteDockDraft('dm:kept').text).toBe('dm');
+    for (const key of [...keys, 'dm:kept']) clearWriteDockDraft(key);
   });
 });

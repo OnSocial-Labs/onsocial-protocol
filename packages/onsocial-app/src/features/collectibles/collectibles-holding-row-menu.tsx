@@ -1,5 +1,6 @@
 'use client';
 
+import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AmountField,
@@ -200,12 +201,8 @@ export function CollectiblesHoldingRowMenu({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : item.listingKind === 'auction'
-              ? txToastError.cancelScarceListingFailed
-              : txToastError.delistScarceListingFailed,
+        msg: plainCaughtFailure(item.listingKind === 'auction' ? txToastError.cancelScarceListingFailed
+              : txToastError.delistScarceListingFailed),
       });
     } finally {
       setPending(false);
@@ -270,10 +267,7 @@ export function CollectiblesHoldingRowMenu({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.changeScarcePriceFailed,
+        msg: plainCaughtFailure(txToastError.changeScarcePriceFailed),
       });
     } finally {
       setPending(false);
@@ -325,10 +319,7 @@ export function CollectiblesHoldingRowMenu({
       if (isWalletUserCancellation(cause)) return;
       setTxResult({
         type: 'error',
-        msg:
-          cause instanceof Error
-            ? cause.message
-            : txToastError.burnScarceFailed,
+        msg: plainCaughtFailure(txToastError.burnScarceFailed),
       });
     } finally {
       setPending(false);

@@ -10,8 +10,18 @@ import {
   type ThreadCounts,
 } from '@onsocial/sdk';
 import { resolveScarceMediaUrl } from '@/features/market/market-listings';
-import { postScarceKey } from '@/features/scarces/scarce-embed-ledger';
+import {
+  postScarceKey,
+  trackScarceEmbedBatch,
+} from '@/features/scarces/scarce-embed-ledger';
 import { yoctoToNear } from '@/lib/app-near-rpc';
+import { loadEngagementFetches } from '@/lib/engagement-fetch-cache';
+import {
+  loadViewerOverlays,
+  rememberViewerOverlays,
+  type ViewerOverlay,
+  type ViewerOverlayTarget,
+} from '@/lib/viewer-overlay-cache';
 import type { PostEngagementMap } from '@/lib/engagement-row-seed';
 import {
   EMPTY_POST_ENGAGEMENT,
@@ -354,12 +364,138 @@ export async function hydrateScarceEmbedsForPosts(
   os: OnSocial,
   posts: readonly PostRow[]
 ): Promise<PostScarceEmbedMap> {
+  const fromPostRows = posts.filter(
+    (post) =>
+      !isRepostRefType(post.refType) &&
+      !parsePostCollectionEmbed(post.value) &&
+      !parsePostTokenEmbed(post.value)
+  );
+  const keys = fromPostRows.map((post) =>
+    postScarceKey(post.accountId, post.postId)
+  );
+  const fromPostRead = hydrateLazyScarceEmbedsForPosts(os, fromPostRows);
+  trackScarceEmbedBatch(keys, fromPostRead);
   const [fromPost, collectionRefs, tokenRefs] = await Promise.all([
-    hydrateLazyScarceEmbedsForPosts(os, posts),
+    fromPostRead,
     hydrateCollectionEmbedsForPosts(os, posts),
     hydrateTokenEmbedsForPosts(os, posts),
   ]);
   return { ...fromPost, ...collectionRefs, ...tokenRefs };
+}
+
+type FeedRowCounts = NonNullable<ReturnType<typeof publicCountsOnFeedRow>>;
+
+/**
+ * Browser read through the same caches the list uses, so the page soft-fill
+ * and the rows on screen share one request.
+ */
+async function loadSharedPostEngagementMap(
+  os: OnSocial,
+  viewer: string | null,
+  targets: readonly ViewerOverlayTarget[],
+  painted: ReadonlyMap<string, FeedRowCounts>
+): Promise<PostEngagementMap> {
+  const counted = targets.filter((target) => painted.has(target.key));
+  const missing = targets.filter((target) => !painted.has(target.key));
+  const needsAmplifyCount = (target: ViewerOverlayTarget) =>
+    painted.get(target.key)?.amplifyCount == null;
+  const amplifyGaps = viewer ? [] : counted.filter(needsAmplifyCount);
+
+  const [overlays, fetched, amplify] = await Promise.all([
+    viewer && counted.length > 0
+      ? loadViewerOverlays(os, viewer, counted, needsAmplifyCount).catch(
+          (): Record<string, ViewerOverlay> => ({})
+        )
+      : Promise.resolve<Record<string, ViewerOverlay>>({}),
+    missing.length > 0
+      ? loadEngagementFetches(os, viewer, missing)
+      : Promise.resolve(
+          {} as Awaited<ReturnType<typeof loadEngagementFetches>>
+        ),
+    amplifyGaps.length > 0
+      ? os.query.socialSpend
+          .amplifyCountsForPostPaths(
+            amplifyGaps.map((target) => target.path),
+            {}
+          )
+          .catch(() => ({}) as Record<string, { amplifyCount: number }>)
+      : Promise.resolve({} as Record<string, { amplifyCount: number }>),
+  ]);
+
+  const next: PostEngagementMap = {};
+  const fresh: PostEngagementMap = {};
+  for (const target of targets) {
+    const onRow = painted.get(target.key);
+    if (onRow) {
+      const overlay = overlays[target.key];
+      const amplifyCountRaw =
+        onRow.amplifyCount ??
+        overlay?.amplifyCount ??
+        amplify[target.path]?.amplifyCount ??
+        null;
+      const viewerAmplified = overlay?.viewerAmplified ?? false;
+      next[target.key] = {
+        ...EMPTY_POST_ENGAGEMENT,
+        replyCount: onRow.replyCount,
+        quoteCount: onRow.quoteCount,
+        repostCount: onRow.repostCount,
+        reactionCount: onRow.reactionCount,
+        threadCountsReady: true,
+        reactionCountReady: true,
+        amplifyCount:
+          amplifyCountRaw == null
+            ? 0
+            : viewerAmplified
+              ? Math.max(amplifyCountRaw, 1)
+              : amplifyCountRaw,
+        amplifyCountReady: amplifyCountRaw != null,
+        viewerReacted: overlay?.viewerReacted ?? false,
+        viewerAmplified,
+        viewerSaved: overlay?.viewerSaved ?? false,
+        viewerReposted: overlay?.viewerReposted ?? false,
+        viewerRepostId: overlay?.viewerRepostId ?? null,
+        viewerRepostGroupId: overlay?.viewerRepostGroupId ?? null,
+        viewerFlagsReady: overlay != null,
+      };
+      continue;
+    }
+    const read = fetched[target.key];
+    const viewerAmplified = Boolean(read?.viewerAmplified);
+    const amplifyCountRaw = read?.amplifyCount ?? null;
+    const row: PostEngagement = {
+      ...EMPTY_POST_ENGAGEMENT,
+      replyCount: read?.counts?.replyCount ?? 0,
+      quoteCount: read?.counts?.quoteCount ?? 0,
+      repostCount: read?.counts?.repostCount ?? 0,
+      reactionCount: read?.reactionTotal ?? 0,
+      threadCountsReady: Boolean(read?.threadsOk),
+      reactionCountReady: Boolean(read?.reactionsOk),
+      amplifyCount:
+        amplifyCountRaw == null
+          ? 0
+          : viewerAmplified
+            ? Math.max(amplifyCountRaw, 1)
+            : amplifyCountRaw,
+      amplifyCountReady: amplifyCountRaw != null,
+      viewerReacted: read?.viewerReacted ?? false,
+      viewerAmplified,
+      viewerSaved: read?.viewerSaved ?? false,
+      viewerReposted: read?.viewerReposted ?? false,
+      viewerRepostId: read?.viewerRepostId ?? null,
+      viewerRepostGroupId: read?.viewerRepostGroupId ?? null,
+      viewerFlagsReady: Boolean(
+        viewer &&
+          read?.reactionsOk &&
+          read.amplifyOk &&
+          read.savesOk &&
+          read.repostsOk
+      ),
+    };
+    next[target.key] = row;
+    fresh[target.key] = row;
+  }
+  if (viewer) rememberViewerOverlays(viewer, fresh);
+  return next;
 }
 
 /** Batched counts (+ optional viewer flags). Prefer row seed for publics first. */
@@ -397,18 +533,8 @@ export async function loadPostEngagementMap(
     seenKeys.add(key);
     targets.push({ key, path, owner, postId });
   }
-  const paths = targets.map((t) => t.path);
 
-  const painted = new Map<
-    string,
-    {
-      replyCount: number;
-      quoteCount: number;
-      repostCount: number;
-      reactionCount: number;
-      amplifyCount?: number;
-    }
-  >();
+  const painted = new Map<string, FeedRowCounts>();
   for (const post of posts) {
     const own = publicCountsOnFeedRow(post);
     if (own) painted.set(postKey(post), own);
@@ -419,61 +545,40 @@ export async function loadPostEngagementMap(
     const quotedCounts = publicCountsOnFeedRow(quoted);
     if (quoted && quotedCounts) painted.set(postKey(quoted), quotedCounts);
   }
+  if (viewer || typeof window !== 'undefined') {
+    return loadSharedPostEngagementMap(os, viewer, targets, painted);
+  }
+
   const missing = targets.filter((target) => !painted.has(target.key));
   const missingPaths = missing.map((target) => target.path);
-  // Viewer needs reaction state for every row — public count rows skip the
-  // count fetch, but still need like colour.
-  const reactionTargets = viewer ? targets : missing;
-  const amplifyCountMissing = targets.filter(
-    (target) => painted.get(target.key)?.amplifyCount == null
-  );
-  const amplifyCountPaths = amplifyCountMissing.map((t) => t.path);
+  const amplifyCountPaths = targets
+    .filter((target) => painted.get(target.key)?.amplifyCount == null)
+    .map((target) => target.path);
   const emptyThreadCounts: Record<string, ThreadCounts> = {};
   const emptyReactionStates: Record<string, PostReactionState> = {};
   const emptyAmplify: Record<
     string,
     { amplifyCount: number; viewerAmplified: boolean }
   > = {};
-  const emptyViewerAmplify: Record<string, boolean> = {};
 
-  const needFullAmplify = amplifyCountPaths.length > 0;
-  const needViewerAmplifyOnly =
-    Boolean(viewer) && !needFullAmplify && paths.length > 0;
-
-  const [
-    threadResult,
-    reactionResult,
-    amplifyResult,
-    viewerAmplifyResult,
-    savesResult,
-    repostResult,
-  ] = await Promise.allSettled([
-    missing.length > 0
-      ? os.query.threads.countsByPaths(missingPaths)
-      : Promise.resolve(emptyThreadCounts),
-    reactionTargets.length > 0
-      ? os.query.reactions.statesForPosts(
-          reactionTargets.map((target) => ({
-            owner: target.owner,
-            postId: target.postId,
-          })),
-          viewer ? { viewer } : {}
-        )
-      : Promise.resolve(emptyReactionStates),
-    needFullAmplify
-      ? os.query.socialSpend.amplifyCountsForPostPaths(
-          amplifyCountPaths,
-          viewer ? { viewer } : {}
-        )
-      : Promise.resolve(emptyAmplify),
-    needViewerAmplifyOnly
-      ? os.query.socialSpend.viewerAmplifiedForPostPaths(viewer!, paths)
-      : Promise.resolve(emptyViewerAmplify),
-    viewer ? os.query.saves.forPaths(viewer, paths) : Promise.resolve([]),
-    viewer
-      ? os.query.threads.viewerReposts(viewer, paths)
-      : Promise.resolve([]),
-  ]);
+  const [threadResult, reactionResult, amplifyResult] =
+    await Promise.allSettled([
+      missing.length > 0
+        ? os.query.threads.countsByPaths(missingPaths)
+        : Promise.resolve(emptyThreadCounts),
+      missing.length > 0
+        ? os.query.reactions.statesForPosts(
+            missing.map((target) => ({
+              owner: target.owner,
+              postId: target.postId,
+            })),
+            {}
+          )
+        : Promise.resolve(emptyReactionStates),
+      amplifyCountPaths.length > 0
+        ? os.query.socialSpend.amplifyCountsForPostPaths(amplifyCountPaths, {})
+        : Promise.resolve(emptyAmplify),
+    ]);
 
   const threadCounts: Record<string, ThreadCounts> =
     threadResult.status === 'fulfilled'
@@ -485,24 +590,6 @@ export async function loadPostEngagementMap(
       : emptyReactionStates;
   const amplifyCounts =
     amplifyResult.status === 'fulfilled' ? amplifyResult.value : emptyAmplify;
-  const viewerAmplifiedMap =
-    viewerAmplifyResult.status === 'fulfilled'
-      ? viewerAmplifyResult.value
-      : emptyViewerAmplify;
-  const savedPaths = new Set(
-    (savesResult.status === 'fulfilled' ? savesResult.value : []).map(
-      (row: { contentPath: string }) => row.contentPath
-    )
-  );
-  const viewerReposts = new Map(
-    (repostResult.status === 'fulfilled' ? repostResult.value : []).map(
-      (row: {
-        refPath: string;
-        repostId?: string;
-        groupId?: string | null;
-      }) => [row.refPath, row]
-    )
-  );
 
   const threadsOk = threadResult.status === 'fulfilled';
   const reactionsOk = reactionResult.status === 'fulfilled';
@@ -510,54 +597,59 @@ export async function loadPostEngagementMap(
   for (const target of targets) {
     const counts = threadCounts[target.path];
     const reactions = reactionStates[`${target.owner}:${target.postId}`];
-    const amplify = amplifyCounts[target.path];
     const onRow = painted.get(target.key);
-    const viewerRepost = viewerReposts.get(target.path);
     const amplifyCountRaw =
-      onRow?.amplifyCount ?? amplify?.amplifyCount ?? null;
-    const viewerAmplified =
-      Boolean(amplify?.viewerAmplified) ||
-      Boolean(viewerAmplifiedMap[target.path]);
-    const amplifyCountReady = amplifyCountRaw != null;
-    const amplifyCount =
-      amplifyCountRaw == null
-        ? 0
-        : viewerAmplified
-          ? Math.max(amplifyCountRaw, 1)
-          : amplifyCountRaw;
-    // Feed-row publics or a successful lane read — else soft-fill retries.
-    const threadCountsReady = Boolean(onRow) || threadsOk;
-    const reactionCountReady = Boolean(onRow) || reactionsOk;
+      onRow?.amplifyCount ?? amplifyCounts[target.path]?.amplifyCount ?? null;
     next[target.key] = {
       ...EMPTY_POST_ENGAGEMENT,
       replyCount: onRow?.replyCount ?? counts?.replyCount ?? 0,
       quoteCount: onRow?.quoteCount ?? counts?.quoteCount ?? 0,
       repostCount: onRow?.repostCount ?? counts?.repostCount ?? 0,
       reactionCount: onRow?.reactionCount ?? reactions?.counts.total ?? 0,
-      threadCountsReady,
-      reactionCountReady,
-      amplifyCount,
-      amplifyCountReady,
-      viewerReacted: (reactions?.viewerReacted.length ?? 0) > 0,
-      viewerAmplified,
-      viewerSaved: savedPaths.has(target.path),
-      viewerReposted: Boolean(viewerRepost),
-      viewerRepostId: viewerRepost?.repostId ?? null,
-      viewerRepostGroupId: viewerRepost?.groupId ?? null,
-      viewerFlagsReady: true,
+      // Feed-row publics or a successful lane read — else soft-fill retries.
+      threadCountsReady: Boolean(onRow) || threadsOk,
+      reactionCountReady: Boolean(onRow) || reactionsOk,
+      amplifyCount: amplifyCountRaw ?? 0,
+      amplifyCountReady: amplifyCountRaw != null,
     };
   }
   return next;
 }
 
+export type ScarceEmbedPost = Pick<PostRow, 'accountId' | 'postId'>;
+
+function resaleEmbedFromActiveRow(
+  row: ScarcesActiveListingRow
+): PostScarceEmbed | null {
+  const tokenId = row.tokenId?.trim();
+  if (!tokenId || (row.kind !== 'native' && row.kind !== 'auction')) {
+    return null;
+  }
+  const mediaUrl = resolveScarceMediaUrl(row.media ?? null) ?? undefined;
+  const appId = row.appId?.trim() || undefined;
+  const mediumKind = row.mediumKind?.trim().toLowerCase() || undefined;
+  return applySellerListingToEmbed(
+    {
+      status: 'listed',
+      ...(appId ? { appId } : {}),
+      ...(mediumKind ? { mediumKind } : {}),
+      ...(mediaUrl ? { mediaUrl } : {}),
+      events: [],
+    },
+    tokenId,
+    [row]
+  );
+}
+
 /**
- * Live lazy listings + primary Drops for posts on the page — one batched
- * query per lane, matched by `sourcePostPath`. Drop embeds win over lazy
- * when both exist (post → Drop is the primary product).
+ * Live listings, primary Drops, and settled history for posts on the page —
+ * one batched query per lane, matched by `sourcePostPath`. Drop embeds win
+ * over listings when both exist (post → Drop is the primary product).
+ * When every lane answers, posts without a scarce are recorded as `none`.
  */
 export async function hydrateLazyScarceEmbedsForPosts(
   os: OnSocial,
-  posts: readonly PostRow[]
+  posts: readonly ScarceEmbedPost[]
 ): Promise<PostScarceEmbedMap> {
   if (posts.length === 0) return {};
 
@@ -568,22 +660,37 @@ export async function hydrateLazyScarceEmbedsForPosts(
   // newest-per-path resolution below tolerates duplicate rows per post.
   const lazyLimit = Math.min(sourcePostPaths.length * 4, 100);
   const dropLimit = Math.min(sourcePostPaths.length * 2, 100);
-  const [lazyRows, dropRows] = await Promise.all([
+  let complete = true;
+  const miss = <T>(empty: T) => {
+    complete = false;
+    return empty;
+  };
+  const [lazyRows, dropRows, history] = await Promise.all([
     os.query.scarces
       .activeListings({
-        kinds: ['lazy'],
+        kinds: ['lazy', 'native', 'auction'],
         sourcePostPaths,
         limit: lazyLimit,
       })
-      .catch(() => [] as ScarcesActiveListingRow[]),
+      .catch(() => miss([] as ScarcesActiveListingRow[])),
     os.query.scarces
       .collectionsCurrent({
         sourcePostPaths,
         includeUnavailable: true,
         limit: dropLimit,
       })
-      .catch(() => [] as ScarcesCollectionCurrentRow[]),
+      .catch(() => miss([] as ScarcesCollectionCurrentRow[])),
+    Promise.resolve()
+      .then(() =>
+        os.scarces.fromPost.embedHistory(
+          posts.map((post) => ({ author: post.accountId, postId: post.postId }))
+        )
+      )
+      .catch(() => miss({} as PostScarceEmbedMap)),
   ]);
+  if (lazyRows.length >= lazyLimit || dropRows.length >= dropLimit) {
+    complete = false;
+  }
 
   const bySourcePath = new Map<
     string,
@@ -592,47 +699,32 @@ export async function hydrateLazyScarceEmbedsForPosts(
   for (const row of lazyRows) {
     const source = row.sourcePostPath?.trim();
     if (!source) continue;
-    const embed = lazyEmbedFromActiveRow(row);
+    const embed = lazyEmbedFromActiveRow(row) ?? resaleEmbedFromActiveRow(row);
     if (!embed) continue;
     const prev = bySourcePath.get(source);
     const nextTs = row.listedBlockTimestamp ?? 0;
-    if (!prev || compareHasuraInt(nextTs, prev.ts) >= 0) {
+    // A live primary listing wins over a resale of an earlier edition.
+    if (
+      prev?.embed.status === 'lazy_listing' &&
+      embed.status !== 'lazy_listing'
+    ) {
+      continue;
+    }
+    if (
+      !prev ||
+      (embed.status === 'lazy_listing' &&
+        prev.embed.status !== 'lazy_listing') ||
+      compareHasuraInt(nextTs, prev.ts) >= 0
+    ) {
       bySourcePath.set(source, { embed, ts: nextTs });
     }
   }
 
-  for (const row of dropRows) {
-    const source =
-      row.sourcePostPath?.trim() ||
-      (() => {
-        try {
-          const extra = row.extraJson ? JSON.parse(row.extraJson) : null;
-          const nested =
-            extra && typeof extra === 'object' && !Array.isArray(extra)
-              ? (extra as Record<string, unknown>).sourcePost
-              : null;
-          if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-            const path = (nested as Record<string, unknown>).path;
-            if (typeof path === 'string' && path.trim()) return path.trim();
-            const author = (nested as Record<string, unknown>).author;
-            const postId = (nested as Record<string, unknown>).postId;
-            if (
-              typeof author === 'string' &&
-              typeof postId === 'string' &&
-              author.trim() &&
-              postId.trim()
-            ) {
-              return `${author.trim()}/post/${postId.trim()}`;
-            }
-          }
-        } catch {
-          /* ignore */
-        }
-        return '';
-      })();
-    if (!source) continue;
+  const takeDrop = (row: ScarcesCollectionCurrentRow) => {
+    const source = collectionSourcePath(row);
+    if (!source) return;
     const embed = dropEmbedFromCollectionRow(row);
-    if (!embed) continue;
+    if (!embed) return;
     const prev = bySourcePath.get(source);
     const nextTs = row.createdBlockTimestamp ?? row.createdAt ?? 0;
     // Drop is the primary product — prefer it over a lazy listing.
@@ -643,15 +735,88 @@ export async function hydrateLazyScarceEmbedsForPosts(
     ) {
       bySourcePath.set(source, { embed, ts: nextTs });
     }
+  };
+
+  for (const row of dropRows) takeDrop(row);
+
+  // Path filter only returns rows whose `sourcePostPath` column is set.
+  // Older drops keep the link in extra / template, so unmatched posts
+  // still need the creator catalog.
+  const unmatchedAuthors = [
+    ...new Set(
+      posts
+        .filter((post) => {
+          const key = postScarceKey(post.accountId, post.postId);
+          return !bySourcePath.has(key) && !history[key];
+        })
+        .map((post) => post.accountId.trim())
+        .filter(Boolean)
+    ),
+  ];
+  if (unmatchedAuthors.length > 0) {
+    const creatorPages = await Promise.all(
+      unmatchedAuthors.map((creatorId) =>
+        os.query.scarces
+          .collectionsCurrent({
+            creatorId,
+            includeUnavailable: true,
+            limit: 40,
+          })
+          .catch(() => miss([] as ScarcesCollectionCurrentRow[]))
+      )
+    );
+    for (const rows of creatorPages) {
+      if (rows.length >= 40) complete = false;
+      for (const row of rows) takeDrop(row);
+    }
   }
 
   const out: PostScarceEmbedMap = {};
-  for (const post of posts) {
-    const key = postScarceKey(post.accountId, post.postId);
-    const hit = bySourcePath.get(key);
-    if (hit) out[key] = hit.embed;
+  for (const key of sourcePostPaths) {
+    const hit = bySourcePath.get(key)?.embed ?? history[key];
+    if (hit) out[key] = hit;
+    else if (complete) out[key] = { status: 'none', events: [] };
   }
   return out;
+}
+
+function sourcePathFromJson(raw: string | null | undefined): string {
+  if (!raw) return '';
+  try {
+    const extra = JSON.parse(raw) as unknown;
+    if (!extra || typeof extra !== 'object' || Array.isArray(extra)) return '';
+    const nested = (extra as Record<string, unknown>).sourcePost;
+    const bag =
+      nested && typeof nested === 'object' && !Array.isArray(nested)
+        ? (nested as Record<string, unknown>)
+        : (extra as Record<string, unknown>);
+    const path = bag.path;
+    if (typeof path === 'string' && path.trim()) return path.trim();
+    const author = bag.author;
+    const postId = bag.postId;
+    if (
+      typeof author === 'string' &&
+      typeof postId === 'string' &&
+      author.trim() &&
+      postId.trim()
+    ) {
+      return `${author.trim()}/post/${postId.trim()}`;
+    }
+    const inner = bag.extra;
+    if (typeof inner === 'string') return sourcePathFromJson(inner);
+  } catch {
+    /* ignore */
+  }
+  return '';
+}
+
+function collectionSourcePath(row: ScarcesCollectionCurrentRow): string {
+  return (
+    row.sourcePostPath?.trim() ||
+    sourcePathFromJson(row.extraJson) ||
+    sourcePathFromJson(row.metadataTemplate) ||
+    ''
+  );
 }
 
 /** Empty engagement row so icons paint immediately while counts hydrate. */

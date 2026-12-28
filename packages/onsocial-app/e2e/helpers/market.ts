@@ -29,7 +29,7 @@ export async function expectMarketChrome(page: Page): Promise<void> {
     page
       .locator('#market-listing-results .market-listing-row')
       .first()
-      .or(page.getByText(/Couldn’t load listings/))
+      .or(page.getByText(/Couldn't load listings/))
       .or(page.getByText(/Nothing in /))
       .or(page.getByText(/Nothing listed yet/))
       .or(page.getByText(/No matches for these filters/))

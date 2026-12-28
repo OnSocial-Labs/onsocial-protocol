@@ -67,7 +67,8 @@ export function parsePollVoteValue(value: unknown): PollVoteValue | null {
       v: 1,
       optionIndex: parsed.optionIndex,
       timestamp:
-        typeof parsed.timestamp === 'number' && Number.isFinite(parsed.timestamp)
+        typeof parsed.timestamp === 'number' &&
+        Number.isFinite(parsed.timestamp)
           ? parsed.timestamp
           : 0,
     };
@@ -126,6 +127,21 @@ export function tallyPollVotes(
   }
 
   return out;
+}
+
+/** Count the viewer's on-chain choice when the indexer is behind it. */
+export function withViewerPollVote(tally: PollTally, vote: number): PollTally {
+  const previous = tally.viewerOptionIndex;
+  if (previous === vote) return tally;
+  const counts = [...tally.counts];
+  if (previous != null)
+    counts[previous] = Math.max(0, (counts[previous] ?? 0) - 1);
+  counts[vote] = (counts[vote] ?? 0) + 1;
+  return {
+    counts,
+    total: previous == null ? tally.total + 1 : tally.total,
+    viewerOptionIndex: vote,
+  };
 }
 
 export function emptyPollTally(optionCount: number): PollTally {

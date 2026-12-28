@@ -11,11 +11,12 @@ const gateSrc = readFileSync(
 );
 
 describe('Passkey lock chrome', () => {
-  it('adds the wallet switch with the existing toggle pattern', () => {
+  it('adds the wallet switch as a shared surface row', () => {
     expect(partsSrc).toContain('Passkey lock');
-    expect(partsSrc).toContain('account-action-toggle os-disabled-ink');
-    expect(partsSrc).toContain('role="switch"');
-    expect(partsSrc).toContain('aria-checked={passkeyLockEnabled}');
+    expect(partsSrc).toContain('<AccountToggleRow');
+    expect(partsSrc).toMatch(/<OsSurfaceRow[\s\S]*?checked=\{checked\}/);
+    expect(partsSrc).toContain('checked={passkeyLockEnabled}');
+    expect(partsSrc).not.toContain('account-action-toggle os-disabled-ink');
     expect(partsSrc).toContain('Off for this device');
   });
 

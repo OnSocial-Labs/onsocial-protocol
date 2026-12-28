@@ -54,7 +54,9 @@ async function openPeekAndBack(
   const target = link.first();
   await expect(target).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
   await target.click();
-  await expect(page.locator('.post-thread-sheet-panel, [role="dialog"]')).toBeVisible({
+  await expect(
+    page.locator('.post-thread-sheet-panel, [role="dialog"]')
+  ).toBeVisible({
     timeout: E2E_CHROME_TIMEOUT_MS,
   });
   await expect(page).not.toHaveURL(/\/discover\/?(\?|$)/, {
@@ -127,7 +129,9 @@ test.describe('discover moving peek back', () => {
     expect(new URL(result.afterUrl).pathname).toBe('/discover');
   });
 
-  test('Talked about lands on focus reply with a solid OP', async ({ page }) => {
+  test('Talked about lands on focus reply with a solid OP', async ({
+    page,
+  }) => {
     await gotoApp(page, '/discover');
     await dismissNextDevOverlay(page);
     await waitMovingPeeks(page);
@@ -153,7 +157,9 @@ test.describe('discover moving peek back', () => {
               '.os-route-skeleton:not(.is-done)'
             );
             const detail = document.querySelector('.post-card--detail');
-            const text = (detail?.textContent ?? '').replace(/\s+/g, ' ').trim();
+            const text = (detail?.textContent ?? '')
+              .replace(/\s+/g, ' ')
+              .trim();
             // Identity + time alone is the thin shell; body or media means solid.
             const hasBody = Boolean(
               detail?.querySelector(
@@ -171,8 +177,7 @@ test.describe('discover moving peek back', () => {
       )
       .toMatchObject({ cover: false, hasDetail: true });
 
-    // Under-header seat — focus top near the sheet content origin (not
-    // viewport-center / bottom from scrollIntoView that left scrollTop at 0).
+    // The reply is on screen, with the answered post above it when both fit.
     await expect
       .poll(
         async () =>
@@ -184,22 +189,20 @@ test.describe('discover moving peek back', () => {
               document.querySelector('.post-thread-sheet-body') ||
               document.querySelector('[role="dialog"] .os-stable-scroll');
             if (!node || !(scroll instanceof HTMLElement)) {
-              return { found: false, underHeader: false, scrollTop: -1 };
+              return { found: false, inView: false, spacer: false };
             }
             const r = node.getBoundingClientRect();
             const s = scroll.getBoundingClientRect();
-            const inset = Math.max(0, r.top - s.top);
-            // Shared under-header band: top of focus near content origin.
-            const underHeader = inset >= -8 && inset <= 120;
             return {
               found: true,
-              underHeader,
-              scrollTop: Math.round(scroll.scrollTop),
-              inset: Math.round(inset),
+              inView: r.top >= s.top - 8 && r.top < s.bottom,
+              spacer: Boolean(
+                scroll.querySelector('[data-thread-land-spacer]')
+              ),
             };
           }, replyId!),
         { timeout: E2E_CHROME_TIMEOUT_MS }
       )
-      .toMatchObject({ found: true, underHeader: true });
+      .toMatchObject({ found: true, inView: true, spacer: false });
   });
 });

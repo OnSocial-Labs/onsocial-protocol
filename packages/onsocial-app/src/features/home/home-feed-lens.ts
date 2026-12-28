@@ -8,6 +8,8 @@ export type HomeFeedLensEmptyAction = {
 };
 
 export const HOME_FEED_LENS_STORAGE_KEY = 'onsocial.home.feed-lens';
+/** Lets the server seed Global for a signed-in browser that chose it. */
+export const HOME_FEED_LENS_COOKIE = 'os-home-lens';
 
 /** All supported lenses (including hidden ones). */
 export const HOME_FEED_LENSES: readonly HomeFeedLens[] = [
@@ -56,9 +58,7 @@ export function homeFeedLensEmptyCopy(lens: HomeFeedLens): string {
   }
 }
 
-export function homeFeedLensEmptySecondary(
-  _lens: HomeFeedLens
-): string | null {
+export function homeFeedLensEmptySecondary(_lens: HomeFeedLens): string | null {
   return null;
 }
 
@@ -111,6 +111,23 @@ export function readStoredHomeFeedLens(isConnected: boolean): HomeFeedLens {
   return 'pulse';
 }
 
+/** Lens the server expects for this browser. */
+export function homeFeedLensFromCookie(
+  value: string | null | undefined,
+  hasWalletHint: boolean
+): HomeFeedLens {
+  if (!hasWalletHint) return 'global';
+  return normalizeStoredHomeFeedLens(value ?? null) ?? 'pulse';
+}
+
+export function syncHomeFeedLensCookie(lens: HomeFeedLens): void {
+  if (typeof document === 'undefined') return;
+  document.cookie =
+    lens === 'pulse'
+      ? `${HOME_FEED_LENS_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`
+      : `${HOME_FEED_LENS_COOKIE}=${lens}; Path=/; SameSite=Lax`;
+}
+
 export function writeStoredHomeFeedLens(lens: HomeFeedLens): void {
   if (typeof window === 'undefined') return;
   try {
@@ -118,4 +135,5 @@ export function writeStoredHomeFeedLens(lens: HomeFeedLens): void {
   } catch {
     /* private mode / denied */
   }
+  syncHomeFeedLensCookie(lens);
 }

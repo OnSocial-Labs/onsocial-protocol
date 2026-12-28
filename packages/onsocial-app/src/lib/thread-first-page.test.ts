@@ -2,35 +2,41 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 
 const repliesByPath = vi.fn();
+const visibleReplies = vi.fn();
 
 vi.mock('@/lib/create-readonly-onsocial-client', () => ({
   createReadOnlyOnSocialClient: () => ({
-    query: { threads: { repliesByPath } },
+    query: { threads: { repliesByPath, visibleReplies } },
   }),
 }));
 
 import {
   clearThreadFirstPageCache,
-  directReplyPageHasMore,
   directRepliesToTree,
-  enrichPaintedReplyTree,
-  graftVisibleReplies,
   invalidateThreadFirstPage,
   invalidateThreadOpenCaches,
-  mergePaintedDirectReplies,
-  mergePaintedReplyTreeWithFirstPage,
   quoteLoadMoreCursor,
-  replyLoadMoreCursor,
   reposterLoadMoreCursor,
   scheduleThreadIdle,
-  shouldPaintDirectReplies,
-  shouldReplacePaintedFirstPage,
   shouldReplacePaginatedList,
   startThreadFirstPage,
-  THREAD_REPLY_FIRST_PAGE,
   threadContentPath,
 } from '@/lib/thread-first-page';
-import { leafThreadNode } from '@/lib/thread-display';
+import { clearViewerAppCaches } from '@/lib/app-cache';
+import { bindWriteDockDraftViewer } from '@/lib/os-write-dock';
+
+const ROOT = 'alice.near/post/root';
+
+function held() {
+  let release: (rows: PostRow[]) => void = () => {};
+  repliesByPath.mockImplementationOnce(
+    () =>
+      new Promise<PostRow[]>((resolve) => {
+        release = resolve;
+      })
+  );
+  return (rows: PostRow[]) => release(rows);
+}
 
 function reply(postId: string): PostRow {
   return {
@@ -57,26 +63,10 @@ function reply(postId: string): PostRow {
 describe('thread first page', () => {
   beforeEach(() => {
     clearThreadFirstPageCache();
+    bindWriteDockDraftViewer(null);
     repliesByPath.mockReset();
-  });
-
-  it('paints a cold thread and leaves a cached or paged one alone', () => {
-    expect(
-      shouldPaintDirectReplies({ fromCache: false, paginated: false })
-    ).toBe(true);
-    expect(
-      shouldPaintDirectReplies({ fromCache: true, paginated: false })
-    ).toBe(false);
-    expect(
-      shouldPaintDirectReplies({ fromCache: false, paginated: true })
-    ).toBe(false);
-    expect(
-      shouldPaintDirectReplies({
-        fromCache: false,
-        paginated: false,
-        directRepliesResolved: true,
-      })
-    ).toBe(false);
+    visibleReplies.mockReset();
+    visibleReplies.mockResolvedValue([]);
   });
 
   it('keeps load-mored quotes/reposters across soft refresh', () => {
@@ -91,86 +81,11 @@ describe('thread first page', () => {
     ).toBe(true);
   });
 
-  it('treats a full page as more replies', () => {
-    expect(directReplyPageHasMore(THREAD_REPLY_FIRST_PAGE - 1)).toBe(false);
-    expect(directReplyPageHasMore(THREAD_REPLY_FIRST_PAGE)).toBe(true);
-  });
-
   it('builds leaf nodes from the direct page', () => {
     const tree = directRepliesToTree([reply('one')]);
     expect(tree).toHaveLength(1);
     expect(tree[0]?.path).toBe('bob.near/post/one');
     expect(tree[0]?.replies).toEqual([]);
-  });
-
-  it('grafts one child under a direct reply and leaves a walked branch alone', () => {
-    const leaves = directRepliesToTree([reply('one')]);
-    const line = { ...reply('line'), parentPath: 'bob.near/post/one' };
-    const grafted = graftVisibleReplies(leaves, [
-      line,
-      { ...reply('second'), parentPath: 'bob.near/post/one' },
-    ]);
-    expect(grafted[0]?.replies).toHaveLength(1);
-    expect(grafted[0]?.replies[0]?.post.postId).toBe('line');
-
-    const walked = graftVisibleReplies(grafted, [
-      { ...reply('later'), parentPath: 'bob.near/post/one' },
-    ]);
-    expect(walked[0]?.replies[0]?.post.postId).toBe('line');
-  });
-
-  it('enriches painted directs with walked children without reshuffling', () => {
-    const painted = directRepliesToTree([reply('one'), reply('two')]);
-    const nested = { ...reply('nested'), parentPath: 'bob.near/post/one' };
-    const walked = [
-      { ...painted[1]!, replies: [] },
-      {
-        ...painted[0]!,
-        replies: [leafThreadNode(nested, 'bob.near/post/nested')],
-      },
-    ];
-    const next = enrichPaintedReplyTree(painted, walked);
-    expect(next.map((node) => node.post.postId)).toEqual(['one', 'two']);
-    expect(next[0]?.replies[0]?.post.postId).toBe('nested');
-    expect(next[1]?.replies).toEqual([]);
-  });
-
-  it('does not replace a painted first page on soft reconcile', () => {
-    expect(
-      shouldReplacePaintedFirstPage({
-        background: true,
-        firstPagePainted: true,
-      })
-    ).toBe(false);
-    expect(
-      shouldReplacePaintedFirstPage({
-        background: false,
-        firstPagePainted: true,
-      })
-    ).toBe(true);
-    expect(
-      shouldReplacePaintedFirstPage({
-        background: true,
-        firstPagePainted: false,
-      })
-    ).toBe(true);
-  });
-
-  it('merges first-page refetch without dropping painted extras', () => {
-    const painted = directRepliesToTree([reply('one'), reply('extra')]);
-    const first = directRepliesToTree([reply('one'), reply('mine')]);
-    const next = mergePaintedReplyTreeWithFirstPage(painted, first);
-    expect(next.map((node) => node.post.postId)).toEqual([
-      'one',
-      'extra',
-      'mine',
-    ]);
-    expect(
-      mergePaintedDirectReplies(
-        [reply('one'), reply('extra')],
-        [reply('one'), reply('mine')]
-      ).map((row) => row.postId)
-    ).toEqual(['one', 'extra', 'mine']);
   });
 
   it('uses the group content path for a guild post', () => {
@@ -184,119 +99,86 @@ describe('thread first page', () => {
   });
 
   it('shares one request across the tap and the sheet', async () => {
-    let release: (rows: PostRow[]) => void = () => {};
-    repliesByPath.mockImplementation(
-      () =>
-        new Promise<PostRow[]>((resolve) => {
-          release = resolve;
-        })
-    );
-    const first = startThreadFirstPage('alice.near/post/root');
-    const second = startThreadFirstPage('alice.near/post/root');
-    expect(repliesByPath).toHaveBeenCalledTimes(1);
+    const release = held();
+    const first = startThreadFirstPage(ROOT);
+    const second = startThreadFirstPage(ROOT);
+    await vi.waitFor(() => expect(repliesByPath).toHaveBeenCalledTimes(1));
     release([reply('one')]);
-    await expect(first).resolves.toEqual({
-      replies: [expect.objectContaining({ postId: 'one' })],
+    const page = await first;
+    expect(page.replies.map((node) => node.post.postId)).toEqual(['one']);
+    expect(page.hasMore).toBe(false);
+    await expect(second).resolves.toEqual(page);
+    await startThreadFirstPage(ROOT);
+    expect(repliesByPath).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries the nested lines with the first page', async () => {
+    repliesByPath.mockResolvedValue([reply('one')]);
+    visibleReplies.mockResolvedValue([
+      { ...reply('line'), parentPath: 'bob.near/post/one' },
+    ]);
+    const page = await startThreadFirstPage(ROOT);
+    expect(page.replies[0]?.replies[0]?.post.postId).toBe('line');
+    expect(visibleReplies).toHaveBeenCalledWith(['bob.near/post/one']);
+  });
+
+  it('reads with the viewer known at the tap', async () => {
+    repliesByPath.mockResolvedValue([reply('one')]);
+    bindWriteDockDraftViewer('cara.near');
+    expect((await startThreadFirstPage(ROOT)).viewer).toBe('cara.near');
+    clearViewerAppCaches();
+    bindWriteDockDraftViewer('dan.near');
+    expect((await startThreadFirstPage(ROOT)).viewer).toBe('dan.near');
+  });
+
+  it('retries after a failed read', async () => {
+    repliesByPath.mockRejectedValueOnce(new Error('down'));
+    await expect(startThreadFirstPage(ROOT)).rejects.toThrow('down');
+    repliesByPath.mockResolvedValue([reply('one')]);
+    await expect(startThreadFirstPage(ROOT)).resolves.toMatchObject({
       hasMore: false,
     });
-    await expect(second).resolves.toEqual(await first);
-    await startThreadFirstPage('alice.near/post/root');
-    expect(repliesByPath).toHaveBeenCalledTimes(1);
   });
 
   it('refetches after invalidate drops the settled page', async () => {
     repliesByPath.mockResolvedValue([reply('one')]);
-    await startThreadFirstPage('alice.near/post/root');
+    await startThreadFirstPage(ROOT);
     expect(repliesByPath).toHaveBeenCalledTimes(1);
-    invalidateThreadFirstPage('alice.near/post/root');
-    await startThreadFirstPage('alice.near/post/root');
+    invalidateThreadFirstPage(ROOT);
+    await startThreadFirstPage(ROOT);
     expect(repliesByPath).toHaveBeenCalledTimes(2);
-    invalidateThreadOpenCaches('alice.near/post/root');
-    await startThreadFirstPage('alice.near/post/root');
+    invalidateThreadOpenCaches(ROOT);
+    await startThreadFirstPage(ROOT);
     expect(repliesByPath).toHaveBeenCalledTimes(3);
   });
 
-  it('refetches after a stale first page settles past clear', async () => {
-    let release: (rows: PostRow[]) => void = () => {};
-    repliesByPath.mockImplementationOnce(
-      () =>
-        new Promise<PostRow[]>((resolve) => {
-          release = resolve;
-        })
-    );
-    const stale = startThreadFirstPage('alice.near/post/root');
-    clearThreadFirstPageCache();
+  it.each([
+    ['clear', () => clearThreadFirstPageCache()],
+    ['invalidate', () => invalidateThreadFirstPage(ROOT)],
+  ])('refetches after a stale first page settles past %s', async (_, drop) => {
+    const release = held();
+    const stale = startThreadFirstPage(ROOT);
+    await vi.waitFor(() => expect(repliesByPath).toHaveBeenCalledTimes(1));
+    drop();
     repliesByPath.mockResolvedValue([reply('fresh')]);
     release([reply('stale')]);
     await stale;
-    const next = await startThreadFirstPage('alice.near/post/root');
+    const next = await startThreadFirstPage(ROOT);
     expect(repliesByPath).toHaveBeenCalledTimes(2);
-    expect(next.replies[0]?.postId).toBe('fresh');
-  });
-
-  it('refetches after a stale first page settles past invalidate', async () => {
-    let release: (rows: PostRow[]) => void = () => {};
-    repliesByPath.mockImplementationOnce(
-      () =>
-        new Promise<PostRow[]>((resolve) => {
-          release = resolve;
-        })
-    );
-    const stale = startThreadFirstPage('alice.near/post/root');
-    invalidateThreadFirstPage('alice.near/post/root');
-    repliesByPath.mockResolvedValue([reply('fresh')]);
-    release([reply('stale')]);
-    await stale;
-    const next = await startThreadFirstPage('alice.near/post/root');
-    expect(repliesByPath).toHaveBeenCalledTimes(2);
-    expect(next.replies[0]?.postId).toBe('fresh');
+    expect(next.replies[0]?.post.postId).toBe('fresh');
   });
 
   it('does not reuse a stale in-flight first page after clear', async () => {
-    let releaseStale: (rows: PostRow[]) => void = () => {};
-    repliesByPath.mockImplementationOnce(
-      () =>
-        new Promise<PostRow[]>((resolve) => {
-          releaseStale = resolve;
-        })
-    );
-    const stale = startThreadFirstPage('alice.near/post/root');
+    const release = held();
+    const stale = startThreadFirstPage(ROOT);
+    await vi.waitFor(() => expect(repliesByPath).toHaveBeenCalledTimes(1));
     clearThreadFirstPageCache();
     repliesByPath.mockResolvedValue([reply('fresh')]);
-    const next = startThreadFirstPage('alice.near/post/root');
-    expect(repliesByPath).toHaveBeenCalledTimes(2);
-    releaseStale([reply('stale')]);
+    const next = startThreadFirstPage(ROOT);
+    await vi.waitFor(() => expect(repliesByPath).toHaveBeenCalledTimes(2));
+    release([reply('stale')]);
     await stale;
-    await expect(next).resolves.toEqual({
-      replies: [expect.objectContaining({ postId: 'fresh' })],
-      hasMore: false,
-    });
-  });
-});
-
-describe('replyLoadMoreCursor', () => {
-  it('prefers the last confirmed composite keyset', () => {
-    expect(
-      replyLoadMoreCursor([
-        { ...reply('a'), blockHeight: 10 },
-        { ...reply('b'), blockHeight: 20 },
-        { ...reply('c'), blockHeight: 0 },
-      ])
-    ).toEqual({
-      afterBlockHeight: 20,
-      afterAccountId: 'bob.near',
-      afterPostId: 'b',
-    });
-  });
-
-  it('falls back to offset when only optimistic rows exist', () => {
-    expect(
-      replyLoadMoreCursor([
-        { ...reply('a'), blockHeight: 0 },
-        { ...reply('b'), blockHeight: 0 },
-      ])
-    ).toEqual({ offset: 2 });
-    expect(replyLoadMoreCursor([])).toEqual({ offset: 0 });
+    expect((await next).replies[0]?.post.postId).toBe('fresh');
   });
 });
 
