@@ -28,7 +28,7 @@ describe('discover loading contract', () => {
     );
 
     expect(source).toContain('!hasListRows');
-    expect(source).toContain('setLoadError(message)');
+    expect(source).toContain("setLoadError('Could not load profiles.')");
   });
 
   it('hides the prior face list until the new lens paints (Offers / Hiring)', () => {

@@ -13,7 +13,16 @@ type SheetHistoryClaim = {
 const claims = new Map<string, SheetHistoryClaim>();
 let pendingRelease: string | null = null;
 
+function sheetHistoryAvailable(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.history) &&
+    typeof window.history.pushState === 'function'
+  );
+}
+
 function historyStateRecord(): Record<string, unknown> {
+  if (!sheetHistoryAvailable()) return {};
   const state = window.history.state;
   return state && typeof state === 'object'
     ? { ...(state as Record<string, unknown>) }
@@ -21,6 +30,7 @@ function historyStateRecord(): Record<string, unknown> {
 }
 
 function topSheetToken(): string | null {
+  if (!sheetHistoryAvailable()) return null;
   const state = window.history.state;
   if (!state || typeof state !== 'object') return null;
   const token = (state as Record<string, unknown>)[SHEET_HISTORY_KEY];
@@ -28,6 +38,7 @@ function topSheetToken(): string | null {
 }
 
 function pushSheetHistory(token: string): void {
+  if (!sheetHistoryAvailable()) return;
   History.prototype.pushState.call(
     window.history,
     { ...historyStateRecord(), [SHEET_HISTORY_KEY]: token },
@@ -89,7 +100,7 @@ export function useGlassSheetHistory(open: boolean, onClose: () => void): void {
   onCloseRef.current = onClose;
 
   useEffect(() => {
-    if (!open || typeof window === 'undefined') return;
+    if (!open || !sheetHistoryAvailable()) return;
 
     const openedHref = window.location.href;
     const existing = topSheetToken();
