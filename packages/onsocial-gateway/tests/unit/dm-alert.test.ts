@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DM_ALERT_TIMEOUT_MS,
   dmAlertDedupeKey,
   emitDmNotification,
   type DmAlertDeps,
@@ -106,6 +107,24 @@ describe('emitDmNotification', () => {
       },
     });
     await expect(emitDmNotification(base, harness)).resolves.toBeUndefined();
+  });
+
+  it('stops a hung block lookup, mute lookup, or insert', async () => {
+    const hung = () => new Promise<never>(() => undefined);
+    const blockHung = deps({ checkBlock: hung });
+    const muteHung = deps({ checkMute: hung });
+    const insertHung = deps({ insert: hung });
+    const started = Date.now();
+
+    await Promise.all([
+      expect(emitDmNotification(base, blockHung)).resolves.toBeUndefined(),
+      expect(emitDmNotification(base, muteHung)).resolves.toBeUndefined(),
+      expect(emitDmNotification(base, insertHung)).resolves.toBeUndefined(),
+    ]);
+
+    expect(Date.now() - started).toBeGreaterThanOrEqual(DM_ALERT_TIMEOUT_MS);
+    expect(blockHung.inserted).toHaveLength(0);
+    expect(muteHung.inserted).toHaveLength(0);
   });
 
   it('ignores a self message', async () => {

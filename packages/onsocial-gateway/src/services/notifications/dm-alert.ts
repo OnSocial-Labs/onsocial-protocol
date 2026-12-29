@@ -12,6 +12,16 @@ import { checkMute } from '../mutes/index.js';
 
 const DM_ALERT_APP_ID = 'default';
 const DM_ALERT_SOURCE = 'dm_v1';
+/** Bound each alert step so a hung Hasura or Postgres call cannot linger. */
+export const DM_ALERT_TIMEOUT_MS = 2_000;
+
+const pool = process.env.DATABASE_URL
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      statement_timeout: DM_ALERT_TIMEOUT_MS,
+      query_timeout: DM_ALERT_TIMEOUT_MS,
+    })
+  : null;
 
 export interface DmAlertInput {
   messageId: string;
@@ -42,12 +52,22 @@ export interface DmAlertRow {
   createdAt: string;
 }
 
-const pool = process.env.DATABASE_URL
-  ? new Pool({ connectionString: process.env.DATABASE_URL })
-  : null;
-
 function normalizeAccountId(value: string): string {
   return value.trim().toLowerCase();
+}
+
+async function withAlertTimeout<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('DM alert timed out'));
+    }, DM_ALERT_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export function dmAlertDedupeKey(
@@ -103,7 +123,7 @@ const defaultDeps: DmAlertDeps = {
 /**
  * Insert one unread `dm` row for the recipient. Safe to call after a create
  * or a replay: the dedupe key keeps a second insert from notifying again.
- * Never throws into the mailbox send path.
+ * Lookup and insert each stop at DM_ALERT_TIMEOUT_MS. Never throws.
  */
 export async function emitDmNotification(
   input: DmAlertInput,
@@ -117,25 +137,27 @@ export async function emitDmNotification(
   if (!messageId || !conversationId) return;
 
   try {
-    const block = await deps.checkBlock(recipient, sender);
+    const block = await withAlertTimeout(deps.checkBlock(recipient, sender));
     if (!block.ok || block.blocked) return;
-    const mute = await deps.checkMute(recipient, sender);
+    const mute = await withAlertTimeout(deps.checkMute(recipient, sender));
     if (!mute.ok || mute.muted) return;
 
-    await deps.insert({
-      ownerAccountId: recipient,
-      appId: DM_ALERT_APP_ID,
-      recipient,
-      actor: sender,
-      notificationType: 'dm',
-      sourceContract: DM_ALERT_SOURCE,
-      dedupeKey: dmAlertDedupeKey(messageId, recipient),
-      context: {
-        threadId: conversationId,
-        peerAccountId: sender,
-      },
-      createdAt: input.createdAt,
-    });
+    await withAlertTimeout(
+      deps.insert({
+        ownerAccountId: recipient,
+        appId: DM_ALERT_APP_ID,
+        recipient,
+        actor: sender,
+        notificationType: 'dm',
+        sourceContract: DM_ALERT_SOURCE,
+        dedupeKey: dmAlertDedupeKey(messageId, recipient),
+        context: {
+          threadId: conversationId,
+          peerAccountId: sender,
+        },
+        createdAt: input.createdAt,
+      })
+    );
   } catch (error) {
     logger.warn(
       { error, recipient, messageId },

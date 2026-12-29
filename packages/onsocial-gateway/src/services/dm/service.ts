@@ -443,13 +443,15 @@ export async function sendDmMessage(
     wrapHashes,
   };
   const saved = await dmStore().insertMessage(stored, wraps);
-  await emitDmNotification({
+  // Mailbox commit is the send result. Alert lookups and insert run after
+  // the response so a slow or failing alert cannot hold or fail the send.
+  void emitDmNotification({
     messageId: saved.message.id,
     senderAccountId: saved.message.senderAccountId,
     recipientAccountId: saved.message.recipientAccountId,
     conversationId: saved.message.conversationId,
     createdAt: saved.message.createdAt,
-  });
+  }).catch(() => undefined);
   return {
     created: saved.outcome === 'created',
     message: {
