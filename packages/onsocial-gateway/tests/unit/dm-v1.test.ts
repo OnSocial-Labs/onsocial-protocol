@@ -18,6 +18,20 @@ import { dmRouter } from '../../src/routes/dm.js';
 import { dmV1Router } from '../../src/routes/dm-v1.js';
 import { __setDmDeviceChainVerifierForTests } from '../../src/services/dm/device-chain.js';
 import { __resetDmMailboxForTests } from '../../src/services/dm/store.js';
+import {
+  emitDmNotification,
+  scheduleDmNotification,
+} from '../../src/services/notifications/dm-alert.js';
+
+vi.mock('../../src/services/notifications/dm-alert.js', () => {
+  const emitDmNotification = vi.fn(async () => undefined);
+  return {
+    emitDmNotification,
+    scheduleDmNotification: vi.fn((input: unknown) => {
+      void Promise.resolve(emitDmNotification(input)).catch(() => undefined);
+    }),
+  };
+});
 
 function peer(accountId: string, device: DmDeviceKeys) {
   return {
@@ -79,6 +93,15 @@ function authed(
   });
 }
 
+beforeEach(() => {
+  vi.mocked(emitDmNotification).mockReset();
+  vi.mocked(emitDmNotification).mockResolvedValue(undefined);
+  vi.mocked(scheduleDmNotification).mockReset();
+  vi.mocked(scheduleDmNotification).mockImplementation((input) => {
+    void Promise.resolve(emitDmNotification(input)).catch(() => undefined);
+  });
+});
+
 describe('DM v1 mailbox', () => {
   beforeEach(() => {
     __resetDmMailboxForTests();
@@ -105,6 +128,17 @@ describe('DM v1 mailbox', () => {
     expect(sent.status).toBe(201);
     expect(sent.body.message.conversationId).toBe('alice.near::bob.near');
     expect(JSON.stringify(sent.body)).not.toContain('mailbox hello');
+    expect(emitDmNotification).toHaveBeenCalledTimes(1);
+    expect(emitDmNotification).toHaveBeenCalledWith({
+      messageId: envelope.id,
+      senderAccountId: 'alice.near',
+      recipientAccountId: 'bob.near',
+      conversationId: 'alice.near::bob.near',
+      createdAt: sent.body.message.createdAt,
+    });
+    expect(
+      JSON.stringify(vi.mocked(emitDmNotification).mock.calls)
+    ).not.toContain('mailbox hello');
 
     const replay = await request(createApp('alice.near'))
       .post(path)
@@ -112,6 +146,7 @@ describe('DM v1 mailbox', () => {
       .send(body);
     expect(replay.status).toBe(200);
     expect(replay.body.message.id).toBe(envelope.id);
+    expect(emitDmNotification).toHaveBeenCalledTimes(2);
 
     const listPath = '/developer/dm/v1/messages?limit=10';
     const listed = await request(createApp('bob.near'))
@@ -378,6 +413,64 @@ describe('DM v1 mailbox', () => {
     expect(second.status).toBe(200);
     expect(second.body.messages).toHaveLength(1);
     expect(second.body.messages[0].id).not.toBe(first.body.messages[0].id);
+  });
+
+  async function sendSealed(plaintext: string) {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const envelope = sealDmMessage({
+      id: 'fedcba9876543210',
+      sender: alice,
+      senderAccountId: 'alice.near',
+      recipientAccountId: 'bob.near',
+      recipientDevices: [peer('bob.near', bob)],
+      plaintext,
+    });
+    const body = bodyOf(envelope);
+    const path = '/developer/dm/v1/messages';
+    const sent = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, body))
+      .send(body);
+    return { bob, envelope, sent };
+  }
+
+  it('returns the send result while a slow alert is still running', async () => {
+    vi.mocked(emitDmNotification).mockImplementation(
+      () => new Promise(() => undefined)
+    );
+    const started = Date.now();
+    const { sent, bob, envelope } = await sendSealed('slow alert');
+    expect(sent.status).toBe(201);
+    expect(sent.body.message.id).toBe(envelope.id);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(emitDmNotification).toHaveBeenCalledTimes(1);
+
+    const listPath = '/developer/dm/v1/messages?limit=10';
+    const listed = await request(createApp('bob.near'))
+      .get(listPath)
+      .set(authed('bob.near', bob, 'GET', listPath));
+    expect(listed.status).toBe(200);
+    expect(listed.body.messages).toHaveLength(1);
+    expect(listed.body.messages[0].id).toBe(envelope.id);
+  });
+
+  it('returns the send result when the alert fails', async () => {
+    vi.mocked(emitDmNotification).mockRejectedValue(
+      new Error('alert unavailable')
+    );
+    const { sent, bob, envelope } = await sendSealed('failed alert');
+    expect(sent.status).toBe(201);
+    expect(sent.body.message.id).toBe(envelope.id);
+    expect(emitDmNotification).toHaveBeenCalledTimes(1);
+
+    const listPath = '/developer/dm/v1/messages?limit=10';
+    const listed = await request(createApp('bob.near'))
+      .get(listPath)
+      .set(authed('bob.near', bob, 'GET', listPath));
+    expect(listed.status).toBe(200);
+    expect(listed.body.messages).toHaveLength(1);
+    expect(listed.body.messages[0].id).toBe(envelope.id);
   });
 });
 
