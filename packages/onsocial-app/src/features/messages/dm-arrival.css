@@ -88,10 +88,17 @@
   cursor: pointer;
 }
 
-.dm-arrival-dismiss:hover,
-.dm-arrival-dismiss:focus-visible,
-.dm-arrival-open:focus-visible {
-  outline: none;
+.dm-arrival-dismiss:hover {
+  color: rgb(var(--fg-rgb) / 0.88);
+}
+
+.dm-arrival-open:focus-visible,
+.dm-arrival-dismiss:focus-visible {
+  outline: 2px solid var(--protocol-blue-ink);
+  outline-offset: 2px;
+}
+
+.dm-arrival-dismiss:focus-visible {
   color: rgb(var(--fg-rgb) / 0.88);
 }
 

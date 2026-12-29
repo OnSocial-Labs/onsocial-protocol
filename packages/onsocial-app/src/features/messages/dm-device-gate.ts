@@ -20,7 +20,7 @@ export const DM_REGISTER_DEVICE_COPY =
 
 /** Shown before a backup or restore step opens the wallet. */
 export const DM_BACKUP_WALLET_COPY =
-  'The wallet asks you to confirm this backup. If a small deposit is needed, unused deposit is refunded.';
+  'The wallet asks you to confirm this backup. The deposit is 1 yoctoNEAR when storage is already covered, or about 0.025–0.03 NEAR if it is not. Unused deposit is refunded.';
 
 export const DM_BACKUP_COVERS_COPY =
   'A backup covers messages sent after it is set up.';

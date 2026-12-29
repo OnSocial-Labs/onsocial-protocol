@@ -86,13 +86,76 @@ function ipv4Private(ip: string): boolean {
   return false;
 }
 
+function ipv4FromHextets(hi: number, lo: number): string {
+  return `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+}
+
+/** Expand any IPv6 spelling, including a dotted IPv4 tail, to eight hextets. */
+function ipv6Hextets(ip: string): number[] | null {
+  let value = ip.toLowerCase();
+  const dotted = value.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dotted?.[1] && dotted[2]) {
+    const parts = dotted[2].split('.').map((part) => Number(part));
+    if (
+      parts.length !== 4 ||
+      parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
+    ) {
+      return null;
+    }
+    const hi = ((parts[0] ?? 0) << 8) | (parts[1] ?? 0);
+    const lo = ((parts[2] ?? 0) << 8) | (parts[3] ?? 0);
+    value = `${dotted[1]}${hi.toString(16)}:${lo.toString(16)}`;
+  }
+  const halves = value.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const hex = /^[0-9a-f]{1,4}$/;
+  if (
+    left.some((part) => !hex.test(part)) ||
+    right.some((part) => !hex.test(part))
+  ) {
+    return null;
+  }
+  if (halves.length === 1) {
+    if (left.length !== 8) return null;
+    return left.map((part) => Number.parseInt(part, 16));
+  }
+  const fill = 8 - left.length - right.length;
+  if (fill < 0) return null;
+  return [...left, ...Array.from({ length: fill }, () => '0'), ...right].map(
+    (part) => Number.parseInt(part, 16)
+  );
+}
+
 function ipv6Private(ip: string): boolean {
-  const value = ip.toLowerCase();
-  if (value === '::1' || value === '::') return true;
-  if (value.startsWith('fc') || value.startsWith('fd')) return true;
-  if (value.startsWith('fe80:')) return true;
-  const mapped = value.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped?.[1]) return ipv4Private(mapped[1]);
+  const hextets = ipv6Hextets(ip);
+  if (!hextets) return true;
+  const first = hextets[0] ?? 0;
+  if (hextets.every((part) => part === 0)) return true;
+  if (hextets.slice(0, 7).every((part) => part === 0) && hextets[7] === 1) {
+    return true;
+  }
+  // Unique local, link-local, multicast, discard, and documentation.
+  if ((first & 0xfe00) === 0xfc00) return true;
+  if ((first & 0xffc0) === 0xfe80) return true;
+  if ((first & 0xff00) === 0xff00) return true;
+  if (first === 0x0100 && hextets.slice(1).every((part) => part === 0)) {
+    return true;
+  }
+  if (first === 0x2001 && hextets[1] === 0x0db8) return true;
+  const mapped =
+    hextets.slice(0, 5).every((part) => part === 0) && hextets[5] === 0xffff;
+  const compatible =
+    hextets.slice(0, 6).every((part) => part === 0) &&
+    ((hextets[6] ?? 0) !== 0 || (hextets[7] ?? 0) > 1);
+  const nat64 =
+    first === 0x0064 &&
+    hextets[1] === 0xff9b &&
+    hextets.slice(2, 6).every((part) => part === 0);
+  if (mapped || compatible || nat64) {
+    return ipv4Private(ipv4FromHextets(hextets[6] ?? 0, hextets[7] ?? 0));
+  }
   return false;
 }
 
@@ -251,7 +314,9 @@ function hostOnly(url: URL): LinkPreview {
   };
 }
 
-export async function loadLinkPreview(raw: string): Promise<LinkPreview | null> {
+export async function loadLinkPreview(
+  raw: string
+): Promise<LinkPreview | null> {
   const parsed = parsePublicHttpUrl(raw);
   if (!parsed) return null;
   const key = parsed.toString();

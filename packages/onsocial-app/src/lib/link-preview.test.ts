@@ -17,6 +17,15 @@ describe('parsePublicHttpUrl', () => {
     expect(parsePublicHttpUrl('http://127.0.0.1/')).toBeNull();
     expect(parsePublicHttpUrl('http://192.168.0.8/')).toBeNull();
     expect(parsePublicHttpUrl('http://169.254.169.254/latest')).toBeNull();
+    expect(parsePublicHttpUrl('http://[::ffff:169.254.169.254]/')).toBeNull();
+    expect(parsePublicHttpUrl('http://[::ffff:127.0.0.1]/')).toBeNull();
+    expect(parsePublicHttpUrl('http://[::ffff:a9fe:a9fe]/')).toBeNull();
+    expect(
+      parsePublicHttpUrl('http://[0:0:0:0:0:ffff:169.254.169.254]/')
+    ).toBeNull();
+    expect(parsePublicHttpUrl('http://[64:ff9b::169.254.169.254]/')).toBeNull();
+    expect(parsePublicHttpUrl('http://[fe80::1]/')).toBeNull();
+    expect(parsePublicHttpUrl('http://[ff02::1]/')).toBeNull();
     expect(parsePublicHttpUrl('https://user:pass@example.com/')).toBeNull();
     expect(parsePublicHttpUrl('https://example.com:8080/')).toBeNull();
     expect(parsePublicHttpUrl('file:///etc/passwd')).toBeNull();
@@ -28,6 +37,14 @@ describe('isPrivateAddress', () => {
     expect(isPrivateAddress('127.0.0.1')).toBe(true);
     expect(isPrivateAddress('10.0.0.4')).toBe(true);
     expect(isPrivateAddress('8.8.8.8')).toBe(false);
+    expect(isPrivateAddress('::ffff:a9fe:a9fe')).toBe(true);
+    expect(isPrivateAddress('::ffff:7f00:1')).toBe(true);
+    expect(isPrivateAddress('::ffff:169.254.169.254')).toBe(true);
+    expect(isPrivateAddress('64:ff9b::a9fe:a9fe')).toBe(true);
+    expect(isPrivateAddress('fe80::1')).toBe(true);
+    expect(isPrivateAddress('febf::1')).toBe(true);
+    expect(isPrivateAddress('ff02::1')).toBe(true);
+    expect(isPrivateAddress('2001:4860:4860::8888')).toBe(false);
   });
 });
 
@@ -42,7 +59,10 @@ describe('parseLinkPreviewHtml', () => {
       </head></html>
     `;
     expect(
-      parseLinkPreviewHtml(html, new URL('https://meet.google.com/yke-hftp-yci'))
+      parseLinkPreviewHtml(
+        html,
+        new URL('https://meet.google.com/yke-hftp-yci')
+      )
     ).toEqual({
       url: 'https://meet.google.com/yke-hftp-yci',
       host: 'meet.google.com',

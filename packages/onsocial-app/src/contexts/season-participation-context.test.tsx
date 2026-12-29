@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -80,5 +83,19 @@ describe('SeasonParticipationProvider', () => {
     );
 
     expect(screen.getByRole('button', { name: 'open' })).toBeTruthy();
+  });
+
+  it('does not remount the app when the wallet account changes', () => {
+    const gate = readFileSync(
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        '../components/providers/app-providers.tsx'
+      ),
+      'utf8'
+    );
+    expect(gate).toContain(
+      'return <SeasonParticipationProvider>{children}</SeasonParticipationProvider>;'
+    );
+    expect(gate).not.toMatch(/SeasonParticipationProvider\s+key=/);
   });
 });

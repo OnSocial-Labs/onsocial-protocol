@@ -573,6 +573,11 @@ describe('DM backup and QR screens', () => {
     expect(
       screen.getByRole('button', { name: 'Enter recovery words' })
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /The deposit is 1 yoctoNEAR when storage is already covered, or about 0.025–0.03 NEAR if it is not/
+      )
+    ).toBeTruthy();
   });
 
   it('names an unread row without labeling the pip', () => {
