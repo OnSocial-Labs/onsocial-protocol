@@ -55,6 +55,11 @@ export interface OsPageSheetProps {
   /** When false, the page under the sheet can still scroll. Default true. */
   lockScroll?: boolean;
   /**
+   * Dummy history so browser Back closes the sheet. Default true.
+   * Place screens pass false — the place seat already owns Back.
+   */
+  history?: boolean;
+  /**
    * Hold the appear until the first real frame is painted (seeded post page).
    * The page cover stays up; the fade starts on the finished content.
    */
@@ -88,6 +93,7 @@ export function OsPageSheet({
   rootClassName,
   keepDock = false,
   lockScroll = true,
+  history = true,
   deferEnter = false,
 }: OsPageSheetProps) {
   const mergedPanelStyle =
@@ -116,6 +122,7 @@ export function OsPageSheet({
       rootClassName={rootClassName}
       keepDock={keepDock}
       lockScroll={lockScroll}
+      history={history}
       deferEnter={deferEnter}
       {...(mergedPanelStyle ? { panelStyle: mergedPanelStyle } : {})}
       {...(moodStyle ? { moodStyle } : {})}

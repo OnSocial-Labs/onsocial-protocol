@@ -80,12 +80,10 @@ export function useDaoCatalogBrowse(opts: {
         setTotal(response.total);
         setSyncing(response.syncing);
       })
-      .catch((cause) => {
+      .catch(() => {
         if (cancelled || requestId !== requestIdRef.current) return;
         setPending(false);
-        setError(
-          cause instanceof Error ? cause.message : 'Could not load catalog.'
-        );
+        setError('Could not load DAOs.');
         if (offset === 0) setRows([]);
       });
 

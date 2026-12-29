@@ -1,0 +1,123 @@
+/* Top arrival card for a private message. Overlay only — the feed stays put.
+ * Sits under the action toast so a Collect result still wins. */
+
+.dm-arrival-anchor {
+  position: fixed;
+  z-index: 2147483645;
+  top: calc(env(safe-area-inset-top, 0px) + var(--os-gutter, 0.75rem));
+  left: var(--os-column-inset-inline, 0px);
+  width: var(--os-column-width, 100%);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.dm-arrival {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--os-media-copy-gap, 0.55rem);
+  width: min(calc(100% - (var(--os-gutter, 0.75rem) * 2)), 22rem);
+  padding: 0.55rem 0.45rem 0.55rem 0.65rem;
+  border: 0;
+  border-radius: 1.15rem;
+  background: rgb(var(--bg-rgb) / 0.72);
+  backdrop-filter: blur(20px) saturate(1.3);
+  box-shadow:
+    var(--os-chrome-elev-shadow),
+    inset 0 1px 0 rgb(var(--fg-rgb) / 0.1);
+  color: rgb(var(--fg-rgb) / 0.92);
+  animation: dm-arrival-in var(--os-motion-appear, 280ms)
+    var(--os-motion-ease-standard, ease-out) both;
+}
+
+.dm-arrival-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--os-media-copy-gap, 0.55rem);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dm-arrival-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.dm-arrival-name {
+  font-size: var(--os-identity-name-size, 0.95rem);
+  font-weight: 600;
+  line-height: 1.25;
+  color: rgb(var(--fg-rgb));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-arrival-preview {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: rgb(var(--fg-rgb) / 0.72);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-arrival-dismiss {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--os-icon-hit, 3.25rem);
+  height: var(--os-icon-hit, 3.25rem);
+  margin: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: rgb(var(--fg-rgb) / 0.55);
+  cursor: pointer;
+}
+
+.dm-arrival-dismiss:hover,
+.dm-arrival-dismiss:focus-visible,
+.dm-arrival-open:focus-visible {
+  outline: none;
+  color: rgb(var(--fg-rgb) / 0.88);
+}
+
+.dm-arrival-dismiss-icon {
+  width: var(--os-chrome-glyph-size, 1.5rem);
+  height: var(--os-chrome-glyph-size, 1.5rem);
+}
+
+@keyframes dm-arrival-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dm-arrival {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .dm-arrival {
+    background: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.94));
+    backdrop-filter: none;
+  }
+}

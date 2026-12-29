@@ -24,7 +24,6 @@ import {
   feedPhotoScrollLeft,
   revokeDroppedOptimisticMedia,
   revokeOptimisticMediaPreviewUrls,
-  truncateQuoteText,
 } from '@/lib/post-media';
 
 describe('post video caps', () => {
@@ -259,12 +258,9 @@ describe('collage + unmute helpers', () => {
     expect(readPostMediaUnmuteIndex({ get: () => null })).toBe(0);
   });
 
-  it('formatMediaDuration and truncateQuoteText', () => {
+  it('formatMediaDuration', () => {
     expect(formatMediaDuration(12.4)).toBe('0:12');
     expect(formatMediaDuration(65)).toBe('1:05');
-    expect(truncateQuoteText('short')).toBe('short');
-    expect(truncateQuoteText('a'.repeat(200)).endsWith('…')).toBe(true);
-    expect(truncateQuoteText('a'.repeat(200)).length).toBe(121);
   });
 });
 

@@ -42,6 +42,7 @@ export interface ComposeLauncherEntry {
 export interface WriteDockSubmit {
   text: string;
   files: File[];
+  hideLinkPreview?: boolean;
 }
 
 export interface WriteDockRegistration {
@@ -61,7 +62,7 @@ export interface WriteDockRegistration {
   revision?: string;
   /** Persist type/media across enlarge open/close and reply-target swaps. */
   draftKey?: string;
-  /** Open the full composer with the current dock draft. Omit on DMs. */
+  /** Open the full composer with the current dock draft. A DM opens that thread. */
   onExpand?: (payload: WriteDockSubmit) => void;
   /**
    * Drop the reply target when an empty composer is dismissed.

@@ -4,7 +4,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DmDeviceRecord } from '@onsocial/sdk';
 import { DmDevicesBody } from './dm-devices-sheet';
-import { DmInbox, DmThreadTimeline } from './messages-views';
+import {
+  DmInbox,
+  DmInboxSkeleton,
+  DmThreadSkeleton,
+  DmThreadTimeline,
+} from './messages-views';
 import {
   DM_PRIVATE_INFO_DETAIL,
   DM_PRIVATE_INFO_SUMMARY,
@@ -78,6 +83,44 @@ afterEach(() => {
 });
 
 describe('DM inbox, thread, and devices', () => {
+  it('paints thread bones on a cold thread load', () => {
+    render(<DmThreadSkeleton />);
+    expect(screen.getByLabelText('Loading messages')).toBeTruthy();
+    expect(document.querySelector('.messages-bubble-skel')).toBeTruthy();
+    expect(document.querySelector('.standing-row-avatar')).toBeNull();
+  });
+
+  it('keeps the inbox bones on a cold inbox load', () => {
+    render(<DmInboxSkeleton />);
+    expect(
+      document.querySelector('.standing-list-skeleton .standing-row-avatar')
+    ).toBeTruthy();
+    expect(document.querySelector('.messages-bubble-skel')).toBeNull();
+    expect(document.querySelector('.os-surface-row')).toBeNull();
+  });
+
+  it('shimmers an inbox face until the public photo is known', () => {
+    render(
+      <DmInbox
+        rows={[
+          {
+            id: 'alice.testnet::bob.testnet',
+            peerAccountId: 'bob.testnet',
+            title: 'bob.testnet',
+            preview: 'Encrypted message',
+            at: '2026-01-02T15:04:00.000Z',
+            avatarUrl: null,
+            facePending: true,
+          },
+        ]}
+        onOpen={() => undefined}
+      />
+    );
+    expect(
+      document.querySelector('.profile-avatar.is-shell-loading')
+    ).toBeTruthy();
+  });
+
   it('opens a conversation from the inbox', () => {
     const onOpen = vi.fn();
     render(
@@ -97,6 +140,10 @@ describe('DM inbox, thread, and devices', () => {
     );
     expect(screen.getByText('Bob')).toBeTruthy();
     expect(screen.getByText('See you at the studio.')).toBeTruthy();
+    expect(
+      document.querySelector('.standing-row.messages-inbox-row')
+    ).toBeTruthy();
+    expect(document.querySelector('.os-surface-row')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Bob/ }));
     expect(onOpen).toHaveBeenCalledWith('alice.testnet::bob.testnet');
   });
@@ -164,6 +211,10 @@ describe('DM inbox, thread, and devices', () => {
     );
     expect(screen.getByText('See you at the studio.')).toBeTruthy();
     expect(screen.getByText('Studio still')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Download photo' })).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Open Photo from Bob' })
+    );
     expect(
       screen.getByRole('img', { name: 'Photo from Bob' }).getAttribute('src')
     ).toBe('blob:photo');
@@ -232,17 +283,113 @@ describe('DM inbox, thread, and devices', () => {
         ]}
       />
     );
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Reply to “See you at the studio.”' })
-    );
+    const reply = screen.getByRole('button', {
+      name: 'Reply to “See you at the studio.”',
+    });
+    expect(reply.textContent).toBe('');
+    expect(reply.querySelector('svg')).toBeTruthy();
+    fireEvent.click(reply);
     expect(onReply).toHaveBeenCalledWith('m1', 'See you at the studio.');
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Show Bob’s message, See you at the studio.',
-      })
-    );
+    const quote = screen.getByRole('button', {
+      name: 'Show Bob’s message, See you at the studio.',
+    });
+    expect(
+      quote.querySelector('.messages-bubble-quote-name')?.textContent
+    ).toBe('Bob');
+    expect(
+      quote.querySelector('.messages-bubble-quote-preview')?.textContent
+    ).toBe('See you at the studio.');
+    fireEvent.click(quote);
     expect(onJumpQuote).toHaveBeenCalledWith('m1');
     expect(screen.getByText('On my way.')).toBeTruthy();
+  });
+
+  it('opens message actions from the bubble', () => {
+    const onHold = vi.fn();
+    render(
+      <DmThreadTimeline
+        peerLabel="Bob"
+        onHold={onHold}
+        rows={[
+          {
+            id: 'm1',
+            mine: false,
+            text: 'See you at the studio.',
+            sealed: false,
+            at: '2026-01-02T15:04:00.000Z',
+            media: [],
+          },
+        ]}
+      />
+    );
+    const bubble = screen
+      .getByText('See you at the studio.')
+      .closest('.messages-bubble');
+    expect(bubble).toBeTruthy();
+    fireEvent.contextMenu(bubble!.closest('li')!);
+    expect(onHold).toHaveBeenCalledWith('m1');
+    fireEvent.keyDown(bubble!, { key: 'Enter' });
+    expect(onHold).toHaveBeenCalledTimes(2);
+  });
+
+  it('hangs grouped reactions on the bubble and opens actions from a chip', () => {
+    const onHold = vi.fn();
+    render(
+      <DmThreadTimeline
+        peerLabel="Bob"
+        onHold={onHold}
+        rows={[
+          {
+            id: 'm1',
+            mine: false,
+            text: 'See you at the studio.',
+            sealed: false,
+            at: '2026-01-02T15:04:00.000Z',
+            media: [],
+            reactions: [
+              { emoji: '👍', mine: true, count: 2 },
+              { emoji: '❤️', mine: false, count: 1 },
+            ],
+          },
+        ]}
+      />
+    );
+    const group = screen.getByRole('group', { name: 'Reactions' });
+    expect(group.className).toContain('messages-bubble-reactions');
+    expect(group.closest('.messages-bubble')).toBeTruthy();
+    expect(screen.getByText('2')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'React' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '👍, 2 reactions' }));
+    expect(onHold).toHaveBeenCalledWith('m1');
+    fireEvent.click(screen.getByRole('button', { name: '❤️ reactions' }));
+    expect(onHold).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not open actions on a sealed message from the other person', () => {
+    const onHold = vi.fn();
+    render(
+      <DmThreadTimeline
+        peerLabel="Bob"
+        onHold={onHold}
+        rows={[
+          {
+            id: 'm1',
+            mine: false,
+            text: '',
+            sealed: true,
+            at: '2026-01-02T15:04:00.000Z',
+            media: [],
+          },
+        ]}
+      />
+    );
+    const bubble = screen
+      .getByText("Couldn't open this message.")
+      .closest('.messages-bubble');
+    expect(bubble).toBeTruthy();
+    fireEvent.contextMenu(bubble!.closest('li')!);
+    fireEvent.keyDown(bubble!, { key: 'Enter' });
+    expect(onHold).not.toHaveBeenCalled();
   });
 
   it('lists devices, confirms revoke, and offers register', () => {
@@ -447,7 +594,9 @@ describe('DM backup and QR screens', () => {
     );
     const row = screen.getByRole('button', { name: /Bob/ });
     expect(row.textContent).toMatch(/unread/);
-    const pip = row.querySelector('.messages-unread-pip');
+    const pip = row
+      .closest('.messages-inbox-row')
+      ?.querySelector('.messages-unread-pip');
     expect(pip?.getAttribute('aria-hidden')).toBe('true');
     expect(pip?.getAttribute('aria-label')).toBeNull();
   });
@@ -530,6 +679,31 @@ describe('DM backup and QR screens', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledWith('local-1');
+  });
+
+  it('retries a failed reaction on the original message', () => {
+    const onRetry = vi.fn();
+    render(
+      <DmThreadTimeline
+        peerLabel="Bob"
+        onRetry={onRetry}
+        rows={[
+          {
+            id: 'm1',
+            mine: false,
+            text: 'See you at the studio.',
+            sealed: false,
+            at: '2026-01-02T15:04:00.000Z',
+            media: [],
+            reactionRetryId: 'local-react',
+          },
+        ]}
+      />
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: "Couldn't react · Retry" })
+    );
+    expect(onRetry).toHaveBeenCalledWith('local-react');
   });
 
   it('opens DM v1 privacy copy from the question mark', () => {

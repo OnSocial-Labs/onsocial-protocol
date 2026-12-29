@@ -30,7 +30,6 @@ export {
   resolveBackdropPresentation,
   resolvePanelPresentation,
   usePrefersReducedTransparency,
-  sheetIconActionClassName,
   useSheetFocusTrap,
   type GlassSheetDetent,
   type GlassSheetPresentation,

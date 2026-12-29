@@ -42,8 +42,10 @@
     --os-field-plain-rule-overhang: 1.25rem;
   }
 
-  /* 16px — iOS zooms the page when a focused field is under 16px. */
-  @media (max-width: 639px) {
+  /* 16px — iOS zooms the page when a focused field is under 16px.
+     Phone by coarse pointer as well as narrow width, so landscape phones
+     (often wider than 639px) keep the same size. */
+  @media (max-width: 639px), (pointer: coarse) {
     :root {
       --os-field-font-size: 16px;
     }

@@ -151,7 +151,14 @@ export function DropArtOverlay({
               {children}
             </div>
           ) : (
-            <div className="drop-art-overlay-stage" onClick={stopSheetClick}>
+            <div
+              className={
+                rasterSrc && !inlineSvg
+                  ? 'drop-art-overlay-stage drop-art-overlay-stage--photo'
+                  : 'drop-art-overlay-stage'
+              }
+              onClick={stopSheetClick}
+            >
               {inlineSvg ? (
                 <div
                   className="drop-art-overlay-asset drop-art-overlay-svg"

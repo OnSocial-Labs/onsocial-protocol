@@ -58,8 +58,9 @@ import {
   type SheetStackKind,
   type SheetStackRole,
 } from './sheet-motion.js';
-import { OsIconAction, osIconActionClassName } from './os-icon-action.js';
+import { OsIconAction } from './os-icon-action.js';
 import { OsStableScrollHost } from './os-stable-scroll-host.js';
+import { useGlassSheetHistory } from './glass-sheet-history.js';
 
 /**
  * Optional clip host for GlassSheet (e.g. OS phone card). When set, sheets
@@ -99,9 +100,6 @@ export function GlassSheetPortalProvider({
     </GlassSheetPortalContext.Provider>
   );
 }
-
-/** @deprecated Use {@link osIconActionClassName} from `./os-icon-action.js`. */
-export const sheetIconActionClassName = osIconActionClassName;
 
 export type GlassSheetTone = 'os' | 'mood-thread';
 export type GlassSheetDetent = 'peek' | 'full';
@@ -581,6 +579,12 @@ export interface GlassSheetProps {
    * Band sheets never lock — they fill a host instead of covering the page.
    */
   lockScroll?: boolean;
+  /**
+   * Dummy history so browser Back closes the sheet. Default true.
+   * Place screens already own Back — pass false so header Back pops that
+   * place seat instead of a dummy sitting on it.
+   */
+  history?: boolean;
 }
 
 function sheetControlCanFocus(element: HTMLElement): boolean {
@@ -1730,11 +1734,13 @@ export function GlassSheet({
   surface = 'glass',
   keepDock = false,
   lockScroll = true,
+  history = true,
   moodStyle,
   grip,
 }: GlassSheetProps) {
   const opaquePage = surface === 'page';
   const band = sizing === 'band';
+  useGlassSheetHistory(open && history, onClose);
   // One count per open sheet. A nested close only drops its own count, so a
   // parent sheet (or an exit hold of `open || closing`) stays locked.
   useScrollLock(open && lockScroll && !band);

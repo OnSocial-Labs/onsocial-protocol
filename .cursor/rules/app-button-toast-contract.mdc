@@ -20,6 +20,8 @@ One language for every commit control. Do not invent a second toast or spinner s
 
 **No blue / pending toast in the app.** The toast is success or error only.
 
+A new private message uses the top arrival card (`DmArrivalBanner`). It does not use this toast. The card shows the person and one preview line, opens that thread, and stays off while that thread is on screen.
+
 **Do not** use `succeeded` / green check morph on app action buttons. Success is always the toast.
 
 ## Handoff (required for NEAR txs)

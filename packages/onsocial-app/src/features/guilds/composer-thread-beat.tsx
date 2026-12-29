@@ -1,6 +1,11 @@
 'use client';
 
-import type { FocusEvent, ReactNode, RefObject } from 'react';
+import {
+  useMemo,
+  type FocusEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { type PostRow, type ProfileKind } from '@onsocial/sdk';
 import {
   OsFieldRemove,
@@ -14,9 +19,17 @@ import { QuotedPostInset } from '@/features/home/post-card';
 import { PostMediaBlock } from '@/features/home/post-media';
 import { ComposerArticleCoverRow } from '@/features/guilds/composer-article-cover';
 import { ComposerHashtagTextarea } from '@/features/guilds/composer-hashtag-textarea';
+import { ComposeLinkSeat } from '@/features/home/compose-link-seat';
 import type { ComposerMode } from '@/features/guilds/guild-composer-sheet';
 import type { MentionPriorityAccount } from '@/features/home/post-mention-suggestions';
-import type { PostAuthorProfile } from '@/hooks/use-post-author-profiles';
+import {
+  usePostAuthorProfiles,
+  type PostAuthorProfile,
+} from '@/hooks/use-post-author-profiles';
+import { usePollVotes } from '@/hooks/use-poll-votes';
+import { useResolvedGroupPosts } from '@/hooks/use-quoted-posts';
+import { parsePostPollEmbed } from '@/lib/post-display';
+import { postNeedsQuoteSeat } from '@/lib/post-relation';
 import { ARTICLE_TITLE_MAX } from '@/lib/article-post-payload';
 import type { ComposerBeat } from '@/lib/composer-thread';
 import type { WriteDockCraftMode } from '@/lib/os-write-dock-tighten';
@@ -131,6 +144,37 @@ export function ComposerThreadBeat({
     !row.pollEnabled;
   const rowCanPoll = mode === 'post' && !row.drop && !row.articleMode;
   const rowCanPlace = mode === 'post';
+  const nestedQuotePaths = useMemo(
+    () =>
+      mode === 'quote' && target && postNeedsQuoteSeat(target) && target.refPath
+        ? [target.refPath]
+        : [],
+    [mode, target]
+  );
+  const nestedQuotedPosts = useResolvedGroupPosts(nestedQuotePaths);
+  const nestedQuotedPost =
+    target?.refPath && postNeedsQuoteSeat(target)
+      ? nestedQuotedPosts[target.refPath]
+      : undefined;
+  const nestedAuthorIds = useMemo(
+    () => (nestedQuotedPost ? [nestedQuotedPost.accountId] : []),
+    [nestedQuotedPost]
+  );
+  const nestedAuthorProfiles = usePostAuthorProfiles(nestedAuthorIds);
+  const nestedQuotedAuthorProfile = nestedQuotedPost
+    ? nestedAuthorProfiles[nestedQuotedPost.accountId]
+    : undefined;
+  const quotePollPosts = useMemo(() => {
+    const posts = [];
+    if (mode === 'quote' && target && parsePostPollEmbed(target.value)) {
+      posts.push(target);
+    }
+    if (nestedQuotedPost && parsePostPollEmbed(nestedQuotedPost.value)) {
+      posts.push(nestedQuotedPost);
+    }
+    return posts;
+  }, [mode, target, nestedQuotedPost]);
+  const { pollTallyFor } = usePollVotes(quotePollPosts);
   const beatPlaceholder = row.pollEnabled
     ? COMPOSER_POLL_PLACEHOLDER
     : rowCanArticle
@@ -342,6 +386,15 @@ export function ComposerThreadBeat({
               </div>
             </div>
           ) : null}
+          <ComposeLinkSeat
+            text={row.text}
+            hideLinkPreview={row.hideLinkPreview}
+            compact={
+              row.files.length > 0 || Boolean(row.drop) || row.articleMode
+            }
+            disabled={pending}
+            onHide={() => onPatch({ hideLinkPreview: true })}
+          />
           {rowCanPoll && row.pollEnabled ? (
             <div className="guild-composer-poll">
               <div className="guild-composer-poll-options">
@@ -448,6 +501,13 @@ export function ComposerThreadBeat({
             <QuotedPostInset
               post={target}
               authorProfile={targetAuthorProfile ?? undefined}
+              compactAttachment={row.previews.length > 0}
+              nestedPost={nestedQuotedPost}
+              nestedAuthorProfile={nestedQuotedAuthorProfile}
+              nestedPollTally={
+                nestedQuotedPost ? pollTallyFor(nestedQuotedPost) : undefined
+              }
+              pollTally={pollTallyFor(target)}
             />
           ) : null}
           {row.contentWarning.trim() || row.nsfw ? (

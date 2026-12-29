@@ -37,6 +37,11 @@ import { HomeFeedNewPostsChip } from '@/features/home/home-feed-new-posts-chip';
 import { HomeFeedPullIndicator } from '@/features/home/home-feed-pull-indicator';
 import { useHomeFeedPullRefresh } from '@/features/home/use-home-feed-pull-refresh';
 import { useDockAutoHide } from '@/hooks/use-dock-auto-hide';
+import {
+  useOsInAppBeginPop,
+  useOsInAppPop,
+  useOsPreviousInAppHref,
+} from '@/components/providers/os-face-leave-provider';
 import { HomeFeedSortToggle } from '@/features/home/home-feed-sort-toggle';
 import { APP_DISCOVER_PATH, APP_HOME_PATH } from '@/lib/app-routes';
 import {
@@ -87,6 +92,7 @@ import { HomeActiveFocusProvider } from '@/features/home/home-active-hashtag';
 import { HomeFeedEmpty } from '@/features/home/home-feed-empty';
 import {
   homeFeedFocusClearPath,
+  homeFeedFocusDiscoverReturnHref,
   homeFeedFocusKey,
   homeFeedFocusPath,
   HOME_HASHTAG_QUERY_KEY,
@@ -146,6 +152,7 @@ import {
   loadPostEngagementMap,
 } from '@/lib/feed-paint-hydrate';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { rememberOutgoingStandingSources } from '@/lib/viewer-standing-global';
 import type { FeedQuoteSeed } from '@/lib/prepare-feed-paint';
 import type { PollTally } from '@/lib/poll-votes';
 import type { ProtocolDaoMemberships } from '@/lib/protocol-dao-memberships';
@@ -278,6 +285,9 @@ export const HomePagePanel = memo(function HomePagePanel({
 } = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const popInApp = useOsInAppPop();
+  const beginPop = useOsInAppBeginPop();
+  const previousInAppHref = useOsPreviousInAppHref();
   const { accountId, isConnected, isLoading: walletLoading } = useAppWallet();
   const { openPostThread } = usePostThreadLayer();
   // Place depth lives on the screen shell. Subscribing here re-renders every
@@ -357,6 +367,11 @@ export const HomePagePanel = memo(function HomePagePanel({
   const [standingNetworkIds, setStandingNetworkIds] = useState<
     readonly string[] | null
   >(() => restoredSession?.standingNetworkIds ?? null);
+  useLayoutEffect(() => {
+    if (standingNetworkIds?.length) {
+      rememberOutgoingStandingSources(standingNetworkIds);
+    }
+  }, [standingNetworkIds]);
   const [muteBlockSyncVersion, setMuteBlockSyncVersion] = useState(
     () =>
       getGlobalViewerMuteLedgerVersion() + getGlobalViewerBlockLedgerVersion()
@@ -634,6 +649,9 @@ export const HomePagePanel = memo(function HomePagePanel({
     standingSourcesRef.current = snap.standingNetworkIds
       ? [...snap.standingNetworkIds]
       : null;
+    if (standingSourcesRef.current?.length) {
+      rememberOutgoingStandingSources(standingSourcesRef.current);
+    }
     nextOffsetRef.current = snap.nextOffset;
     nextBeforeBlockHeightRef.current = snap.nextBeforeBlockHeight;
     nextBeforeHeatRef.current = snap.nextBeforeHeat;
@@ -1093,6 +1111,9 @@ export const HomePagePanel = memo(function HomePagePanel({
       standingSourcesRef.current = restored.standingNetworkIds
         ? [...restored.standingNetworkIds]
         : null;
+      if (standingSourcesRef.current?.length) {
+        rememberOutgoingStandingSources(standingSourcesRef.current);
+      }
       setStandingNetworkIds(standingSourcesRef.current);
       feedSessionKeyRef.current = sessionKey;
       paintedViewerAccountIdRef.current = restored.viewerAccountId ?? accountId;
@@ -1218,6 +1239,9 @@ export const HomePagePanel = memo(function HomePagePanel({
           holdFeedScrollAnchor();
         }
         standingSourcesRef.current = result.standingSources;
+        if (result.standingSources?.length) {
+          rememberOutgoingStandingSources(result.standingSources);
+        }
         setStandingNetworkIds(result.standingSources);
         const items = result.page.items;
         let insertedCount = 0;
@@ -1392,6 +1416,9 @@ export const HomePagePanel = memo(function HomePagePanel({
             holdFeedScrollAnchor();
           }
           standingSourcesRef.current = result.standingSources;
+          if (result.standingSources.length) {
+            rememberOutgoingStandingSources(result.standingSources);
+          }
           setStandingNetworkIds(result.standingSources);
         }
 
@@ -1534,17 +1561,25 @@ export const HomePagePanel = memo(function HomePagePanel({
   ]);
 
   const clearFocusSearch = useCallback(() => {
+    const discoverHref = homeFeedFocusDiscoverReturnHref(previousInAppHref());
+    // Discover tab URLs are native history entries. router.back() can skip
+    // them, so Clear steps the address bar onto the Discover place that opened.
+    if (discoverHref && beginPop()) {
+      window.history.back();
+      return;
+    }
+    if (discoverHref && popInApp()) return;
     router.replace(homeFeedFocusClearPath(), { scroll: false });
-  }, [router]);
+  }, [beginPop, popInApp, previousInAppHref, router]);
 
   const handleLensChange = useCallback(
     (next: HomeFeedLens) => {
       const resolved = resolveHomeFeedLens(next, isConnected);
       setLens(resolved);
       writeStoredHomeFeedLens(resolved);
-      clearFocusSearch();
+      router.replace(homeFeedFocusClearPath(), { scroll: false });
     },
-    [clearFocusSearch, isConnected]
+    [isConnected, router]
   );
 
   const handleCommitFocus = useCallback(

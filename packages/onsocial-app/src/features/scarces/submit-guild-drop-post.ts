@@ -8,16 +8,13 @@ import {
   guildSpaceFeedChannel,
   type GuildSpace,
 } from '@/features/guilds/guild-structure';
-import {
-  articleSnapshotExtra,
-  resolveComposerArticle,
-} from '@/lib/article-post-payload';
+import { resolveComposerArticle } from '@/lib/article-post-payload';
+import { postOnsocialX } from '@/features/home/post-link-preview-flag';
 import { postMetaFromText } from '@/features/home/post-mentions';
 import { placesMetaFromComposer } from '@/lib/post-place';
 import {
   commerceEmbedFromDraft,
   dropPostKind,
-  dropSnapshotExtra,
   resolvedDropPostText,
 } from '@/features/scarces/drop-post-payload';
 import { isDropComposeDraftReady } from '@/features/scarces/drop-compose-draft';
@@ -91,9 +88,11 @@ function optimisticGuildThreadPosts(args: {
     const commerceEmbed = model.drop
       ? commerceEmbedFromDraft(model.drop)
       : null;
-    const articleExtra = model.article
-      ? articleSnapshotExtra(model.article)
-      : undefined;
+    const postX = postOnsocialX({
+      drop: model.drop,
+      article: model.article,
+      hideLinkPreview: model.hideLinkPreview,
+    });
     const row: PostRow = {
       accountId,
       postId: ids[index]!,
@@ -107,11 +106,12 @@ function optimisticGuildThreadPosts(args: {
           : commerceEmbed
             ? { embeds: [commerceEmbed] }
             : {}),
-        ...(model.drop
-          ? { x: dropSnapshotExtra(model.drop) }
-          : articleExtra
-            ? { x: articleExtra, contentType: 'md' }
-            : {}),
+        ...(postX
+          ? {
+              x: postX,
+              ...(model.article ? { contentType: 'md' } : {}),
+            }
+          : {}),
         ...model.contentLabels,
       }),
       blockHeight: 0,
@@ -429,7 +429,11 @@ export async function submitGuildRootPost(args: {
 
   const commerceEmbed = drop ? commerceEmbedFromDraft(drop) : null;
   const dropKind = dropPostKind(drop);
-  const articleExtra = article ? articleSnapshotExtra(article) : undefined;
+  const postX = postOnsocialX({
+    drop,
+    article,
+    hideLinkPreview: payload.hideLinkPreview,
+  });
   const bodyText = resolvedDropPostText(text, drop);
   const contentLabels = normalizeComposerContentLabels(payload);
   const newPostId = Date.now().toString();
@@ -459,18 +463,17 @@ export async function submitGuildRootPost(args: {
         : commerceEmbed
           ? {
               embeds: [commerceEmbed],
-              x: dropSnapshotExtra(drop!),
               kind: dropKind ?? space.kind,
             }
-          : articleExtra
+          : article
             ? {
-                x: articleExtra,
                 contentType: 'md' as const,
                 kind: 'longform',
               }
             : mediaKind
               ? { kind: mediaKind }
               : { kind: space.kind }),
+      ...(postX ? { x: postX } : {}),
       ...contentLabels,
       ...filePayload,
     },
@@ -504,11 +507,9 @@ export async function submitGuildRootPost(args: {
         : commerceEmbed
           ? { embeds: [commerceEmbed] }
           : {}),
-      ...(drop
-        ? { x: dropSnapshotExtra(drop) }
-        : articleExtra
-          ? { x: articleExtra, contentType: 'md' }
-          : {}),
+      ...(postX
+        ? { x: postX, ...(article ? { contentType: 'md' } : {}) }
+        : {}),
       ...(media ? { media } : {}),
       ...contentLabels,
     }),

@@ -74,7 +74,11 @@ describe('write dock draft', () => {
   it('seeds the full composer from a dock draft and back', () => {
     const file = new File(['x'], 'shot.png', { type: 'image/png' });
     const seed = writeDockToComposerSeed({ text: 'hello', files: [file] });
-    expect(seed).toEqual({ initialText: 'hello', initialFiles: [file] });
+    expect(seed).toEqual({
+      initialText: 'hello',
+      initialFiles: [file],
+      initialHideLinkPreview: false,
+    });
     expect(
       writeDockDraftFromComposer({ text: 'hello', files: [file] })
     ).toEqual({ text: 'hello', files: [file] });
@@ -90,7 +94,11 @@ describe('write dock draft', () => {
     dropWriteDockDraftMemory('post:expand');
     expect(
       writeDockExpandSeed('post:expand', { text: '', files: [file] })
-    ).toEqual({ initialText: 'stored line', initialFiles: [file] });
+    ).toEqual({
+      initialText: 'stored line',
+      initialFiles: [file],
+      initialHideLinkPreview: false,
+    });
     clearWriteDockDraft('post:expand');
   });
 
@@ -99,8 +107,27 @@ describe('write dock draft', () => {
     writeWriteDockDraft('post:expand', { text: 'hello', files: [file] });
     expect(
       writeDockExpandSeed('post:expand', { text: 'hello', files: [file] })
-    ).toEqual({ initialText: 'hello', initialFiles: [file] });
+    ).toEqual({
+      initialText: 'hello',
+      initialFiles: [file],
+      initialHideLinkPreview: false,
+    });
     clearWriteDockDraft('post:expand');
+  });
+
+  it('keeps a dismissed link preview across a reload', () => {
+    writeWriteDockDraft('post:hide', {
+      text: 'see https://example.com',
+      files: [],
+      hideLinkPreview: true,
+    });
+    dropWriteDockDraftMemory('post:hide');
+    expect(readWriteDockDraft('post:hide')).toEqual({
+      text: 'see https://example.com',
+      files: [],
+      hideLinkPreview: true,
+    });
+    clearWriteDockDraft('post:hide');
   });
 
   it('hands a composer draft back to the reply box', () => {

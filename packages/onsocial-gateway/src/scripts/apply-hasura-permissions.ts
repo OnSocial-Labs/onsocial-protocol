@@ -684,11 +684,18 @@ async function smokeTestServiceRole(): Promise<void> {
         apiKeysByPk(keyHash: "0000000000000000000000000000000000000000000000000000000000000000") {
           keyHash
         }
+        profilesCurrent(limit: 1) { accountId }
+        tickerCounts(limit: 1, orderBy: [{ postCount: DESC }]) { ticker }
       }`,
     }),
   });
-  const adminBody: { errors?: Array<{ message?: string }> } =
-    await adminResponse.json().catch(() => ({}));
+  const adminBody: {
+    errors?: Array<{ message?: string }>;
+    data?: {
+      profilesCurrent?: unknown;
+      tickerCounts?: unknown;
+    };
+  } = await adminResponse.json().catch(() => ({}));
   if (!adminResponse.ok) {
     throw new Error(
       `Smoke test (admin) HTTP ${adminResponse.status}: ${JSON.stringify(adminBody)}`
@@ -703,6 +710,30 @@ async function smokeTestServiceRole(): Promise<void> {
       'Smoke test: api_keys is not tracked in Hasura — run trackTables / repair-gateway-auth'
     );
   }
+  if (
+    adminBody.errors?.some((e) =>
+      /field '(profilesCurrent|tickerCounts)' not found/.test(e.message ?? '')
+    )
+  ) {
+    throw new Error(
+      'Smoke test: profilesCurrent or tickerCounts is not tracked in Hasura — retrack indexer views and reload metadata'
+    );
+  }
+  if (adminBody.errors?.length) {
+    throw new Error(
+      `Smoke test (admin) GraphQL errors: ${adminBody.errors.map((e) => e.message ?? 'unknown').join('; ')}`
+    );
+  }
+  if (!Array.isArray(adminBody.data?.profilesCurrent)) {
+    throw new Error(
+      'Smoke test: profilesCurrent did not answer — profile reads will fall back to the spoken name'
+    );
+  }
+  if (!Array.isArray(adminBody.data?.tickerCounts)) {
+    throw new Error(
+      'Smoke test: tickerCounts did not answer — Discover Tickers will fail'
+    );
+  }
 
   console.log(
     `   ✓ service role can read aggregates ` +
@@ -710,7 +741,7 @@ async function smokeTestServiceRole(): Promise<void> {
       `reactions=${serviceBody.data.reactionsCurrentAggregate.aggregate.count}, ` +
       `groups=${serviceBody.data.groupUpdatesAggregate.aggregate.count}, ` +
       `profileSearch=${serviceBody.data.profileSearch.length}); ` +
-      `api_keys schema OK\n`
+      `api_keys, profilesCurrent, tickerCounts schema OK\n`
   );
 }
 

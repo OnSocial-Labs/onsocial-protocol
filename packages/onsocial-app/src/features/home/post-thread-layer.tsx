@@ -825,6 +825,7 @@ function PostThreadSheet({
         ariaLabelledBy={titleId}
         backdropLabel="Back"
         keepDock
+        history={false}
         moodId={moodId}
         moodStyle={moodStyle}
         panelClassName="post-thread-sheet-panel os-page-chrome-appear"
@@ -992,6 +993,7 @@ function DropLayerSheet({
         ariaLabelledBy={titleId}
         backdropLabel="Back"
         keepDock={false}
+        history={false}
         lockScroll={!parked}
         moodId={moodId}
         moodStyle={moodStyle}

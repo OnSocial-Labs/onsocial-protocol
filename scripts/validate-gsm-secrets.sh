@@ -14,6 +14,15 @@ required_keys=(
   ONSOCIAL_PORTAL_REWARDS_API_KEY
 )
 
+# Testnet photo and video send needs the object-store keys. pull-secrets.sh
+# always writes the testnet bucket line, even when those keys were not readable.
+if grep -q '^DM_MEDIA_S3_BUCKET=onsocial-dm-media-testnet$' "$bundle"; then
+  required_keys+=(
+    DM_MEDIA_S3_ACCESS_KEY_ID
+    DM_MEDIA_S3_SECRET_ACCESS_KEY
+  )
+fi
+
 for key in "${required_keys[@]}"; do
   if ! grep -q "^${key}=.\\+" "$bundle"; then
     echo "❌ ${key} missing or empty in GSM output" >&2

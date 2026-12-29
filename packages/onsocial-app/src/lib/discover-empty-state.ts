@@ -9,14 +9,6 @@ export interface DiscoverPanelEmptyState {
   showClearSearch: boolean;
 }
 
-function quoteSearchQuery(query: string): string {
-  return `"${query}"`;
-}
-
-export function buildDiscoverSearchEmptyPrimary(query: string): string {
-  return `No matches for ${quoteSearchQuery(query)} on the graph.`;
-}
-
 export function buildDiscoverEmptyState(
   query: string,
   face: DiscoverFaceFilter = 'all',

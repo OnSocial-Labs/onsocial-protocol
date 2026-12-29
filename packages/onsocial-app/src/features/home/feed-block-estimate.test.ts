@@ -7,6 +7,9 @@ import {
   feedCardEstimateKind,
   feedTextEstimatePx,
   threadReplyRowEstimatePx,
+  FEED_QUOTE_JACKET_PX,
+  FEED_QUOTE_MEDIA_PX,
+  FEED_QUOTE_POLL_PX,
 } from './feed-block-estimate';
 import {
   FEED_WINDOW_ESTIMATE_PX,
@@ -107,6 +110,47 @@ describe('feedBlockEstimatePx', () => {
     );
   });
 
+  it('adds the reserved link seat when the body has a URL', () => {
+    const plain = row('alice.near', 'plain', {
+      value: JSON.stringify({ text: 'hello' }),
+    });
+    const linked = row('alice.near', 'linked', {
+      value: JSON.stringify({
+        text: 'hello https://meet.google.com/yke-hftp-yci',
+      }),
+    });
+    expect(feedBlockEstimatePx({ posts: [linked] }, {})).toBe(
+      feedBlockEstimatePx({ posts: [plain] }, {}) + 88
+    );
+  });
+
+  it('keeps a dismissed preview on the compact chip seat', () => {
+    const plain = row('alice.near', 'plain', {
+      value: JSON.stringify({ text: 'hello' }),
+    });
+    const dismissed = row('alice.near', 'dismissed', {
+      value: JSON.stringify({
+        text: 'hello https://example.com',
+        x: { onsocial: { linkPreview: false } },
+      }),
+    });
+    expect(feedBlockEstimatePx({ posts: [dismissed] }, {})).toBe(
+      feedBlockEstimatePx({ posts: [plain] }, {}) + 24
+    );
+  });
+
+  it('keeps a media post with a URL on the compact chip seat', () => {
+    const withPhoto = row('alice.near', 'photo-link', {
+      value: JSON.stringify({
+        text: 'hi https://example.com',
+        media: ['https://example.test/a.jpg'],
+      }),
+    });
+    expect(feedBlockEstimatePx({ posts: [withPhoto] }, {})).toBe(
+      FEED_WINDOW_MEDIA_ESTIMATE_PX + 24
+    );
+  });
+
   it('sizes short text below the generic 280px spacer', () => {
     expect(feedTextEstimatePx('hi', false)).toBeLessThan(
       FEED_WINDOW_ESTIMATE_PX
@@ -187,7 +231,7 @@ describe('feedBlockEstimatePx', () => {
     );
   });
 
-  it('keeps quote-of-media on the quote seat so soft-fill does not shrink', () => {
+  it('keeps quote-of-media on the quote seat and adds the readable media seat', () => {
     const cited = row('bob.near', '1', {
       value: JSON.stringify({
         text: 'orig',
@@ -208,7 +252,68 @@ describe('feedBlockEstimatePx', () => {
     );
     expect(
       feedBlockEstimatePx({ posts: [cite] }, { 'bob.near/post/1': cited })
-    ).toBe(FEED_WINDOW_QUOTE_ESTIMATE_PX);
+    ).toBe(FEED_WINDOW_QUOTE_ESTIMATE_PX + FEED_QUOTE_MEDIA_PX);
+  });
+
+  it('keeps quote-of-jacket on the quote seat and adds the readable jacket', () => {
+    const cited = row('bob.near', 'drop', {
+      value: JSON.stringify({
+        text: 'Check this out',
+        x: {
+          onsocial: { drop: { collectionId: 'drop.near', title: 'Album' } },
+        },
+      }),
+    });
+    const cite = row('alice.near', 'cite-drop', {
+      refType: 'quote',
+      refPath: 'bob.near/post/drop',
+      value: JSON.stringify({ text: 'Hello 45' }),
+    });
+    expect(feedCardEstimateKind(cite, { 'bob.near/post/drop': cited })).toBe(
+      'quote'
+    );
+    expect(
+      feedBlockEstimatePx({ posts: [cite] }, { 'bob.near/post/drop': cited })
+    ).toBe(FEED_WINDOW_QUOTE_ESTIMATE_PX + FEED_QUOTE_JACKET_PX);
+  });
+
+  it('keeps the compact quote seat when the quoting post has its own media', () => {
+    const cited = row('bob.near', 'drop', {
+      value: JSON.stringify({
+        text: 'Check this out',
+        x: {
+          onsocial: { drop: { collectionId: 'drop.near', title: 'Album' } },
+        },
+      }),
+    });
+    const cite = row('alice.near', 'cite-drop-photo', {
+      refType: 'quote',
+      refPath: 'bob.near/post/drop',
+      value: JSON.stringify({
+        text: 'Hello 45',
+        media: ['https://example.test/a.jpg'],
+      }),
+    });
+    expect(
+      feedBlockEstimatePx({ posts: [cite] }, { 'bob.near/post/drop': cited })
+    ).toBe(FEED_WINDOW_MEDIA_ESTIMATE_PX + FEED_WINDOW_QUOTE_INSET_PX);
+  });
+
+  it('adds the quoted poll seat so options do not jump the quote row', () => {
+    const cited = row('bob.near', 'poll', {
+      value: pollValue('Favorite color?'),
+    });
+    const cite = row('alice.near', 'cite-poll', {
+      refType: 'quote',
+      refPath: 'bob.near/post/poll',
+      value: JSON.stringify({ text: 'Hello poll' }),
+    });
+    expect(feedCardEstimateKind(cite, { 'bob.near/post/poll': cited })).toBe(
+      'quote'
+    );
+    expect(
+      feedBlockEstimatePx({ posts: [cite] }, { 'bob.near/post/poll': cited })
+    ).toBe(FEED_WINDOW_QUOTE_ESTIMATE_PX + FEED_QUOTE_POLL_PX);
   });
 
   it('keeps solo polls on the poll estimate; chains are not poll rows', () => {

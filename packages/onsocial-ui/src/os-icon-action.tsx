@@ -14,9 +14,6 @@ import { cn } from './cn.js';
 /** Flat OS icon hit target — back, close, discover, wallet slots. */
 export const osIconActionClassName = 'glass-sheet-icon-action';
 
-/** @deprecated Use {@link osIconActionClassName}. */
-export const sheetIconActionClassName = osIconActionClassName;
-
 export const osIconActionGlyphClassName = 'glass-sheet-icon-action-glyph';
 
 export interface OsIconActionProps

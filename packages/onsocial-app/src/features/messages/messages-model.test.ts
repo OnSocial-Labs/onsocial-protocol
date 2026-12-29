@@ -6,6 +6,7 @@ import {
 } from '@onsocial/sdk';
 import {
   activeDmMessagingDevices,
+  dmHeldInboxPreview,
   groupDmInbox,
   isDmBackupDevice,
   messagesInThread,
@@ -14,11 +15,13 @@ import {
 import { deserializeDmDevice, serializeDmDevice } from './dm-device-store';
 import {
   DM_APP_MEDIA_MAX_BYTES,
+  appendDmMediaFiles,
   decodeDmPlaintext,
   dmMediaSizeError,
   dmPreviewLabel,
   encodeDmPlaintext,
 } from './dm-plaintext';
+import { foldDmReactions } from './dm-reactions';
 import { dmMailboxFailure, mailboxNeedsDeviceSetup } from './dm-device-gate';
 import type { DmMailboxMessage } from '@onsocial/sdk';
 
@@ -97,6 +100,119 @@ describe('DM plaintext and inbox grouping', () => {
         },
       ],
     });
+    const gif = new File([new Uint8Array([1])], 'loop.gif', {
+      type: 'image/gif',
+    });
+    expect(appendDmMediaFiles([], [gif])).toEqual({
+      files: [gif],
+      error: null,
+    });
+    const big = new File(
+      [new Uint8Array(DM_APP_MEDIA_MAX_BYTES + 1)],
+      'big.png',
+      {
+        type: 'image/png',
+      }
+    );
+    expect(appendDmMediaFiles([], [big]).error).toBe(
+      'Photos and videos need to be 4 MB or smaller.'
+    );
+    expect(appendDmMediaFiles([gif], [gif]).error).toBe(
+      'Attach one photo or video.'
+    );
+    const reaction = encodeDmPlaintext({
+      text: '',
+      media: [],
+      reaction: { messageId: 'm1', emoji: '👍' },
+    });
+    expect(decodeDmPlaintext(reaction)).toEqual({
+      text: '',
+      media: [],
+      reaction: { messageId: 'm1', emoji: '👍' },
+    });
+    expect(dmPreviewLabel(decodeDmPlaintext(reaction))).toBe('Reacted 👍');
+    const more = encodeDmPlaintext({
+      text: '',
+      media: [],
+      reaction: { messageId: 'm1', emoji: '💚' },
+    });
+    expect(decodeDmPlaintext(more)).toEqual({
+      text: '',
+      media: [],
+      reaction: { messageId: 'm1', emoji: '💚' },
+    });
+    expect(
+      foldDmReactions(
+        [
+          {
+            targetId: 'm1',
+            senderAccountId: 'alice.testnet',
+            emoji: '👍',
+            remove: false,
+            at: '2026-01-01T00:00:00.000Z',
+            id: 'r1',
+          },
+          {
+            targetId: 'm1',
+            senderAccountId: 'alice.testnet',
+            emoji: '👍',
+            remove: true,
+            at: '2026-01-01T00:01:00.000Z',
+            id: 'r2',
+          },
+        ],
+        'alice.testnet'
+      ).get('m1')
+    ).toBeUndefined();
+    expect(
+      foldDmReactions(
+        [
+          {
+            targetId: 'm1',
+            senderAccountId: 'alice.testnet',
+            emoji: '👍',
+            remove: false,
+            at: '2026-01-01T00:00:00.000Z',
+            id: 'r1',
+          },
+          {
+            targetId: 'm1',
+            senderAccountId: 'bob.testnet',
+            emoji: '👍',
+            remove: false,
+            at: '2026-01-01T00:00:01.000Z',
+            id: 'r2',
+          },
+        ],
+        'alice.testnet'
+      ).get('m1')
+    ).toEqual([{ emoji: '👍', mine: true, count: 2 }]);
+    expect(
+      foldDmReactions(
+        [
+          {
+            targetId: 'm1',
+            senderAccountId: 'alice.testnet',
+            emoji: '👍',
+            remove: false,
+            at: '2026-01-01T00:00:00.000Z',
+            id: 'r1',
+          },
+          {
+            targetId: 'm1',
+            senderAccountId: 'bob.testnet',
+            emoji: '❤️',
+            remove: false,
+            at: '2026-01-01T00:00:01.000Z',
+            id: 'r2',
+          },
+        ],
+        'alice.testnet'
+      ).get('m1')
+    ).toEqual([
+      { emoji: '👍', mine: true, count: 1 },
+      { emoji: '❤️', mine: false, count: 1 },
+    ]);
     expect(dmPreviewLabel({ text: '', media: [] })).toBe('Encrypted message');
     expect(
       dmPreviewLabel({
@@ -133,6 +249,17 @@ describe('DM plaintext and inbox grouping', () => {
       '3',
       '2',
     ]);
+    expect(
+      dmHeldInboxPreview(newer, [older, newer], {
+        '1': { text: 'Earlier note.', media: [] },
+      })
+    ).toBe('Earlier note.');
+    expect(
+      dmHeldInboxPreview(newer, [older, newer], {
+        '1': { text: 'Earlier note.', media: [] },
+        '2': { text: 'Latest note.', media: [] },
+      })
+    ).toBe('Latest note.');
     expect(
       messagesInThread([newer, older, other], 'alice.testnet::bob.testnet').map(
         (row) => row.id

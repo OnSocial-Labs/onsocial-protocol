@@ -154,7 +154,7 @@ import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { usePostEngagement } from '@/hooks/use-post-engagement';
 import { usePollVotes } from '@/hooks/use-poll-votes';
 import { useQuotedPosts } from '@/hooks/use-quoted-posts';
-import { withRepostOriginals } from '@/lib/post-relation';
+import { withQuotedOriginals, withRepostOriginals } from '@/lib/post-relation';
 import {
   applyMediaKindOverride,
   buildOptimisticMediaEntries,
@@ -187,6 +187,7 @@ import {
   subscribeGuildPostConfirmed,
 } from '@/features/scarces/submit-guild-drop-post';
 import { hydrateScarceEmbedsForPosts } from '@/lib/feed-paint-hydrate';
+import { postOnsocialX } from '@/features/home/post-link-preview-flag';
 import {
   txToastConfirming,
   txToastError,
@@ -300,6 +301,7 @@ export function LiveGuildPanel({
     target: PostRow | null;
     initialText?: string;
     initialFiles?: File[];
+    initialHideLinkPreview?: boolean;
     initialBeats?: ComposerBeat[];
   } | null>(null);
   const [modalPending, setModalPending] = useState(false);
@@ -718,8 +720,12 @@ export function LiveGuildPanel({
     retainPosts: retainEngagementPosts,
     onError: (message) => setTxResult({ type: 'error', msg: message }),
   });
+  const pollPosts = useMemo(
+    () => withQuotedOriginals(engagementPosts, quotedPosts),
+    [engagementPosts, quotedPosts]
+  );
   const { pollTallyFor, castVote, isPollVotePending } = usePollVotes(
-    engagementPosts,
+    pollPosts,
     {
       onError: (message) => setTxResult({ type: 'error', msg: message }),
     }
@@ -1125,13 +1131,18 @@ export function LiveGuildPanel({
       }
       const seed = writeDockExpandSeed(
         writeDockDraftKey('post', postKey(target)),
-        { text: draft?.text ?? '', files: draft?.files ?? [] }
+        {
+          text: draft?.text ?? '',
+          files: draft?.files ?? [],
+          hideLinkPreview: draft?.hideLinkPreview,
+        }
       );
       setComposer({
         mode: 'reply',
         target,
         initialText: seed.initialText,
         initialFiles: seed.initialFiles,
+        initialHideLinkPreview: seed.initialHideLinkPreview,
       });
     },
     []
@@ -1236,6 +1247,9 @@ export function LiveGuildPanel({
         }),
         files
       );
+      const postX = postOnsocialX({
+        hideLinkPreview: payload.hideLinkPreview,
+      });
       const postData = {
         text,
         access: 'group' as const,
@@ -1245,6 +1259,7 @@ export function LiveGuildPanel({
         ...feedMeta,
         ...contentLabels,
         ...filePayload,
+        ...(postX ? { x: postX } : {}),
       };
       const response =
         mode === 'quote'
@@ -1278,6 +1293,7 @@ export function LiveGuildPanel({
             text,
             ...tagPayload,
             ...(media ? { media } : {}),
+            ...(postX ? { x: postX } : {}),
             ...contentLabels,
           }),
           blockHeight: 0,
@@ -1767,6 +1783,7 @@ export function LiveGuildPanel({
           }
           initialText={composer.initialText ?? ''}
           initialFiles={composer.initialFiles}
+          initialHideLinkPreview={composer.initialHideLinkPreview}
           initialBeats={composer.initialBeats}
           onModeChange={
             composer.target

@@ -19,6 +19,7 @@ import {
   replaceSheet,
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
+import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import {
   APP_COLUMN_HERO_SIZES,
@@ -439,6 +440,7 @@ export function AppPagePanel({
     useFirst,
     viewerAccountId,
   });
+  const onHubDockBack = useCatalogDockBack(hubBackHref);
   const vaultHref = viewerAccountId
     ? portfolioCollectiblesPath(viewerAccountId)
     : null;
@@ -532,7 +534,12 @@ export function AppPagePanel({
 
   if (notFound && !app) {
     return (
-      <OsAppScreen title="Hub" dockBack backFallbackHref={hubBackHref}>
+      <OsAppScreen
+        title="Hub"
+        dockBack
+        onDockBack={onHubDockBack}
+        backFallbackHref={hubBackHref}
+      >
         <div className={MARKET_PAGE_CLASS}>
           <div className="market-page-empty">
             <p className="market-page-empty-copy">
@@ -553,6 +560,7 @@ export function AppPagePanel({
       <OsAppScreen
         title="Hub"
         dockBack
+        onDockBack={onHubDockBack}
         backFallbackHref={hubBackHref}
         immersiveHeader
       >
@@ -578,6 +586,7 @@ export function AppPagePanel({
     <OsAppScreen
       title={app.title}
       dockBack
+      onDockBack={onHubDockBack}
       backFallbackHref={hubBackHref}
       immersiveHeader
       scrollRootRef={scrollRootRef}

@@ -135,7 +135,10 @@ import {
 import { postKey } from '@/lib/post-display';
 import { settleReplyConfirmation } from '@/lib/reply-posted';
 import { readPostMediaUnmuteIndex } from '@/lib/post-media';
-import { collectRelationTargetAccountIds } from '@/lib/post-relation';
+import {
+  collectRelationTargetAccountIds,
+  withQuotedOriginals,
+} from '@/lib/post-relation';
 import {
   appendThreadFocusReply,
   postQuotesPath,
@@ -347,7 +350,11 @@ export function PostThreadPanel({
 
   const [modalTarget, setModalTarget] = useState<PostRow | null>(null);
   const [modalMode, setModalMode] = useState<ComposerMode>('quote');
-  const [modalSeed, setModalSeed] = useState<{ text: string; files: File[] }>({
+  const [modalSeed, setModalSeed] = useState<{
+    text: string;
+    files: File[];
+    hideLinkPreview?: boolean;
+  }>({
     text: '',
     files: [],
   });
@@ -518,8 +525,12 @@ export function PostThreadPanel({
     retainPosts: retainEngagementPosts,
     onError: onEngagementError,
   });
+  const pollPosts = useMemo(
+    () => withQuotedOriginals(engagementPosts, quotedPosts),
+    [engagementPosts, quotedPosts]
+  );
   const { pollTallyFor, castVote, isPollVotePending } = usePollVotes(
-    engagementPosts,
+    pollPosts,
     { onError: onEngagementError, initial: paint.tallies }
   );
   const castVoteRef = useRef(castVote);
@@ -1051,7 +1062,11 @@ export function PostThreadPanel({
       const target = gateWrite(post);
       if (!target) return;
       const seed = writeDockExpandSeed(draftKeyFor(target), payload);
-      setModalSeed({ text: seed.initialText, files: seed.initialFiles });
+      setModalSeed({
+        text: seed.initialText,
+        files: seed.initialFiles,
+        hideLinkPreview: seed.initialHideLinkPreview,
+      });
       threadWriteRef.current.openComposerModal('reply', target);
     },
     [gateWrite]
@@ -1451,10 +1466,7 @@ export function PostThreadPanel({
                       data-thread-focus-reply={ancestor.postId}
                       data-thread-focus-key={postKey(ancestor)}
                     >
-                      <ThreadRail
-                        up={index > 0 || showMissingAncestor}
-                        down
-                      />
+                      <ThreadRail up={index > 0 || showMissingAncestor} down />
                       <ResolvedFeedPostCard
                         {...cardProps}
                         post={ancestor}
@@ -1632,6 +1644,7 @@ export function PostThreadPanel({
       onModeChange={setModalMode}
       initialText={modalSeed.text}
       initialFiles={modalSeed.files}
+      initialHideLinkPreview={modalSeed.hideLinkPreview}
       pending={modalPending}
       zIndex={
         ownerZ != null

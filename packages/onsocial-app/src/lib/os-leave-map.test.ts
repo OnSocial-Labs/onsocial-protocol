@@ -95,6 +95,15 @@ describe('os leave map', () => {
     });
   });
 
+  it('returns an in-app hub open to the screen that opened it', () => {
+    expect(row('hub')).toMatchObject({
+      dockBack: true,
+      parent: APP_APPS_PATH,
+      verdict: 'matches',
+      note: expect.stringMatching(/screen that opened the hub/),
+    });
+  });
+
   it('leaves a cold post permalink to Home from the header', () => {
     expect(row('personal-post')).toMatchObject({
       dockBack: false,

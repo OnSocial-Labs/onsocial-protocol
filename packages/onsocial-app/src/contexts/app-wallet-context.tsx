@@ -105,6 +105,8 @@ interface AppWalletState {
   isLoading: boolean;
   hasSocialSession: boolean;
   isBootstrappingSession: boolean;
+  /** Quiet session restore after wallet sign-in. Never opens AddKey. */
+  isRestoringSession: boolean;
   /** Wallet picker / connect in flight — Connect controls pulse. */
   isConnecting: boolean;
   /** Session setup card. One toast, shared with transaction feedback. */
@@ -152,6 +154,7 @@ const defaultWalletState: AppWalletState = {
   isLoading: true,
   hasSocialSession: false,
   isBootstrappingSession: false,
+  isRestoringSession: false,
   isConnecting: false,
   sessionFeedback: null,
 };
@@ -405,6 +408,8 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
   );
 
   const [isBootstrappingSession, setIsBootstrappingSession] = useState(false);
+  const [isRestoringSession, setIsRestoringSession] = useState(false);
+  const quietRestoreInflightRef = useRef(0);
   const [isConnecting, setIsConnecting] = useState(false);
   const [sessionFeedback, setSessionFeedback] =
     useState<TransactionFeedback | null>(null);
@@ -587,6 +592,8 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
   /** Page-load / reconnect — restore only, never open AddKey. */
   const restoreSocialSessionQuietly = useCallback(
     async (nextAccountId: string): Promise<boolean> => {
+      quietRestoreInflightRef.current += 1;
+      setIsRestoringSession(true);
       try {
         const session = await restoreAppSocialSession(nextAccountId);
         const ready = commitSocialSession(Boolean(session), nextAccountId);
@@ -600,6 +607,11 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
         }
         commitSocialSession(false);
         return false;
+      } finally {
+        quietRestoreInflightRef.current -= 1;
+        if (quietRestoreInflightRef.current === 0) {
+          setIsRestoringSession(false);
+        }
       }
     },
     [commitSocialSession]
@@ -736,9 +748,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
       bindViewerScopedDrafts(e2eAccount);
       if (readE2eAuthSessionEnabled()) {
-        void restoreAppSocialSession(e2eAccount)
-          .then((session) => commitSocialSession(Boolean(session), e2eAccount))
-          .catch(() => commitSocialSession(false));
+        void restoreSocialSessionQuietly(e2eAccount);
       }
       return () => {
         walletInitCancelledRef.current = true;
@@ -750,7 +760,12 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
     return () => {
       walletInitCancelledRef.current = true;
     };
-  }, [commitSocialSession, ensureWalletConnector, network]);
+  }, [
+    commitSocialSession,
+    ensureWalletConnector,
+    network,
+    restoreSocialSessionQuietly,
+  ]);
 
   const previousViewerRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
@@ -1538,6 +1553,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
         hasSocialSession &&
         sameWalletAccount(socialSessionAccountId, resolvedAccountId),
       isBootstrappingSession,
+      isRestoringSession,
       isConnecting,
       sessionFeedback,
     }),
@@ -1546,6 +1562,7 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       isBootstrappingSession,
       isConnecting,
       isLoading,
+      isRestoringSession,
       resolvedAccountId,
       sessionFeedback,
       socialSessionAccountId,

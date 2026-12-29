@@ -62,7 +62,7 @@ describe('list scroll restore', () => {
   });
 });
 
-describe('discover profiles scroll restore', () => {
+describe('discover tab scroll restore', () => {
   it('opens Profiles at the top after Moving left the shared scroller offset', () => {
     const node = scroller(640);
     const memory = createListScrollMemory(640);
@@ -85,5 +85,66 @@ describe('discover profiles scroll restore', () => {
     render(createElement(RestoreHarness, { node, memory }));
 
     expect(node.scrollTop).toBe(0);
+  });
+
+  it('opens Topics at the top after Moving left the shared scroller offset', () => {
+    const node = scroller(93);
+    const memory = createListScrollMemory(93);
+    memory.userAdjusted = true;
+    memory.pending = null;
+    memory.landed = 93;
+
+    const tabScroll = rememberDiscoverTabScroll(
+      {},
+      'trending',
+      scrollTopToPersist(memory, node.scrollTop)
+    );
+    resetListScrollMemory(memory, readDiscoverTabScroll(tabScroll, 'topics'), {
+      restoreTop: true,
+    });
+    expect(scrollTopToPersist(memory, node.scrollTop)).toBe(0);
+
+    render(createElement(RestoreHarness, { node, memory }));
+
+    expect(node.scrollTop).toBe(0);
+  });
+
+  it('returns to Moving at the saved line after Topics opened at the top', () => {
+    const node = scroller(400);
+    const memory = createListScrollMemory(400);
+    memory.userAdjusted = true;
+    memory.pending = null;
+    memory.landed = 400;
+
+    const afterMoving = rememberDiscoverTabScroll(
+      {},
+      'trending',
+      scrollTopToPersist(memory, node.scrollTop)
+    );
+    resetListScrollMemory(
+      memory,
+      readDiscoverTabScroll(afterMoving, 'topics'),
+      { restoreTop: true }
+    );
+    node.scrollTop = 0;
+    memory.userAdjusted = true;
+    memory.pending = null;
+    memory.landed = 0;
+
+    const afterTopics = rememberDiscoverTabScroll(
+      afterMoving,
+      'topics',
+      scrollTopToPersist(memory, node.scrollTop)
+    );
+    resetListScrollMemory(
+      memory,
+      readDiscoverTabScroll(afterTopics, 'trending'),
+      { restoreTop: true }
+    );
+
+    render(createElement(RestoreHarness, { node, memory }));
+
+    expect(readDiscoverTabScroll(afterTopics, 'trending')).toBe(400);
+    expect(node.scrollTop).toBe(400);
   });
 });

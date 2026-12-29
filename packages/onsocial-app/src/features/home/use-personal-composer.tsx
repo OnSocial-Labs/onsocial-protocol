@@ -155,6 +155,7 @@ export function usePersonalComposer({
     target: PostRow | null;
     initialText?: string;
     initialFiles?: File[];
+    initialHideLinkPreview?: boolean;
     initialArticleMode?: boolean;
     initialBeats?: ComposerBeat[];
     /** Writing CTA — leave the new-post thread draft untouched on cancel. */
@@ -288,13 +289,18 @@ export function usePersonalComposer({
       setSelectedDaoId(null);
       const seed = writeDockExpandSeed(
         writeDockDraftKey('post', postKey(target)),
-        { text: draft?.text ?? '', files: draft?.files ?? [] }
+        {
+          text: draft?.text ?? '',
+          files: draft?.files ?? [],
+          hideLinkPreview: draft?.hideLinkPreview,
+        }
       );
       setComposer({
         mode: 'reply',
         target,
         initialText: seed.initialText,
         initialFiles: seed.initialFiles,
+        initialHideLinkPreview: seed.initialHideLinkPreview,
       });
     },
     []
@@ -736,6 +742,7 @@ export function usePersonalComposer({
         targetAuthorProfile={targetAuthorProfile}
         initialText={composer.initialText ?? ''}
         initialFiles={composer.initialFiles}
+        initialHideLinkPreview={composer.initialHideLinkPreview}
         initialArticleMode={composer.initialArticleMode}
         initialBeats={composer.initialBeats}
         onModeChange={

@@ -638,12 +638,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .os-launcher-sheet,
+  .os-launcher-sheet.is-enter,
   .os-launcher-backdrop,
   .os-launcher-sheet.is-enter .os-launcher-item {
     animation: none;
   }
 
-  .os-launcher-sheet {
+  .os-launcher-sheet,
+  .os-launcher-sheet.is-enter {
     transition: none;
   }
 }

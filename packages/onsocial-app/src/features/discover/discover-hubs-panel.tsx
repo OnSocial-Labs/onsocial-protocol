@@ -156,14 +156,12 @@ export function DiscoverHubsPanel() {
             if (page.cursor) cursorRef.current = page.cursor;
             searchOffsetRef.current = page.searchOffset;
           })
-          .catch((cause) => {
+          .catch(() => {
             if (cancelled || requestId !== requestIdRef.current) return;
             setPending(false);
             setApps([]);
             setHasMore(false);
-            setError(
-              cause instanceof Error ? cause.message : 'Could not load hubs.'
-            );
+            setError('Could not load hubs.');
           });
       },
       searchQuery ? DISCOVER_SEARCH_DEBOUNCE_MS : 0
@@ -347,8 +345,8 @@ export function DiscoverHubsPanel() {
                         Show all hubs
                       </OsEmptyAction>
                     ) : (
-                      <OsEmptyAction href={APP_APP_CREATE_PATH}>
-                        Open a hub
+                      <OsEmptyAction href={APP_APPS_PATH}>
+                        Open Hubs
                       </OsEmptyAction>
                     )}
                   </div>

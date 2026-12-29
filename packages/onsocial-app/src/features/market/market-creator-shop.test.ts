@@ -24,6 +24,9 @@ describe('MarketCreatorShop clear', () => {
     expect(panel).toContain('onClear={clearNarrowFilter}');
     expect(panel).toContain('aria-label="Clear hub filter"');
     expect(css).toContain('.market-creator-filter-clear svg');
+    expect(css).toMatch(
+      /\.market-creator-filter-clear > \.mage-stroke-icon,[\s\S]*?opacity: 0\.6;/
+    );
     expect(css).toContain('width: 0.85rem');
     expect(css).toContain('.market-creator-shop-clear');
     expect(css).toMatch(

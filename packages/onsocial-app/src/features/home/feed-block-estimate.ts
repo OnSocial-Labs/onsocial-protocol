@@ -8,6 +8,15 @@ import {
   feedWindowRowEstimatePx,
   type FeedWindowRowKind,
 } from '@/features/home/feed-window';
+import {
+  postTextWithoutPrimaryLink,
+  primaryPostLink,
+} from '@/features/home/post-primary-link';
+import { postHidesLinkPreview } from '@/features/home/post-link-preview-flag';
+import {
+  quotedPostAttachment,
+  quotingPostHasOwnMedia,
+} from '@/features/home/quoted-post-attachment';
 import { isArticlePost } from '@/lib/article-post-payload';
 import {
   FEED_THREAD_MAX_UNCOLLAPSED,
@@ -25,7 +34,7 @@ import {
 } from '@/lib/post-display';
 import { parsePostMedia } from '@/lib/post-media';
 import { isBareRepostShell } from '@/lib/feed-repost-card';
-import { isRepostRefType } from '@/lib/post-relation';
+import { isRepostRefType, postNeedsQuoteSeat } from '@/lib/post-relation';
 import type { ThreadReplyRow } from '@/lib/thread-display';
 
 /** Identity + engagement chrome under a one-line text body. */
@@ -36,14 +45,23 @@ const FEED_TEXT_BASE_PX = 168;
 const FEED_TEXT_LINE_PX = 24;
 /** ~chars that fit one closed feed line before wrap. */
 const FEED_TEXT_CHARS_PER_LINE = 48;
+/** Host chip under a media/jacket caption. */
+export const FEED_LINK_CHIP_PX = 24;
+/** Reserved preview card under a text body — matches the 5.375rem seat. */
+export const FEED_LINK_CARD_PX = 88;
+/** Compact quoted poll options under the quote question. */
+export const FEED_QUOTE_POLL_PX = 132;
+/** Readable quoted photo/video inside a quote with no media of its own. */
+export const FEED_QUOTE_MEDIA_PX = 220;
+/** Readable quoted drop/article jacket inside a quote. */
+export const FEED_QUOTE_JACKET_PX = 300;
+/** Nested quote preview under the quoted post. */
+export const FEED_QUOTE_NESTED_PX = 96;
 
 type QuoteMap = Record<string, PostRow>;
 
 /** Resolve the card body a feed row paints (bare repost → original). */
-function feedEstimateCard(
-  post: PostRow,
-  quotedPosts: QuoteMap
-): PostRow {
+function feedEstimateCard(post: PostRow, quotedPosts: QuoteMap): PostRow {
   if (
     !isRepostRefType(post.refType) ||
     parsePostText(post.value).trim() ||
@@ -83,10 +101,8 @@ export function feedCardEstimateKind(
   if (postHasMedia(card)) return 'media';
   if (parsePostPollEmbed(card.value) != null) return 'poll';
   if (postHasQuoteRef(post)) {
-    const quoted = post.refPath ? quotedPosts[post.refPath] : undefined;
-    // Unresolved quote seats at `quote` (420). Soft-fill must not drop that
-    // to media (350) under an open scroll — jacket (~420) is fine to bump.
-    if (quoted && postHasJacket(quoted)) return 'jacket';
+    // Quote rows stay on the quote seat. Readable attachments add height
+    // in feedQuotedAttachmentPx once the original is known.
     return 'quote';
   }
   // Unresolved bare repost — reserve the compact media seat so the pending
@@ -173,7 +189,7 @@ function feedCaptionExtraPx(text: string, hasMedia: boolean): number {
 function feedCardEstimatePx(post: PostRow, quotedPosts: QuoteMap): number {
   const card = feedEstimateCard(post, quotedPosts);
   const kind = feedCardEstimateKind(post, quotedPosts);
-  const body = parsePostText(card.value);
+  const body = feedEstimateBody(card);
   let px: number;
   if (kind === 'text') {
     px = feedTextEstimatePx(body, false);
@@ -187,13 +203,57 @@ function feedCardEstimatePx(post: PostRow, quotedPosts: QuoteMap): number {
   // Own media/jacket + quote ref → tile/jacket plus QuotedPostInset under it.
   // Text + quote (including quote-of-media soft-fill) stays on the quote
   // seat above — do not add a second inset there.
-  if (
-    postHasQuoteRef(post) &&
-    (postHasMedia(card) || postHasJacket(card))
-  ) {
+  if (postHasQuoteRef(post) && (postHasMedia(card) || postHasJacket(card))) {
     px += FEED_WINDOW_QUOTE_INSET_PX;
   }
+  px += feedLinkSeatPx(card);
+  px += feedQuotedAttachmentPx(post, quotedPosts);
   return px;
+}
+
+function feedQuotedAttachmentPx(post: PostRow, quotedPosts: QuoteMap): number {
+  if (!postHasQuoteRef(post) || !post.refPath) return 0;
+  const quoted = quotedPosts[post.refPath];
+  if (!quoted) return 0;
+  const quotingCard = feedEstimateCard(post, quotedPosts);
+  const compact = quotingPostHasOwnMedia(quotingCard);
+  const attachment = quotedPostAttachment(quoted);
+  let px = 0;
+  if (attachment.kind === 'poll') px += FEED_QUOTE_POLL_PX;
+  if (!compact) {
+    if (attachment.kind === 'media') px += FEED_QUOTE_MEDIA_PX;
+    else if (attachment.kind === 'drop' || attachment.kind === 'article') {
+      px += FEED_QUOTE_JACKET_PX;
+    } else if (attachment.kind === 'link') {
+      px += attachment.dismissed ? FEED_LINK_CHIP_PX : FEED_LINK_CARD_PX;
+    }
+  }
+  if (postNeedsQuoteSeat(quoted) && quoted.refPath?.trim()) {
+    px += FEED_QUOTE_NESTED_PX;
+  }
+  return px;
+}
+
+function feedShowsLinkCard(card: PostRow): boolean {
+  const body = parsePostText(card.value);
+  if (!primaryPostLink(body)) return false;
+  return !(
+    postHasMedia(card) ||
+    postHasJacket(card) ||
+    postHidesLinkPreview(card.value)
+  );
+}
+
+/** Painted caption — the card takes the first URL, so the spacer matches. */
+function feedEstimateBody(card: PostRow): string {
+  const body = parsePostText(card.value);
+  return feedShowsLinkCard(card) ? postTextWithoutPrimaryLink(body) : body;
+}
+
+function feedLinkSeatPx(card: PostRow): number {
+  const body = parsePostText(card.value);
+  if (!primaryPostLink(body)) return 0;
+  return feedShowsLinkCard(card) ? FEED_LINK_CARD_PX : FEED_LINK_CHIP_PX;
 }
 
 function visibleThreadPosts(posts: readonly PostRow[]): PostRow[] {
@@ -208,10 +268,7 @@ function visibleThreadPosts(posts: readonly PostRow[]): PostRow[] {
  * undercounts as a short text row.
  */
 export function feedBlockEstimatePx(
-  block: Pick<
-    CoalescedFeedBlock,
-    'posts' | 'standingPeek' | 'standingHidden'
-  >,
+  block: Pick<CoalescedFeedBlock, 'posts' | 'standingPeek' | 'standingHidden'>,
   quotedPosts: QuoteMap
 ): number {
   const posts = block.posts;

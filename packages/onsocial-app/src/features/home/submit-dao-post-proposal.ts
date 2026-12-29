@@ -3,10 +3,8 @@ import type { NearWalletBase } from '@hot-labs/near-connect';
 import type { ComposerSubmit } from '@/features/guilds/guild-composer-sheet';
 import { buildDaoPostProposalPayload } from '@/features/protocol/dao-post-proposal';
 import { submitProtocolProposal } from '@/features/protocol/protocol-create';
-import {
-  articleSnapshotExtra,
-  resolveComposerArticle,
-} from '@/lib/article-post-payload';
+import { resolveComposerArticle } from '@/lib/article-post-payload';
+import { postOnsocialX } from '@/features/home/post-link-preview-flag';
 import {
   withComposeFailures,
   type DescribeTxFailure,
@@ -16,7 +14,6 @@ import { placesMetaFromComposer } from '@/lib/post-place';
 import {
   commerceEmbedFromDraft,
   dropPostKind,
-  dropSnapshotExtra,
   resolvedDropPostText,
 } from '@/features/scarces/drop-post-payload';
 import { normalizeComposerContentLabels } from '@/lib/post-content-labels';
@@ -85,6 +82,11 @@ export async function submitDaoPostProposal(args: {
   const now = Date.now();
   const postId = now.toString();
 
+  const postX = postOnsocialX({
+    drop,
+    article,
+    hideLinkPreview: payload.hideLinkPreview,
+  });
   const draft: PostData = {
     text: bodyText,
     timestamp: now,
@@ -94,14 +96,9 @@ export async function submitDaoPostProposal(args: {
       : commerceEmbed
         ? { embeds: [commerceEmbed] }
         : {}),
-    ...(drop
-      ? { x: dropSnapshotExtra(drop) }
-      : article
-        ? {
-            x: articleSnapshotExtra(article),
-            contentType: 'md' as const,
-          }
-        : {}),
+    ...(postX
+      ? { x: postX, ...(article ? { contentType: 'md' as const } : {}) }
+      : {}),
     ...(dropKind ? { kind: dropKind } : article ? { kind: 'longform' } : {}),
     ...contentLabels,
     ...(files.length ? { files } : {}),

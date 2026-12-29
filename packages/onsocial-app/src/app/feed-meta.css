@@ -6,6 +6,7 @@
  * Idle (no mood): 300 + protocol green (feed / posts / thread fold / proposal Show more)
  * Viewer mood screens (home / Discover / …): reputation signal (viewer tint)
  * Host mood surfaces (portfolio bio, page drawer, face overlays): reputation signal (page tint)
+ * Link-card site names use that same ink. Card titles stay body colour.
  * Proposal card Votes / On-chain stay muted stamp in globals — only Show more uses this ink.
  * Selected #/$ (.is-active): 500
  * Desktop (fine pointer): @ # $ and links brighten with no underline, same as
@@ -82,6 +83,11 @@ button.os-mention {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Link-card site name — same ink as .os-link. Size and weight stay on the card. */
+:is(.post-card-link-card-host, .post-card-link-card-title.is-host) {
+  color: var(--protocol-green-ink, var(--protocol-green));
+}
+
 /*
  * Viewer-scoped lists (OsAppScreen mood) + host-scoped face overlays
  * (portfolio glass / page sheet with face mood vars): social tokens,
@@ -103,6 +109,18 @@ button.os-mention {
     .post-thread-more,
     .protocol-card-description-more
   ) {
+  color: var(
+    --signal-reputation,
+    var(--mood-signal-reputation, var(--protocol-green))
+  );
+}
+
+:is(
+    .os-app-screen.os-app-screen--mood,
+    .os-page-sheet-panel[data-mood],
+    .glass-sheet-panel[data-mood]
+  )
+  :is(.post-card-link-card-host, .post-card-link-card-title.is-host) {
   color: var(
     --signal-reputation,
     var(--mood-signal-reputation, var(--protocol-green))
@@ -246,6 +264,30 @@ a.post-thread-more {
     );
   }
 
+  a.post-card-link-card:hover
+    :is(.post-card-link-card-host, .post-card-link-card-title.is-host) {
+    color: var(--protocol-green-hover, var(--protocol-green));
+    text-decoration: none;
+  }
+
+  :is(
+      .os-app-screen.os-app-screen--mood,
+      .os-page-sheet-panel[data-mood],
+      .glass-sheet-panel[data-mood]
+    )
+    a.post-card-link-card:hover
+    :is(.post-card-link-card-host, .post-card-link-card-title.is-host) {
+    color: color-mix(
+      in srgb,
+      var(
+          --signal-reputation,
+          var(--mood-signal-reputation, var(--protocol-green))
+        )
+        72%,
+      white
+    );
+  }
+
   /* Typing mirrors keep the caret color. They are not hover targets. */
   :is(.guild-composer-input-backdrop, .account-editor-bio-backdrop)
     :is(.os-hashtag, .os-mention, .os-ticker, .os-link):hover {
@@ -309,6 +351,29 @@ a.post-thread-more {
     .post-card .post-card-show-more,
     .protocol-card-description-more
   ):focus-visible {
+  color: color-mix(
+    in srgb,
+    var(
+        --signal-reputation,
+        var(--mood-signal-reputation, var(--protocol-green))
+      )
+      72%,
+    white
+  );
+}
+
+a.post-card-link-card:focus-visible
+  :is(.post-card-link-card-host, .post-card-link-card-title.is-host) {
+  color: var(--protocol-green-hover, var(--protocol-green));
+}
+
+:is(
+    .os-app-screen.os-app-screen--mood,
+    .os-page-sheet-panel[data-mood],
+    .glass-sheet-panel[data-mood]
+  )
+  a.post-card-link-card:focus-visible
+  :is(.post-card-link-card-host, .post-card-link-card-title.is-host) {
   color: color-mix(
     in srgb,
     var(

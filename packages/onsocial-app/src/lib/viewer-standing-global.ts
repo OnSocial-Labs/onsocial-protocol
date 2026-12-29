@@ -55,6 +55,23 @@ export function clearGlobalViewerStanding(): void {
   bumpGlobalViewerStandingLedger();
 }
 
+/**
+ * Home already loaded who this viewer stands with. Record those so a post
+ * opened from the feed can paint Standing on the first frame.
+ */
+export function rememberOutgoingStandingSources(ids: readonly string[]): void {
+  let changed = false;
+  for (const id of ids) {
+    const target = id.trim();
+    if (!target) continue;
+    const entry = globalLedger.get(target);
+    if (entry) continue;
+    globalLedger.set(target, { standing: true });
+    changed = true;
+  }
+  if (changed) bumpGlobalViewerStandingLedger();
+}
+
 // ---------------------------------------------------------------------------
 // Stand epoch — survives unmount/refresh so feeds can tell their resolved
 // standing sources predate a confirmed stand. Same-tab only, like the feed

@@ -6,6 +6,9 @@ const baseURL = process.env.E2E_BASE_URL ?? `http://${host}:${port}`;
 const useNextStart =
   process.env.CI === 'true' || process.env.E2E_NEXT_START === '1';
 
+const phoneNativeFeel =
+  /(native-feel|live-graph-schema|profile-name|offline-shell|a11y-phone|phone-signed)\.spec\.ts/;
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -32,6 +35,16 @@ export default defineConfig({
       name: 'webkit',
       grep: /@webkit/,
       use: { ...devices['Desktop Safari'] },
+    },
+    {
+      name: 'iphone',
+      testMatch: phoneNativeFeel,
+      use: { ...devices['iPhone 13'] },
+    },
+    {
+      name: 'pixel',
+      testMatch: phoneNativeFeel,
+      use: { ...devices['Pixel 7'] },
     },
   ],
   webServer: process.env.E2E_BASE_URL

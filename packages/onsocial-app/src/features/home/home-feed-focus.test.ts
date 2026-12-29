@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  homeFeedFocusDiscoverReturnHref,
   homeFeedFocusEmptyCopy,
   homeFeedFocusKey,
   homeFeedFocusPath,
@@ -92,5 +93,14 @@ describe('home-feed-focus', () => {
     expect(
       homeFeedFocusEmptyCopy({ kind: 'ticker', value: 'social' })
     ).toContain('$SOCIAL');
+  });
+
+  it('returns the Discover href that opened a Home focus feed', () => {
+    expect(homeFeedFocusDiscoverReturnHref('/discover?tab=tickers')).toBe(
+      '/discover?tab=tickers'
+    );
+    expect(homeFeedFocusDiscoverReturnHref('/discover')).toBe('/discover');
+    expect(homeFeedFocusDiscoverReturnHref('/home')).toBeNull();
+    expect(homeFeedFocusDiscoverReturnHref(null)).toBeNull();
   });
 });

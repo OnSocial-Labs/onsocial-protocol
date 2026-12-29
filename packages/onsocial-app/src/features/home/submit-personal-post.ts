@@ -19,14 +19,13 @@ import { placesMetaFromComposer } from '@/lib/post-place';
 import {
   commerceEmbedFromDraft,
   dropPostKind,
-  dropSnapshotExtra,
   resolvedDropPostText,
 } from '@/features/scarces/drop-post-payload';
 import {
-  articleSnapshotExtra,
   resolveComposerArticle,
   type ArticleComposeInput,
 } from '@/lib/article-post-payload';
+import { postOnsocialX } from '@/features/home/post-link-preview-flag';
 import {
   applyMediaKindOverride,
   buildOptimisticMediaEntries,
@@ -127,6 +126,7 @@ function buildOptimisticPost(args: {
   files?: File[];
   places?: string[];
   contentLabels?: PostContentLabels;
+  hideLinkPreview?: boolean;
 }): PostRow {
   const {
     accountId,
@@ -140,11 +140,12 @@ function buildOptimisticPost(args: {
     files,
     places,
     contentLabels,
+    hideLinkPreview,
   } = args;
   const media = files?.length ? buildOptimisticMediaEntries(files) : undefined;
   const commerceEmbed = drop ? commerceEmbedFromDraft(drop) : null;
   const dropKind = dropPostKind(drop);
-  const articleExtra = article ? articleSnapshotExtra(article) : undefined;
+  const postX = postOnsocialX({ drop, article, hideLinkPreview });
   const mediaKind =
     !pollEmbed && !drop && !article && files?.length
       ? mediaKindFromFile(files[0]!)
@@ -162,11 +163,9 @@ function buildOptimisticPost(args: {
         : commerceEmbed
           ? { embeds: [commerceEmbed] }
           : {}),
-      ...(drop
-        ? { x: dropSnapshotExtra(drop) }
-        : articleExtra
-          ? { x: articleExtra, contentType: 'md' }
-          : {}),
+      ...(postX
+        ? { x: postX, ...(article ? { contentType: 'md' } : {}) }
+        : {}),
       ...(media ? { media } : {}),
       ...contentLabels,
     }),
@@ -286,6 +285,7 @@ async function submitPersonalThreadBatch(args: {
         article: model.article,
         places: model.places,
         contentLabels: model.contentLabels,
+        hideLinkPreview: model.hideLinkPreview,
       })
     );
   }
@@ -501,7 +501,11 @@ export async function submitPersonalPost(args: {
 
   const commerceEmbed = drop ? commerceEmbedFromDraft(drop) : null;
   const dropKind = dropPostKind(drop);
-  const articleExtra = article ? articleSnapshotExtra(article) : undefined;
+  const postX = postOnsocialX({
+    drop,
+    article,
+    hideLinkPreview: payload.hideLinkPreview,
+  });
   const bodyText = resolvedDropPostText(text, drop);
   const contentLabels = normalizeComposerContentLabels(payload);
 
@@ -517,11 +521,9 @@ export async function submitPersonalPost(args: {
       : commerceEmbed
         ? { embeds: [commerceEmbed] }
         : {}),
-    ...(drop
-      ? { x: dropSnapshotExtra(drop) }
-      : articleExtra
-        ? { x: articleExtra, contentType: 'md' as const }
-        : {}),
+    ...(postX
+      ? { x: postX, ...(article ? { contentType: 'md' as const } : {}) }
+      : {}),
     ...(dropKind
       ? { kind: dropKind }
       : article
@@ -544,6 +546,7 @@ export async function submitPersonalPost(args: {
       files: files.length ? files : undefined,
       places: payload.places,
       contentLabels,
+      hideLinkPreview: payload.hideLinkPreview,
     });
   const sending = args.onSending ? optimistic() : null;
   if (sending) args.onSending?.(sending);

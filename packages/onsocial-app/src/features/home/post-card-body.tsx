@@ -4,6 +4,12 @@ import { useState, type MouseEvent } from 'react';
 import Link from 'next/link';
 import { RepeatIcon } from '@onsocial/ui';
 import { OsTextFold } from '@/components/ui/os-text-fold';
+import { PostLinkSeat } from '@/features/home/post-link-seat';
+import {
+  postTextWithoutPrimaryLink,
+  primaryPostLink,
+} from '@/features/home/post-primary-link';
+import { PostRichText } from '@/features/home/post-rich-text';
 import { articleTeaseSource } from '@/lib/article-post-payload';
 import { portfolioPath } from '@/lib/overlay-routes';
 import {
@@ -16,7 +22,6 @@ import {
   formatPostRelationTarget,
   type PostRelationContext,
 } from '@/lib/post-relation';
-import { PostRichText } from '@/features/home/post-rich-text';
 
 function PostCardRelationLine({
   relationContext,
@@ -69,6 +74,9 @@ export function PostCardBody({
   text,
   hideText = false,
   hasMedia = false,
+  /** Photo, drop, or article already owns the card — keep the host chip. */
+  compactLink = false,
+  hideLinkPreview = false,
   /** Thread focus / detail — open unfolded, with Show less to fold it back. */
   startExpanded = false,
   articleTitle = null,
@@ -83,6 +91,8 @@ export function PostCardBody({
   /** When the poll card already shows the question, skip duplicate body text. */
   hideText?: boolean;
   hasMedia?: boolean;
+  compactLink?: boolean;
+  hideLinkPreview?: boolean;
   startExpanded?: boolean;
   articleTitle?: string | null;
   articleHref?: string | null;
@@ -93,15 +103,26 @@ export function PostCardBody({
 }) {
   const isArticle = Boolean(articleTitle && articleHref);
   const articleSource = isArticle ? articleTeaseSource(text) : '';
+  const compactSeat = compactLink || hasMedia || isArticle || hideLinkPreview;
+  const primaryLink =
+    !hideText && (isArticle ? articleSource : text).trim()
+      ? primaryPostLink(isArticle ? articleSource : text)
+      : null;
+  /** Card is the destination — keep the first URL off the body. */
+  const hidePrimaryInBody = Boolean(primaryLink) && !compactSeat;
+  const tease = hidePrimaryInBody
+    ? postTextWithoutPrimaryLink(isArticle ? articleSource : text)
+    : isArticle
+      ? articleSource
+      : text;
   const [expanded, setExpanded] = useState(startExpanded);
   const [bodyOverflows, setBodyOverflows] = useState(() =>
-    postFeedBodyOverflows(text, hasMedia)
+    postFeedBodyOverflows(tease, hasMedia)
   );
   const previewLimit = postFeedPreviewLimit(hasMedia);
   /** Photo posts peek shorter. The full text stays mounted; the clip folds it. */
   const closedLines = postFeedClosedLines(hasMedia);
-  const foldBody = !isArticle && !hideText && text.trim().length > 0;
-  const tease = isArticle ? articleSource : text;
+  const foldBody = !isArticle && !hideText && tease.trim().length > 0;
   const showArticleRead =
     isArticle &&
     (Boolean(articleHref) || Boolean(onReadArticle)) &&
@@ -177,7 +198,7 @@ export function PostCardBody({
               open={expanded}
               closedLines={closedLines}
               capped
-              contentKey={text}
+              contentKey={tease}
               onOverflow={setBodyOverflows}
             >
               <p className="post-card-body">
@@ -196,7 +217,7 @@ export function PostCardBody({
                     Show more
                   </button>
                 ) : null}
-                <PostRichText text={text} />
+                <PostRichText text={tease} />
               </p>
             </OsTextFold>
           ) : isArticle ? (
@@ -229,6 +250,13 @@ export function PostCardBody({
         </div>
       ) : readControl ? (
         <div className="post-card-body-block">{readControl}</div>
+      ) : null}
+      {primaryLink ? (
+        <PostLinkSeat
+          key={primaryLink.href}
+          href={primaryLink.href}
+          compact={compactSeat}
+        />
       ) : null}
     </>
   );

@@ -41,6 +41,9 @@ test.describe('market creator shop', () => {
       page.getByRole('button', { name: 'Clear creator filter' })
     ).toBeVisible();
     await expect(
+      page.locator('.market-creator-filter-clear > svg')
+    ).toHaveCSS('opacity', '0.6');
+    await expect(
       page.getByRole('tablist', { name: 'Listing type' })
     ).toHaveCount(0);
     await expect(page.getByPlaceholder('Search listings')).toBeVisible();

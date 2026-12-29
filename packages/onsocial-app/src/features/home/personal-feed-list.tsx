@@ -37,6 +37,7 @@ import {
   type FeedBlockKeyState,
 } from '@/lib/feed-threads';
 import {
+  withQuotedOriginals,
   withRepostOriginals,
   collectRelationTargetAccountIds,
   postNeedsQuoteSeat,
@@ -235,8 +236,12 @@ export function PersonalFeedList({
     retainPosts: retainEngagementPosts,
     onError: onEngagementError,
   });
+  const pollPosts = useMemo(
+    () => withQuotedOriginals(engagementPosts, quotedPosts),
+    [engagementPosts, quotedPosts]
+  );
   const { pollTallyFor, castVote, isPollVotePending } = usePollVotes(
-    engagementPosts,
+    pollPosts,
     {
       onError: onEngagementError,
       initial: pollSeed,

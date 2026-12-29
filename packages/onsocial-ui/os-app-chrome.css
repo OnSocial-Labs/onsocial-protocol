@@ -279,8 +279,10 @@
   -webkit-text-size-adjust: 100%;
 }
 
-/* 16px — iOS zooms the OS screen when a focused field is under 16px. */
-@media (max-width: 767px) {
+/* 16px — iOS zooms the OS screen when a focused field is under 16px.
+   Phone by coarse pointer as well as narrow width, so landscape phones
+   (often wider than 767px) keep the same size. */
+@media (max-width: 767px), (pointer: coarse) {
   .search-field.os-app-screen-search .search-field-input {
     font-size: 16px;
   }

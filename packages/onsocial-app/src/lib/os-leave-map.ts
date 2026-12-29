@@ -165,7 +165,7 @@ export const OS_LEAVE_MAP = [
     dockBack: true,
     parent: APP_APPS_PATH,
     verdict: 'matches',
-    note: 'Holder leave is the vault. Visitor leave is Hubs.',
+    note: 'In-app Back returns to the screen that opened the hub. Cold visitor leave is Hubs. Holder leave is the vault.',
   },
   {
     id: 'hub-create',

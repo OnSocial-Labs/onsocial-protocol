@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import type { HashtagCount, TickerCount } from '@onsocial/sdk';
 import { DiscoverFocusListSkeleton } from '@/features/discover/discover-loading-skeleton';
@@ -11,11 +11,13 @@ import {
   discoverTopicsLead,
   discoverTickersLead,
 } from '@/lib/discover-tab-lead';
+import { SECONDARY_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { homeHashtagPath } from '@/features/home/home-hashtag-search';
 import {
   formatTickerDisplay,
   homeTickerPath,
 } from '@/features/home/home-ticker-search';
+import { useFeedWindow } from '@/features/home/use-feed-window';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { emptyCopy } from '@/lib/empty-copy';
@@ -80,16 +82,14 @@ export function DiscoverFocusListPanel({
               setSettledKey(`${kind}\0${filterPrefix}`);
               hasPaintedRef.current = next.length > 0 && !filterPrefix;
             }
-          } catch (cause) {
+          } catch {
             if (cancelled) return;
             if (!soft) {
               setRows([]);
               setError(
-                cause instanceof Error
-                  ? cause.message
-                  : kind === 'ticker'
-                    ? 'Could not load tickers.'
-                    : 'Could not load topics.'
+                kind === 'ticker'
+                  ? 'Could not load tickers.'
+                  : 'Could not load topics.'
               );
               setSettledKey(`${kind}\0${filterPrefix}`);
             }
@@ -107,6 +107,23 @@ export function DiscoverFocusListPanel({
 
   const showColdSkeleton = loading && rows.length === 0 && !filterPrefix;
   const isRefreshing = loading && rows.length > 0;
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const rowKeys = useMemo(
+    () =>
+      rows.map((row) =>
+        kind === 'ticker'
+          ? `t-${(row as TickerCount).ticker}`
+          : `h-${(row as HashtagCount).hashtag}`
+      ),
+    [kind, rows]
+  );
+  const { windowed, start, end, topSpacer, bottomSpacer, registerRow } =
+    useFeedWindow({
+      keys: rowKeys,
+      hostRef: listRef,
+      anchorQuery: SECONDARY_ANCHOR_QUERY,
+      estimate: 48,
+    });
 
   const emptyPrimary = filterPrefix
     ? emptyCopy.noMatches
@@ -160,51 +177,75 @@ export function DiscoverFocusListPanel({
           ) : null}
 
           {rows.length > 0 ? (
-        <div
-          className={`discover-focus-list-body${
-            isRefreshing ? ' is-refreshing' : ''
-          }`}
-        >
-          <ul className="discover-focus-rows">
-            {rows.map((row) => {
-              if (kind === 'ticker') {
-                const item = row as TickerCount;
-                return (
-                  <li key={`t-${item.ticker}`}>
-                    <Link
-                      href={homeTickerPath(item.ticker)}
-                      className="discover-focus-row discover-focus-row--ticker"
-                    >
-                      <span className="discover-focus-row-label">
-                        {formatTickerDisplay(item.ticker)}
-                      </span>
-                      <span className="discover-focus-row-meta">
-                        {item.postCount}
-                      </span>
-                    </Link>
-                  </li>
-                );
-              }
+            <div
+              className={`discover-focus-list-body${
+                isRefreshing ? ' is-refreshing' : ''
+              }`}
+            >
+              <ul ref={listRef} className="discover-focus-rows">
+                {windowed && topSpacer > 0 ? (
+                  <li
+                    style={{ height: topSpacer }}
+                    aria-hidden="true"
+                    data-feed-window-spacer="top"
+                  />
+                ) : null}
+                {rows.slice(start, end).map((row, index) => {
+                  const key = rowKeys[start + index];
+                  if (!key) return null;
+                  if (kind === 'ticker') {
+                    const item = row as TickerCount;
+                    return (
+                      <li
+                        key={key}
+                        ref={registerRow(key)}
+                        data-secondary-key={key}
+                      >
+                        <Link
+                          href={homeTickerPath(item.ticker)}
+                          className="discover-focus-row discover-focus-row--ticker"
+                        >
+                          <span className="discover-focus-row-label">
+                            {formatTickerDisplay(item.ticker)}
+                          </span>
+                          <span className="discover-focus-row-meta">
+                            {item.postCount}
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  }
 
-              const item = row as HashtagCount;
-              return (
-                <li key={`h-${item.hashtag}`}>
-                  <Link
-                    href={homeHashtagPath(item.hashtag)}
-                    className="discover-focus-row"
-                  >
-                    <span className="discover-focus-row-label">
-                      #{item.hashtag}
-                    </span>
-                    <span className="discover-focus-row-meta">
-                      {item.postCount}
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+                  const item = row as HashtagCount;
+                  return (
+                    <li
+                      key={key}
+                      ref={registerRow(key)}
+                      data-secondary-key={key}
+                    >
+                      <Link
+                        href={homeHashtagPath(item.hashtag)}
+                        className="discover-focus-row"
+                      >
+                        <span className="discover-focus-row-label">
+                          #{item.hashtag}
+                        </span>
+                        <span className="discover-focus-row-meta">
+                          {item.postCount}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+                {windowed && bottomSpacer > 0 ? (
+                  <li
+                    style={{ height: bottomSpacer }}
+                    aria-hidden="true"
+                    data-feed-window-spacer="bottom"
+                  />
+                ) : null}
+              </ul>
+            </div>
           ) : null}
         </OsPageBodyAppear>
       )}

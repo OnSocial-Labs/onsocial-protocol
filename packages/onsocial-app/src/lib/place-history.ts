@@ -378,6 +378,13 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           holdCurrentEntry();
           return;
         }
+        // UI close already dropped the drawer. Popping its dummy entry must
+        // not close the post underneath.
+        if (before && placeSheetDummyPeel(before.state, event.state)) {
+          event.stopImmediatePropagation();
+          event.stopPropagation();
+          return;
+        }
         /*
          * Decide by the peeled seat, not the landing's media flag.
          * Media peel → close that face only. Place peel → onPop the place
@@ -446,11 +453,47 @@ export function nativeHistoryReplaceState(state: object, url: string): void {
 
 export function historyHasPlaceLayer(): boolean {
   if (typeof window === 'undefined') return false;
-  const state = window.history.state;
+  return historyStateHasPlaceLayer(window.history.state);
+}
+
+function historyStateHasPlaceLayer(state: unknown): boolean {
   return Boolean(
     state &&
       typeof state === 'object' &&
       (state as { [PLACE_LAYER_STATE_KEY]?: unknown })[PLACE_LAYER_STATE_KEY]
+  );
+}
+
+function historyStateHasMediaFace(state: unknown): boolean {
+  return Boolean(
+    state &&
+      typeof state === 'object' &&
+      (state as { onsocialMediaFace?: unknown }).onsocialMediaFace
+  );
+}
+
+/** Same key GlassSheet writes on its dummy history entry. */
+const GLASS_SHEET_HISTORY_KEY = 'osGlassSheetHistory';
+
+function glassSheetHistoryToken(state: unknown): string | null {
+  if (!state || typeof state !== 'object') return null;
+  const token = (state as Record<string, unknown>)[GLASS_SHEET_HISTORY_KEY];
+  return typeof token === 'string' ? token : null;
+}
+
+/**
+ * Closing a nested sheet pops its dummy entry. That peel is not Back on the
+ * post or the media face when the landing entry is still that occupying seat.
+ */
+export function placeSheetDummyPeel(
+  before: unknown,
+  landing: unknown
+): boolean {
+  const peeled = glassSheetHistoryToken(before);
+  if (!peeled) return false;
+  if (glassSheetHistoryToken(landing) === peeled) return false;
+  return (
+    historyStateHasPlaceLayer(landing) || historyStateHasMediaFace(landing)
   );
 }
 

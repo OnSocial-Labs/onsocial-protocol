@@ -1,7 +1,12 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeTopDrawer, topOpenDrawer } from './drawer-back';
-import { getPlaceHistoryGuard, nativeHistoryPushState } from './place-history';
+import {
+  getPlaceHistoryGuard,
+  historyHasPlaceLayer,
+  nativeHistoryPushState,
+  placeSheetDummyPeel,
+} from './place-history';
 
 function sheet(z: number, sizing = 'hug', surface = 'glass'): HTMLElement {
   const el = document.createElement('div');
@@ -51,5 +56,61 @@ describe('drawer back', () => {
     await vi.waitFor(() => expect(closeDrawer).toHaveBeenCalledOnce());
     expect(window.location.pathname).toBe('/@alice.near/posts/1');
     expect(onPop).not.toHaveBeenCalled();
+  });
+
+  it('keeps the post when a closed drawer drops its dummy entry', async () => {
+    const guard = getPlaceHistoryGuard();
+    const onPop = vi.fn();
+    guard.onPop = onPop;
+    guard.closeDrawer = () => false;
+    guard.depth = 1;
+    window.history.replaceState({ __NA: true }, '', '/home');
+    nativeHistoryPushState(
+      { __NA: true, onsocialPostLayer: true, onsocialPostLayerDepth: 1 },
+      '/@alice.near/posts/1'
+    );
+    nativeHistoryPushState(
+      {
+        __NA: true,
+        onsocialPostLayer: true,
+        onsocialPostLayerDepth: 1,
+        osGlassSheetHistory: 'sheet-sort',
+      },
+      '/@alice.near/posts/1'
+    );
+    expect(
+      placeSheetDummyPeel(window.history.state, {
+        __NA: true,
+        onsocialPostLayer: true,
+      })
+    ).toBe(true);
+    window.history.back();
+    await vi.waitFor(() => expect(historyHasPlaceLayer()).toBe(true));
+    expect(onPop).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/@alice.near/posts/1');
+  });
+
+  it('keeps the media face when a closed reply drawer drops its dummy entry', () => {
+    expect(
+      placeSheetDummyPeel(
+        {
+          __NA: true,
+          onsocialMediaFace: true,
+          onsocialMediaFaceKey: 'alice.near/1',
+          osGlassSheetHistory: 'sheet-thread',
+        },
+        {
+          __NA: true,
+          onsocialMediaFace: true,
+          onsocialMediaFaceKey: 'alice.near/1',
+        }
+      )
+    ).toBe(true);
+    expect(
+      placeSheetDummyPeel(
+        { __NA: true, osGlassSheetHistory: 'sheet-sort' },
+        { __NA: true }
+      )
+    ).toBe(false);
   });
 });

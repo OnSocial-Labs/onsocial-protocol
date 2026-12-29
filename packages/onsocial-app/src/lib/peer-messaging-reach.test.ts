@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   DM_DEVICE_INDEX_LIMIT,
+  indexedBackupDeviceIsPresent,
+  indexedBackupDeviceRecord,
   indexedDmDeviceReadIsComplete,
+  indexedLiveDmDevices,
   indexedPeerHasMessagingDevice,
   type IndexedDmDeviceRow,
 } from '@/lib/peer-messaging-reach';
@@ -52,5 +55,48 @@ describe('indexedPeerHasMessagingDevice', () => {
     );
     expect(indexedDmDeviceReadIsComplete(rows)).toBe(false);
     expect(indexedDmDeviceReadIsComplete(rows.slice(0, 1))).toBe(true);
+  });
+
+  it('lists latest live device ids, including backup', () => {
+    expect(
+      indexedLiveDmDevices([
+        row({
+          path: 'bob.testnet/dm_device/backup',
+          dataId: 'backup',
+          value: '{"device_id":"backup","role":"backup"}',
+        }),
+        row({ path: 'bob.testnet/dm_device/device-a' }),
+        row({
+          path: 'bob.testnet/dm_device/device-a',
+          operation: 'remove',
+        }),
+      ])
+    ).toEqual([
+      { device_id: 'backup', role: 'backup' },
+      { device_id: 'device-a', role: null },
+    ]);
+    expect(
+      indexedBackupDeviceIsPresent([
+        { device_id: 'backup', role: 'backup' },
+        { device_id: 'device-a', role: null },
+      ])
+    ).toBe(true);
+  });
+
+  it('reads a backup record when the indexer stored the chain JSON', () => {
+    expect(
+      indexedBackupDeviceRecord([
+        row({
+          path: 'bob.testnet/dm_device/backup',
+          dataId: 'backup',
+          value: JSON.stringify({
+            device_id: 'backup',
+            role: 'backup',
+            ed25519: 'aaaa',
+            ml_kem1024: 'bbbb',
+          }),
+        }),
+      ])?.device_id
+    ).toBe('backup');
   });
 });

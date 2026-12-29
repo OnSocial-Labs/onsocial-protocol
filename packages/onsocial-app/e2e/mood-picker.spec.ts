@@ -935,6 +935,10 @@ test.describe('mood picker after save', () => {
           })
         )
         .toBe('grayscale(1)');
+      const joinedArrow = drawer.locator('.page-drawer-joined-arrow');
+      if ((await joinedArrow.count()) > 0) {
+        await expect(joinedArrow.first()).toHaveCSS('opacity', '0.4');
+      }
       const postName = drawer.locator('.post-identity-name').first();
       if ((await postName.count()) > 0) {
         await expect(postName).toHaveCSS('filter', 'grayscale(1)');

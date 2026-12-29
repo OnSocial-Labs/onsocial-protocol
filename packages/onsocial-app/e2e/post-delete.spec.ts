@@ -421,8 +421,9 @@ test.describe('post delete', () => {
     await openHomeGlobal(page);
     await openOwnMenu(page);
     await page.getByRole('menuitem', { name: 'Delete' }).click();
-    await expect(page.getByText(/frees storage allowance/)).toBeVisible();
-    await expect(page.getByText(/does not send NEAR/)).toBeVisible();
+    await expect(
+      page.getByText('This removes the post from feeds and profiles.')
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
 
     await expectE2eSignerWrite(page, (recorded) => {

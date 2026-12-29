@@ -59,4 +59,10 @@ describe('list scroll restore', () => {
     memory.pending = null;
     expect(scrollTopToPersist(memory, 0)).toBe(0);
   });
+
+  it('owes the top when Discover asks to restore a saved line of 0', () => {
+    const memory = createListScrollMemory(0, { restoreTop: true });
+    expect(memory.pending).toBe(0);
+    expect(scrollTopToPersist(memory, 93)).toBe(0);
+  });
 });

@@ -1,16 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  buildDiscoverEmptyState,
-  buildDiscoverSearchEmptyPrimary,
-} from './discover-empty-state';
-
-describe('buildDiscoverSearchEmptyPrimary', () => {
-  it('scopes search misses to the graph', () => {
-    expect(buildDiscoverSearchEmptyPrimary('alice')).toBe(
-      'No matches for "alice" on the graph.'
-    );
-  });
-});
+import { buildDiscoverEmptyState } from './discover-empty-state';
 
 describe('buildDiscoverEmptyState', () => {
   it('keeps search misses quiet — field X clears', () => {

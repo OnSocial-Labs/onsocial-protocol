@@ -17,15 +17,14 @@ import { postMetaFromText } from '@/features/home/post-mentions';
 import {
   commerceEmbedFromDraft,
   dropPostKind,
-  dropSnapshotExtra,
   resolvedDropPostText,
 } from '@/features/scarces/drop-post-payload';
 import { isDropComposeDraftReady } from '@/features/scarces/drop-compose-draft';
 import {
-  articleSnapshotExtra,
   resolveComposerArticle,
   type ArticleComposeInput,
 } from '@/lib/article-post-payload';
+import { postOnsocialX } from '@/features/home/post-link-preview-flag';
 import {
   COMPOSER_THREAD_MAX_BEATS,
   composerSubmitHasContent,
@@ -56,6 +55,7 @@ export type ComposerBeatWriteModel = {
   article: ArticleComposeInput | null;
   places?: string[];
   contentLabels: PostContentLabels;
+  hideLinkPreview: boolean;
   postData: PostData;
 };
 
@@ -189,7 +189,11 @@ export function composerBeatWriteModel(
       : null;
   const commerceEmbed = drop ? commerceEmbedFromDraft(drop) : null;
   const dropKind = dropPostKind(drop);
-  const articleExtra = article ? articleSnapshotExtra(article) : undefined;
+  const postX = postOnsocialX({
+    drop,
+    article,
+    hideLinkPreview: payload.hideLinkPreview,
+  });
   const bodyText = resolvedDropPostText(text, drop);
   const contentLabels = normalizeComposerContentLabels(payload);
   const tags = {
@@ -205,11 +209,9 @@ export function composerBeatWriteModel(
       : commerceEmbed
         ? { embeds: [commerceEmbed] }
         : {}),
-    ...(drop
-      ? { x: dropSnapshotExtra(drop) }
-      : articleExtra
-        ? { x: articleExtra, contentType: 'md' as const }
-        : {}),
+    ...(postX
+      ? { x: postX, ...(article ? { contentType: 'md' as const } : {}) }
+      : {}),
     ...(dropKind
       ? { kind: dropKind }
       : article
@@ -224,6 +226,7 @@ export function composerBeatWriteModel(
     article,
     places: payload.places,
     contentLabels,
+    hideLinkPreview: Boolean(payload.hideLinkPreview),
     postData,
   };
 }

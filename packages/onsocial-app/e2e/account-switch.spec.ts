@@ -5,6 +5,7 @@ import {
   openAccountMenu,
   openWalletFromDock,
 } from './helpers/account-customize';
+import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
 import {
   dismissNextDevOverlay,
   E2E_CHROME_TIMEOUT_MS,
@@ -138,5 +139,58 @@ test.describe('account switch and log out', () => {
       page.locator('.portfolio-summon-account[aria-label="Connect"]').first()
     ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(page).toHaveURL(/\/messages\/?$/);
+  });
+
+  test('keeps an open post after log out and drops the previous like', async ({
+    page,
+  }) => {
+    await seedE2eMockSigner(page, ACCOUNT, { succeed: true });
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    const feed = page.locator('.home-feed-list');
+    await expect(feed.locator('article.post-card').first()).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    const card = feed.locator('article.post-card').first();
+    await card.getByRole('link', { name: 'Open post' }).first().click();
+    const layer = page.locator('.post-thread-sheet-panel');
+    await expect(layer.getByRole('heading', { name: 'Post' })).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+
+    await confirmLogOut(page);
+
+    await expect(layer.getByRole('heading', { name: 'Post' })).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(
+      page.locator('.portfolio-summon-account[aria-label="Connect"]').first()
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      layer.locator('button.post-card-react-heart').first()
+    ).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('likes inside an open post and matches the covered feed heart', async ({
+    page,
+  }) => {
+    await seedE2eMockSigner(page, ACCOUNT, { succeed: true });
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    const feed = page.locator('.home-feed-list');
+    const card = feed.locator('article.post-card').first();
+    await expect(card).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const feedHeart = card.locator('button.post-card-react-heart').first();
+    await card.getByRole('link', { name: 'Open post' }).first().click();
+    const layer = page.locator('.post-thread-sheet-panel');
+    await expect(layer.getByRole('heading', { name: 'Post' })).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    const threadHeart = layer.locator('button.post-card-react-heart').first();
+    const before = await threadHeart.getAttribute('aria-pressed');
+    await threadHeart.click();
+    const next = before === 'true' ? 'false' : 'true';
+    await expect(threadHeart).toHaveAttribute('aria-pressed', next);
+    await expect(feedHeart).toHaveAttribute('aria-pressed', next);
   });
 });

@@ -4,6 +4,10 @@ import {
   type DmMailboxMessage,
   type DmPublicDevice,
 } from '@onsocial/sdk';
+import {
+  dmPreviewLabel,
+  type DmPlaintext,
+} from '@/features/messages/dm-plaintext';
 
 export function dmPeerAccountId(
   conversationId: string,
@@ -25,6 +29,40 @@ export function dmThreadIdFor(
     viewerAccountId.trim().toLowerCase(),
     peerAccountId.trim().toLowerCase()
   );
+}
+
+const ENCRYPTED_PREVIEW = 'Encrypted message';
+
+/**
+ * Last opened line for a conversation. A newer message that is still opening,
+ * or that could not be opened, keeps the previous opened line.
+ */
+export function dmHeldInboxPreview(
+  latest: Pick<DmMailboxMessage, 'id' | 'conversationId'>,
+  messages: readonly Pick<
+    DmMailboxMessage,
+    'id' | 'conversationId' | 'createdAt'
+  >[],
+  opened: Readonly<Record<string, DmPlaintext | 'sealed' | undefined>>
+): string {
+  const latestBody = opened[latest.id];
+  if (latestBody && latestBody !== 'sealed') {
+    return dmPreviewLabel(latestBody);
+  }
+  const prior = messages
+    .filter(
+      (message) =>
+        message.conversationId === latest.conversationId &&
+        message.id !== latest.id
+    )
+    .sort((a, b) =>
+      a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0
+    );
+  for (const message of prior) {
+    const body = opened[message.id];
+    if (body && body !== 'sealed') return dmPreviewLabel(body);
+  }
+  return ENCRYPTED_PREVIEW;
 }
 
 /** Newest message in each conversation, in inbox order. */

@@ -118,6 +118,14 @@ export interface DmStore {
     ids: string[];
     ackedAt: string;
   }): Promise<string[]>;
+  /** Sender unsend. Returns false when the message is already gone. */
+  deleteMessage(input: {
+    messageId: string;
+    accountId: string;
+    deletedAt: string;
+  }): Promise<boolean>;
+  listDeletedIds(accountId: string, limit: number): Promise<string[]>;
+  latestDeleteAt(accountId: string): Promise<string | null>;
 }
 
 export interface StoredMedia {
@@ -177,6 +185,16 @@ class MemoryDmStore implements DmStore {
   private media = new Map<string, StoredMedia>();
   private blobs = new Map<string, StoredBackupBlob>();
   private grants = new Map<string, StoredHistoryGrant>();
+  private deletes = new Map<
+    string,
+    {
+      messageId: string;
+      conversationId: string;
+      senderAccountId: string;
+      recipientAccountId: string;
+      deletedAt: string;
+    }
+  >();
 
   async insertMessage(
     message: StoredMessage,
@@ -383,6 +401,54 @@ class MemoryDmStore implements DmStore {
       acked.push(id);
     }
     return acked;
+  }
+
+  async deleteMessage(input: {
+    messageId: string;
+    accountId: string;
+    deletedAt: string;
+  }): Promise<boolean> {
+    const message = this.messages.get(input.messageId);
+    if (!message || message.senderAccountId !== input.accountId) return false;
+    this.deletes.set(message.id, {
+      messageId: message.id,
+      conversationId: message.conversationId,
+      senderAccountId: message.senderAccountId,
+      recipientAccountId: message.recipientAccountId,
+      deletedAt: input.deletedAt,
+    });
+    this.messages.delete(message.id);
+    this.wraps.delete(message.id);
+    for (const key of [...this.acks.keys()]) {
+      if (key.startsWith(`${message.id}:`)) this.acks.delete(key);
+    }
+    return true;
+  }
+
+  async listDeletedIds(accountId: string, limit: number): Promise<string[]> {
+    return [...this.deletes.values()]
+      .filter(
+        (row) =>
+          row.senderAccountId === accountId ||
+          row.recipientAccountId === accountId
+      )
+      .sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1))
+      .slice(0, limit)
+      .map((row) => row.messageId);
+  }
+
+  async latestDeleteAt(accountId: string): Promise<string | null> {
+    let latest: string | null = null;
+    for (const row of this.deletes.values()) {
+      if (
+        row.senderAccountId !== accountId &&
+        row.recipientAccountId !== accountId
+      ) {
+        continue;
+      }
+      if (!latest || row.deletedAt > latest) latest = row.deletedAt;
+    }
+    return latest;
   }
 }
 
@@ -807,6 +873,83 @@ class PostgresDmStore implements DmStore {
       [input.accountId, input.targetDeviceId, input.ids, input.ackedAt]
     );
     return result.rows.map((row) => String((row as { id: string }).id));
+  }
+
+  async deleteMessage(input: {
+    messageId: string;
+    accountId: string;
+    deletedAt: string;
+  }): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const found = await client.query(
+        `SELECT conversation_id, sender_account_id, recipient_account_id
+         FROM dm_v1.dm_messages WHERE id = $1`,
+        [input.messageId]
+      );
+      const row = found.rows[0] as
+        | {
+            conversation_id: string;
+            sender_account_id: string;
+            recipient_account_id: string;
+          }
+        | undefined;
+      if (!row || row.sender_account_id !== input.accountId) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      await client.query(
+        `INSERT INTO dm_v1.dm_message_deletes (
+           message_id, conversation_id, sender_account_id,
+           recipient_account_id, deleted_at
+         ) VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (message_id) DO NOTHING`,
+        [
+          input.messageId,
+          row.conversation_id,
+          row.sender_account_id,
+          row.recipient_account_id,
+          input.deletedAt,
+        ]
+      );
+      await client.query(`DELETE FROM dm_v1.dm_messages WHERE id = $1`, [
+        input.messageId,
+      ]);
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listDeletedIds(accountId: string, limit: number): Promise<string[]> {
+    const result = await this.pool.query(
+      `SELECT message_id FROM dm_v1.dm_message_deletes
+       WHERE sender_account_id = $1 OR recipient_account_id = $1
+       ORDER BY deleted_at DESC
+       LIMIT $2`,
+      [accountId, limit]
+    );
+    return result.rows.map((row) =>
+      String((row as { message_id: string }).message_id)
+    );
+  }
+
+  async latestDeleteAt(accountId: string): Promise<string | null> {
+    const result = await this.pool.query(
+      `SELECT deleted_at FROM dm_v1.dm_message_deletes
+       WHERE sender_account_id = $1 OR recipient_account_id = $1
+       ORDER BY deleted_at DESC
+       LIMIT 1`,
+      [accountId]
+    );
+    const value = (result.rows[0] as { deleted_at?: unknown } | undefined)
+      ?.deleted_at;
+    return value == null ? null : iso(value);
   }
 }
 

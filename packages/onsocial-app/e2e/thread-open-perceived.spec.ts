@@ -695,7 +695,16 @@ test('the sort control names the chosen sort and Back closes its menu', async ({
   await sort.click();
   await menu.getByText('Newest').click();
   await expect(sort).toHaveText('Newest');
+  await expect(layer).toBeVisible();
   await expect(layer.getByText(REPLY.text)).toBeVisible({ timeout: 10_000 });
+  expect(page.url()).toBe(url);
+
+  await page.goBack();
+  await expect(layer).toBeHidden();
+  const again = await openThreadFromFeed(page);
+  await expect(again.locator('.thread-replies-sort')).toHaveText('Newest', {
+    timeout: 10_000,
+  });
 });
 
 test('a fold opens the reply it hangs from', async ({ page }) => {

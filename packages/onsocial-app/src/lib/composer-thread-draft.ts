@@ -36,6 +36,7 @@ type StoredComposerBeat = {
   articleAlign: ProfileAboutAlign;
   /** Compact cover pin — same shape as publish. */
   articleCover?: ArticleCoverPin;
+  hideLinkPreview?: boolean;
 };
 
 const memoryFiles = new Map<string, File[][]>();
@@ -70,6 +71,7 @@ function toStored(beat: ComposerBeat): StoredComposerBeat {
     articleTitle: beat.articleTitle,
     articleAlign: beat.articleAlign,
     articleCover: themeToArticleCoverPin(beat.articleCoverTheme),
+    ...(beat.hideLinkPreview ? { hideLinkPreview: true } : {}),
   };
 }
 
@@ -81,6 +83,7 @@ function fromStored(stored: StoredComposerBeat, files: File[]): ComposerBeat {
     pollOptions: [...stored.pollOptions],
     files: [...files],
     articleCoverTheme: themeFromStored(articleCover),
+    hideLinkPreview: stored.hideLinkPreview === true,
   };
 }
 

@@ -80,6 +80,29 @@ describe('post engagement global bus', () => {
     off();
   });
 
+  it('lets a confirmed unlike lower the count on the other screen', () => {
+    const key = 'erin.near:2';
+    const folded = foldGlobalPostEngagement(
+      {
+        [key]: row({
+          viewerReacted: true,
+          reactionCount: 4,
+          reactionRoll: 0,
+        }),
+      },
+      {
+        [key]: row({
+          viewerReacted: false,
+          reactionCount: 3,
+          reactionRoll: 1,
+        }),
+      }
+    );
+    expect(folded[key]?.viewerReacted).toBe(false);
+    expect(folded[key]?.reactionCount).toBe(3);
+    expect(folded[key]?.reactionRoll).toBe(1);
+  });
+
   it('keeps known viewer colour when an unread row publishes a reply or quote', () => {
     const key = 'dana.near:4';
     const unread = row({

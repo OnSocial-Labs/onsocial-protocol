@@ -380,6 +380,92 @@ describe('DM v1 mailbox', () => {
     expect(v1.body.code).not.toBe('GONE');
   });
 
+  it('returns a mailbox wait as soon as a newer message is there', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const envelope = sealDmMessage({
+      id: '0123456789abcdef',
+      sender: alice,
+      senderAccountId: 'alice.near',
+      recipientAccountId: 'bob.near',
+      recipientDevices: [peer('bob.near', bob)],
+      plaintext: 'wait hello',
+    });
+    const body = bodyOf(envelope);
+    const path = '/developer/dm/v1/messages';
+    const sent = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, body))
+      .send(body);
+    expect(sent.status).toBe(201);
+
+    const waitPath = '/developer/dm/v1/messages/wait';
+    const waiting = await request(createApp('bob.near'))
+      .get(waitPath)
+      .set(authed('bob.near', bob, 'GET', waitPath));
+    expect(waiting.status).toBe(200);
+    expect(waiting.body).toEqual({
+      changed: true,
+      latestId: envelope.id,
+    });
+
+    const samePath = `/developer/dm/v1/messages/wait?after=${envelope.id}`;
+    const { waitForDmMailbox } = await import(
+      '../../src/services/dm/service.js'
+    );
+    const same = await waitForDmMailbox(
+      {
+        accountId: 'bob.near',
+        deviceId: bob.id,
+        publicKey: bob.ed25519PublicKey,
+        mldsaPublicKey: null,
+      },
+      { after: envelope.id },
+      { timeoutMs: 20, tickMs: 10 }
+    );
+    expect(same).toEqual({ changed: false, latestId: envelope.id });
+    expect(samePath).toContain(envelope.id);
+  });
+
+  it('lets the sender delete a message for both mailboxes', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const envelope = sealDmMessage({
+      id: 'dddddddddddddddd',
+      sender: alice,
+      senderAccountId: 'alice.near',
+      recipientAccountId: 'bob.near',
+      recipientDevices: [peer('bob.near', bob)],
+      plaintext: 'delete me',
+    });
+    const body = bodyOf(envelope);
+    const path = '/developer/dm/v1/messages';
+    const sent = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, body))
+      .send(body);
+    expect(sent.status).toBe(201);
+
+    const deletePath = `/developer/dm/v1/messages/${envelope.id}`;
+    const denied = await request(createApp('bob.near'))
+      .delete(deletePath)
+      .set(authed('bob.near', bob, 'DELETE', deletePath));
+    expect(denied.status).toBe(403);
+
+    const removed = await request(createApp('alice.near'))
+      .delete(deletePath)
+      .set(authed('alice.near', alice, 'DELETE', deletePath));
+    expect(removed.status).toBe(200);
+    expect(removed.body).toEqual({ deleted: true });
+
+    const listPath = '/developer/dm/v1/messages?limit=10';
+    const listed = await request(createApp('bob.near'))
+      .get(listPath)
+      .set(authed('bob.near', bob, 'GET', listPath));
+    expect(listed.body.messages).toHaveLength(0);
+    expect(listed.body.deletedIds).toContain(envelope.id);
+  });
+
   it('pages with a cursor', async () => {
     const alice = generateDmDevice();
     const bob = generateDmDevice();
@@ -620,5 +706,16 @@ describe('DM v1 migration', () => {
     expect(runner).toContain("'dm_v1.dm_device_acks'");
     expect(runner).toContain("'dm_v1.dm_media'");
     expect(runner).toContain('tableName.includes');
+  });
+
+  it('records unsend tombstones', () => {
+    const deletes = readFileSync(
+      new URL('../../migrations/027_dm_v1_deletes.sql', import.meta.url),
+      'utf8'
+    );
+    expect(deletes).toContain(
+      'CREATE TABLE IF NOT EXISTS dm_v1.dm_message_deletes'
+    );
+    expect(runner).toContain("'dm_v1.dm_message_deletes'");
   });
 });

@@ -22,7 +22,6 @@ describe('drawer open focus', () => {
     ['Transfer hub', 'features/scarces/hub-manage-sheets.tsx', 'inputRef'],
     ['Recovery words', 'features/messages/dm-backup-views.tsx', 'ref'],
     ['Bid', 'features/scarces/scarce-bid-form.tsx', 'inputRef'],
-    ['New message', 'features/messages/dm-compose-sheet.tsx', 'ref'],
   ])('%s opens with the caret in its field', (_name, rel, prop) => {
     expect(read(rel)).toContain(`${prop}={markSheetInitialField}`);
   });

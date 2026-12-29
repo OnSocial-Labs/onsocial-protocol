@@ -8,7 +8,7 @@
  * minute App CI Playwright job caught it. This takes under a minute.
  *
  * Needs a built app (`next build`) and Docker. Anything missing is a skip
- * (exit 0). Only a WebKit crash exits 1.
+ * (exit 0). A WebKit crash or a main screen that did not render exits 1.
  *
  * Usage: node scripts/webkit-smoke.mjs [--base-url http://127.0.0.1:3000]
  *   Without --base-url it starts `next start` from the built app.
@@ -24,11 +24,10 @@ const PORT = process.env.WEBKIT_SMOKE_PORT ?? '3097';
 /**
  * Screens to load. `graph` is the `onsocial.e2e.graph` stub cookie
  * (src/lib/e2e-graph-stubs.ts) so each screen paints real rows offline.
- * `expect` is a selector that proves the screen rendered; missing is reported
- * but never fails the push.
+ * `expect` is a selector that proves the screen rendered; missing fails.
  */
 const SCREENS = [
-  { name: 'home', path: '/home' },
+  { name: 'home', path: '/home', expect: '.os-app-screen' },
   {
     name: 'face',
     path: '/@alice.testnet',
@@ -36,14 +35,31 @@ const SCREENS = [
     expect: '.portfolio-frame',
   },
   {
+    name: 'discover',
+    path: '/discover',
+    graph: 'discover=lists',
+    expect: '.os-app-screen-search',
+  },
+  {
     name: 'group',
     path: '/groups/audit-guild',
     graph: 'guild=member&guildFeed=alice',
+    expect: '.guild-hero-card, .guild-hero-title-row',
   },
-  { name: 'market', path: '/market', graph: 'market=live-first' },
-  { name: 'drops', path: '/drops', graph: 'drops=covers' },
-  { name: 'notifications', path: '/notifications' },
-  { name: 'messages', path: '/messages' },
+  {
+    name: 'market',
+    path: '/market',
+    graph: 'market=live-first',
+    expect: '.os-app-screen',
+  },
+  {
+    name: 'drops',
+    path: '/drops',
+    graph: 'drops=covers',
+    expect: '.os-app-screen',
+  },
+  { name: 'notifications', path: '/notifications', expect: '.os-app-screen' },
+  { name: 'messages', path: '/messages', expect: '.os-app-screen' },
 ];
 
 /** Runs inside the container. Prints one `RESULT screen theme status` line per load. */
@@ -54,6 +70,7 @@ const { webkit } = require('/repo/packages/onsocial-app/node_modules/@playwright
   const screens = JSON.parse(process.env.SMOKE_SCREENS);
   const browser = await webkit.launch();
   let crashed = false;
+  let failed = false;
   for (const theme of ['light', 'dark']) {
     for (const screen of screens) {
       const context = await browser.newContext({
@@ -80,12 +97,13 @@ const { webkit } = require('/repo/packages/onsocial-app/node_modules/@playwright
         status = /crash/i.test(String(error)) || status === 'crash' ? 'crash' : 'error: ' + String(error).split('\\n')[0];
       }
       if (status === 'crash') crashed = true;
+      if (status !== 'ok') failed = true;
       console.log('RESULT ' + screen.name + ' ' + theme + ' ' + status);
       await context.close().catch(() => {});
     }
   }
   await browser.close();
-  process.exit(crashed ? 3 : 0);
+  process.exit(crashed ? 3 : failed ? 4 : 0);
 })();
 `;
 
@@ -202,6 +220,15 @@ async function main() {
       `\nWebKit crashed on: ${crashes.join(', ') || 'unknown screen'}. ` +
         'Bisect what you changed for that screen; a rest-state color that ' +
         'reads a nested var() is a known trigger.'
+    );
+    process.exit(1);
+  }
+  const missed = results.filter(
+    (line) => !line.endsWith(' ok') && !line.endsWith(' crash')
+  );
+  if (code === 4 || missed.length) {
+    console.error(
+      `\nWebKit did not render: ${missed.map((line) => line.slice(7)).join(', ') || 'unknown screen'}.`
     );
     process.exit(1);
   }

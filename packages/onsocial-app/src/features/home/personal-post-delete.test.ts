@@ -187,12 +187,13 @@ describe('deleted personal post buffer', () => {
     expect(filterDeletedPersonalPosts([post])).toEqual([post]);
   });
 
-  it('keeps the quiet deleted copy and confirm body free of a wallet refund promise', () => {
+  it('keeps the quiet deleted copy and a plain confirm body', () => {
     expect(THIS_POST_WAS_DELETED).toBe('This post was deleted');
-    expect(DELETE_POST_CONFIRM_BODY).toContain('frees storage allowance');
-    expect(DELETE_POST_CONFIRM_BODY).not.toMatch(
-      /refund|payout|wallet payout/i
+    expect(DELETE_POST_CONFIRM_BODY).toBe(
+      'This removes the post from feeds and profiles.'
     );
-    expect(DELETE_POST_CONFIRM_BODY).toContain('does not send NEAR');
+    expect(DELETE_POST_CONFIRM_BODY).not.toMatch(
+      /storage allowance|NEAR|refund|payout|wallet/i
+    );
   });
 });

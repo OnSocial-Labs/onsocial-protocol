@@ -12,13 +12,14 @@ import {
 import { OfferAddedTime } from '@/components/portfolio/offer-added-time';
 import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
 import { useAppWallet } from '@/contexts/app-wallet-context';
-import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
+import { usePeerMessagingReach } from '@/hooks/use-peer-messaging-reach';
 import { useViewerMute } from '@/hooks/use-viewer-mute';
 import {
   readStoredWalletAccountId,
   useKnownWalletAccount,
 } from '@/hooks/use-wallet-storage-hint';
 import { accountIdsEqual } from '@/lib/account-match';
+import { useStartDmProfileMessage } from '@/features/messages/dm-profile-message';
 import { messagesPath } from '@/lib/app-routes';
 import {
   isBlockEitherWay,
@@ -41,6 +42,7 @@ function OfferDetailSheet({
   onClose,
   onMessage,
   messageDisabled = false,
+  showMessage = true,
   profileName,
   offer,
   zIndex,
@@ -49,6 +51,7 @@ function OfferDetailSheet({
   onClose: () => void;
   onMessage: () => void;
   messageDisabled?: boolean;
+  showMessage?: boolean;
   profileName: string;
   offer: OfferRecord | null;
   zIndex: number;
@@ -97,17 +100,19 @@ function OfferDetailSheet({
           />
         </>
       ) : null}
-      <OsSheetActions layout="stack" tone="frosted-primary" borderless>
-        <OsSheetAction
-          type="button"
-          variant="primary"
-          ready={!messageDisabled}
-          disabled={messageDisabled}
-          onClick={onMessage}
-        >
-          Message
-        </OsSheetAction>
-      </OsSheetActions>
+      {showMessage ? (
+        <OsSheetActions layout="stack" tone="frosted-primary" borderless>
+          <OsSheetAction
+            type="button"
+            variant="primary"
+            ready={!messageDisabled}
+            disabled={messageDisabled}
+            onClick={onMessage}
+          >
+            Message
+          </OsSheetAction>
+        </OsSheetActions>
+      ) : null}
     </OsHugSheet>
   );
 }
@@ -135,6 +140,7 @@ export function PortfolioOffersSheet({
   zIndex?: number;
 }) {
   const router = useRouter();
+  const startMessage = useStartDmProfileMessage();
   const { connect } = useAppWallet();
   const knownAccount = useKnownWalletAccount();
   const { isMuting } = useViewerMute();
@@ -144,8 +150,12 @@ export function PortfolioOffersSheet({
     isBlockEitherWay(pageAccountId) ||
     isMuting(pageAccountId) ||
     isViewerMuting(pageAccountId);
+  const peerReach = usePeerMessagingReach(
+    pageAccountId,
+    Boolean(knownAccount) && !isSelf
+  );
+  const showMessage = isSelf || !knownAccount || peerReach !== 'unreachable';
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [messageOpen, setMessageOpen] = useState(false);
 
   if (!open && selectedId !== null) setSelectedId(null);
 
@@ -216,14 +226,19 @@ export function PortfolioOffersSheet({
           else setSelectedId(null);
         }}
         messageDisabled={messagingBlocked}
+        showMessage={showMessage}
         onMessage={() => {
-          if (messagingBlocked) return;
+          if (messagingBlocked || !showMessage) return;
           if (isSelf) {
             router.push(messagesPath());
             return;
           }
           if (knownAccount) {
-            setMessageOpen(true);
+            onClose();
+            startMessage({
+              peer: pageAccountId,
+              name: profileName.trim() || pageAccountId,
+            });
             return;
           }
           void connect()
@@ -234,20 +249,17 @@ export function PortfolioOffersSheet({
                 router.push(messagesPath());
                 return;
               }
-              setMessageOpen(true);
+              onClose();
+              startMessage({
+                peer: pageAccountId,
+                name: profileName.trim() || pageAccountId,
+              });
             })
             .catch(() => undefined);
         }}
         profileName={profileName}
         offer={selected}
         zIndex={detailZ}
-      />
-      <DmComposeSheet
-        open={messageOpen && !isSelf && !messagingBlocked}
-        pageAccountId={pageAccountId}
-        profileName={profileName}
-        onOpenChange={setMessageOpen}
-        zIndex={detailZ + 2}
       />
     </>
   );
