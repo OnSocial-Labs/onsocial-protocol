@@ -23,7 +23,7 @@ import {
   verifyDmEnvelopeSignature,
   verifyEd25519,
 } from '@onsocial/sdk';
-import { emitDmNotification } from '../notifications/dm-alert.js';
+import { scheduleDmNotification } from '../notifications/dm-alert.js';
 import { DmMailboxError } from './errors.js';
 import {
   dmStore,
@@ -445,13 +445,13 @@ export async function sendDmMessage(
   const saved = await dmStore().insertMessage(stored, wraps);
   // Mailbox commit is the send result. Alert lookups and insert run after
   // the response so a slow or failing alert cannot hold or fail the send.
-  void emitDmNotification({
+  scheduleDmNotification({
     messageId: saved.message.id,
     senderAccountId: saved.message.senderAccountId,
     recipientAccountId: saved.message.recipientAccountId,
     conversationId: saved.message.conversationId,
     createdAt: saved.message.createdAt,
-  }).catch(() => undefined);
+  });
   return {
     created: saved.outcome === 'created',
     message: {

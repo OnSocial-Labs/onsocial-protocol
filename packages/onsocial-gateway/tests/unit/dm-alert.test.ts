@@ -1,8 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
+  DM_ALERT_MAX_IN_FLIGHT,
+  DM_ALERT_RECIPIENT_MAX,
   DM_ALERT_TIMEOUT_MS,
+  __dmAlertInFlightForTests,
+  __resetDmAlertStateForTests,
+  __setDmAlertInFlightForTests,
+  dmAlertAllowed,
   dmAlertDedupeKey,
   emitDmNotification,
+  purgeExpiredDmNotifications,
+  scheduleDmNotification,
   type DmAlertDeps,
   type DmAlertRow,
 } from '../../src/services/notifications/dm-alert.js';
@@ -19,6 +28,7 @@ function deps(overrides: Partial<DmAlertDeps> = {}): DmAlertDeps & {
     inserted,
     checkBlock: async () => ({ ok: true, blocked: false }),
     checkMute: async () => ({ ok: true, muted: false }),
+    allowAlert: async () => true,
     insert: async (row) => {
       inserted.push(row);
     },
@@ -35,6 +45,10 @@ const base = {
 };
 
 describe('emitDmNotification', () => {
+  afterEach(() => {
+    __resetDmAlertStateForTests();
+  });
+
   it('inserts a thin dm row for the recipient', async () => {
     const harness = deps();
     await emitDmNotification(base, harness);
@@ -134,5 +148,44 @@ describe('emitDmNotification', () => {
       harness
     );
     expect(harness.inserted).toHaveLength(0);
+  });
+
+  it('skips a second alert from the same sender and a recipient over the window cap', async () => {
+    expect(dmAlertAllowed({ senderRecent: 0, recipientRecent: 0 })).toBe(true);
+    expect(dmAlertAllowed({ senderRecent: 1, recipientRecent: 1 })).toBe(false);
+    expect(
+      dmAlertAllowed({
+        senderRecent: 0,
+        recipientRecent: DM_ALERT_RECIPIENT_MAX,
+      })
+    ).toBe(false);
+
+    const harness = deps({ allowAlert: async () => false });
+    await emitDmNotification(base, harness);
+    expect(harness.inserted).toHaveLength(0);
+  });
+
+  it('drops a scheduled alert when the in-flight cap is full', () => {
+    __setDmAlertInFlightForTests(DM_ALERT_MAX_IN_FLIGHT);
+    scheduleDmNotification(base);
+    expect(__dmAlertInFlightForTests()).toBe(DM_ALERT_MAX_IN_FLIGHT);
+  });
+});
+
+describe('DM notification retention', () => {
+  const sql = readFileSync(
+    new URL(
+      '../../migrations/026_dm_notification_retention.sql',
+      import.meta.url
+    ),
+    'utf8'
+  );
+
+  it('indexes dm rows and decrements unread counts when they are deleted', async () => {
+    expect(sql).toContain('idx_notifications_dm_recipient_created');
+    expect(sql).toContain('idx_notifications_dm_created');
+    expect(sql).toContain("TG_OP = 'DELETE'");
+    expect(sql).toContain('AFTER INSERT OR UPDATE OF read OR DELETE');
+    await expect(purgeExpiredDmNotifications()).resolves.toBe(0);
   });
 });

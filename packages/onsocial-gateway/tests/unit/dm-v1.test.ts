@@ -18,11 +18,20 @@ import { dmRouter } from '../../src/routes/dm.js';
 import { dmV1Router } from '../../src/routes/dm-v1.js';
 import { __setDmDeviceChainVerifierForTests } from '../../src/services/dm/device-chain.js';
 import { __resetDmMailboxForTests } from '../../src/services/dm/store.js';
-import { emitDmNotification } from '../../src/services/notifications/dm-alert.js';
+import {
+  emitDmNotification,
+  scheduleDmNotification,
+} from '../../src/services/notifications/dm-alert.js';
 
-vi.mock('../../src/services/notifications/dm-alert.js', () => ({
-  emitDmNotification: vi.fn(async () => undefined),
-}));
+vi.mock('../../src/services/notifications/dm-alert.js', () => {
+  const emitDmNotification = vi.fn(async () => undefined);
+  return {
+    emitDmNotification,
+    scheduleDmNotification: vi.fn((input: unknown) => {
+      void Promise.resolve(emitDmNotification(input)).catch(() => undefined);
+    }),
+  };
+});
 
 function peer(accountId: string, device: DmDeviceKeys) {
   return {
@@ -87,6 +96,10 @@ function authed(
 beforeEach(() => {
   vi.mocked(emitDmNotification).mockReset();
   vi.mocked(emitDmNotification).mockResolvedValue(undefined);
+  vi.mocked(scheduleDmNotification).mockReset();
+  vi.mocked(scheduleDmNotification).mockImplementation((input) => {
+    void Promise.resolve(emitDmNotification(input)).catch(() => undefined);
+  });
 });
 
 describe('DM v1 mailbox', () => {

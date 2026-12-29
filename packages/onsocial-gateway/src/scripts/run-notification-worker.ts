@@ -8,6 +8,7 @@ import {
 } from '../services/notifications/worker.js';
 import { maybeEmitProfileAnniversaries } from '../services/notifications/profile-anniversary.js';
 import { maybeRefreshAmplifyHeat } from '../services/notifications/amplify-heat-refresh.js';
+import { purgeExpiredDmNotifications } from '../services/notifications/dm-alert.js';
 import { deliverWebPushForNotificationId } from '../services/notifications/web-push.js';
 
 const LISTEN_CHANNEL = 'idx_events';
@@ -251,6 +252,12 @@ async function main(): Promise<void> {
         await maybeRefreshAmplifyHeat(client);
       } catch (error) {
         logger.warn({ error }, 'Amplify heat refresh failed');
+      }
+
+      try {
+        await purgeExpiredDmNotifications();
+      } catch (error) {
+        logger.warn({ error }, 'DM notification retention purge failed');
       }
 
       if (once || stopRequested) {
