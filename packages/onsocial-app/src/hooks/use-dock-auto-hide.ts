@@ -246,7 +246,10 @@ export function useDockAutoHide(
       const room = scrollRoomOf(el);
       if (!canDockAutoHide(room) || top <= DOCK_TOP_REVEAL_PX) {
         applyHidden(false);
-      } else if (isAppScrollCorrection(el)) {
+      } else if (
+        isAppScrollCorrection(el) &&
+        Math.abs(delta) <= DOCK_HIDE_DELTA_PX
+      ) {
         return;
       } else if (delta < -DOCK_SHOW_DELTA_PX) {
         applyHidden(false);
@@ -319,7 +322,10 @@ export function useDockAutoHide(
       const room = scrollRoomOf(el);
       if (!canDockAutoHide(room) || top <= DOCK_TOP_REVEAL_PX) {
         applyHidden(false);
-      } else if (isAppScrollCorrection(el)) {
+      } else if (
+        isAppScrollCorrection(el) &&
+        Math.abs(delta) <= DOCK_HIDE_DELTA_PX
+      ) {
         return;
       } else if (delta < -DOCK_SHOW_DELTA_PX) {
         applyHidden(false);

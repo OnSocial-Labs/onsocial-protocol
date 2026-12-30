@@ -24,7 +24,7 @@ import {
   seedE2eMockSigner,
 } from './helpers/e2e-mock-signer';
 import {
-  E2E_SESSION_ACCESS_KEY_PERMISSION,
+  e2eAccessKeyPermission,
   seedE2eSocialSession,
 } from './helpers/e2e-social-session';
 
@@ -159,6 +159,7 @@ function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
         request_type?: string;
         method_name?: string;
         args_base64?: string;
+        public_key?: string;
       };
     };
     const params = parsed.params ?? {};
@@ -169,7 +170,9 @@ function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 'onsocial-dm',
-          result: { permission: E2E_SESSION_ACCESS_KEY_PERMISSION },
+          result: {
+            permission: e2eAccessKeyPermission(page, params.public_key),
+          },
         }),
       });
       return;

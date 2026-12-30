@@ -647,18 +647,17 @@ export function pushPlaceLayer(href: string): void {
     noteTopPlaceHref(href, 1);
     return;
   }
-  // A drawer dummy under the first place seat would eat the next Back after
-  // that place closes. Take the dummy over instead of stacking on it.
+  const next = guard.depth + 1;
+  // A drawer dummy on the current seat would sit under the new place and
+  // eat the Back that should close that place. Take the dummy over.
   if (
-    guard.depth <= 0 &&
     typeof window !== 'undefined' &&
     backStackDummyLive(window.history.state)
   ) {
-    nativeHistoryReplaceState(withPlaceLayerHistoryState(1), href);
-    noteTopPlaceHref(href, 1);
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(next), href);
+    noteTopPlaceHref(href, next);
     return;
   }
-  const next = guard.depth + 1;
   nativeHistoryPushState(withPlaceLayerHistoryState(next), href);
   noteTopPlaceHref(href, next);
 }
@@ -682,13 +681,11 @@ export function pushPlaceLayerAt(href: string, depth: number): void {
   if (deferPlaceWrite(() => pushPlaceLayerAt(href, depth))) return;
   const guard = getPlaceHistoryGuard();
   if (
-    depth === 1 &&
-    guard.depth <= 0 &&
     typeof window !== 'undefined' &&
     backStackDummyLive(window.history.state)
   ) {
-    nativeHistoryReplaceState(withPlaceLayerHistoryState(1), href);
-    noteTopPlaceHref(href, 1);
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(depth), href);
+    noteTopPlaceHref(href, depth);
     return;
   }
   nativeHistoryPushState(withPlaceLayerHistoryState(depth), href);

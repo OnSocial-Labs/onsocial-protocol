@@ -7,6 +7,7 @@ import { E2E_AUTH_SESSION_KEY } from '../../src/lib/e2e-auth-session-key';
 
 const SESSION_PREFIX = 'onsocial.app.session.';
 const CORE_TESTNET = 'core.onsocial.testnet';
+const sessionPublicKeys = new WeakMap<Page, string>();
 
 /**
  * Restorable App session for signed-in e2e. Call after `seedE2eMockSigner`,
@@ -33,6 +34,7 @@ export async function seedE2eSocialSession(
     expiresAtMs: Date.now() + 60 * 60 * 1000,
   };
   const storageId = sessionId(accountId, 'core', path);
+  sessionPublicKeys.set(page, sessionKey.publicKey);
   await page.addInitScript(
     ([authKey, sessionKeyName, session, id]) => {
       window.localStorage.setItem(authKey, '1');
@@ -53,3 +55,15 @@ export const E2E_SESSION_ACCESS_KEY_PERMISSION = {
     allowance: '250000000000000000000000',
   },
 };
+
+/** Device listing keeps only FullAccess keys. Session restore needs FunctionCall. */
+export function e2eAccessKeyPermission(
+  page: Page,
+  publicKey: string | undefined
+): 'FullAccess' | typeof E2E_SESSION_ACCESS_KEY_PERMISSION {
+  const sessionKey = sessionPublicKeys.get(page);
+  if (sessionKey && publicKey === sessionKey) {
+    return E2E_SESSION_ACCESS_KEY_PERMISSION;
+  }
+  return 'FullAccess';
+}

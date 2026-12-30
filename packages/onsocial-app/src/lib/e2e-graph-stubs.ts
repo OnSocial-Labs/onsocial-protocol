@@ -821,7 +821,7 @@ export function e2eDiscoverMovingHubStatsRows() {
   return [
     {
       appId: 'night-market',
-      lastActivityTimestamp: '2023-11-14T22:13:00.000Z',
+      lastActivityTimestamp: 1_700_000_000_000,
     },
   ];
 }

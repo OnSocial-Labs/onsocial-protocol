@@ -184,7 +184,10 @@ test.describe('discover leave and return', () => {
     await gotoApp(page, '/discover');
     await dismissNextDevOverlay(page);
     await expectTabSelected(page, 'Discover', 'Moving');
-    const person = page.locator('a[href^="/@"]').first();
+    const person = page
+      .getByRole('region', { name: 'Active' })
+      .locator('a[href^="/@"]')
+      .first();
     await expect(person).toBeVisible({ timeout: 20_000 });
     const body = page.locator('.os-app-screen-body').first();
     await body.evaluate((el) => {
