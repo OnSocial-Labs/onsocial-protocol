@@ -42,6 +42,9 @@ const NOT_CACHES: Record<string, string> = {
   'lib/os-write-dock-draft.ts:storedTexts': 'drafts',
   'lib/post-engagement-global.ts:globalRows': 'viewer state',
   'lib/public-read-fetch-dedupe.ts:inflight': 'in-flight dedupe',
+  'features/messages/dm-deleted-ids.ts:caches':
+    'deleted-id walk for the signed-in mailbox',
+  'lib/link-preview-guard.ts:hits': 'preview rate-limit window',
   'lib/scarce-collection-saves-global.ts:overrides': 'viewer state',
   'lib/viewer-block-global.ts:globalOutgoingLedger': 'viewer state',
   'lib/viewer-endorsement-global.ts:globalLedger': 'viewer state',
@@ -55,6 +58,7 @@ const NOT_SET_CACHES: Record<string, string> = {
   'lib/link-preview.ts:BLOCKED_HOSTS': 'constant',
   'lib/link-preview.ts:IMAGE_TYPES': 'constant',
   'lib/os-write-dock-draft.ts:listeners': 'listeners',
+  'lib/place-history.ts:appHistoryListeners': 'listeners',
   'components/panels/network-standing-handoff.ts:listeners': 'listeners',
   'components/portfolio/portfolio-customize.tsx:SIGNATURE_HUE_PREVIEW_KEYS':
     'constant',
