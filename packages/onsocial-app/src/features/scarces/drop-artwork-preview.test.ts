@@ -118,6 +118,11 @@ describe('drop create ease polish', () => {
     expect(createDropTs).toMatch(
       /if \(!accountId\) \{[\s\S]*?if \(isLoading\) return;[\s\S]*?clearPins\(\);\s*resetFormFields\(\);/
     );
+    expect(createDropTs).toContain('signedOutFormMoved');
+    expect(createDropTs).toContain(
+      'templateId !== (painted?.templateId ?? seed.templateId)'
+    );
+    expect(createDropTs).toContain("artMode !== (painted?.artMode ?? 'single')");
     expect(createDropTs).toContain('setSupplyInput(');
     expect(createDropTs).not.toMatch(
       /onClick=\{\(\) => setVariationSource\('upload'\)\}/

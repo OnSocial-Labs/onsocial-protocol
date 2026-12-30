@@ -24,6 +24,7 @@ describe('app shell service worker', () => {
     expect(sw).toContain('isAppPagePath');
     expect(sw).toContain("pathname.startsWith('/developer/')");
     expect(sw).toContain('offlineNavigationResponse');
+    expect(sw).toContain('onsocial-offline-shell');
   });
 
   it('shows a sender icon, a monochrome badge, and Open / Mark read', () => {

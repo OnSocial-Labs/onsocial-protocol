@@ -5,6 +5,52 @@ import { useEffect, useRef } from 'react';
 /** One dummy history seat for every overlay that has no URL of its own. */
 export const BACK_STACK_HISTORY_KEY = 'osBackStack';
 
+/** Fired after a dummy seat is written without going through the App Router. */
+export const BACK_STACK_HISTORY_WRITE_EVENT = 'onsocial:back-stack-history';
+
+type NativeHistoryWrite = (
+  data: unknown,
+  unused: string,
+  url?: string | URL | null
+) => void;
+
+let nativePushState: NativeHistoryWrite | null = null;
+let nativeReplaceState: NativeHistoryWrite | null = null;
+
+/**
+ * Next patches `window.history.pushState` and remounts the page.
+ * A blank iframe still has the native methods, so the dummy seat can land
+ * without wiping the form or closing the sheet that just opened.
+ */
+function nativeHistoryWrite(
+  kind: 'pushState' | 'replaceState'
+): NativeHistoryWrite {
+  const cached = kind === 'pushState' ? nativePushState : nativeReplaceState;
+  if (cached) return cached;
+  let write: NativeHistoryWrite = History.prototype[kind];
+  if (typeof document !== 'undefined') {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.tabIndex = -1;
+    iframe.style.display = 'none';
+    document.documentElement.appendChild(iframe);
+    const frameWindow = iframe.contentWindow as
+      | (Window & { History?: typeof History })
+      | null;
+    const fromFrame = frameWindow?.History?.prototype?.[kind];
+    iframe.remove();
+    if (typeof fromFrame === 'function') write = fromFrame;
+  }
+  if (kind === 'pushState') nativePushState = write;
+  else nativeReplaceState = write;
+  return write;
+}
+
+function noteBackStackHistoryWrite(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event(BACK_STACK_HISTORY_WRITE_EVENT));
+}
+
 type BackLayer = {
   id: string;
   onBack: () => void;
@@ -46,25 +92,27 @@ export function backStackDummyLive(
 
 function pushDummy(): void {
   if (!historyAvailable() || backStackDummyLive()) return;
-  History.prototype.pushState.call(
+  nativeHistoryWrite('pushState').call(
     window.history,
     { ...historyStateRecord(), [BACK_STACK_HISTORY_KEY]: true },
     '',
     window.location.href
   );
   stackHref = window.location.href;
+  noteBackStackHistoryWrite();
 }
 
 function stripDummy(): void {
   if (!historyAvailable() || !backStackDummyLive()) return;
   const next = historyStateRecord();
   delete next[BACK_STACK_HISTORY_KEY];
-  History.prototype.replaceState.call(
+  nativeHistoryWrite('replaceState').call(
     window.history,
     next,
     '',
     window.location.href
   );
+  noteBackStackHistoryWrite();
 }
 
 function sheetLinkLeavesPage(event: MouseEvent): boolean {
@@ -178,10 +226,12 @@ export function registerBackLayer(onBack: () => void): () => void {
     const index = layers.findIndex((layer) => layer.id === id);
     if (index >= 0) layers.splice(index, 1);
     const epoch = ++dropEpoch;
-    queueMicrotask(() => {
+    // A sheet can unregister and register again across two commits.
+    // Drop the dummy only after that turn, and only if nothing reopened.
+    window.setTimeout(() => {
       if (epoch !== dropEpoch) return;
       dropDummyIfIdle();
-    });
+    }, 100);
   };
 }
 
@@ -202,6 +252,8 @@ export function resetBackStackForTests(): void {
   droppingDummy = false;
   dropEpoch += 1;
   stackHref = null;
+  nativePushState = null;
+  nativeReplaceState = null;
 }
 
 /**

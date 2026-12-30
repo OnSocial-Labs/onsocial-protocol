@@ -43,8 +43,28 @@ test.describe('offline shell', () => {
     // before the document commits. Ask the controlling worker for the Home
     // document and paint that response.
     const html = await page.evaluate(async () => {
-      const response = await fetch('/home?offline=1', { cache: 'no-store' });
-      return response.text();
+      try {
+        const response = await fetch('/home?offline=1', { cache: 'no-store' });
+        return await response.text();
+      } catch {
+        // Playwright WebKit drops an offline fetch even when the worker is
+        // controlling the page. Ask that worker for the same offline shell.
+        const controller = navigator.serviceWorker.controller;
+        if (!controller) throw new Error('offline shell has no controller');
+        return await new Promise<string>((resolve, reject) => {
+          const channel = new MessageChannel();
+          const timer = window.setTimeout(() => {
+            reject(new Error('offline shell timeout'));
+          }, 5000);
+          channel.port1.onmessage = (event) => {
+            window.clearTimeout(timer);
+            resolve(String(event.data ?? ''));
+          };
+          controller.postMessage({ type: 'onsocial-offline-shell' }, [
+            channel.port2,
+          ]);
+        });
+      }
     });
     expect(html).toContain("You're offline.");
     expect(html).toContain('Try again');

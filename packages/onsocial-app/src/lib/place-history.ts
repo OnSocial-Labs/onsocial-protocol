@@ -10,6 +10,7 @@
  */
 
 import {
+  BACK_STACK_HISTORY_WRITE_EVENT,
   backStackLayerCount,
   consumeBackStackDummyDrop,
   ensureBackStackDummy,
@@ -362,6 +363,9 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
     };
     w[PLACE_LAYER_GUARD_KEY] = guard;
     holdCurrentEntry();
+    window.addEventListener(BACK_STACK_HISTORY_WRITE_EVENT, () => {
+      holdCurrentEntry();
+    });
     window.addEventListener(
       'popstate',
       (event) => {

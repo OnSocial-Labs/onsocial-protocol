@@ -19672,7 +19672,7 @@ a.os-surface-row,
   .account-drawer-face {
     display: grid;
     grid-column: 1 / -1;
-    grid-row: 1 / span 2;
+    grid-row: 1;
     grid-template-columns: 2rem minmax(0, 1fr);
     column-gap: 0.45rem;
     row-gap: 2px;
@@ -19684,7 +19684,7 @@ a.os-surface-row,
 
   .account-drawer-avatar {
     grid-column: 1;
-    grid-row: 1 / span 2;
+    grid-row: 1;
     align-self: center;
   }
 

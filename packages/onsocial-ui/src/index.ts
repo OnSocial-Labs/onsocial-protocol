@@ -458,6 +458,7 @@ export {
 } from './os-proposal-card.js';
 export {
   BACK_STACK_HISTORY_KEY,
+  BACK_STACK_HISTORY_WRITE_EVENT,
   backStackDummyLive,
   backStackLayerCount,
   consumeBackStackDummyDrop,

@@ -233,9 +233,21 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
+const OFFLINE_SHELL = 'onsocial-offline-shell';
+
 self.addEventListener('message', (event) => {
   if (event.data === HTML_NAV_CLEAR || event.data?.type === HTML_NAV_CLEAR) {
     event.waitUntil(clearHtmlNavigations());
+  }
+  if (event.data === OFFLINE_SHELL || event.data?.type === OFFLINE_SHELL) {
+    const port = event.ports && event.ports[0];
+    event.waitUntil(
+      offlineAppResponse()
+        .text()
+        .then((html) => {
+          if (port) port.postMessage(html);
+        })
+    );
   }
 });
 

@@ -1998,7 +1998,10 @@ test.describe('create drop', () => {
       page.getByRole('button', { name: 'Check-ins: 4 check-ins' })
     ).toBeVisible();
     await page.getByRole('textbox', { name: 'Title' }).fill('Night');
-    await page.getByRole('tab', { name: 'Tickets', exact: true }).click();
+    // Filling Title scrolls the form and tucks the kind rail. A real click
+    // then lands on the header; the same helper the other kind taps use
+    // still re-selects Tickets.
+    await clickKindTab(page, 'Tickets');
     await expect(
       page.getByRole('button', { name: 'Check-ins: 1 check-in' })
     ).toBeVisible();

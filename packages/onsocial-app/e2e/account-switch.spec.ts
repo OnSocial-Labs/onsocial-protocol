@@ -20,11 +20,95 @@ async function stubHomeFeed(page: Page): Promise<void> {
   await page.route('**/api/onapi/graph/query', async (route) => {
     const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody;
     const query = body.query ?? '';
-    const field = query.includes('postsFeed')
-      ? 'postsFeed'
-      : query.includes('postsCurrent')
-        ? 'postsCurrent'
-        : null;
+    // Signed-in Home opens Pulse (`feedPulse`) after outgoing standings.
+    // Matching only `postsFeed` lets that load fail with “Could not load feed.”
+    if (
+      query.includes('ProfileStatsBatch') ||
+      query.includes('profileSearch')
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            profileSearch: [],
+            profileKinds: [],
+            reputationScores: [],
+          },
+        }),
+      });
+      return;
+    }
+    if (query.includes('standingsCurrent')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { standingsCurrent: [] } }),
+      });
+      return;
+    }
+    // The open-post heart stays disabled until the viewer reaction read settles.
+    if (query.includes('ViewerPostReactions')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { reactionsCurrent: [] } }),
+      });
+      return;
+    }
+    if (query.includes('PostReactionCounts')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { reactionCounts: [] } }),
+      });
+      return;
+    }
+    if (query.includes('SavesForPaths')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { savesCurrent: [] } }),
+      });
+      return;
+    }
+    if (query.includes('ViewerReposts')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { reposts: [] } }),
+      });
+      return;
+    }
+    if (query.includes('SocialSpendEvents')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { socialSpendEvents: [] } }),
+      });
+      return;
+    }
+    if (query.includes('ThreadCountsByPaths')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            threadReplyCounts: [],
+            quoteCounts: [],
+            repostCounts: [],
+          },
+        }),
+      });
+      return;
+    }
+    const field = query.includes('feedPulse')
+      ? 'feedPulse'
+      : query.includes('postsFeed')
+        ? 'postsFeed'
+        : query.includes('postsCurrent')
+          ? 'postsCurrent'
+          : null;
     if (!field) {
       await route.continue();
       return;

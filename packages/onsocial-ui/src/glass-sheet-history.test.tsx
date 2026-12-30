@@ -137,7 +137,7 @@ describe('useGlassSheetHistory', () => {
       root.render(<Host open={false} onClose={onClose} />);
     });
     await act(async () => {
-      await Promise.resolve();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
     expect(back).toHaveBeenCalled();
     back.mockRestore();
@@ -154,7 +154,7 @@ describe('useGlassSheetHistory', () => {
       root.render(<Host open={false} onClose={onClose} />);
     });
     await act(async () => {
-      await Promise.resolve();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
     expect(back).not.toHaveBeenCalled();
     expect(dummyLive()).toBe(false);
@@ -186,7 +186,7 @@ describe('useGlassSheetHistory', () => {
       root.render(<Host open={false} onClose={onClose} />);
     });
     await act(async () => {
-      await Promise.resolve();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
     expect(back).not.toHaveBeenCalled();
     expect(dummyLive()).toBe(false);
@@ -209,7 +209,7 @@ describe('useGlassSheetHistory', () => {
       root.render(<Host open={false} onClose={onClose} />);
     });
     await act(async () => {
-      await Promise.resolve();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
     window.history.replaceState(null, '', '/alice');
     resetBackStackForTests();
@@ -235,6 +235,22 @@ describe('useGlassSheetHistory', () => {
     back.mockRestore();
   });
 
+  it('writes the dummy seat without the patched history method', () => {
+    const patched = vi.fn(History.prototype.pushState);
+    const original = History.prototype.pushState;
+    History.prototype.pushState = patched;
+    const onClose = vi.fn();
+    try {
+      act(() => {
+        root.render(<Host open onClose={onClose} />);
+      });
+      expect(dummyLive()).toBe(true);
+      expect(patched).not.toHaveBeenCalled();
+    } finally {
+      History.prototype.pushState = original;
+    }
+  });
+
   it('keeps the sheet open across a Strict Mode remount', async () => {
     const onClose = vi.fn();
     act(() => {
@@ -245,7 +261,7 @@ describe('useGlassSheetHistory', () => {
       );
     });
     await act(async () => {
-      await Promise.resolve();
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
     });
     expect(onClose).not.toHaveBeenCalled();
     expect(dummyLive()).toBe(true);
