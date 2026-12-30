@@ -313,3 +313,48 @@ describe('ScarcesQuery.tokensCurrentByIds', () => {
     expect(spies.graphql.mock.calls[0]![0].variables).toEqual({ ids: ['s:1'] });
   });
 });
+
+describe('ScarcesQuery.creatorEarningsTotal', () => {
+  it('reads the per-creator view and keeps a yocto total above 2^53', async () => {
+    const total = '2000000000000000000000002';
+    const { mod, spies } = makeQuery(() => ({
+      data: {
+        scarcesCreatorEarnings: [
+          {
+            creatorId: 'edge.near',
+            totalYocto: total,
+            salesYocto: '2000000000000000000000000',
+            royaltiesYocto: '2',
+          },
+        ],
+      },
+    }));
+    const q = new ScarcesQuery(mod);
+    await expect(q.creatorEarningsTotal('  edge.near  ')).resolves.toEqual({
+      totalYocto: total,
+      salesYocto: '2000000000000000000000000',
+      royaltiesYocto: '2',
+    });
+    const req = spies.graphql.mock.calls[0]![0];
+    expect(req.query).toContain('scarcesCreatorEarnings');
+    expect(req.variables).toEqual({ creatorId: 'edge.near' });
+  });
+
+  it('returns zeros when the creator has no row or a blank id', async () => {
+    const { mod, spies } = makeQuery(() => ({
+      data: { scarcesCreatorEarnings: [] },
+    }));
+    const q = new ScarcesQuery(mod);
+    await expect(q.creatorEarningsTotal('missing.near')).resolves.toEqual({
+      totalYocto: '0',
+      salesYocto: '0',
+      royaltiesYocto: '0',
+    });
+    await expect(q.creatorEarningsTotal('  ')).resolves.toEqual({
+      totalYocto: '0',
+      salesYocto: '0',
+      royaltiesYocto: '0',
+    });
+    expect(spies.graphql).toHaveBeenCalledTimes(1);
+  });
+});

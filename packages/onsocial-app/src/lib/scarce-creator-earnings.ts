@@ -36,8 +36,13 @@ export interface ScarceCreatorEarningRow {
 }
 
 export interface ScarceCreatorEarnings {
-  totalYocto: string;
   items: ScarceCreatorEarningRow[];
+}
+
+export interface ScarceCreatorEarningsTotal {
+  totalYocto: string;
+  salesYocto: string;
+  royaltiesYocto: string;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -398,43 +403,43 @@ export type ScarceEarningsKindTotal = {
   amountLabel: string;
 };
 
+function positiveYocto(value: string): bigint {
+  try {
+    const amount = BigInt(value || '0');
+    return amount > 0n ? amount : 0n;
+  } catch {
+    return 0n;
+  }
+}
+
 /**
  * Compact kind totals — same rhythm as Support
  * (`Profile support 113.85 · Boost share 30.60`).
+ * Amounts are lifetime yocto strings from `scarces_creator_earnings`.
  */
 export function scarceEarningsKindTotals(
-  rows: ReadonlyArray<{ kind: ScarceEarningKind; paymentYocto: string }>,
+  totals: { salesYocto: string; royaltiesYocto: string },
   formatAmount: (yocto: string) => string = formatEarningsNearCompact
 ): ScarceEarningsKindTotal[] {
-  const totals = new Map<ScarceEarningKind, bigint>();
-  for (const row of rows) {
-    let amount = 0n;
-    try {
-      amount = BigInt(row.paymentYocto || '0');
-    } catch {
-      continue;
-    }
-    if (amount <= 0n) continue;
-    totals.set(row.kind, (totals.get(row.kind) ?? 0n) + amount);
-  }
+  const byKind: Record<ScarceEarningKind, bigint> = {
+    sale: positiveYocto(totals.salesYocto),
+    royalty: positiveYocto(totals.royaltiesYocto),
+  };
 
-  return EARNINGS_KIND_LEGEND.filter((entry) => totals.has(entry.kind)).map(
-    (entry) => {
-      const yocto = (totals.get(entry.kind) ?? 0n).toString();
-      return {
-        kind: entry.kind,
-        label: entry.label,
-        amountLabel: formatAmount(yocto),
-      };
-    }
+  return EARNINGS_KIND_LEGEND.filter((entry) => byKind[entry.kind] > 0n).map(
+    (entry) => ({
+      kind: entry.kind,
+      label: entry.label,
+      amountLabel: formatAmount(byKind[entry.kind].toString()),
+    })
   );
 }
 
 export function scarceEarningsKindSubtotals(
-  rows: ReadonlyArray<{ kind: ScarceEarningKind; paymentYocto: string }>,
+  totals: { salesYocto: string; royaltiesYocto: string },
   formatAmount: (yocto: string) => string = formatEarningsNearCompact
 ): string {
-  return scarceEarningsKindTotals(rows, formatAmount)
+  return scarceEarningsKindTotals(totals, formatAmount)
     .map((entry) => `${entry.label} ${entry.amountLabel}`)
     .join(' · ');
 }
@@ -483,6 +488,13 @@ export function formatEarningKindLine(
   return `${kind}${title ? ` · ${title}` : ''}${formatEarningKindSuffix(row, when)}`;
 }
 
+export async function fetchScarceCreatorEarningsTotal(
+  creatorId: string
+): Promise<ScarceCreatorEarningsTotal> {
+  const client = createReadOnlyOnSocialClient();
+  return client.query.scarces.creatorEarningsTotal(creatorId);
+}
+
 export async function fetchScarceCreatorEarnings(
   creatorId: string,
   opts: { limit?: number; offset?: number } = {}
@@ -493,12 +505,10 @@ export async function fetchScarceCreatorEarnings(
     offset: opts.offset ?? 0,
   });
 
-  let total = 0n;
   const items: ScarceCreatorEarningRow[] = [];
   for (const row of rows) {
     const pay = paymentYocto(row);
     if (!pay) continue;
-    total += BigInt(pay);
     const buyerId = row.buyerId?.trim() || row.author?.trim() || 'unknown';
     const price = salePriceYocto(row);
     const usdE6 = saleUsdE6(row);
@@ -529,5 +539,5 @@ export async function fetchScarceCreatorEarnings(
   }
 
   const enriched = await enrichEarningRows(items);
-  return { totalYocto: total.toString(), items: enriched };
+  return { items: enriched };
 }

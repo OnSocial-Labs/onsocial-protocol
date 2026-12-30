@@ -76,6 +76,17 @@ describe('Hasura stringify numeric types', () => {
     expect(typeof row.usdE6).toBe('string');
   });
 
+  it('keeps creator earnings yocto totals as digit strings', () => {
+    const row = coerceHasuraResponse({
+      totalYocto: YOCTO,
+      salesYocto: YOCTO,
+      royaltiesYocto: '2',
+    });
+    expect(row.totalYocto).toBe(YOCTO);
+    expect(row.salesYocto).toBe(YOCTO);
+    expect(row.royaltiesYocto).toBe('2');
+  });
+
   it('keeps a digit-string clock inside quotedPost and recovers a JSON number', () => {
     const exact = coerceHasuraResponse({
       quotedPost: {

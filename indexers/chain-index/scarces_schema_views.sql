@@ -12,6 +12,7 @@
 --   2. scarces_app_stats                — per-app drops / minted / holders / sales
 --   2b. scarces_app_stats_hot           — same shape, 30d sales/drops/mints window
 --   3. scarces_collections_trade_stats  — per-collection sales count / volume
+--   4. scarces_creator_earnings         — per-creator lifetime sales + royalties
 --
 -- Regular live views. If event volume makes them slow, materialize with a
 -- refresh in the sink deploy — the read shape stays the same.
@@ -537,3 +538,51 @@ SELECT
 FROM sales
 WHERE collection_id IS NOT NULL
 GROUP BY collection_id;
+
+-- ────────────────────────────────────────────────────────────────────────────
+-- 4. scarces_creator_earnings — per-creator lifetime payout
+-- ────────────────────────────────────────────────────────────────────────────
+-- Same event set and payment rule as the profile sales mark:
+--   operations purchase / purchased / royalty_paid, filtered by creator_id.
+--   Trimmed creator_payment of digits wins, including '0' (counts nothing).
+--   Fall back to price only when creator_payment is missing or not digits.
+--   A missing or zero price counts nothing.
+-- Totals are NUMERIC digit strings so yocto values above BIGINT stay exact.
+-- One row per creator with a positive payout. The recent-sales list stays
+-- a paginated read of scarces_events.
+-- ────────────────────────────────────────────────────────────────────────────
+
+CREATE OR REPLACE VIEW scarces_creator_earnings AS
+WITH paid AS (
+  SELECT
+    NULLIF(BTRIM(creator_id), '')                                 AS creator_id,
+    operation,
+    CASE
+      WHEN BTRIM(COALESCE(creator_payment, '')) ~ '^[0-9]+$' THEN
+        CASE
+          WHEN BTRIM(creator_payment) = '0' THEN 0::NUMERIC
+          ELSE BTRIM(creator_payment)::NUMERIC
+        END
+      WHEN BTRIM(COALESCE(price, '')) ~ '^[0-9]+$'
+        AND BTRIM(price) <> '0'
+        THEN BTRIM(price)::NUMERIC
+      ELSE 0::NUMERIC
+    END                                                           AS payment_yocto
+  FROM scarces_events
+  WHERE operation IN ('purchase', 'purchased', 'royalty_paid')
+)
+SELECT
+  creator_id,
+  SUM(payment_yocto)::TEXT                                        AS total_yocto,
+  COALESCE(
+    SUM(payment_yocto) FILTER (WHERE operation <> 'royalty_paid'),
+    0
+  )::TEXT                                                         AS sales_yocto,
+  COALESCE(
+    SUM(payment_yocto) FILTER (WHERE operation = 'royalty_paid'),
+    0
+  )::TEXT                                                         AS royalties_yocto
+FROM paid
+WHERE creator_id IS NOT NULL
+  AND payment_yocto > 0
+GROUP BY creator_id;

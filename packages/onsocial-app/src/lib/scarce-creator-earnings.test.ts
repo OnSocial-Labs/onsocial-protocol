@@ -190,31 +190,19 @@ describe('saleUsdE6', () => {
 describe('scarceEarningsKindSubtotals', () => {
   it('joins sales and royalties like Support kind totals', () => {
     expect(
-      scarceEarningsKindSubtotals([
-        {
-          kind: 'sale',
-          paymentYocto: '2500000000000000000000000',
-        },
-        {
-          kind: 'royalty',
-          paymentYocto: '620000000000000000000000',
-        },
-        {
-          kind: 'sale',
-          paymentYocto: '500000000000000000000000',
-        },
-      ])
+      scarceEarningsKindSubtotals({
+        salesYocto: '3000000000000000000000000',
+        royaltiesYocto: '620000000000000000000000',
+      })
     ).toBe('Sales 3.00 · Royalties 0.62');
   });
 
   it('omits kinds with no credit', () => {
     expect(
-      scarceEarningsKindSubtotals([
-        {
-          kind: 'royalty',
-          paymentYocto: '100000000000000000000000',
-        },
-      ])
+      scarceEarningsKindSubtotals({
+        salesYocto: '0',
+        royaltiesYocto: '100000000000000000000000',
+      })
     ).toBe('Royalties 0.10');
   });
 });

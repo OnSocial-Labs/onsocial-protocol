@@ -13,6 +13,7 @@
 //   `collectionsCurrentByIds()` → `scarces_collections_current`
 // Rankings: `collectionLoveFans()` → `scarce_collection_love_fans`;
 //   `collectionTradeStats()` → `scarces_collections_trade_stats`
+// Creator payout total: `creatorEarningsTotal()` → `scarces_creator_earnings`
 // Owned inventory: `ownedBy()` → `scarces_token_owners`
 // Open offers: `activeOffers()` → `scarces_active_offers`
 // Drop allowlist roster: `allowlist()` → `scarces_allowlist`
@@ -23,6 +24,12 @@ import { compareHasuraInt, hasuraIntegerString } from './hasura-numeric.js';
 import type { QueryModule } from './index.js';
 import { GraphQLValidationError } from './_shared.js';
 import { escapeLike } from './raw.js';
+
+function digitYocto(value: string | number | null | undefined): string {
+  if (value == null || value === '') return '0';
+  const digits = hasuraIntegerString(value);
+  return digits === '0' || /^[0-9]+$/.test(digits) ? digits : '0';
+}
 
 /** Name and avatar from `profile_search`, nested on a catalog row. */
 export interface ScarcesCatalogProfile {
@@ -990,7 +997,8 @@ export class ScarcesQuery {
   /**
    * Creator payout events — primary lazy/collection purchases plus secondary
    * `royalty_paid` rows where `creatorId` matches. Newest first. Prefer
-   * `creatorPayment` on each row when summing earnings.
+   * `creatorPayment` on each row. Lifetime totals come from
+   * {@link creatorEarningsTotal}, not from summing this page.
    */
   async creatorEarnings(
     creatorId: string,
@@ -1006,6 +1014,48 @@ export class ScarcesQuery {
       limit: opts.limit ?? 40,
       offset: opts.offset,
     });
+  }
+
+  /**
+   * Lifetime creator payout from `scarces_creator_earnings`. One row, exact
+   * yocto digit strings. Missing creators read as zero.
+   */
+  async creatorEarningsTotal(creatorId: string): Promise<{
+    totalYocto: string;
+    salesYocto: string;
+    royaltiesYocto: string;
+  }> {
+    const id = creatorId.trim();
+    const empty = { totalYocto: '0', salesYocto: '0', royaltiesYocto: '0' };
+    if (!id) return empty;
+    const res = await this._q.graphql<{
+      scarcesCreatorEarnings: Array<{
+        creatorId: string;
+        totalYocto: string | number | null;
+        salesYocto: string | number | null;
+        royaltiesYocto: string | number | null;
+      }>;
+    }>({
+      query: `query ScarcesCreatorEarnings($creatorId: String!) {
+        scarcesCreatorEarnings(
+          where: { creatorId: {_eq: $creatorId} }
+          limit: 1
+        ) {
+          creatorId
+          totalYocto
+          salesYocto
+          royaltiesYocto
+        }
+      }`,
+      variables: { creatorId: id },
+    });
+    const row = res.data?.scarcesCreatorEarnings?.[0];
+    if (!row) return empty;
+    return {
+      totalYocto: digitYocto(row.totalYocto),
+      salesYocto: digitYocto(row.salesYocto),
+      royaltiesYocto: digitYocto(row.royaltiesYocto),
+    };
   }
 
   /**

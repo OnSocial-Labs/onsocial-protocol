@@ -197,7 +197,7 @@ echo ">>> Validating indexer SQL with ${POSTGRES_IMAGE}"
         exit 1
       fi
 
-      for view_name in apps_current posts_feed standing_counts thread_reply_counts quote_counts repost_counts leaderboard_rewards reputation_scores leaderboard_agent_features app_reputation scarces_token_owners scarces_app_stats scarces_app_stats_hot scarces_collections_trade_stats group_member_counts groups_by_member_count scarce_album_love_fans scarce_album_love_fan_ids scarce_collection_love_fans scarce_collection_love_fan_ids jobs_current jobs_search offers_current offers_search articles_search; do
+      for view_name in apps_current posts_feed standing_counts thread_reply_counts quote_counts repost_counts leaderboard_rewards reputation_scores leaderboard_agent_features app_reputation scarces_token_owners scarces_app_stats scarces_app_stats_hot scarces_collections_trade_stats scarces_creator_earnings group_member_counts groups_by_member_count scarce_album_love_fans scarce_album_love_fan_ids scarce_collection_love_fans scarce_collection_love_fan_ids jobs_current jobs_search offers_current offers_search articles_search; do
         exists="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
           SELECT to_regclass('"'"'public.${view_name}'"'"') IS NOT NULL;
         ")"
@@ -206,6 +206,20 @@ echo ">>> Validating indexer SQL with ${POSTGRES_IMAGE}"
           exit 1
         fi
       done
+
+      apply_sql "$db" /work/tests/fixtures/scarces_creator_earnings_check.sql
+      earnings_rows="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/scarces_creator_earnings_assert.sql)"
+      apply_sql "$db" /work/tests/fixtures/scarces_creator_earnings_cleanup.sql
+      expected_earnings="busy.near|41|41|0
+edge.near|2000000000000000000000002|2000000000000000000000000|2
+royalty.near|7|5|2
+small.near|6|6|0"
+      if [ "$earnings_rows" != "$expected_earnings" ]; then
+        echo "error: unexpected scarces_creator_earnings rows in $db" >&2
+        echo "  expected: $expected_earnings" >&2
+        echo "  actual:   ${earnings_rows:-missing}" >&2
+        exit 1
+      fi
 
       apply_sql "$db" /work/tests/fixtures/scarces_token_owners_note_check.sql
       note_rows="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/scarces_token_owners_note_assert.sql)"

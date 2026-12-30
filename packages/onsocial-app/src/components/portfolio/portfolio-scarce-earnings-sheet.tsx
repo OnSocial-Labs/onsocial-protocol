@@ -50,6 +50,9 @@ interface PortfolioScarceEarningsSheetProps {
   open: boolean;
   accountId: string;
   totalLabel: string;
+  /** Lifetime kind totals from the indexer view. */
+  salesYocto: string;
+  royaltiesYocto: string;
   /** Face-mark fetch — paint immediately; skip refetch while fresh. */
   initialItems?: ScarceCreatorEarningRow[];
   initialFetchedAt?: number;
@@ -160,6 +163,8 @@ export function PortfolioScarceEarningsSheet({
   open,
   accountId,
   totalLabel,
+  salesYocto,
+  royaltiesYocto,
   initialItems,
   initialFetchedAt = 0,
   onOpenChange,
@@ -305,8 +310,7 @@ export function PortfolioScarceEarningsSheet({
     onOpenChange(false);
   }, [onOpenChange]);
 
-  const kindTotals =
-    items && items.length > 0 ? scarceEarningsKindTotals(items) : [];
+  const kindTotals = scarceEarningsKindTotals({ salesYocto, royaltiesYocto });
   const filteredItems =
     items == null
       ? null

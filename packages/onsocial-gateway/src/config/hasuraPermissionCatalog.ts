@@ -1232,6 +1232,10 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
     ],
   },
   {
+    name: 'scarces_creator_earnings',
+    columns: ['creator_id', 'total_yocto', 'sales_yocto', 'royalties_yocto'],
+  },
+  {
     name: 'scarces_active_offers',
     columns: [
       'offer_key',

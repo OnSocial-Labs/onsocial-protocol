@@ -38,6 +38,7 @@ import { refreshAppSocialBalanceAfterClaim } from '@/lib/app-social-balance-sync
 import { formatSocialCompact } from '@/lib/format-social-balance';
 import {
   fetchScarceCreatorEarnings,
+  fetchScarceCreatorEarningsTotal,
   formatEarningsNearCompact,
   type ScarceCreatorEarningRow,
 } from '@/lib/scarce-creator-earnings';
@@ -62,6 +63,8 @@ export function PortfolioOwnerPayoutMarks({
   const { openBoostSheet } = useBoostSheet();
   const [claimableYocto, setClaimableYocto] = useState<bigint | null>(null);
   const [salesYocto, setSalesYocto] = useState<string | null>(null);
+  const [salesKindSalesYocto, setSalesKindSalesYocto] = useState('0');
+  const [salesKindRoyaltiesYocto, setSalesKindRoyaltiesYocto] = useState('0');
   const [salesItems, setSalesItems] = useState<ScarceCreatorEarningRow[]>([]);
   const [salesFetchedAt, setSalesFetchedAt] = useState(0);
   const [listingActions, setListingActions] = useState<ListingActionItem[]>([]);
@@ -94,13 +97,20 @@ export function PortfolioOwnerPayoutMarks({
 
   const refreshSales = useCallback(async () => {
     try {
-      // Same page size as the sales sheet — one fetch seeds mark + drawer.
-      const page = await fetchScarceCreatorEarnings(accountId, { limit: 40 });
-      setSalesYocto(page.totalYocto);
+      // Lifetime total is the indexer view. The sheet still seeds from this page.
+      const [page, totals] = await Promise.all([
+        fetchScarceCreatorEarnings(accountId, { limit: 40 }),
+        fetchScarceCreatorEarningsTotal(accountId),
+      ]);
+      setSalesYocto(totals.totalYocto);
+      setSalesKindSalesYocto(totals.salesYocto);
+      setSalesKindRoyaltiesYocto(totals.royaltiesYocto);
       setSalesItems(page.items);
       setSalesFetchedAt(Date.now());
     } catch {
       setSalesYocto('0');
+      setSalesKindSalesYocto('0');
+      setSalesKindRoyaltiesYocto('0');
       setSalesItems([]);
       setSalesFetchedAt(Date.now());
     }
@@ -130,6 +140,8 @@ export function PortfolioOwnerPayoutMarks({
   useEffect(() => {
     setClaimableYocto(null);
     setSalesYocto(null);
+    setSalesKindSalesYocto('0');
+    setSalesKindRoyaltiesYocto('0');
     setSalesItems([]);
     setSalesFetchedAt(0);
     setListingActions([]);
@@ -397,6 +409,8 @@ export function PortfolioOwnerPayoutMarks({
           open={salesOpen}
           accountId={accountId}
           totalLabel={salesLabel}
+          salesYocto={salesKindSalesYocto}
+          royaltiesYocto={salesKindRoyaltiesYocto}
           initialItems={salesItems}
           initialFetchedAt={salesFetchedAt}
           onOpenChange={setSalesOpen}
