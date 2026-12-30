@@ -1988,6 +1988,9 @@ export function resolveE2eGraphStub(opts: {
       },
     };
   }
+  if (parsed.profile === 'links' && isPostsFeedQuery(opts.query)) {
+    return { data: { postsFeed: [] } };
+  }
   if (parsed.profile === 'links' && isProfileGetQuery(opts.query)) {
     const id =
       typeof variables.id === 'string' && variables.id.trim()

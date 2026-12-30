@@ -88,6 +88,7 @@ import {
   noteDiscoverTabPop,
   noteDiscoverTabPush,
 } from '@/lib/discover-tab-history';
+import { subscribeAppHistory } from '@/lib/place-history';
 import {
   buildPathWithQuery,
   pushBrowserUrl,
@@ -554,8 +555,25 @@ export function useDiscoverProfiles(
       setCraftState(restored.craft ?? '');
     };
 
+    const syncFromLiveUrl = () => {
+      if (window.location.pathname !== pathname) return;
+      const params = new URLSearchParams(window.location.search);
+      const nextTab = parseDiscoverTab(params.get(DISCOVER_TAB_QUERY_KEY));
+      const urlQuery = restoreDiscoverQueryFromUrl(nextTab, params.get('q'));
+      // A history write while the person is typing can land before `?q=`.
+      // Only put a query back; the popstate handler still clears on Back.
+      if (!urlQuery) return;
+      replaceSearch(urlQuery);
+    };
+
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    // Place close repairs `?q=` with replaceState. That does not fire
+    // popstate, and the pop that closed the essay already cleared the field.
+    const unsubscribe = subscribeAppHistory(syncFromLiveUrl);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      unsubscribe();
+    };
   }, [commitTab, pathname, replaceSearch]);
 
   const loadPage = useCallback(

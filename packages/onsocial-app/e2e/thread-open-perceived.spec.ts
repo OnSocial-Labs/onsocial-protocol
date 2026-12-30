@@ -272,10 +272,7 @@ async function gotoFeedWithRoot(page: Page) {
 async function openThreadFromFeed(page: Page) {
   const feed = page.locator('.home-feed-list');
   const card = feed.locator('article').filter({ hasText: ROOT.text }).first();
-  await card
-    .getByRole('link', { name: 'Open post' })
-    .first()
-    .dispatchEvent('click');
+  await card.getByRole('link', { name: 'Open post' }).first().click();
   const layer = page.locator('.post-thread-sheet-panel');
   await expect(layer).toBeVisible({ timeout: 10_000 });
   return layer;

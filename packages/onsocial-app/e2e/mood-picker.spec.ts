@@ -226,6 +226,25 @@ async function stubDaoCouncilCall(page: Page) {
       await route.continue();
       return;
     }
+    if (
+      accountId === 'staking-governance.onsocial.testnet' &&
+      method === 'get_user'
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          nearViewResult({
+            storage_used: 0,
+            near_amount: '0',
+            vote_amount: '0',
+            next_action_timestamp: '0',
+            delegated_amounts: [],
+          })
+        ),
+      });
+      return;
+    }
     if (accountId !== DAO_ACCOUNT) {
       await route.continue();
       return;

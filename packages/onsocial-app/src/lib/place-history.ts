@@ -259,6 +259,7 @@ function wrapHistoryReplace(
       reclaimTopPlaceEntry();
     }
     holdCurrentEntry();
+    noteAppHistoryChange();
     return result;
   };
 }
@@ -279,6 +280,7 @@ function wrapHistoryPush(
       topSeatKind = seatKindFromState(window.history.state);
     }
     holdCurrentEntry();
+    noteAppHistoryChange();
     return result;
   };
 }
@@ -402,6 +404,17 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
         if (before && placeSheetDummyPeel(before.state, event.state)) {
           return;
         }
+        // Mint and other hug sheets copy the place seat. If that copy lost
+        // the place keys, popping it must still leave the drop open.
+        if (
+          before &&
+          backStackDummyLive(before.state) &&
+          !backStackDummyLive(event.state) &&
+          guard!.depth > 0 &&
+          before.href.split('#')[0] === currentBrowserHref()
+        ) {
+          return;
+        }
         /*
          * Decide by the peeled seat, not the landing's media flag.
          * Media peel → close that face only. Place peel → onPop the place
@@ -455,6 +468,7 @@ export function nativeHistoryPushState(state: object, url: string): void {
   } finally {
     endPlaceHistoryWrite();
     holdCurrentEntry();
+    noteAppHistoryChange();
   }
 }
 
@@ -465,6 +479,7 @@ export function nativeHistoryReplaceState(state: object, url: string): void {
   } finally {
     endPlaceHistoryWrite();
     holdCurrentEntry();
+    noteAppHistoryChange();
   }
 }
 

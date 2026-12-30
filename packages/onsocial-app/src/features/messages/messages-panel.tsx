@@ -1546,7 +1546,7 @@ export function MessagesPanel({
       if (ackedIds.current.has(message.id)) return false;
       return !(message.acks ?? []).some(
         (ack) =>
-          ack.accountId.trim().toLowerCase() === accountId &&
+          ack?.accountId?.trim().toLowerCase() === accountId &&
           ack.deviceId === device.id
       );
     });
@@ -1564,6 +1564,12 @@ export function MessagesPanel({
             messageId: message.id,
           });
           if (cancelled) return;
+          // A mailbox stub can answer 200 without an ack. Do not crash the thread.
+          const ack = result?.ack;
+          if (!ack?.ackedAt) {
+            ackedIds.current.delete(message.id);
+            return;
+          }
           setMessages((current) =>
             current.map((row) =>
               row.id === message.id
@@ -1571,18 +1577,18 @@ export function MessagesPanel({
                     ...row,
                     acks: [
                       ...(row.acks ?? []).filter(
-                        (ack) =>
+                        (item) =>
                           !(
-                            ack.accountId.trim().toLowerCase() === accountId &&
-                            ack.deviceId === device.id
+                            item?.accountId?.trim().toLowerCase() ===
+                              accountId && item.deviceId === device.id
                           )
                       ),
                       {
                         accountId,
                         deviceId: device.id,
-                        ackedAt: result.ack.ackedAt,
-                        signature: result.ack.signature,
-                        signatureDomain: result.ack.signatureDomain,
+                        ackedAt: ack.ackedAt,
+                        signature: ack.signature,
+                        signatureDomain: ack.signatureDomain,
                       },
                     ],
                   }
@@ -2165,7 +2171,7 @@ function threadItems(
       mine &&
       Boolean(peerId) &&
       (message.acks ?? []).some(
-        (ack) => ack.accountId.trim().toLowerCase() === peerId
+        (ack) => ack?.accountId?.trim().toLowerCase() === peerId
       );
     return [
       {

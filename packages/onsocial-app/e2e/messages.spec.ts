@@ -151,6 +151,35 @@ async function stubPeerPageMood(page: Page, accountId: string, moodId: string) {
   });
 }
 
+async function fulfillDmAck(route: Route) {
+  let messageId = '';
+  try {
+    const body = route.request().postDataJSON() as { messageId?: string };
+    messageId = body.messageId ?? '';
+  } catch {
+    messageId = '';
+  }
+  await route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      ack: {
+        messageId,
+        accountId: ALICE,
+        deviceId: 'e2e',
+        ackedAt: '2026-06-01T12:03:00.000Z',
+        signature: 'sig',
+        signatureDomain: 'onsocial-dm-v1:ack',
+      },
+    }),
+  });
+}
+
+/** Ack posts must not fall through to the live gateway or a messages stub. */
+async function stubDmAcks(page: Page) {
+  await page.route('**/api/onapi/developer/dm/v1/acks**', fulfillDmAck);
+}
+
 function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
   const handler = async (route: Route) => {
     const body = route.request().postData() ?? '{}';
@@ -293,6 +322,10 @@ async function still(page: Page, name: string) {
 }
 
 test.describe('DM v1 messages and devices', () => {
+  test.beforeEach(async ({ page }) => {
+    await stubDmAcks(page);
+  });
+
   test('shows the inbox, thread, and a sent text and photo', async ({
     page,
   }) => {
@@ -786,6 +819,10 @@ test.describe('DM v1 messages and devices', () => {
       }
     );
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -852,6 +889,10 @@ test.describe('DM v1 messages and devices', () => {
       });
     });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -890,6 +931,10 @@ test.describe('DM v1 messages and devices', () => {
     await seedGatewayJwt(page, ALICE);
     await installRpc(page, { [ALICE]: [] });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -927,6 +972,10 @@ test.describe('DM v1 messages and devices', () => {
       });
     });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -984,6 +1033,10 @@ test.describe('DM v1 messages and devices', () => {
     });
     await stubPeerPageMood(page, BOB, 'journal');
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -1136,14 +1189,14 @@ test.describe('DM v1 messages and devices', () => {
         body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
       });
     });
-    await gotoApp(page, '/@bob.testnet');
-    await dismissNextDevOverlay(page);
-    const message = page.getByRole('button', { name: /^Message\b/ });
-    await expect(message).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await installRpc(page, {
       [ALICE]: [signedRecord(ALICE, alice)],
       [BOB]: [],
     });
+    await gotoApp(page, '/@bob.testnet');
+    await dismissNextDevOverlay(page);
+    const message = page.getByRole('button', { name: /^Message\b/ });
+    await expect(message).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     bobHasDevice = false;
     await message.click();
     await expect(page).toHaveURL(/\/@bob\.testnet/);
@@ -1206,14 +1259,14 @@ test.describe('DM v1 messages and devices', () => {
         body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
       });
     });
-    await gotoApp(page, '/@bob.testnet');
-    await dismissNextDevOverlay(page);
-    const message = page.getByRole('button', { name: /^Message\b/ });
-    await expect(message).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await installRpc(page, {
       [ALICE]: [signedRecord(ALICE, alice)],
       [BOB]: [signedRecord(BOB, generateDmDevice())],
     });
+    await gotoApp(page, '/@bob.testnet');
+    await dismissNextDevOverlay(page);
+    const message = page.getByRole('button', { name: /^Message\b/ });
+    await expect(message).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await message.click();
     await expect(page).toHaveURL(/\/@bob\.testnet/);
     const field = page.getByRole('textbox', { name: 'Message' });
@@ -1342,6 +1395,10 @@ test.describe('DM v1 messages and devices', () => {
       });
     });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       const request = route.request();
       if (
         request.method() === 'POST' &&
@@ -1616,6 +1673,10 @@ test.describe('DM v1 messages and devices', () => {
       });
     });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -1783,6 +1844,10 @@ test.describe('DM v1 messages and devices', () => {
     });
     await stubPeerPageMood(page, BOB, 'journal');
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -1931,6 +1996,13 @@ test.describe('DM v1 messages and devices', () => {
     await installRpc(page, {
       [ALICE]: [signedRecord(ALICE, alice)],
       [BOB]: [signedRecord(BOB, bob)],
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { postsFeed: [], postsCurrent: [] } }),
+      });
     });
 
     let messages: DmMailboxMessage[] = [];

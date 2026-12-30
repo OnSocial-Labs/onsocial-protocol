@@ -107,8 +107,9 @@ function offlineAppResponse() {
 
 /**
  * App navigations stay network-only while online so deploys are not sticky.
- * Offline keeps the last good page for this URL, otherwise a Home shell
- * with Try again. The marketing gate is not the offline Home fallback.
+ * Offline shows the Home shell with Try again. A cached Next page still
+ * boots the app, and that boot is what fails when the network is gone.
+ * The marketing gate is not the offline Home fallback.
  */
 function isHtmlResponse(response) {
   return (response.headers.get('content-type') || '').includes('text/html');
@@ -153,8 +154,6 @@ async function networkOnlyNavigate(request) {
     }
     return response;
   } catch {
-    const cached = await caches.match(request);
-    if (cached) return cached;
     return offlineAppResponse();
   }
 }

@@ -223,16 +223,12 @@ test.describe('native feel', () => {
     await body.evaluate((el) => {
       el.scrollTop = 240;
     });
-    await expect(page.locator('.os-app-screen-header')).toHaveClass(
-      /is-search-tucked/
-    );
+    await expect(page.getByRole('banner')).toHaveClass(/is-search-tucked/);
 
     await body.evaluate((el) => {
       el.scrollTop = 0;
     });
-    await expect(page.locator('.os-app-screen-header')).not.toHaveClass(
-      /is-search-tucked/
-    );
+    await expect(page.getByRole('banner')).not.toHaveClass(/is-search-tucked/);
   });
 
   test('Discover dock Back leaves to Home', async ({ page }) => {

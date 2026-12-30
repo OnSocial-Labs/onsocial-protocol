@@ -116,11 +116,28 @@ describe('drawer back', () => {
       )
     ).toBe(true);
     expect(
-      placeSheetDummyPeel(
-        { __NA: true, osBackStack: true },
-        { __NA: true }
-      )
+      placeSheetDummyPeel({ __NA: true, osBackStack: true }, { __NA: true })
     ).toBe(false);
+  });
+
+  it('keeps the drop when a mint dummy lands without place keys', async () => {
+    const guard = getPlaceHistoryGuard();
+    const onPop = vi.fn();
+    guard.onPop = onPop;
+    guard.closeDrawer = () => false;
+    guard.depth = 1;
+    window.history.replaceState({ __NA: true }, '', '/home');
+    nativeHistoryPushState(
+      { __NA: true, onsocialPostLayer: true, onsocialPostLayerDepth: 1 },
+      '/home'
+    );
+    nativeHistoryPushState({ __NA: true, osBackStack: true }, '/home');
+    window.history.back();
+    await vi.waitFor(() =>
+      expect(window.history.state?.osBackStack).not.toBe(true)
+    );
+    expect(onPop).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/home');
   });
 
   it('takes over a drawer dummy when the first place seat opens', async () => {

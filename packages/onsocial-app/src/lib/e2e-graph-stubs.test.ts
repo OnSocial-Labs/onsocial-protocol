@@ -200,6 +200,15 @@ describe('resolveE2eGraphStub', () => {
     );
   });
 
+  it('returns an empty profile feed for the links face', () => {
+    expect(
+      resolveE2eGraphStub({
+        query: 'query PostsFeed { postsFeed { postId } }',
+        cookieValue: 'profile=links',
+      })
+    ).toEqual({ data: { postsFeed: [] } });
+  });
+
   it('returns an empty catalog when opted in', () => {
     expect(
       resolveE2eGraphStub({
