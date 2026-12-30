@@ -1,3 +1,4 @@
+import { logger } from '../../logger.js';
 import { DmMailboxError } from './errors.js';
 import { dmStore } from './store.js';
 import type { DmDeviceContext } from './service.js';
@@ -7,6 +8,8 @@ export const DM_MAILBOX_WAIT_MS = 20_000;
 const DM_MAILBOX_WAIT_TICK_MS = 400;
 /** One device may hold this many waits. Extra waits are refused. */
 export const DM_WAIT_MAX_PER_DEVICE = 2;
+/** One account may hold this many waits across its devices. */
+export const DM_WAIT_MAX_PER_ACCOUNT = 8;
 /** Distinct devices waiting at once. Extra waits are refused. */
 export const DM_WAIT_MAX_DEVICES = 256;
 
@@ -18,18 +21,21 @@ type Waiter = {
   deadline: number;
   signal?: AbortSignal;
   resolve: (result: WaitResult) => void;
+  reject: (error: unknown) => void;
 };
 
 type DeviceWait = {
   accountId: string;
   deviceId: string;
   waiters: Waiter[];
+  pending: number;
   timer: ReturnType<typeof setTimeout> | null;
   polling: boolean;
 };
 
 const devices = new Map<string, DeviceWait>();
 let maxPerDevice = DM_WAIT_MAX_PER_DEVICE;
+let maxPerAccount = DM_WAIT_MAX_PER_ACCOUNT;
 let maxDevices = DM_WAIT_MAX_DEVICES;
 let tickMs = DM_MAILBOX_WAIT_TICK_MS;
 
@@ -48,8 +54,46 @@ function waiterChanged(
   );
 }
 
-function finishWaiter(waiter: Waiter, result: WaitResult): void {
-  waiter.resolve(result);
+function busy(): never {
+  throw new DmMailboxError(
+    429,
+    'WAIT_BUSY',
+    'Too many mailbox waits are already open'
+  );
+}
+
+function accountWaitCount(accountId: string): number {
+  let count = 0;
+  for (const slot of devices.values()) {
+    if (slot.accountId !== accountId) continue;
+    count += slot.waiters.length + slot.pending;
+  }
+  return count;
+}
+
+function dropSlotIfIdle(slot: DeviceWait): void {
+  const key = deviceKey(slot.accountId, slot.deviceId);
+  if (devices.get(key) !== slot) return;
+  if (slot.waiters.length > 0 || slot.pending > 0 || slot.polling) return;
+  if (slot.timer) clearTimeout(slot.timer);
+  slot.timer = null;
+  devices.delete(key);
+}
+
+function failSlot(slot: DeviceWait, error: unknown): void {
+  const failed = slot.waiters;
+  slot.waiters = [];
+  if (slot.timer) clearTimeout(slot.timer);
+  slot.timer = null;
+  for (const waiter of failed) waiter.reject(error);
+  dropSlotIfIdle(slot);
+}
+
+function schedulePoll(slot: DeviceWait): void {
+  void pollDevice(slot).catch((error: unknown) => {
+    logger.error({ error }, 'DM mailbox wait poll failed');
+    failSlot(slot, error);
+  });
 }
 
 async function pollDevice(slot: DeviceWait): Promise<void> {
@@ -67,29 +111,35 @@ async function pollDevice(slot: DeviceWait): Promise<void> {
     const keep: Waiter[] = [];
     for (const waiter of slot.waiters) {
       if (waiter.signal?.aborted) {
-        finishWaiter(waiter, {
+        waiter.resolve({
           changed: false,
           latestId: waiter.after ?? latestId,
         });
         continue;
       }
       if (waiterChanged(waiter, latestId, deletedAt)) {
-        finishWaiter(waiter, { changed: true, latestId });
+        waiter.resolve({ changed: true, latestId });
         continue;
       }
       if (now >= waiter.deadline) {
-        finishWaiter(waiter, { changed: false, latestId });
+        waiter.resolve({ changed: false, latestId });
         continue;
       }
       keep.push(waiter);
     }
     slot.waiters = keep;
+  } catch (error) {
+    logger.error({ error }, 'DM mailbox wait poll failed');
+    slot.polling = false;
+    failSlot(slot, error);
+    return;
   } finally {
     slot.polling = false;
   }
+  const key = deviceKey(slot.accountId, slot.deviceId);
+  if (devices.get(key) !== slot) return;
   if (slot.waiters.length === 0) {
-    if (slot.timer) clearTimeout(slot.timer);
-    devices.delete(deviceKey(slot.accountId, slot.deviceId));
+    dropSlotIfIdle(slot);
     return;
   }
   const nextDeadline = Math.min(
@@ -98,8 +148,25 @@ async function pollDevice(slot: DeviceWait): Promise<void> {
   const delay = Math.max(0, Math.min(tickMs, nextDeadline - Date.now()));
   slot.timer = setTimeout(() => {
     slot.timer = null;
-    void pollDevice(slot);
+    schedulePoll(slot);
   }, delay);
+}
+
+function takeSlot(device: DmDeviceContext): DeviceWait {
+  const key = deviceKey(device.accountId, device.deviceId);
+  const existing = devices.get(key);
+  if (existing) return existing;
+  if (devices.size >= maxDevices) busy();
+  const slot: DeviceWait = {
+    accountId: device.accountId,
+    deviceId: device.deviceId,
+    waiters: [],
+    pending: 0,
+    timer: null,
+    polling: false,
+  };
+  devices.set(key, slot);
+  return slot;
 }
 
 /**
@@ -117,48 +184,54 @@ export async function waitForDmMailbox(
 ): Promise<WaitResult> {
   if (opts?.tickMs != null) tickMs = opts.tickMs;
   const timeoutMs = opts?.timeoutMs ?? DM_MAILBOX_WAIT_MS;
+  if (accountWaitCount(device.accountId) >= maxPerAccount) busy();
+  let slot = takeSlot(device);
+  if (slot.waiters.length + slot.pending >= maxPerDevice) {
+    dropSlotIfIdle(slot);
+    busy();
+  }
+  slot.pending += 1;
+  let startedDeleteAt: string | null;
+  try {
+    startedDeleteAt = await dmStore().latestDeleteAt(device.accountId);
+  } catch (error) {
+    slot.pending -= 1;
+    dropSlotIfIdle(slot);
+    throw error;
+  }
   const key = deviceKey(device.accountId, device.deviceId);
-  let slot = devices.get(key);
-  if (!slot) {
-    if (devices.size >= maxDevices) {
-      throw new DmMailboxError(
-        429,
-        'WAIT_BUSY',
-        'Too many mailbox waits are already open'
-      );
+  const live = devices.get(key);
+  if (live !== slot) {
+    slot.pending -= 1;
+    dropSlotIfIdle(slot);
+    slot = takeSlot(device);
+    if (slot.waiters.length + slot.pending >= maxPerDevice) {
+      dropSlotIfIdle(slot);
+      busy();
     }
-    slot = {
-      accountId: device.accountId,
-      deviceId: device.deviceId,
-      waiters: [],
-      timer: null,
-      polling: false,
-    };
-    devices.set(key, slot);
+    slot.pending += 1;
   }
+  slot.pending -= 1;
   if (slot.waiters.length >= maxPerDevice) {
-    throw new DmMailboxError(
-      429,
-      'WAIT_BUSY',
-      'Too many mailbox waits are already open'
-    );
+    dropSlotIfIdle(slot);
+    busy();
   }
-  const startedDeleteAt = await dmStore().latestDeleteAt(device.accountId);
-  return new Promise<WaitResult>((resolve) => {
+  return new Promise<WaitResult>((resolve, reject) => {
     const waiter: Waiter = {
       after: query.after,
       startedDeleteAt,
       deadline: Date.now() + timeoutMs,
       signal: opts?.signal,
       resolve,
+      reject,
     };
-    slot!.waiters.push(waiter);
+    slot.waiters.push(waiter);
     const onAbort = () => {
-      void pollDevice(slot!);
+      schedulePoll(slot);
     };
     opts?.signal?.addEventListener('abort', onAbort, { once: true });
-    if (!slot!.timer && !slot!.polling) {
-      void pollDevice(slot!);
+    if (!slot.timer && !slot.polling) {
+      schedulePoll(slot);
     }
   });
 }
@@ -173,6 +246,7 @@ export function __resetDmWaitHubForTests(): void {
   }
   devices.clear();
   maxPerDevice = DM_WAIT_MAX_PER_DEVICE;
+  maxPerAccount = DM_WAIT_MAX_PER_ACCOUNT;
   maxDevices = DM_WAIT_MAX_DEVICES;
   tickMs = DM_MAILBOX_WAIT_TICK_MS;
 }
@@ -180,10 +254,17 @@ export function __resetDmWaitHubForTests(): void {
 /** Test-only. */
 export function __setDmWaitLimitsForTests(input: {
   maxPerDevice?: number;
+  maxPerAccount?: number;
   maxDevices?: number;
   tickMs?: number;
 }): void {
   if (input.maxPerDevice != null) maxPerDevice = input.maxPerDevice;
+  if (input.maxPerAccount != null) maxPerAccount = input.maxPerAccount;
   if (input.maxDevices != null) maxDevices = input.maxDevices;
   if (input.tickMs != null) tickMs = input.tickMs;
+}
+
+/** Test-only. */
+export function __dmWaitHubSizeForTests(): number {
+  return devices.size;
 }

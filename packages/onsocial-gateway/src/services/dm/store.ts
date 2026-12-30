@@ -5,8 +5,11 @@ import { DmMailboxError } from './errors.js';
 
 /** Active-device wraps purge 24h after that device acks. Backup wraps stay. */
 export const DM_ACK_PURGE_MS = 24 * 60 * 60 * 1000;
-/** Unsend records stay this long so a device that was away can still drop them. */
-export const DM_DELETE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+/** One mailbox list returns at most this many unsend ids, newest first. */
+export const DM_DELETE_LIST_MAX = 2_000;
+const DM_POOL_MAX = 10;
+const DM_POOL_CONNECT_MS = 5_000;
+const DM_DELETE_PURGE_EVERY_MS = 60_000;
 /** One mailbox read purges at most this many wraps, then empty messages. */
 export const DM_PURGE_BATCH = 200;
 
@@ -447,22 +450,18 @@ class MemoryDmStore implements DmStore {
           row.recipientAccountId === accountId
       )
       .sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1))
-      .map((row) => row.messageId);
+      .map((row) => row.messageId)
+      .slice(0, DM_DELETE_LIST_MAX);
   }
 
   async hasDeletedMessage(messageId: string): Promise<boolean> {
     return this.deletes.has(messageId);
   }
 
-  async purgeExpiredDeletes(nowMs: number): Promise<number> {
-    const cutoff = nowMs - DM_DELETE_RETENTION_MS;
-    let removed = 0;
-    for (const [id, row] of [...this.deletes.entries()]) {
-      if (Date.parse(row.deletedAt) > cutoff) continue;
-      this.deletes.delete(id);
-      removed += 1;
-    }
-    return removed;
+  async purgeExpiredDeletes(_nowMs: number): Promise<number> {
+    // Keep every unsend row. Dropping one would hide the id from a device
+    // that was away and would let the same envelope be posted again.
+    return 0;
   }
 
   async latestDeleteAt(accountId: string): Promise<string | null> {
@@ -522,6 +521,9 @@ class PostgresDmStore implements DmStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        message.id,
+      ]);
       const deleted = await client.query(
         `SELECT 1 FROM dm_v1.dm_message_deletes WHERE message_id = $1`,
         [message.id]
@@ -569,6 +571,13 @@ class PostgresDmStore implements DmStore {
       );
       for (const wrap of wraps) {
         await insertWrap(client, wrap);
+      }
+      const deletedAfter = await client.query(
+        `SELECT 1 FROM dm_v1.dm_message_deletes WHERE message_id = $1`,
+        [message.id]
+      );
+      if (deletedAfter.rows[0]) {
+        throw new DmMailboxError(409, 'DELETED', 'Message was unsent');
       }
       await client.query('COMMIT');
       return { outcome: 'created', message };
@@ -929,6 +938,9 @@ class PostgresDmStore implements DmStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        input.messageId,
+      ]);
       const found = await client.query(
         `SELECT conversation_id, sender_account_id, recipient_account_id
          FROM dm_v1.dm_messages WHERE id = $1`,
@@ -980,8 +992,9 @@ class PostgresDmStore implements DmStore {
     const result = await this.pool.query(
       `SELECT message_id FROM dm_v1.dm_message_deletes
        WHERE sender_account_id = $1 OR recipient_account_id = $1
-       ORDER BY deleted_at DESC`,
-      [accountId]
+       ORDER BY deleted_at DESC
+       LIMIT $2`,
+      [accountId, DM_DELETE_LIST_MAX]
     );
     return result.rows.map((row) =>
       String((row as { message_id: string }).message_id)
@@ -996,14 +1009,10 @@ class PostgresDmStore implements DmStore {
     return Boolean(result.rows[0]);
   }
 
-  async purgeExpiredDeletes(nowMs: number): Promise<number> {
-    const cutoff = new Date(nowMs - DM_DELETE_RETENTION_MS).toISOString();
-    const result = await this.pool.query(
-      `DELETE FROM dm_v1.dm_message_deletes
-       WHERE deleted_at <= $1::timestamptz`,
-      [cutoff]
-    );
-    return result.rowCount ?? 0;
+  async purgeExpiredDeletes(_nowMs: number): Promise<number> {
+    // Keep every unsend row. Dropping one would hide the id from a device
+    // that was away and would let the same envelope be posted again.
+    return 0;
   }
 
   async latestDeleteAt(accountId: string): Promise<string | null> {
@@ -1147,11 +1156,24 @@ function ackFromRow(row: Record<string, unknown>): StoredAck {
   };
 }
 
+function createDmPool(databaseUrl: string): Pool {
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    max: DM_POOL_MAX,
+    connectionTimeoutMillis: DM_POOL_CONNECT_MS,
+    idleTimeoutMillis: 10_000,
+  });
+  pool.on('error', (error) => {
+    logger.error({ error }, 'DM mailbox pool idle client error');
+  });
+  return pool;
+}
+
 function createStore(): DmStore {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (databaseUrl) {
     logger.info('DM v1 mailbox: PostgreSQL');
-    return new PostgresDmStore(new Pool({ connectionString: databaseUrl }));
+    return new PostgresDmStore(createDmPool(databaseUrl));
   }
   return new MemoryDmStore();
 }
@@ -1165,4 +1187,40 @@ export function dmStore(): DmStore {
 /** Test-only. Unit tests must not touch a developer database. */
 export function __resetDmMailboxForTests(): void {
   store = new MemoryDmStore();
+}
+
+/** Test-only. */
+export function __setDmStoreForTests(next: DmStore): void {
+  store = next;
+}
+
+/** Test-only. */
+export function __createPostgresDmStoreForTests(pool: Pool): DmStore {
+  return new PostgresDmStore(pool);
+}
+
+let lastDeletePurgeAt = 0;
+
+/** Mailbox list may ask to purge at most once a minute. Rows stay. */
+export async function maybePurgeExpiredDeletes(
+  nowMs = Date.now()
+): Promise<number> {
+  if (
+    lastDeletePurgeAt !== 0 &&
+    nowMs - lastDeletePurgeAt < DM_DELETE_PURGE_EVERY_MS
+  ) {
+    return 0;
+  }
+  lastDeletePurgeAt = nowMs;
+  return dmStore().purgeExpiredDeletes(nowMs);
+}
+
+/** Test-only. */
+export function __dmDeletePurgeAtForTests(): number {
+  return lastDeletePurgeAt;
+}
+
+/** Test-only. */
+export function __resetDmDeletePurgeForTests(): void {
+  lastDeletePurgeAt = 0;
 }

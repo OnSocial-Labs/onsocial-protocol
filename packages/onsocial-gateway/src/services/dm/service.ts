@@ -28,6 +28,7 @@ import { DmMailboxError } from './errors.js';
 import { DM_MAILBOX_WAIT_MS, waitForDmMailbox } from './wait-hub.js';
 import {
   dmStore,
+  maybePurgeExpiredDeletes,
   type MailboxEntry,
   type StoredAck,
   type StoredMessage,
@@ -548,7 +549,7 @@ export async function listDmMessages(
   deletedIds: string[];
 }> {
   await purgeAckedDmMailbox(Date.now(), device.accountId);
-  await dmStore().purgeExpiredDeletes(Date.now());
+  await maybePurgeExpiredDeletes(Date.now());
   const limit = pageLimit(query.limit);
   const before = decodeCursor(query.cursor);
   const entries = await dmStore().listForDevice(

@@ -19,6 +19,7 @@ import { dmV1Router } from '../../src/routes/dm-v1.js';
 import { __setDmDeviceChainVerifierForTests } from '../../src/services/dm/device-chain.js';
 import {
   dmStore,
+  __resetDmDeletePurgeForTests,
   __resetDmMailboxForTests,
 } from '../../src/services/dm/store.js';
 import {
@@ -113,6 +114,7 @@ describe('DM v1 mailbox', () => {
   beforeEach(() => {
     __resetDmMailboxForTests();
     __resetDmWaitHubForTests();
+    __resetDmDeletePurgeForTests();
     __setDmDeviceChainVerifierForTests(async () => ({ ok: true }));
   });
 
