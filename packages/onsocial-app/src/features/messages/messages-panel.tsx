@@ -465,7 +465,12 @@ export function MessagesPanel({
       }
       const page = await client.dm.list({ accountId, device: keys });
       if (loadId.current !== id) return;
-      const deletedIds = page.deletedIds ?? [];
+      const deletedIds = await listAllDeletedIds(client, {
+        accountId,
+        device: keys,
+        firstPage: page,
+      });
+      if (loadId.current !== id) return;
       if (deletedIds.length > 0) {
         history = await dropRestoredHistory(accountId, keys, deletedIds);
         if (loadId.current !== id) return;
@@ -545,7 +550,12 @@ export function MessagesPanel({
       if (loadId.current !== id) return;
       const page = await client.dm.list({ accountId, device });
       if (loadId.current !== id) return;
-      const deletedIds = page.deletedIds ?? [];
+      const deletedIds = await listAllDeletedIds(client, {
+        accountId,
+        device,
+        firstPage: page,
+      });
+      if (loadId.current !== id) return;
       const gone = new Set(deletedIds);
       const incoming = page.messages.filter((message) => !gone.has(message.id));
       if (gone.size > 0) {
@@ -817,7 +827,12 @@ export function MessagesPanel({
         cursor,
       });
       if (loadId.current !== id) return;
-      const deletedIds = page.deletedIds ?? [];
+      const deletedIds = await listAllDeletedIds(client, {
+        accountId,
+        device,
+        firstPage: page,
+      });
+      if (loadId.current !== id) return;
       const gone = new Set(deletedIds);
       const older = page.messages.filter((message) => !gone.has(message.id));
       if (gone.size > 0) {
@@ -2335,6 +2350,32 @@ function presenceAsDeviceRecords(
     } as DmDeviceRecord);
   }
   return records;
+}
+
+async function listAllDeletedIds(
+  client: OnSocial,
+  input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    firstPage: {
+      deletedIds?: string[];
+      deletedNextCursor?: string | null;
+    };
+  }
+): Promise<string[]> {
+  const ids = [...(input.firstPage.deletedIds ?? [])];
+  let cursor = input.firstPage.deletedNextCursor ?? null;
+  while (cursor) {
+    const page = await client.dm.list({
+      accountId: input.accountId,
+      device: input.device,
+      limit: 1,
+      deletedCursor: cursor,
+    });
+    ids.push(...(page.deletedIds ?? []));
+    cursor = page.deletedNextCursor ?? null;
+  }
+  return ids;
 }
 
 async function listMailboxDevices(
