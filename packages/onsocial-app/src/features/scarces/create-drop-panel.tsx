@@ -2346,7 +2346,13 @@ export function CreateDropPanel({
   // Signed out, nothing is saved. Publishing may leave for the wallet.
   const signedOutDraft = !isLoading && !accountId && hasDiscardableDraft;
   useUnloadGuard((hasUnsavedFiles || signedOutDraft) && !pending);
+  const discardDraftOpenRef = useRef(discardDraftOpen);
+  discardDraftOpenRef.current = discardDraftOpen;
   useDirtyHistoryGuard(hasDiscardableDraft && !pending, () => {
+    if (discardDraftOpenRef.current) {
+      setDiscardDraftOpen(false);
+      return;
+    }
     setDiscardDraftOpen(true);
   });
 
@@ -4938,6 +4944,7 @@ export function CreateDropPanel({
       {accountId ? (
         <DiscardConfirmSheet
           open={discardDraftOpen}
+          history={false}
           onDiscard={handleDiscardDraft}
           onKeepEditing={() => {
             pendingFormSaveRef.current?.();
@@ -4959,6 +4966,7 @@ export function CreateDropPanel({
       ) : (
         <DiscardConfirmSheet
           open={discardDraftOpen}
+          history={false}
           onDiscard={handleDiscardDraft}
           onKeepEditing={() => setDiscardDraftOpen(false)}
           title="Discard draft?"

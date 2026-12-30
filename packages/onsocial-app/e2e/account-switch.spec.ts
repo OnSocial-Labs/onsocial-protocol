@@ -14,6 +14,57 @@ import {
 
 const ACCOUNT = 'alice.near';
 
+type GraphBody = { query?: string };
+
+async function stubHomeFeed(page: Page): Promise<void> {
+  await page.route('**/api/onapi/graph/query', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody;
+    const query = body.query ?? '';
+    const field = query.includes('postsFeed')
+      ? 'postsFeed'
+      : query.includes('postsCurrent')
+        ? 'postsCurrent'
+        : null;
+    if (!field) {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        data: {
+          [field]: [
+            {
+              accountId: ACCOUNT,
+              postId: 'account-switch-1',
+              value: JSON.stringify({ v: 1, text: 'Account switch row' }),
+              blockHeight: 200,
+              blockTimestamp: 1_700_000_000,
+              receiptId: 'receipt-account-switch-1',
+              parentPath: '',
+              parentAuthor: '',
+              parentType: '',
+              refPath: '',
+              refAuthor: '',
+              refType: '',
+              channel: '',
+              kind: 'post',
+              audiences: '',
+              groupId: '',
+              isGroupContent: false,
+              authorName: 'Alice',
+              authorAvatar: null,
+              groupName: null,
+              amplifyHeat: 1,
+            },
+          ],
+        },
+      }),
+    });
+  });
+}
+
 /** Log out confirms inline in the Account shortcuts, not in a second sheet. */
 async function confirmLogOut(page: Page): Promise<void> {
   await openWalletFromDock(page);
@@ -145,6 +196,7 @@ test.describe('account switch and log out', () => {
     page,
   }) => {
     await seedE2eMockSigner(page, ACCOUNT, { succeed: true });
+    await stubHomeFeed(page);
     await gotoApp(page, '/home');
     await dismissNextDevOverlay(page);
     const feed = page.locator('.home-feed-list');
@@ -175,6 +227,7 @@ test.describe('account switch and log out', () => {
     page,
   }) => {
     await seedE2eMockSigner(page, ACCOUNT, { succeed: true });
+    await stubHomeFeed(page);
     await gotoApp(page, '/home');
     await dismissNextDevOverlay(page);
     const feed = page.locator('.home-feed-list');

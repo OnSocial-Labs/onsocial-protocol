@@ -441,6 +441,9 @@ test.describe('create drop', () => {
     page,
   }) => {
     await openCreateDrop(page);
+    await expect(
+      page.locator('.portfolio-summon-account[aria-label="Connect"]').first()
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     expect(await unloadBlocked(page)).toBe(false);
     await page.locator('#drop-create-title').fill('Builders');
     await expect.poll(() => unloadBlocked(page)).toBe(true);

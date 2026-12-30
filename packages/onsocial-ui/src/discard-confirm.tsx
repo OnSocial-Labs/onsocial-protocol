@@ -151,6 +151,11 @@ export interface DiscardConfirmSheetProps {
   /** Override when stacking over a higher host. Default 96. */
   zIndex?: number;
   titleId?: string;
+  /**
+   * Dummy history so browser Back closes the confirm. Default true.
+   * Create pages that already own Back pass false.
+   */
+  history?: boolean;
 }
 
 /**
@@ -171,10 +176,12 @@ export function DiscardConfirmSheet({
   pendingLabel = 'Removing…',
   zIndex = DISCARD_CONFIRM_Z,
   titleId,
+  history = true,
 }: DiscardConfirmSheetProps) {
   return (
     <OsHugSheet
       open={open}
+      history={history}
       onClose={() => {
         if (!pending) onDismiss();
       }}

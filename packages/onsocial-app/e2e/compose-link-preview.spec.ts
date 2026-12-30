@@ -1,5 +1,6 @@
 import { expect, test, type Route } from '@playwright/test';
 import { openHomePostComposer } from './helpers/compose-thread';
+import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
 import { expectSiteNameUsesLinkInk } from './helpers/link-ink';
 
 test.describe('Compose link preview', () => {
@@ -7,6 +8,7 @@ test.describe('Compose link preview', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page);
     await page.route('**/api/link-preview?**', async (route: Route) => {
       await route.fulfill({
         status: 200,
@@ -42,6 +44,7 @@ test.describe('Compose link preview', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page);
     await page.route('**/api/link-preview?**', async (route: Route) => {
       await route.fulfill({
         status: 200,
