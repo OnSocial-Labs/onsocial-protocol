@@ -69,6 +69,7 @@ function withMediaFaceHistoryState(key: string): object {
       : {};
   delete base.onsocialPostLayer;
   delete base.onsocialPostLayerDepth;
+  delete base.osBackStack;
   return {
     ...base,
     __NA: true,

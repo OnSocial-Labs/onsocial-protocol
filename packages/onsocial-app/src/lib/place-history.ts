@@ -9,7 +9,7 @@
  * Ownership reclaim restamps that same entry — never a second push.
  */
 
-import { backStackLayerCount } from '@onsocial/ui';
+import { backStackLayerCount, ensureBackStackDummy } from '@onsocial/ui';
 
 const PLACE_LAYER_STATE_KEY = 'onsocialPostLayer';
 const PLACE_LAYER_DEPTH_KEY = 'onsocialPostLayerDepth';
@@ -666,16 +666,17 @@ export function pushPlaceLayer(href: string): void {
     return;
   }
   const next = guard.depth + 1;
-  // A leftover dummy with no open sheet would sit under the new place and
-  // eat the Back that should close that place. An open sheet still owns
-  // that seat — push the place above it.
+  // The dummy seat becomes this place. A leftover dummy would sit under the
+  // place and eat the Back that should close it. A sheet that is still open
+  // — including one React has not unregistered yet — gets its seat back on
+  // top so Back still closes that sheet first.
   if (
     typeof window !== 'undefined' &&
-    backStackDummyLive(window.history.state) &&
-    backStackLayerCount() === 0
+    backStackDummyLive(window.history.state)
   ) {
     nativeHistoryReplaceState(withPlaceLayerHistoryState(next), href);
     noteTopPlaceHref(href, next);
+    if (backStackLayerCount() > 0) ensureBackStackDummy();
     return;
   }
   nativeHistoryPushState(withPlaceLayerHistoryState(next), href);
@@ -702,11 +703,11 @@ export function pushPlaceLayerAt(href: string, depth: number): void {
   getPlaceHistoryGuard();
   if (
     typeof window !== 'undefined' &&
-    backStackDummyLive(window.history.state) &&
-    backStackLayerCount() === 0
+    backStackDummyLive(window.history.state)
   ) {
     nativeHistoryReplaceState(withPlaceLayerHistoryState(depth), href);
     noteTopPlaceHref(href, depth);
+    if (backStackLayerCount() > 0) ensureBackStackDummy();
     return;
   }
   nativeHistoryPushState(withPlaceLayerHistoryState(depth), href);

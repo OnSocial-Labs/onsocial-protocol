@@ -85,6 +85,21 @@ describe('media face occupying history', () => {
     ).toBe(true);
   });
 
+  it('does not keep a sheet dummy on the media seat', async () => {
+    vi.resetModules();
+    const { historyBag } = stubUnderlayHistory();
+    historyBag.state = { __NA: true, osBackStack: true };
+    const history = await import('./media-face-history');
+    history.clearMediaFaceHistoryClaimsForTests();
+    history.claimMediaFaceHistory('face:listen-dummy');
+    expect(
+      (historyBag.state as { osBackStack?: boolean }).osBackStack
+    ).toBeUndefined();
+    expect(
+      (historyBag.state as { onsocialMediaFace?: boolean }).onsocialMediaFace
+    ).toBe(true);
+  });
+
   it('keyless cover and Listen use distinct keys so Listen chevron keeps the cover seat', async () => {
     vi.resetModules();
     const { protoPush, back } = stubUnderlayHistory();
@@ -114,7 +129,8 @@ describe('media face occupying history', () => {
     expect(protoPush).toHaveBeenCalledTimes(2);
     expect(history.mediaFaceHistoryClaimCount()).toBe(2);
     expect(
-      (historyBag.state as { onsocialMediaFaceKey?: string }).onsocialMediaFaceKey
+      (historyBag.state as { onsocialMediaFaceKey?: string })
+        .onsocialMediaFaceKey
     ).toBe('listen:owner');
   });
 

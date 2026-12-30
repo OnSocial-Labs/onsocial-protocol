@@ -4,8 +4,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -84,10 +82,6 @@ export function SeasonParticipationProvider({
 }) {
   const { accountId } = useAppWallet();
   const viewer = accountId ?? null;
-  const viewerRef = useRef(viewer);
-  useEffect(() => {
-    viewerRef.current = viewer;
-  }, [viewer]);
   const [ledger, setLedger] = useState(() => emptySeasonLedger(viewer));
   const [participateSyncVersion, setParticipateSyncVersion] = useState(0);
   const ledgerCurrent = sameSeasonViewer(ledger.viewer, viewer);
@@ -99,46 +93,51 @@ export function SeasonParticipationProvider({
     setParticipateSyncVersion((version) => version + 1);
   }
 
-  const writeLedger = useCallback((mutate: (next: SeasonLedger) => boolean) => {
-    setLedger((current) => {
-      if (!sameSeasonViewer(current.viewer, viewerRef.current)) return current;
-      const next = copySeasonLedger(current);
-      if (!mutate(next)) return current;
-      return next;
-    });
-    setParticipateSyncVersion((version) => version + 1);
-  }, []);
+  // Bind each write to the viewer of this render. A join or claim that
+  // finishes after an account switch still carries the previous viewer.
+  const writeLedger = useCallback(
+    (owner: string | null, mutate: (next: SeasonLedger) => boolean) => {
+      setLedger((current) => {
+        if (!sameSeasonViewer(current.viewer, owner)) return current;
+        const next = copySeasonLedger(current);
+        if (!mutate(next)) return current;
+        return next;
+      });
+      setParticipateSyncVersion((version) => version + 1);
+    },
+    []
+  );
 
   const beginSeasonClaim = useCallback(
     (seasonId: string) => {
-      writeLedger((next) => {
+      writeLedger(viewer, (next) => {
         if (next.pendingClaims.has(seasonId)) return false;
         next.pendingClaims.add(seasonId);
         return true;
       });
     },
-    [writeLedger]
+    [viewer, writeLedger]
   );
 
   const confirmSeasonClaim = useCallback(
     (seasonId: string) => {
-      writeLedger((next) => {
+      writeLedger(viewer, (next) => {
         recordSeasonClaimed(next.confirmedClaims, seasonId);
         return true;
       });
     },
-    [writeLedger]
+    [viewer, writeLedger]
   );
 
   const endSeasonClaim = useCallback(
     (seasonId: string) => {
-      writeLedger((next) => {
+      writeLedger(viewer, (next) => {
         if (!next.pendingClaims.has(seasonId)) return false;
         next.pendingClaims.delete(seasonId);
         return true;
       });
     },
-    [writeLedger]
+    [viewer, writeLedger]
   );
 
   const isSeasonClaimPending = useCallback(
@@ -156,8 +155,7 @@ export function SeasonParticipationProvider({
     (seasonId: string, apiClaimed: boolean) => {
       if (!live.confirmedClaims.has(seasonId) || !apiClaimed) return;
       setLedger((current) => {
-        if (!sameSeasonViewer(current.viewer, viewerRef.current))
-          return current;
+        if (!sameSeasonViewer(current.viewer, viewer)) return current;
         const next = copySeasonLedger(current);
         if (
           !reconcileSeasonClaimed(next.confirmedClaims, seasonId, apiClaimed)
@@ -168,39 +166,39 @@ export function SeasonParticipationProvider({
       });
       setParticipateSyncVersion((version) => version + 1);
     },
-    [live.confirmedClaims]
+    [live.confirmedClaims, viewer]
   );
 
   const beginSeasonJoin = useCallback(
     (seasonId: string) => {
-      writeLedger((next) => {
+      writeLedger(viewer, (next) => {
         if (next.pendingJoins.has(seasonId)) return false;
         next.pendingJoins.add(seasonId);
         return true;
       });
     },
-    [writeLedger]
+    [viewer, writeLedger]
   );
 
   const confirmSeasonJoin = useCallback(
     (seasonId: string) => {
-      writeLedger((next) => {
+      writeLedger(viewer, (next) => {
         recordSeasonJoined(next.confirmedJoins, seasonId);
         return true;
       });
     },
-    [writeLedger]
+    [viewer, writeLedger]
   );
 
   const endSeasonJoin = useCallback(
     (seasonId: string) => {
-      writeLedger((next) => {
+      writeLedger(viewer, (next) => {
         if (!next.pendingJoins.has(seasonId)) return false;
         next.pendingJoins.delete(seasonId);
         return true;
       });
     },
-    [writeLedger]
+    [viewer, writeLedger]
   );
 
   const isSeasonJoinPending = useCallback(
@@ -223,8 +221,7 @@ export function SeasonParticipationProvider({
     (seasonId: string, apiJoined: boolean) => {
       if (!live.confirmedJoins.has(seasonId) || !apiJoined) return;
       setLedger((current) => {
-        if (!sameSeasonViewer(current.viewer, viewerRef.current))
-          return current;
+        if (!sameSeasonViewer(current.viewer, viewer)) return current;
         const next = copySeasonLedger(current);
         if (!reconcileSeasonJoined(next.confirmedJoins, seasonId, apiJoined)) {
           return current;
@@ -233,7 +230,7 @@ export function SeasonParticipationProvider({
       });
       setParticipateSyncVersion((version) => version + 1);
     },
-    [live.confirmedJoins]
+    [live.confirmedJoins, viewer]
   );
 
   return (

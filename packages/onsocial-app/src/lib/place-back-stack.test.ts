@@ -80,5 +80,60 @@ describe('place history and the Back stack', () => {
       (window.history.state as { onsocialPostLayerDepth?: number } | null)
         ?.onsocialPostLayerDepth
     ).toBe(2);
+    expect(
+      (window.history.state as { osBackStack?: boolean } | null)?.osBackStack
+    ).toBe(true);
+  });
+
+  it('closing the sheet after that place leaves Back on the place', async () => {
+    const guard = getPlaceHistoryGuard();
+    const onPop = vi.fn();
+    guard.onPop = onPop;
+    window.history.replaceState({ __NA: true }, '', '/home');
+    nativeHistoryPushState(
+      { __NA: true, onsocialPostLayer: true, onsocialPostLayerDepth: 1 },
+      '/@alice.near/posts/1'
+    );
+    guard.depth = 1;
+    const release = registerBackLayer(() => {});
+    pushPlaceLayer('/@alice.near/posts/2');
+    release();
+    await vi.waitFor(() =>
+      expect(
+        (window.history.state as { osBackStack?: boolean } | null)?.osBackStack
+      ).toBeUndefined()
+    );
+    expect(window.location.pathname).toBe('/@alice.near/posts/2');
+    expect(onPop).not.toHaveBeenCalled();
+    window.history.back();
+    await vi.waitFor(() => expect(onPop).toHaveBeenCalledTimes(1));
+    expect(window.location.pathname).toBe('/@alice.near/posts/1');
+  });
+
+  it('Open post from a reader menu keeps the reader under the post', async () => {
+    const guard = getPlaceHistoryGuard();
+    const onPop = vi.fn();
+    guard.onPop = onPop;
+    window.history.replaceState({ __NA: true }, '', '/home');
+    nativeHistoryPushState(
+      { __NA: true, onsocialPostLayer: true, onsocialPostLayerDepth: 1 },
+      '/home'
+    );
+    guard.depth = 1;
+    const releaseMenu = registerBackLayer(() => {});
+    // The menu is still registered: React closes it after this turn.
+    pushPlaceLayer('/@alice.near/posts/night-piece');
+    releaseMenu();
+    await vi.waitFor(() =>
+      expect(
+        (window.history.state as { osBackStack?: boolean } | null)?.osBackStack
+      ).toBeUndefined()
+    );
+    expect(window.location.pathname).toBe('/@alice.near/posts/night-piece');
+    window.history.back();
+    await vi.waitFor(() => expect(onPop).toHaveBeenCalledTimes(1));
+    expect(window.location.pathname).toBe('/home');
+    window.history.back();
+    await vi.waitFor(() => expect(onPop).toHaveBeenCalledTimes(2));
   });
 });

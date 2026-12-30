@@ -2,7 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -111,7 +117,46 @@ describe('SeasonParticipationProvider', () => {
         <Capture />
       </SeasonParticipationProvider>
     );
-    aliceConfirm?.();
+    act(() => {
+      aliceConfirm?.();
+    });
+    expect(screen.getByText('open')).toBeTruthy();
+  });
+
+  it('ignores a claim completion from the previous account', () => {
+    wallet.accountId = 'alice.near';
+    const confirmRef: { current: (() => void) | null } = { current: null };
+    function Capture() {
+      const season = useSeasonParticipation();
+      useEffect(() => {
+        confirmRef.current = () => season.confirmSeasonClaim('season-1');
+      }, [season]);
+      return (
+        <span>
+          {season.deriveSeasonClaim({
+            seasonId: 'season-1',
+            claimed: false,
+          })?.claimed
+            ? 'claimed'
+            : 'open'}
+        </span>
+      );
+    }
+    const view = render(
+      <SeasonParticipationProvider>
+        <Capture />
+      </SeasonParticipationProvider>
+    );
+    const aliceConfirm = confirmRef.current;
+    wallet.accountId = 'bob.near';
+    view.rerender(
+      <SeasonParticipationProvider>
+        <Capture />
+      </SeasonParticipationProvider>
+    );
+    act(() => {
+      aliceConfirm?.();
+    });
     expect(screen.getByText('open')).toBeTruthy();
   });
 

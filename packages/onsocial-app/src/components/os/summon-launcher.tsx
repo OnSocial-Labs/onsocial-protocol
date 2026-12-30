@@ -363,11 +363,12 @@ export function SummonLauncher({
     setOpen(false);
   }, [resetDrag, setOpen]);
 
-  const { cancelPending, deferCloseUntilRoute } = useDeferSheetCloseUntilRoute({
-    sheetOpen: open,
-    pathname,
-    onClose: dismissLauncher,
-  });
+  const { cancelPending, deferCloseUntilRoute, navigateThenDeferClose } =
+    useDeferSheetCloseUntilRoute({
+      sheetOpen: open,
+      pathname,
+      onClose: dismissLauncher,
+    });
 
   const closeLauncher = useCallback(() => {
     cancelPending();
@@ -833,8 +834,12 @@ export function SummonLauncher({
                             openingPage={false}
                             active={isOsAppActive('my-page', activeAppId)}
                             onActivate={() => {
-                              closeLauncher();
-                              router.push(portfolioPath(accountId));
+                              navigateThenDeferClose(
+                                portfolioPath(accountId),
+                                (href) => {
+                                  router.push(href);
+                                }
+                              );
                             }}
                           />
                         </li>

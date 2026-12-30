@@ -17,6 +17,7 @@ import {
   PlayFillIcon,
   PreviousFillIcon,
   StopIcon,
+  noteGlassSheetHistoryLeave,
 } from '@onsocial/ui';
 import {
   ActionDrawer,
@@ -57,6 +58,9 @@ export function CollectiblesNowPlayingDockChip() {
 
   const close = useCallback(() => setMenuOpen(false), []);
   const openListen = (view: ListenView) => {
+    // Listen takes its own history seat. Drop the drawer dummy in place so
+    // closing the drawer does not Back out of Listen.
+    noteGlassSheetHistoryLeave();
     setMenuOpen(false);
     setListenView(view);
   };
@@ -64,6 +68,7 @@ export function CollectiblesNowPlayingDockChip() {
   const jumpToDrop = useCallback(() => {
     const collectionId = np?.session?.collectionId;
     if (!collectionId) return;
+    noteGlassSheetHistoryLeave();
     setMenuOpen(false);
     router.push(collectionPath(collectionId), { scroll: false });
   }, [np?.session?.collectionId, router]);
