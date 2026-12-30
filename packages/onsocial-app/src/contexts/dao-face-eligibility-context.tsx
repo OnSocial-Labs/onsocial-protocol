@@ -52,10 +52,17 @@ export function DaoFaceEligibilityProvider({
   const inflightRef = useRef<Promise<ProtocolGovernanceEligibility | null> | null>(
     null
   );
+  /** Viewer the in-flight read belongs to. Empty means the signed-out stake path. */
+  const inflightViewerRef = useRef<string | null>(null);
 
   const refresh = useCallback(
     async (opts?: { fresh?: boolean }) => {
-      if (inflightRef.current && !opts?.fresh) {
+      const viewerKey = isConnected && accountId ? accountId : '';
+      if (
+        inflightRef.current &&
+        inflightViewerRef.current === viewerKey &&
+        !opts?.fresh
+      ) {
         return inflightRef.current;
       }
 
@@ -100,11 +107,13 @@ export function DaoFaceEligibilityProvider({
       })();
 
       inflightRef.current = task;
+      inflightViewerRef.current = viewerKey;
       try {
         return await task;
       } finally {
         if (inflightRef.current === task) {
           inflightRef.current = null;
+          inflightViewerRef.current = null;
         }
       }
     },

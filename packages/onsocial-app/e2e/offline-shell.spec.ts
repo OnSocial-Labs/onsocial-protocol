@@ -25,16 +25,28 @@ test.describe('offline shell', () => {
       undefined,
       { timeout: 20_000 }
     );
+    const controlled = await page.evaluate(() =>
+      Boolean(navigator.serviceWorker.controller)
+    );
+    if (!controlled) {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await dismissNextDevOverlay(page);
+    }
+    await page.waitForFunction(
+      () => Boolean(navigator.serviceWorker.controller),
+      undefined,
+      { timeout: 20_000 }
+    );
 
     await context.setOffline(true);
     // Playwright goto/reload crash WebKit while offline. A same-tab assign
-    // to a new URL still navigates, and the service worker answers it.
+    // still navigates, and the service worker answers it. waitForURL also
+    // trips that WebKit error, so the offline copy is the settle signal.
     await page.evaluate(() => {
       window.location.href = '/home?offline=1';
     });
-    await page.waitForURL(/\/home\?offline=1/, { timeout: 15_000 });
     await expect(page.getByText("You're offline.")).toBeVisible({
-      timeout: 15_000,
+      timeout: 20_000,
     });
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   });

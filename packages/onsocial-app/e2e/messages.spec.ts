@@ -720,7 +720,10 @@ test.describe('DM v1 messages and devices', () => {
     await expect(page.getByRole('button', { name: 'React 💚' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'React 🐱' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'React 🌱' })).toBeVisible();
-    await page.getByRole('button', { name: 'Close message actions' }).click();
+    await page
+      .getByRole('dialog', { name: 'See you at the studio.' })
+      .getByRole('button', { name: 'Close message actions' })
+      .click();
     await expect(page.getByRole('menuitem', { name: 'Reply' })).toHaveCount(0);
 
     await page

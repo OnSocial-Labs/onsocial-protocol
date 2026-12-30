@@ -729,7 +729,11 @@ test.describe('mood picker', () => {
     await tools.getByRole('button', { name: 'Manage' }).click();
     const manageDialog = page.getByRole('dialog', { name: 'Manage' });
     await expect(manageDialog).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
-    await manageDialog.getByRole('menuitem', { name: /Propose mood/i }).click();
+    const proposeMood = manageDialog.getByRole('menuitem', {
+      name: /Propose mood/i,
+    });
+    await expect(proposeMood).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await proposeMood.click();
 
     const moodSheet = page.getByRole('dialog', { name: 'Propose mood' });
     await expect(moodSheet).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });

@@ -8405,6 +8405,17 @@ a.os-surface-row,
     margin-top: 0.4rem;
   }
 
+  /* Owner marks paint after the wallet hint. Hold that row so the face
+     does not grow when Boost and Messages arrive. */
+  html[data-portfolio-owner='1']
+    .portfolio-identity:not(:has(.portfolio-identity-gestures))::after {
+    content: '';
+    display: block;
+    width: 100%;
+    height: clamp(1.4rem, 6cqi, 1.65rem);
+    margin-top: 0.4rem;
+  }
+
   @supports not (width: 1cqi) {
     .portfolio-identity-gestures {
       --signals-arrow-size: 0.59375rem;
@@ -8417,6 +8428,11 @@ a.os-surface-row,
       --gestures-row-height: 1.65rem;
       --gestures-row-gap: 0.14rem;
       --payout-mark-size: 1rem;
+    }
+
+    html[data-portfolio-owner='1']
+      .portfolio-identity:not(:has(.portfolio-identity-gestures))::after {
+      height: 1.65rem;
     }
   }
 

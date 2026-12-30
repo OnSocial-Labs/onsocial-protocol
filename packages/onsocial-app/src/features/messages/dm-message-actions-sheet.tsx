@@ -124,7 +124,7 @@ export function DmMessageActionsSheet({
       onClose={onClose}
       label={title}
       closeAriaLabel="Close message actions"
-      backdropLabel="Close message actions"
+      backdropLabel="Dismiss message actions"
       zIndex={SHEET_Z.overShell}
       items={items}
     >
