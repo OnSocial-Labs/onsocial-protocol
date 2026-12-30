@@ -85,6 +85,36 @@ describe('SeasonParticipationProvider', () => {
     expect(screen.getByRole('button', { name: 'open' })).toBeTruthy();
   });
 
+  it('ignores a join completion from the previous account', () => {
+    wallet.accountId = 'alice.near';
+    const confirmRef: { current: (() => void) | null } = { current: null };
+    function Capture() {
+      const season = useSeasonParticipation();
+      useEffect(() => {
+        confirmRef.current = () => season.confirmSeasonJoin('season-1');
+      }, [season]);
+      return (
+        <span>
+          {season.hasSeasonJoinConfirmed('season-1') ? 'joined' : 'open'}
+        </span>
+      );
+    }
+    const view = render(
+      <SeasonParticipationProvider>
+        <Capture />
+      </SeasonParticipationProvider>
+    );
+    const aliceConfirm = confirmRef.current;
+    wallet.accountId = 'bob.near';
+    view.rerender(
+      <SeasonParticipationProvider>
+        <Capture />
+      </SeasonParticipationProvider>
+    );
+    aliceConfirm?.();
+    expect(screen.getByText('open')).toBeTruthy();
+  });
+
   it('does not remount the app when the wallet account changes', () => {
     const gate = readFileSync(
       join(

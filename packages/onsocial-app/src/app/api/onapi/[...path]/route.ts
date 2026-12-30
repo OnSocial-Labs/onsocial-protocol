@@ -294,7 +294,12 @@ async function proxyOnApiRequest(
     cache: 'no-store',
   };
   if (scarcesTokenRead) {
-    init.signal = AbortSignal.timeout(SCARCES_TOKEN_GATEWAY_TIMEOUT_MS);
+    init.signal = AbortSignal.any([
+      request.signal,
+      AbortSignal.timeout(SCARCES_TOKEN_GATEWAY_TIMEOUT_MS),
+    ]);
+  } else {
+    init.signal = request.signal;
   }
 
   const body = await getForwardedBody(request, route.body);

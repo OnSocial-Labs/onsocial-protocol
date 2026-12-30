@@ -434,9 +434,9 @@ export const PostCardMenu = memo(function PostCardMenu({
         ...(onOpenPostHref ? {} : { href: openPostHref }),
         leading: <NoteTextIcon className="os-action-drawer-icon" aria-hidden />,
         onSelect: () => {
+          requestClose();
           if (onOpenPostHref) onOpenPostHref(openPostHref);
           else onOpenPost?.();
-          requestClose();
         },
       });
     }

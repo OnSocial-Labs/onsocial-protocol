@@ -1170,7 +1170,7 @@ describe('top place entry ownership', () => {
 });
 
 describe('place seat over a drawer dummy', () => {
-  it('takes the dummy over when a place opens above another place', async () => {
+  it('takes a leftover dummy over when no sheet still owns it', async () => {
     vi.resetModules();
     const protoPush = vi.fn();
     const protoReplace = vi.fn();

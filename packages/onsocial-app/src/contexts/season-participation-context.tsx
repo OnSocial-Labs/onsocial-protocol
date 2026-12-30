@@ -4,6 +4,8 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -82,6 +84,10 @@ export function SeasonParticipationProvider({
 }) {
   const { accountId } = useAppWallet();
   const viewer = accountId ?? null;
+  const viewerRef = useRef(viewer);
+  useEffect(() => {
+    viewerRef.current = viewer;
+  }, [viewer]);
   const [ledger, setLedger] = useState(() => emptySeasonLedger(viewer));
   const [participateSyncVersion, setParticipateSyncVersion] = useState(0);
   const ledgerCurrent = sameSeasonViewer(ledger.viewer, viewer);
@@ -95,6 +101,7 @@ export function SeasonParticipationProvider({
 
   const writeLedger = useCallback((mutate: (next: SeasonLedger) => boolean) => {
     setLedger((current) => {
+      if (!sameSeasonViewer(current.viewer, viewerRef.current)) return current;
       const next = copySeasonLedger(current);
       if (!mutate(next)) return current;
       return next;
@@ -149,6 +156,8 @@ export function SeasonParticipationProvider({
     (seasonId: string, apiClaimed: boolean) => {
       if (!live.confirmedClaims.has(seasonId) || !apiClaimed) return;
       setLedger((current) => {
+        if (!sameSeasonViewer(current.viewer, viewerRef.current))
+          return current;
         const next = copySeasonLedger(current);
         if (
           !reconcileSeasonClaimed(next.confirmedClaims, seasonId, apiClaimed)
@@ -214,6 +223,8 @@ export function SeasonParticipationProvider({
     (seasonId: string, apiJoined: boolean) => {
       if (!live.confirmedJoins.has(seasonId) || !apiJoined) return;
       setLedger((current) => {
+        if (!sameSeasonViewer(current.viewer, viewerRef.current))
+          return current;
         const next = copySeasonLedger(current);
         if (!reconcileSeasonJoined(next.confirmedJoins, seasonId, apiJoined)) {
           return current;

@@ -531,7 +531,8 @@ export function useDiscoverProfiles(
   }, [craft, face, industry, pathname, tab, urlQueryValue]);
 
   useEffect(() => {
-    const handlePopState = () => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (event.defaultPrevented) return;
       if (window.location.pathname !== pathname) return;
       const params = new URLSearchParams(window.location.search);
       const nextTab = parseDiscoverTab(params.get(DISCOVER_TAB_QUERY_KEY));

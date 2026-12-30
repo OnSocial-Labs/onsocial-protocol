@@ -1,4 +1,6 @@
 import { lookup } from 'node:dns/promises';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { createAppCache } from '@/lib/app-cache';
 import type { LinkPreview } from '@/lib/link-preview-types';
@@ -200,19 +202,79 @@ export function parsePublicHttpUrl(raw: string): URL | null {
   return parsed;
 }
 
-export async function assertPublicHttpUrl(raw: string): Promise<URL> {
+export async function resolvePublicHttpUrl(
+  raw: string
+): Promise<{ url: URL; addresses: string[] }> {
   const parsed = parsePublicHttpUrl(raw);
   if (!parsed) {
     throw new Error('blocked-url');
   }
   const host = parsed.hostname.replace(/^\[|\]$/g, '');
-  if (isIP(host)) return parsed;
+  if (isIP(host)) return { url: parsed, addresses: [host] };
   const records = await lookup(host, { all: true, verbatim: true });
   if (records.length === 0) throw new Error('blocked-url');
+  const addresses: string[] = [];
   for (const record of records) {
     if (isPrivateAddress(record.address)) throw new Error('blocked-url');
+    addresses.push(record.address);
   }
-  return parsed;
+  return { url: parsed, addresses };
+}
+
+export async function assertPublicHttpUrl(raw: string): Promise<URL> {
+  return (await resolvePublicHttpUrl(raw)).url;
+}
+
+function fetchPinned(
+  url: URL,
+  addresses: string[],
+  accept: string
+): Promise<Response> {
+  const address = addresses[0];
+  if (!address) return Promise.reject(new Error('blocked-url'));
+  const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
+  const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+  return new Promise((resolve, reject) => {
+    const req = transport(
+      {
+        protocol: url.protocol,
+        hostname: address,
+        servername: url.hostname.replace(/^\[|\]$/g, ''),
+        port,
+        path: `${url.pathname}${url.search}`,
+        method: 'GET',
+        headers: {
+          Host: url.host,
+          Accept: accept,
+          'User-Agent': 'OnSocialLinkPreview/1.0',
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          const headers = new Headers();
+          for (const [key, value] of Object.entries(res.headers)) {
+            if (value == null) continue;
+            headers.set(key, Array.isArray(value) ? value.join(', ') : value);
+          }
+          resolve(
+            new Response(Buffer.concat(chunks), {
+              status: res.statusCode ?? 502,
+              headers,
+            })
+          );
+        });
+      }
+    );
+    req.setTimeout(FETCH_TIMEOUT_MS, () => {
+      req.destroy(new Error('timeout'));
+    });
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 async function readCapped(
@@ -249,16 +311,9 @@ async function fetchPublic(
 ): Promise<{ url: URL; response: Response }> {
   let current = start;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    await assertPublicHttpUrl(current.toString());
-    const response = await fetch(current, {
-      method: 'GET',
-      redirect: 'manual',
-      headers: {
-        Accept: accept,
-        'User-Agent': 'OnSocialLinkPreview/1.0',
-      },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
+    const pinned = await resolvePublicHttpUrl(current.toString());
+    current = pinned.url;
+    const response = await fetchPinned(current, pinned.addresses, accept);
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
       if (!location) throw new Error('bad-redirect');

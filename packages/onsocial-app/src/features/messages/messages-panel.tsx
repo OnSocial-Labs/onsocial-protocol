@@ -158,6 +158,12 @@ import {
   newestDmMailboxId,
   runDmMailboxWatch,
 } from '@/features/messages/dm-mailbox-watch';
+import {
+  listAllDeletedIds,
+  resetDeletedIdCache,
+  takeNewDeletedIds,
+} from '@/features/messages/dm-deleted-ids';
+import { holdDmMailboxFetches } from '@/lib/dm-mailbox-fetch';
 import './messages.css';
 
 interface OutgoingDm {
@@ -371,6 +377,10 @@ export function MessagesPanel({
     };
   }, []);
 
+  useEffect(() => {
+    resetDeletedIdCache(accountId ?? undefined);
+  }, [accountId]);
+
   const rememberUrl = (id: string, url: string) => {
     urlsRef.current.push(url);
     setMediaUrls((current) => ({ ...current, [id]: url }));
@@ -469,15 +479,16 @@ export function MessagesPanel({
         accountId,
         device: keys,
         firstPage: page,
+        isCurrent: () => loadId.current === id,
       });
       if (loadId.current !== id) return;
-      if (deletedIds.length > 0) {
-        history = await dropRestoredHistory(accountId, keys, deletedIds);
+      const gone = new Set(deletedIds);
+      const freshDeleted = takeNewDeletedIds(accountId, deletedIds);
+      if (freshDeleted.length > 0) {
+        history = await dropRestoredHistory(accountId, keys, freshDeleted);
         if (loadId.current !== id) return;
       }
-      const live = page.messages.filter(
-        (message) => !deletedIds.includes(message.id)
-      );
+      const live = page.messages.filter((message) => !gone.has(message.id));
       const decrypted = await openMessages(client, keys, live);
       if (loadId.current !== id) return;
       await fillProfiles(
@@ -554,13 +565,16 @@ export function MessagesPanel({
         accountId,
         device,
         firstPage: page,
+        isCurrent: () => loadId.current === id,
       });
       if (loadId.current !== id) return;
       const gone = new Set(deletedIds);
       const incoming = page.messages.filter((message) => !gone.has(message.id));
-      if (gone.size > 0) {
-        setRestored((current) => current.filter((item) => !gone.has(item.id)));
-        void dropRestoredHistory(accountId, device, deletedIds);
+      const freshDeleted = takeNewDeletedIds(accountId, deletedIds);
+      if (freshDeleted.length > 0) {
+        const drop = new Set(freshDeleted);
+        setRestored((current) => current.filter((item) => !drop.has(item.id)));
+        void dropRestoredHistory(accountId, device, freshDeleted);
       }
       const keptIds = new Set(
         messagesRef.current
@@ -612,6 +626,7 @@ export function MessagesPanel({
   useEffect(() => {
     if (!device || !accountId || phase !== 'ready') return;
     const abort = new AbortController();
+    const releaseFetches = holdDmMailboxFetches();
     runDmMailboxWatch({
       signal: abort.signal,
       latestId: () => newestDmMailboxId(messagesRef.current),
@@ -630,6 +645,7 @@ export function MessagesPanel({
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       abort.abort();
+      releaseFetches();
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
@@ -831,13 +847,16 @@ export function MessagesPanel({
         accountId,
         device,
         firstPage: page,
+        isCurrent: () => loadId.current === id,
       });
       if (loadId.current !== id) return;
       const gone = new Set(deletedIds);
       const older = page.messages.filter((message) => !gone.has(message.id));
-      if (gone.size > 0) {
-        setRestored((current) => current.filter((item) => !gone.has(item.id)));
-        void dropRestoredHistory(accountId, device, deletedIds);
+      const freshDeleted = takeNewDeletedIds(accountId, deletedIds);
+      if (freshDeleted.length > 0) {
+        const drop = new Set(freshDeleted);
+        setRestored((current) => current.filter((item) => !drop.has(item.id)));
+        void dropRestoredHistory(accountId, device, freshDeleted);
       }
       const decrypted = await openMessages(client, device, older);
       if (loadId.current !== id) return;
@@ -2350,32 +2369,6 @@ function presenceAsDeviceRecords(
     } as DmDeviceRecord);
   }
   return records;
-}
-
-async function listAllDeletedIds(
-  client: OnSocial,
-  input: {
-    accountId: string;
-    device: DmDeviceKeys;
-    firstPage: {
-      deletedIds?: string[];
-      deletedNextCursor?: string | null;
-    };
-  }
-): Promise<string[]> {
-  const ids = [...(input.firstPage.deletedIds ?? [])];
-  let cursor = input.firstPage.deletedNextCursor ?? null;
-  while (cursor) {
-    const page = await client.dm.list({
-      accountId: input.accountId,
-      device: input.device,
-      limit: 1,
-      deletedCursor: cursor,
-    });
-    ids.push(...(page.deletedIds ?? []));
-    cursor = page.deletedNextCursor ?? null;
-  }
-  return ids;
 }
 
 async function listMailboxDevices(

@@ -66,6 +66,37 @@ describe('useDirtyHistoryGuard', () => {
     expect(dummyLive()).toBe(true);
   });
 
+  it('still asks to leave after a same-origin link click with no sheet open', () => {
+    const onLeaveAttempt = vi.fn();
+    const link = document.createElement('a');
+    link.href = '/groups';
+    document.body.append(link);
+    act(() => {
+      link.addEventListener('click', (event) => event.preventDefault(), {
+        once: true,
+      });
+      link.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+      );
+    });
+    act(() => {
+      root.render(<Guard active onLeaveAttempt={onLeaveAttempt} />);
+    });
+    expect(dummyLive()).toBe(true);
+    act(() => {
+      window.history.replaceState(null, '', '/groups/create');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(onLeaveAttempt).toHaveBeenCalledTimes(1);
+    expect(dummyLive()).toBe(true);
+    act(() => {
+      window.history.replaceState(null, '', '/groups/create');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(onLeaveAttempt).toHaveBeenCalledTimes(2);
+    link.remove();
+  });
+
   it('lets a sheet dummy close first', () => {
     const onLeaveAttempt = vi.fn();
     const onSheetClose = vi.fn();

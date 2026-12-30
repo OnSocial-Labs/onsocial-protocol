@@ -68,8 +68,14 @@ export function runDmMailboxWatch(input: {
           const started = Date.now();
           const result = await input.wait(input.latestId());
           if (input.signal.aborted) return;
-          if (result.changed) await input.refresh();
-          else if (Date.now() - started < 250) {
+          if (result.changed) {
+            try {
+              await input.refresh();
+            } catch {
+              // A failed refresh still waits before the next poll.
+            }
+          }
+          if (result.changed || Date.now() - started < 250) {
             await sleep(input.fallbackMs, input.signal);
           }
           continue;

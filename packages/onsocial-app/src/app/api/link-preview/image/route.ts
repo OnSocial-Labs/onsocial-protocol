@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { loadLinkPreviewImage, parsePublicHttpUrl } from '@/lib/link-preview';
+import { rejectLinkPreviewRequest } from '@/lib/link-preview-guard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /** Same-origin image bytes so the phone never hotlinks the remote page. */
 export async function GET(request: NextRequest) {
+  const rejected = rejectLinkPreviewRequest(request);
+  if (rejected) return rejected;
   const raw = request.nextUrl.searchParams.get('url') ?? '';
   if (!parsePublicHttpUrl(raw)) {
     return NextResponse.json({ error: 'Invalid url' }, { status: 400 });

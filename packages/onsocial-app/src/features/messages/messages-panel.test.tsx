@@ -542,6 +542,40 @@ describe('MessagesPanel deep links', () => {
     ).toBeTruthy();
   });
 
+  it('deletes a sent message from the thread actions', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.plaintext = 'Meet at noon.';
+    dm.lookup = async (id) =>
+      id === BOB ? { name: 'Ada Lovelace', avatar: null } : null;
+    dm.mailbox = [
+      {
+        id: 'm-alice',
+        conversationId: `${ALICE}::${BOB}`,
+        senderAccountId: ALICE,
+        recipientAccountId: BOB,
+        senderDeviceId: DEVICE_ID,
+        createdAt: '2026-06-01T12:01:00.000Z',
+        ciphertext: 'c',
+        nonce: 'n',
+        signature: 's',
+        signatureDomain: 'onsocial-dm-v1',
+        wrapHashes: [],
+        wrap: {},
+        acks: [],
+      },
+    ];
+    renderPanel(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
+    const bubble = await screen.findByText('Meet at noon.');
+    fireEvent.contextMenu(bubble.closest('li') ?? bubble);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete?' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Meet at noon.')).toBeNull();
+    });
+  });
+
   it('still shows the other messages when one sender lookup fails', async () => {
     dm.local = { id: DEVICE_ID } as DmDeviceKeys;
     dm.devices[ALICE] = [liveRecord(DEVICE_ID)];

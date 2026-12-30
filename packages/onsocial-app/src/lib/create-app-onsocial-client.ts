@@ -7,7 +7,31 @@ import type { NearWalletBase } from '@hot-labs/near-connect';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { appDmRpcUrls } from '@/lib/app-dm-rpc-urls';
 import { BROWSER_GATEWAY_PROXY } from '@/lib/app-gateway-url';
+import {
+  dmMailboxFetchSignal,
+  isDmMailboxFetchUrl,
+} from '@/lib/dm-mailbox-fetch';
 import { dedupePublicReadFetch } from '@/lib/public-read-fetch-dedupe';
+
+function appBrowserFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit
+): Promise<Response> {
+  const url =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : input.url;
+  if (!isDmMailboxFetchUrl(url)) {
+    return dedupePublicReadFetch(input, init);
+  }
+  const mailbox = dmMailboxFetchSignal();
+  const signal = init?.signal
+    ? AbortSignal.any([init.signal, mailbox])
+    : mailbox;
+  return fetch(input, { ...init, signal });
+}
 
 function extractTxHash(value: unknown, depth = 0): string | undefined {
   if (!value || typeof value !== 'object' || depth > 4) return undefined;
@@ -83,7 +107,7 @@ export function createAppOnSocialClient(
   return new OnSocial({
     network: ACTIVE_NEAR_NETWORK,
     gatewayUrl: BROWSER_GATEWAY_PROXY,
-    fetch: dedupePublicReadFetch,
+    fetch: appBrowserFetch,
     actorId: accountId,
     dm: { rpcUrls: appDmRpcUrls() },
     ...(wallet

@@ -92,6 +92,7 @@ function sheetLinkLeavesPage(event: MouseEvent): boolean {
 }
 
 function onNavigateClick(event: MouseEvent): void {
+  if (layers.length === 0) return;
   if (sheetLinkLeavesPage(event)) leaveNoted = true;
 }
 
@@ -114,6 +115,11 @@ function onPop(): void {
 /** Keep the dummy seat while a layer stays open after Back, such as the dirty guard. */
 export function ensureBackStackDummy(): void {
   if (layers.length > 0 && !leaveNoted) pushDummy();
+}
+
+/** Open sheets, drawers, reply dock, and dirty guards sharing the dummy seat. */
+export function backStackLayerCount(): number {
+  return layers.length;
 }
 
 function ensureListening(): void {
@@ -162,6 +168,7 @@ export function noteBackStackLeave(): void {
 export function registerBackLayer(onBack: () => void): () => void {
   if (!historyAvailable()) return () => {};
   ensureListening();
+  leaveNoted = false;
   const id = `back-${++nextLayerSeq}`;
   layers.push({ id, onBack });
   dropEpoch += 1;

@@ -34,6 +34,8 @@ import {
   newestDmMailboxId,
   runDmMailboxWatch,
 } from '@/features/messages/dm-mailbox-watch';
+import { subscribeAppHistory } from '@/lib/place-history';
+import { holdDmMailboxFetches } from '@/lib/dm-mailbox-fetch';
 
 async function openPreview(
   client: OnSocial,
@@ -161,6 +163,7 @@ export function DmArrivalHost() {
       void tick();
     }, 0);
     const abort = new AbortController();
+    const releaseFetches = holdDmMailboxFetches();
     runDmMailboxWatch({
       signal: abort.signal,
       latestId: () => latestIdRef.current,
@@ -182,6 +185,7 @@ export function DmArrivalHost() {
     return () => {
       window.clearTimeout(start);
       abort.abort();
+      releaseFetches();
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
@@ -202,13 +206,7 @@ export function DmArrivalHost() {
       }
     };
     hideIfReading();
-    // Thread open uses history.pushState, which does not change the Next path.
-    const timer = window.setInterval(hideIfReading, 250);
-    window.addEventListener('popstate', hideIfReading);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('popstate', hideIfReading);
-    };
+    return subscribeAppHistory(hideIfReading);
   }, [notice, pathname]);
 
   return (

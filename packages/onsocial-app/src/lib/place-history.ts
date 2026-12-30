@@ -9,6 +9,8 @@
  * Ownership reclaim restamps that same entry — never a second push.
  */
 
+import { backStackLayerCount } from '@onsocial/ui';
+
 const PLACE_LAYER_STATE_KEY = 'onsocialPostLayer';
 const PLACE_LAYER_DEPTH_KEY = 'onsocialPostLayerDepth';
 const PLACE_LAYER_GUARD_KEY = '__onsocialPostLayerPopGuard';
@@ -214,6 +216,20 @@ export function reclaimTopPlaceEntry(): boolean {
 
 /** The entry on top before the next pop, so a drawer Back can restore it. */
 let heldEntry: { state: unknown; href: string } | null = null;
+const appHistoryListeners = new Set<() => void>();
+
+function noteAppHistoryChange(): void {
+  for (const listener of appHistoryListeners) listener();
+}
+
+/** One history owner notifies surfaces that only need the live URL. */
+export function subscribeAppHistory(listener: () => void): () => void {
+  if (typeof window !== 'undefined') getPlaceHistoryGuard();
+  appHistoryListeners.add(listener);
+  return () => {
+    appHistoryListeners.delete(listener);
+  };
+}
 
 function holdCurrentEntry(): void {
   if (typeof window === 'undefined' || !window.history || !window.location) {
@@ -223,6 +239,7 @@ function holdCurrentEntry(): void {
     state: window.history.state,
     href: `${currentBrowserHref()}${window.location.hash ?? ''}`,
   };
+  noteAppHistoryChange();
 }
 
 function wrapHistoryReplace(
@@ -344,6 +361,7 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
       (event) => {
         const before = heldEntry;
         holdCurrentEntry();
+        noteAppHistoryChange();
         if (guard!.suppressPops > 0) {
           event.stopImmediatePropagation();
           event.stopPropagation();
@@ -648,11 +666,13 @@ export function pushPlaceLayer(href: string): void {
     return;
   }
   const next = guard.depth + 1;
-  // A drawer dummy on the current seat would sit under the new place and
-  // eat the Back that should close that place. Take the dummy over.
+  // A leftover dummy with no open sheet would sit under the new place and
+  // eat the Back that should close that place. An open sheet still owns
+  // that seat — push the place above it.
   if (
     typeof window !== 'undefined' &&
-    backStackDummyLive(window.history.state)
+    backStackDummyLive(window.history.state) &&
+    backStackLayerCount() === 0
   ) {
     nativeHistoryReplaceState(withPlaceLayerHistoryState(next), href);
     noteTopPlaceHref(href, next);
@@ -679,10 +699,11 @@ export function replacePlaceLayer(href: string): void {
 /** Push an overlay entry at an exact depth. Waits out an in-flight jump. */
 export function pushPlaceLayerAt(href: string, depth: number): void {
   if (deferPlaceWrite(() => pushPlaceLayerAt(href, depth))) return;
-  const guard = getPlaceHistoryGuard();
+  getPlaceHistoryGuard();
   if (
     typeof window !== 'undefined' &&
-    backStackDummyLive(window.history.state)
+    backStackDummyLive(window.history.state) &&
+    backStackLayerCount() === 0
   ) {
     nativeHistoryReplaceState(withPlaceLayerHistoryState(depth), href);
     noteTopPlaceHref(href, depth);

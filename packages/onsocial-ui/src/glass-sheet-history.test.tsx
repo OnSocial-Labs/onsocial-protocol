@@ -191,6 +191,45 @@ describe('useGlassSheetHistory', () => {
     back.mockRestore();
   });
 
+  it('does not treat a later link click as a sheet leave after every sheet closed', async () => {
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    const onClose = vi.fn();
+    const link = document.createElement('a');
+    link.href = '/bob';
+    document.body.append(link);
+    act(() => {
+      root.render(<Host open onClose={onClose} />);
+    });
+    act(() => {
+      root.render(<Host open={false} onClose={onClose} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    window.history.replaceState(null, '', '/alice');
+    resetBackStackForTests();
+    act(() => {
+      link.addEventListener('click', (event) => event.preventDefault(), {
+        once: true,
+      });
+      link.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+      );
+    });
+    const guardClose = vi.fn();
+    act(() => {
+      root.render(<Host open onClose={guardClose} />);
+    });
+    expect(dummyLive()).toBe(true);
+    act(() => {
+      window.history.replaceState(null, '', '/alice');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(guardClose).toHaveBeenCalledTimes(1);
+    link.remove();
+    back.mockRestore();
+  });
+
   it('keeps the sheet open across a Strict Mode remount', async () => {
     const onClose = vi.fn();
     act(() => {
