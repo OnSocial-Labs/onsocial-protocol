@@ -547,15 +547,28 @@ GROUP BY collection_id;
 --   Trimmed creator_payment of digits wins, including '0' (counts nothing).
 --   Fall back to price only when creator_payment is missing or not digits.
 --   A missing or zero price counts nothing.
+-- Group on the raw creator_id, the same equality the old events read used,
+-- so a one-creator lookup can use idx_scarces_events_creator.
 -- Totals are NUMERIC digit strings so yocto values above BIGINT stay exact.
 -- One row per creator with a positive payout. The recent-sales list stays
 -- a paginated read of scarces_events.
 -- ────────────────────────────────────────────────────────────────────────────
 
 CREATE OR REPLACE VIEW scarces_creator_earnings AS
-WITH paid AS (
+SELECT
+  creator_id,
+  SUM(payment_yocto)::TEXT                                        AS total_yocto,
+  COALESCE(
+    SUM(payment_yocto) FILTER (WHERE operation <> 'royalty_paid'),
+    0
+  )::TEXT                                                         AS sales_yocto,
+  COALESCE(
+    SUM(payment_yocto) FILTER (WHERE operation = 'royalty_paid'),
+    0
+  )::TEXT                                                         AS royalties_yocto
+FROM (
   SELECT
-    NULLIF(BTRIM(creator_id), '')                                 AS creator_id,
+    creator_id,
     operation,
     CASE
       WHEN BTRIM(COALESCE(creator_payment, '')) ~ '^[0-9]+$' THEN
@@ -570,19 +583,8 @@ WITH paid AS (
     END                                                           AS payment_yocto
   FROM scarces_events
   WHERE operation IN ('purchase', 'purchased', 'royalty_paid')
-)
-SELECT
-  creator_id,
-  SUM(payment_yocto)::TEXT                                        AS total_yocto,
-  COALESCE(
-    SUM(payment_yocto) FILTER (WHERE operation <> 'royalty_paid'),
-    0
-  )::TEXT                                                         AS sales_yocto,
-  COALESCE(
-    SUM(payment_yocto) FILTER (WHERE operation = 'royalty_paid'),
-    0
-  )::TEXT                                                         AS royalties_yocto
-FROM paid
-WHERE creator_id IS NOT NULL
-  AND payment_yocto > 0
+    AND creator_id IS NOT NULL
+    AND creator_id <> ''
+) paid
+WHERE payment_yocto > 0
 GROUP BY creator_id;

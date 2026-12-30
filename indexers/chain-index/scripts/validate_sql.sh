@@ -209,7 +209,23 @@ echo ">>> Validating indexer SQL with ${POSTGRES_IMAGE}"
 
       apply_sql "$db" /work/tests/fixtures/scarces_creator_earnings_check.sql
       earnings_rows="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/scarces_creator_earnings_assert.sql)"
+      earnings_plan="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -f /work/tests/fixtures/scarces_creator_earnings_explain.sql)"
       apply_sql "$db" /work/tests/fixtures/scarces_creator_earnings_cleanup.sql
+      case "$earnings_plan" in
+        *idx_scarces_events_creator*) ;;
+        *)
+          echo "error: scarces_creator_earnings creator lookup did not use idx_scarces_events_creator in $db" >&2
+          echo "$earnings_plan" >&2
+          exit 1
+          ;;
+      esac
+      case "$earnings_plan" in
+        *"Seq Scan on scarces_events"*)
+          echo "error: scarces_creator_earnings creator lookup seq-scanned scarces_events in $db" >&2
+          echo "$earnings_plan" >&2
+          exit 1
+          ;;
+      esac
       expected_earnings="busy.near|41|41|0
 edge.near|2000000000000000000000002|2000000000000000000000000|2
 royalty.near|7|5|2
