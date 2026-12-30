@@ -25,8 +25,9 @@ function Parent({ open, nonce }: { open: boolean; nonce: number }) {
     onClosed: () => {
       calls.closed += 1;
     },
+    children: `Body ${nonce}`,
   };
-  return createElement(OsSlideOverScreen, props, `Body ${nonce}`);
+  return createElement(OsSlideOverScreen, props);
 }
 
 describe('OsSlideOverScreen close', () => {
@@ -132,17 +133,15 @@ describe('OsSlideOverScreen focus', () => {
   it('gives an occupying slide-over its own Back seat', async () => {
     function Host() {
       const [open, setOpen] = useState(true);
-      return createElement(
-        OsSlideOverScreen,
-        {
-          open,
-          viewport: true as const,
-          title: 'Edit about',
-          closeAriaLabel: 'Back',
-          onClose: () => setOpen(false),
-        },
-        'About'
-      );
+      const slideProps = {
+        open,
+        viewport: true as const,
+        title: 'Edit about',
+        closeAriaLabel: 'Back',
+        onClose: () => setOpen(false),
+        children: 'About',
+      };
+      return createElement(OsSlideOverScreen, slideProps);
     }
 
     render(createElement(Host));
@@ -165,6 +164,7 @@ describe('OsSlideOverScreen focus', () => {
         title: 'Fans',
         closeAriaLabel: 'Close fans',
         onClose: () => setOpen(false),
+        children: createElement('button', { type: 'button' }, 'Row'),
       };
       return createElement(
         'div',
@@ -174,11 +174,7 @@ describe('OsSlideOverScreen focus', () => {
           { type: 'button', onClick: () => setOpen(true) },
           'Open'
         ),
-        createElement(
-          OsSlideOverScreen,
-          slideProps,
-          createElement('button', { type: 'button' }, 'Row')
-        )
+        createElement(OsSlideOverScreen, slideProps)
       );
     }
 
