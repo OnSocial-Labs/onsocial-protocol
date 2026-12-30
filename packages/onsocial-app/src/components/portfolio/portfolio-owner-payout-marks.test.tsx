@@ -95,8 +95,19 @@ vi.mock('@/features/scarces/listing-actions', () => ({
   fetchListingActions: async () => ({ items: [] }),
 }));
 
+const sheetSeed = vi.hoisted(() => ({
+  fetchedAt: -1,
+}));
+
 vi.mock('@/components/portfolio/portfolio-scarce-earnings-sheet', () => ({
-  PortfolioScarceEarningsSheet: () => null,
+  PortfolioScarceEarningsSheet: ({
+    initialFetchedAt,
+  }: {
+    initialFetchedAt?: number;
+  }) => {
+    sheetSeed.fetchedAt = initialFetchedAt ?? -1;
+    return null;
+  },
 }));
 
 const ALICE = 'alice.testnet';
@@ -110,6 +121,7 @@ beforeEach(() => {
     salesYocto: '0',
     royaltiesYocto: '0',
   });
+  sheetSeed.fetchedAt = -1;
 });
 
 afterEach(() => {
@@ -196,6 +208,7 @@ describe('owner portfolio Messages badge', () => {
       name: '41.00 NEAR from scarce sales',
     });
     expect(sales.textContent).toContain('41.00');
+    expect(sheetSeed.fetchedAt).toBe(0);
   });
 
   it('renders when localStorage throws SecurityError', async () => {

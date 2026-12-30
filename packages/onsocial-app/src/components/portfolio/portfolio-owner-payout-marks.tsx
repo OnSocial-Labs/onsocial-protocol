@@ -97,37 +97,29 @@ export function PortfolioOwnerPayoutMarks({
   );
 
   const refreshSales = useCallback(async () => {
-    try {
-      // Lifetime total is the indexer view. The sheet still seeds from this page.
-      // A failed recent-sales page must not hide a total that already loaded.
-      const [pageResult, totalsResult] = await Promise.allSettled([
-        fetchScarceCreatorEarnings(accountId, { limit: 40 }),
-        fetchScarceCreatorEarningsTotal(accountId),
-      ]);
-      if (totalsResult.status === 'fulfilled') {
-        setSalesYocto(totalsResult.value.totalYocto);
-        setSalesKindSalesYocto(totalsResult.value.salesYocto);
-        setSalesKindRoyaltiesYocto(totalsResult.value.royaltiesYocto);
-      } else {
-        setSalesYocto('0');
-        setSalesKindSalesYocto('0');
-        setSalesKindRoyaltiesYocto('0');
-      }
-      if (pageResult.status === 'fulfilled') {
-        setSalesItems(pageResult.value.items);
-        setSalesHasMore(pageResult.value.hasMore);
-      } else {
-        setSalesItems([]);
-        setSalesHasMore(false);
-      }
-      setSalesFetchedAt(Date.now());
-    } catch {
+    // Lifetime total is the indexer view. The sheet still seeds from this page.
+    // A failed recent-sales page must not hide a total that already loaded.
+    const [pageResult, totalsResult] = await Promise.allSettled([
+      fetchScarceCreatorEarnings(accountId, { limit: 40 }),
+      fetchScarceCreatorEarningsTotal(accountId),
+    ]);
+    if (totalsResult.status === 'fulfilled') {
+      setSalesYocto(totalsResult.value.totalYocto);
+      setSalesKindSalesYocto(totalsResult.value.salesYocto);
+      setSalesKindRoyaltiesYocto(totalsResult.value.royaltiesYocto);
+    } else {
       setSalesYocto('0');
       setSalesKindSalesYocto('0');
       setSalesKindRoyaltiesYocto('0');
+    }
+    if (pageResult.status === 'fulfilled') {
+      setSalesItems(pageResult.value.items);
+      setSalesHasMore(pageResult.value.hasMore);
+      setSalesFetchedAt(Date.now());
+    } else {
       setSalesItems([]);
       setSalesHasMore(false);
-      setSalesFetchedAt(Date.now());
+      setSalesFetchedAt(0);
     }
   }, [accountId]);
 

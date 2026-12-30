@@ -394,8 +394,6 @@ export async function enrichEarningRows(
     }
   }
 
-  // Main resolved each post inside the token/listing read and kept the title
-  // when that lookup failed. A failed batch must not drop the sales mark.
   let hrefs = new Map<string, string>();
   try {
     hrefs = await resolvePostThreadHrefsFromSourcePaths(
