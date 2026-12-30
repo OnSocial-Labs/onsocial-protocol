@@ -781,8 +781,36 @@ export function MessagesPanel({
       return;
     }
     if (openedThread.current) {
+      const href = window.location.href;
+      const settleInbox = () => {
+        openedThread.current = false;
+        setThreadId(null);
+        setPeerQuery(null);
+        setPeerReach('pending');
+        setReplyDraft(null);
+        setQuoteFlashId(null);
+        setActionMessageId(null);
+        const url = new URL(window.location.href);
+        url.searchParams.delete('thread');
+        url.searchParams.delete('peer');
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${url.pathname}${url.search}`
+        );
+      };
+      const onPop = () => {
+        window.removeEventListener('popstate', onPop);
+        // A leftover sheet or photo seat can absorb Back and leave ?thread=.
+        if (window.location.href === href) settleInbox();
+      };
+      window.addEventListener('popstate', onPop);
       openedThread.current = false;
       window.history.back();
+      window.setTimeout(() => {
+        window.removeEventListener('popstate', onPop);
+        if (window.location.href === href) settleInbox();
+      }, 300);
       return;
     }
     if ((initialPeerId || initialThreadId) && popInApp()) {

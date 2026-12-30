@@ -13,5 +13,6 @@ describe('dock Activity seat', () => {
     expect(src).toContain('useKnownWalletAccount');
     expect(src).toContain('if (!isLoading) return null');
     expect(src).toContain('portfolio-summon-activity');
+    expect(src).toContain('NotificationBellFillIcon');
   });
 });

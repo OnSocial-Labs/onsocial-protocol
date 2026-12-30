@@ -781,9 +781,7 @@ test.describe('DM v1 messages and devices', () => {
 
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).not.toHaveURL(/thread=/);
-    await expect(
-      page.getByRole('navigation', { name: 'Messages' })
-    ).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Messages' })).toBeVisible();
     await page.getByRole('button', { name: /^You, @/ }).click();
     await page
       .getByRole('button', { name: /Account[\s\S]*Profile, log out/ })

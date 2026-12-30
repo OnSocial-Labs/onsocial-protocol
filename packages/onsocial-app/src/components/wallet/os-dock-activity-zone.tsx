@@ -33,7 +33,12 @@ export function OsDockActivityZone() {
     if (!isLoading) return null;
     return (
       <>
-        <span className="portfolio-summon-activity" aria-hidden />
+        <span className="portfolio-summon-activity" aria-hidden>
+          <NotificationBellFillIcon
+            className="portfolio-summon-compose-icon"
+            aria-hidden
+          />
+        </span>
         <Divider
           orientation="vertical"
           variant="detail"

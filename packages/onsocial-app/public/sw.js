@@ -151,7 +151,7 @@ function navigationFetch(request) {
   return Promise.race([
     fetch(request),
     new Promise((_, reject) => {
-      setTimeout(() => reject(new Error('offline')), 8000);
+      setTimeout(() => reject(new Error('offline')), 1500);
     }),
   ]);
 }
@@ -193,7 +193,13 @@ self.addEventListener('fetch', (event) => {
     url.pathname === '/collectibles' ||
     url.pathname.startsWith('/collectibles/');
 
-  if (request.mode === 'navigate') {
+  // WebKit can mark a same-tab navigation with destination "document"
+  // and a mode other than "navigate". Answer both, or offline Home never
+  // reaches the offline shell.
+  const documentNavigation =
+    request.mode === 'navigate' || request.destination === 'document';
+
+  if (documentNavigation) {
     if (collectiblesPath) {
       event.respondWith(networkFirstCollectibles(request));
       return;
