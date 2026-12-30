@@ -362,6 +362,82 @@ describe('DM v1 backup blob and history grants', () => {
     ).toEqual(['aaaaaaaaaaaaaaaa']);
   });
 
+  it('drops history grants when the sender unsends the message', async () => {
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const target = generateDmDevice();
+    const envelope = sealDmMessage({
+      id: '0123456789abcdef',
+      sender: alice,
+      senderAccountId: 'alice.near',
+      recipientAccountId: 'bob.near',
+      recipientDevices: [
+        {
+          accountId: 'bob.near',
+          deviceId: bob.id,
+          ed25519PublicKey: bob.ed25519PublicKey,
+          mlKemPublicKey: bob.mlKemPublicKey,
+        },
+      ],
+      plaintext: 'grant me',
+    });
+    const sendPath = '/developer/dm/v1/messages';
+    const body = {
+      id: envelope.id,
+      recipientAccountId: envelope.recipientAccountId,
+      ciphertext: envelope.ciphertext,
+      nonce: envelope.nonce,
+      signature: envelope.signature,
+      signatureDomain: envelope.signatureDomain,
+      wraps: envelope.wraps,
+    };
+    const sent = await request(createApp('alice.near'))
+      .post(sendPath)
+      .set(authed('alice.near', alice, 'POST', sendPath, body))
+      .send(body);
+    expect(sent.status).toBe(201);
+
+    const now = Date.now();
+    const grant = sealHistoryGrant({
+      sender: alice,
+      accountId: 'alice.near',
+      target: {
+        accountId: 'alice.near',
+        deviceId: target.id,
+        ed25519PublicKey: target.ed25519PublicKey,
+        mlKemPublicKey: target.mlKemPublicKey,
+      },
+      messageId: envelope.id,
+      messageKey: new Uint8Array(32).fill(3),
+      exp: now + 60_000,
+    });
+    const grantPath = '/developer/dm/v1/history-grants';
+    const posted = await request(createApp('alice.near'))
+      .post(grantPath)
+      .set(authed('alice.near', alice, 'POST', grantPath, { grants: [grant] }))
+      .send({ grants: [grant] });
+    expect(posted.status).toBe(201);
+
+    const deletePath = `/developer/dm/v1/messages/${envelope.id}`;
+    const removed = await request(createApp('alice.near'))
+      .delete(deletePath)
+      .set(authed('alice.near', alice, 'DELETE', deletePath));
+    expect(removed.status).toBe(200);
+
+    const listed = await request(createApp('alice.near'))
+      .get(grantPath)
+      .set(authed('alice.near', target, 'GET', grantPath));
+    expect(listed.status).toBe(200);
+    expect(listed.body.grants).toEqual([]);
+
+    const again = await request(createApp('alice.near'))
+      .post(grantPath)
+      .set(authed('alice.near', alice, 'POST', grantPath, { grants: [grant] }))
+      .send({ grants: [grant] });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('DELETED');
+  });
+
   it('accepts a live history grant token and drops an expired one', async () => {
     const alice = generateDmDevice();
     const target = generateDmDevice();

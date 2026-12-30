@@ -210,6 +210,7 @@ export {
   type DmOpenResult,
   type DmOpenTextResult,
   type DmMailboxPage,
+  type DmMailboxWait,
   type DmMailboxWrap,
   type DmMediaDownload,
   type DmMediaUploadResult,

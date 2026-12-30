@@ -60,26 +60,52 @@ export class RawQuery {
    */
   async byType(
     dataType: string,
-    opts: { accountId?: string; limit?: number; offset?: number } = {}
+    opts: {
+      accountId?: string;
+      accountIds?: string[];
+      limit?: number;
+      offset?: number;
+    } = {}
   ): Promise<DataRow[]> {
     const limit = opts.limit ?? 50;
     const offset = opts.offset ?? 0;
+    const accountIds = [
+      ...new Set(
+        (opts.accountIds ?? [])
+          .map((id) => id.trim().toLowerCase())
+          .filter(Boolean)
+      ),
+    ];
     const conditions = [`{dataType: {_eq: $dataType}}`];
-    if (opts.accountId) conditions.push(`{accountId: {_eq: $accountId}}`);
+    if (accountIds.length > 0) {
+      conditions.push(`{accountId: {_in: $accountIds}}`);
+    } else if (opts.accountId) {
+      conditions.push(`{accountId: {_eq: $accountId}}`);
+    }
     const where =
       conditions.length === 1
         ? conditions[0]
         : `{_and: [${conditions.join(', ')}]}`;
+    const accountDecl =
+      accountIds.length > 0
+        ? ', $accountIds: [String!]!'
+        : opts.accountId
+          ? ', $accountId: String!'
+          : '';
 
     const res = await this._q.graphql<{ dataUpdates: DataRow[] }>({
-      query: `query DataByType($dataType: String!${opts.accountId ? ', $accountId: String!' : ''}) {
+      query: `query DataByType($dataType: String!${accountDecl}) {
         dataUpdates(where: ${where}, limit: ${limit}, offset: ${offset}, orderBy: [{blockHeight: DESC}]) {
           path value accountId dataId blockHeight blockTimestamp operation
         }
       }`,
       variables: {
         dataType,
-        ...(opts.accountId ? { accountId: opts.accountId } : {}),
+        ...(accountIds.length > 0
+          ? { accountIds }
+          : opts.accountId
+            ? { accountId: opts.accountId }
+            : {}),
       },
     });
     return res.data?.dataUpdates ?? [];

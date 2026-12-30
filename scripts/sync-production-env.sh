@@ -172,13 +172,26 @@ ensure_required_secrets() {
   ensure_key_from_gsm "ADMIN_WALLETS" "ADMIN_WALLETS"
   ensure_key_from_gsm "SEASON_SETTLEMENT_ADMIN_KEY" "SEASON_SETTLEMENT_ADMIN_KEY"
   ensure_key_from_gsm "ONSOCIAL_PORTAL_REWARDS_API_KEY" "ONSOCIAL_PORTAL_REWARDS_API_KEY"
+  if [ "$NETWORK" = "testnet" ]; then
+    ensure_key_from_gsm "DM_MEDIA_S3_ACCESS_KEY_ID" "DM_MEDIA_S3_ACCESS_KEY_ID_TESTNET"
+    ensure_key_from_gsm "DM_MEDIA_S3_SECRET_ACCESS_KEY" "DM_MEDIA_S3_SECRET_ACCESS_KEY_TESTNET"
+  fi
 
-  for required in \
-    TELEGRAM_BOT_TOKEN \
-    ADMIN_SECRET \
-    ADMIN_WALLETS \
-    SEASON_SETTLEMENT_ADMIN_KEY \
-    ONSOCIAL_PORTAL_REWARDS_API_KEY; do
+  local required_keys=(
+    TELEGRAM_BOT_TOKEN
+    ADMIN_SECRET
+    ADMIN_WALLETS
+    SEASON_SETTLEMENT_ADMIN_KEY
+    ONSOCIAL_PORTAL_REWARDS_API_KEY
+  )
+  if [ "$NETWORK" = "testnet" ]; then
+    required_keys+=(
+      DM_MEDIA_S3_ACCESS_KEY_ID
+      DM_MEDIA_S3_SECRET_ACCESS_KEY
+    )
+  fi
+
+  for required in "${required_keys[@]}"; do
     if [ -z "$(env_read_value "$required")" ]; then
       if [ -n "$GSM_BUNDLE" ] && [ -f "$GSM_BUNDLE" ] && grep -q "^${required}=" "$GSM_BUNDLE"; then
         echo "❌ ${required} missing or empty in .env.production after GSM sync (bundle had the key but merge failed)"

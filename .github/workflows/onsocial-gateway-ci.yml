@@ -160,6 +160,12 @@ jobs:
           LIGHTHOUSE_API_KEY: ${{ env.LIGHTHOUSE_API_KEY }}
           HASURA_URL: http://localhost:8080/v1/graphql
           HASURA_ADMIN_SECRET: ci-test-secret
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_DB: onsocial
+          POSTGRES_USER: onsocial
+          POSTGRES_PASSWORD: onsocial
+          DM_TEST_DATABASE_URL: postgres://onsocial:onsocial@localhost:5432/onsocial
 
       - name: Health check
         run: |

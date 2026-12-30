@@ -316,6 +316,14 @@ describe('DM media deploy wiring', () => {
     new URL('scripts/sync-production-env.sh', root),
     'utf8'
   );
+  const validate = readFileSync(
+    new URL('scripts/validate-gsm-secrets.sh', root),
+    'utf8'
+  );
+  const grant = readFileSync(
+    new URL('scripts/grant-dm-media-secret-access.sh', root),
+    'utf8'
+  );
 
   it('maps testnet GSM key names and keeps object-storage location off mainnet compose', () => {
     expect(pull).toContain('DM_MEDIA_S3_ACCESS_KEY_ID_TESTNET');
@@ -342,5 +350,18 @@ describe('DM media deploy wiring', () => {
         /your-objectstorage|onsocial-dm-media-testnet/
       );
     }
+    expect(sync).toContain(
+      'ensure_key_from_gsm "DM_MEDIA_S3_ACCESS_KEY_ID" "DM_MEDIA_S3_ACCESS_KEY_ID_TESTNET"'
+    );
+    expect(sync).toContain(
+      'ensure_key_from_gsm "DM_MEDIA_S3_SECRET_ACCESS_KEY" "DM_MEDIA_S3_SECRET_ACCESS_KEY_TESTNET"'
+    );
+    expect(validate).toContain('DM_MEDIA_S3_ACCESS_KEY_ID');
+    expect(validate).toContain('DM_MEDIA_S3_SECRET_ACCESS_KEY');
+    expect(grant).toContain('DM_MEDIA_S3_ACCESS_KEY_ID_TESTNET');
+    expect(grant).toContain('DM_MEDIA_S3_SECRET_ACCESS_KEY_TESTNET');
+    expect(grant).toContain(
+      'serviceAccount:github-ci-deploy@${PROJECT}.iam.gserviceaccount.com'
+    );
   });
 });
