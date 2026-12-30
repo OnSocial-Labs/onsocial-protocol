@@ -238,9 +238,10 @@ test.describe('discover leave and return', () => {
     await setE2eGraphDiscover(page, 'lists');
     await gotoApp(page, '/discover?tab=tickers');
     await dismissNextDevOverlay(page);
-    const row = page.locator('.discover-focus-row--ticker').filter({
-      hasText: '$SOCIAL',
-    });
+    const row = page
+      .locator('#discover-panel-tickers .discover-focus-row--ticker')
+      .filter({ hasText: '$SOCIAL' })
+      .first();
     await expect(row).toBeVisible({ timeout: 15_000 });
     await row.click();
     await expect(page).toHaveURL(/\/home\?ticker=social/);

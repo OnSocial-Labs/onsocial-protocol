@@ -39,6 +39,7 @@ import {
   parseDiscoverTab,
   type DiscoverTab,
 } from '@/features/discover/discover-tabs';
+import { historyHasPlaceLayer } from '@/lib/place-history';
 import {
   buildDiscoverListSummary,
   formatDiscoverSubtitle,
@@ -506,7 +507,7 @@ export function useDiscoverProfiles(
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (window.location.pathname !== pathname) return;
     const params = new URLSearchParams(window.location.search);
     if (urlQueryValue) {
@@ -544,7 +545,11 @@ export function useDiscoverProfiles(
         tabRef.current = nextTab;
       }
       setTabState(nextTab);
-      replaceSearch(restoreDiscoverQueryFromUrl(nextTab, params.get('q')));
+      // A sheet still covers Discover. Keep the search that opened it even
+      // when this pop dropped `?q=` from the address bar.
+      if (!historyHasPlaceLayer()) {
+        replaceSearch(restoreDiscoverQueryFromUrl(nextTab, params.get('q')));
+      }
       const restored = parseDiscoverProfileFilters({
         face: params.get('face'),
         industry: params.get('industry'),
@@ -553,6 +558,7 @@ export function useDiscoverProfiles(
       setFaceState(restored.face ?? 'all');
       setIndustryState(restored.industry ?? '');
       setCraftState(restored.craft ?? '');
+      queueMicrotask(syncFromLiveUrl);
     };
 
     const syncFromLiveUrl = () => {

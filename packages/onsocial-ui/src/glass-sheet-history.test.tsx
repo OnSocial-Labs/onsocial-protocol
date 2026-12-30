@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BACK_STACK_HISTORY_KEY,
+  consumeBackStackDummyDrop,
   noteGlassSheetHistoryLeave,
   resetBackStackForTests,
   useGlassSheetHistory,
@@ -44,6 +45,10 @@ describe('useGlassSheetHistory', () => {
     });
     host.remove();
     resetBackStackForTests();
+  });
+
+  it('clears a UI dummy drop so the next Back is not swallowed', () => {
+    expect(consumeBackStackDummyDrop()).toBe(false);
   });
 
   it('closes the sheet on Back and keeps the page', () => {

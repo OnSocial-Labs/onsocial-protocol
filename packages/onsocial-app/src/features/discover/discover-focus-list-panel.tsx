@@ -26,6 +26,24 @@ const LIST_LIMIT = 24;
 
 type TopicKind = 'hashtag' | 'ticker';
 
+function uniqueFocusRows(
+  kind: TopicKind,
+  rows: Array<HashtagCount | TickerCount>
+): Array<HashtagCount | TickerCount> {
+  const seen = new Set<string>();
+  const unique: Array<HashtagCount | TickerCount> = [];
+  for (const row of rows) {
+    const key =
+      kind === 'ticker'
+        ? (row as TickerCount).ticker
+        : (row as HashtagCount).hashtag;
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(row);
+  }
+  return unique;
+}
+
 /**
  * In-Discover Topics or Tickers browse: trending when empty, prefix search
  * when filtered. Rows open the Home focused feed.
@@ -43,7 +61,7 @@ export function DiscoverFocusListPanel({
   initialRows?: Array<HashtagCount | TickerCount> | null;
 }) {
   const [rows, setRows] = useState<Array<HashtagCount | TickerCount>>(() =>
-    !filterPrefix && initialRows ? initialRows : []
+    !filterPrefix && initialRows ? uniqueFocusRows(kind, initialRows) : []
   );
   const [error, setError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -77,7 +95,7 @@ export function DiscoverFocusListPanel({
                     })
                   : await client.query.hashtags.trending({ limit: LIST_LIMIT });
             if (!cancelled) {
-              setRows(next);
+              setRows(uniqueFocusRows(kind, next));
               setError(null);
               setSettledKey(`${kind}\0${filterPrefix}`);
               hasPaintedRef.current = next.length > 0 && !filterPrefix;

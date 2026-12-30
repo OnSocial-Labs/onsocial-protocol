@@ -185,6 +185,16 @@ export function registerBackLayer(onBack: () => void): () => void {
   };
 }
 
+/**
+ * A UI close already dropped the dummy seat. The place guard owns that pop
+ * and must clear this flag, or the next Back is swallowed.
+ */
+export function consumeBackStackDummyDrop(): boolean {
+  if (!droppingDummy) return false;
+  droppingDummy = false;
+  return true;
+}
+
 /** Test helper. Drops in-memory layers without touching history. */
 export function resetBackStackForTests(): void {
   layers.length = 0;

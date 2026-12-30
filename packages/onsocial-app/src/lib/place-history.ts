@@ -9,7 +9,11 @@
  * Ownership reclaim restamps that same entry — never a second push.
  */
 
-import { backStackLayerCount, ensureBackStackDummy } from '@onsocial/ui';
+import {
+  backStackLayerCount,
+  consumeBackStackDummyDrop,
+  ensureBackStackDummy,
+} from '@onsocial/ui';
 
 const PLACE_LAYER_STATE_KEY = 'onsocialPostLayer';
 const PLACE_LAYER_DEPTH_KEY = 'onsocialPostLayerDepth';
@@ -399,9 +403,14 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           return;
         }
         // UI close already dropped the drawer. Popping its dummy entry must
-        // not close the post underneath. Leave the event alone so the Back
-        // stack can still close a sheet that is open above this place.
+        // not close the post underneath. Browser Back still has to reach the
+        // sheet stack. A close that already dropped the dummy must not reach
+        // the App Router, or the page under the sheet remounts unlocked.
         if (before && placeSheetDummyPeel(before.state, event.state)) {
+          if (consumeBackStackDummyDrop()) {
+            event.stopImmediatePropagation();
+            event.stopPropagation();
+          }
           return;
         }
         // Mint and other hug sheets copy the place seat. If that copy lost
@@ -413,6 +422,10 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           guard!.depth > 0 &&
           before.href.split('#')[0] === currentBrowserHref()
         ) {
+          if (consumeBackStackDummyDrop()) {
+            event.stopImmediatePropagation();
+            event.stopPropagation();
+          }
           return;
         }
         /*

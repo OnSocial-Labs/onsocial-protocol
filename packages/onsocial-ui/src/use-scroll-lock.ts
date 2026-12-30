@@ -72,28 +72,50 @@ function blockScroll(event: Event) {
   event.preventDefault();
 }
 
-function lockScrollContainer() {
-  lockCount += 1;
-  if (lockCount > 1) {
-    return;
-  }
-
-  scrollContainer = findScrollContainer();
-  if (!scrollContainer) {
-    return;
-  }
-
-  lockedScrollTop = scrollContainer.scrollTop;
-  scrollContainer.dataset.scrollLocked = 'true';
-  scrollContainer.addEventListener('wheel', blockScroll, { passive: false });
-  scrollContainer.addEventListener('touchmove', blockScroll, {
+function applyScrollLock(container: HTMLElement): void {
+  scrollContainer = container;
+  lockedScrollTop = container.scrollTop;
+  container.dataset.scrollLocked = 'true';
+  container.addEventListener('wheel', blockScroll, { passive: false });
+  container.addEventListener('touchmove', blockScroll, {
     passive: false,
   });
+}
+
+function scrollLockHeld(): boolean {
+  return Boolean(
+    scrollContainer?.isConnected &&
+      scrollContainer.dataset.scrollLocked === 'true'
+  );
+}
+
+function lockScrollContainer() {
+  lockCount += 1;
+  if (lockCount > 1 && scrollLockHeld()) {
+    return;
+  }
+
+  const next = findScrollContainer();
+  if (!next) {
+    return;
+  }
+  if (scrollContainer && scrollContainer !== next) {
+    scrollContainer.removeEventListener('wheel', blockScroll);
+    scrollContainer.removeEventListener('touchmove', blockScroll);
+    delete scrollContainer.dataset.scrollLocked;
+  }
+  applyScrollLock(next);
 }
 
 function unlockScrollContainer() {
   lockCount = Math.max(0, lockCount - 1);
   if (lockCount > 0) {
+    // A nested close can replace the locked scroller. Put the lock back
+    // while a parent sheet still holds it.
+    if (!scrollLockHeld()) {
+      const next = findScrollContainer();
+      if (next) applyScrollLock(next);
+    }
     return;
   }
 

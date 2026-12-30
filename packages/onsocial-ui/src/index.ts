@@ -460,6 +460,7 @@ export {
   BACK_STACK_HISTORY_KEY,
   backStackDummyLive,
   backStackLayerCount,
+  consumeBackStackDummyDrop,
   ensureBackStackDummy,
   noteBackStackLeave,
   noteGlassSheetHistoryLeave,
