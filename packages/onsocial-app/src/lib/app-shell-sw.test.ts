@@ -17,6 +17,8 @@ describe('app shell service worker', () => {
     expect(sw).not.toMatch(/networkOnlyNavigate[\s\S]*caches\.match\('\/'\)/);
     expect(sw).toContain('HTML_NAV_MAX');
     expect(sw).toContain('onsocial-clear-html-navigations');
+    expect(sw).toContain('navigator.onLine === false');
+    expect(sw).toContain('navigationFetch');
   });
 
   it('shows a sender icon, a monochrome badge, and Open / Mark read', () => {

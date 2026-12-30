@@ -146,9 +146,22 @@ async function clearHtmlNavigations() {
   await Promise.all(html.map((key) => cache.delete(key)));
 }
 
+function navigationFetch(request) {
+  // WebKit can leave an offline navigation fetch pending instead of rejecting.
+  return Promise.race([
+    fetch(request),
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new Error('offline')), 8000);
+    }),
+  ]);
+}
+
 async function networkOnlyNavigate(request) {
+  if (self.navigator && self.navigator.onLine === false) {
+    return offlineAppResponse();
+  }
   try {
-    const response = await fetch(request);
+    const response = await navigationFetch(request);
     if (response.ok) {
       await rememberHtmlNavigation(request, response);
     }

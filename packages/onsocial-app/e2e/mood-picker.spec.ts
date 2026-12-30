@@ -217,7 +217,8 @@ async function stubDaoCouncilCall(page: Page) {
     let method = '';
     let accountId = '';
     try {
-      const body = route.request().postDataJSON() as {
+      const raw = route.request().postData() ?? '{}';
+      const body = JSON.parse(raw) as {
         params?: { method_name?: string; account_id?: string };
       };
       method = body.params?.method_name ?? '';
@@ -234,9 +235,19 @@ async function stubDaoCouncilCall(page: Page) {
       });
       return;
     }
+    if (accountId === 'token.onsocial.testnet' && method === 'ft_balance_of') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(nearViewResult('0')),
+      });
+      return;
+    }
     if (
       accountId === 'staking-governance.onsocial.testnet' &&
-      method === 'get_user'
+      (method === 'get_user' ||
+        method === 'storage_balance_of' ||
+        method === 'storage_balance_bounds')
     ) {
       await route.fulfill({
         status: 200,
@@ -252,6 +263,9 @@ async function stubDaoCouncilCall(page: Page) {
         ),
       });
       return;
+    }
+    if (method === 'get_policy' && (!accountId || accountId === DAO_ACCOUNT)) {
+      accountId = DAO_ACCOUNT;
     }
     if (accountId !== DAO_ACCOUNT) {
       await route.continue();

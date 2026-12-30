@@ -701,7 +701,11 @@ test.describe('DM v1 messages and devices', () => {
         'See you at the studio.'
       );
     });
-    await page.locator('.messages-day').click();
+    await page
+      .getByLabel('Conversation')
+      .locator('.messages-day')
+      .first()
+      .click();
     await expect(page.locator('.os-write-dock-reply-preview')).toHaveCount(0);
 
     await origin.locator('.messages-bubble').click({ button: 'right' });
@@ -1265,6 +1269,17 @@ test.describe('DM v1 messages and devices', () => {
       [ALICE]: [signedRecord(ALICE, alice)],
       [BOB]: [signedRecord(BOB, generateDmDevice())],
     });
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: [], nextCursor: null }),
+      });
+    });
     await gotoApp(page, '/@bob.testnet');
     await dismissNextDevOverlay(page);
     const message = page.getByRole('button', { name: /^Message\b/ });
@@ -1560,6 +1575,20 @@ test.describe('DM v1 messages and devices', () => {
         );
       },
       [ALICE, unreadTimes] as const
+    );
+    await page.route(
+      '**/api/onapi/developer/dm/v1/messages**',
+      async (route) => {
+        if (route.request().method() !== 'GET') {
+          await route.fallback();
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ messages: [], nextCursor: null }),
+        });
+      }
     );
     await gotoApp(page, '/@alice.testnet');
     await dismissNextDevOverlay(page);
@@ -2014,6 +2043,17 @@ test.describe('DM v1 messages and devices', () => {
       async (route) => {
         if (route.request().method() !== 'GET') {
           await route.fulfill({ status: 405, body: '' });
+          return;
+        }
+        if (route.request().url().includes('/messages/wait')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              changed: messages.length > 0,
+              latestId: messages[0]?.id ?? null,
+            }),
+          });
           return;
         }
         listed += 1;

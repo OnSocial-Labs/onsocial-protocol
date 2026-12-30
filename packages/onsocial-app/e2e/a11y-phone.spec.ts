@@ -25,6 +25,8 @@ test.describe('phone keyboard and reduced motion', () => {
     await dismissNextDevOverlay(page);
     const button = page.locator('.gate .gate-connect-button');
     await expect(button).toBeVisible({ timeout: 15_000 });
+    // The button stays out of the tab order until the wallet check finishes.
+    await expect(button).not.toHaveAttribute('aria-hidden', 'true');
     await tabUntilConnect(page);
     await expect(button).toBeFocused();
   });

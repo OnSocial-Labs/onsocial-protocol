@@ -32,6 +32,7 @@ test.describe('offline shell', () => {
     await page.evaluate(() => {
       window.location.href = '/home?offline=1';
     });
+    await page.waitForURL(/\/home\?offline=1/, { timeout: 15_000 });
     await expect(page.getByText("You're offline.")).toBeVisible({
       timeout: 15_000,
     });
