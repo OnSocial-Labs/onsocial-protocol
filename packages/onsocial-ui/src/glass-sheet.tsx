@@ -1112,6 +1112,16 @@ function useSheetGesture(
         panelRef.current?.closest<HTMLElement>('.glass-sheet-root') ?? null;
       if (!root || !isTopmostVisibleGlassSheet(root)) return;
       if (slideOverCoversGlassSheet(root)) return;
+      // A hug drawer owns Escape while it is mounted, including its close
+      // frames. The page sheet underneath must stay open.
+      if (
+        surface === 'page' &&
+        root.ownerDocument.querySelector(
+          '.glass-sheet-root[data-sizing="hug"]:not(.post-thread-sheet-parked)'
+        )
+      ) {
+        return;
+      }
       event.preventDefault();
       event.stopImmediatePropagation();
       onClose();
@@ -1119,7 +1129,7 @@ function useSheetGesture(
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [closeOnEscape, onClose, open]);
+  }, [closeOnEscape, onClose, open, surface]);
 
   const isMobile = useCallback(
     () =>
