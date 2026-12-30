@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   GlassSheet,
   OsSurfaceRow,
@@ -86,9 +86,11 @@ export function AppAccountSheet({
   const customize = usePortfolioCustomize();
   const profileSeed = usePortfolioProfileSeed(accountId ?? '');
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const walletUrlOwnsBack =
-    parseAppWalletSheetParam(searchParams.get(APP_SHEET_PARAM)) === 'wallet';
+    typeof window !== 'undefined' &&
+    parseAppWalletSheetParam(
+      new URLSearchParams(window.location.search).get(APP_SHEET_PARAM)
+    ) === 'wallet';
   const router = useRouter();
   const patchProfileSeed = usePortfolioProfileSeedPatch();
   const { commit: commitPortfolioProfileSave } =
