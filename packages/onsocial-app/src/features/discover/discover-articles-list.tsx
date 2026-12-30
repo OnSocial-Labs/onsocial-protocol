@@ -80,6 +80,11 @@ export function DiscoverArticlesList({
   const listRef = useRef<HTMLDivElement | null>(null);
   const scrollRootRef = useRef<HTMLElement | null>(null);
   const parkedScrollRef = useRef(0);
+  const parkedRef = useRef(parked);
+  // Scroll can fire while the essay covers the list, before effects run.
+  /* eslint-disable react-hooks/refs -- park flag must be current before commit */
+  parkedRef.current = parked;
+  /* eslint-enable react-hooks/refs */
   const rowKeys = useMemo(
     () => rows.map((row) => `${row.accountId}/${row.postId}`),
     [rows]
@@ -98,6 +103,8 @@ export function DiscoverArticlesList({
     const body = scrollRootRef.current;
     if (!body || parked) return;
     const onScroll = () => {
+      // Covering the list can nudge scrollTop before this listener is removed.
+      if (parkedRef.current) return;
       parkedScrollRef.current = body.scrollTop;
     };
     parkedScrollRef.current = body.scrollTop;
@@ -106,7 +113,6 @@ export function DiscoverArticlesList({
   }, [parked, open, loading]);
 
   useLayoutEffect(() => {
-    if (parked) return;
     const body = scrollRootRef.current;
     if (!body) return;
     if (body.scrollTop !== parkedScrollRef.current) {

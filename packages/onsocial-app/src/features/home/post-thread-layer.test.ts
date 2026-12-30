@@ -484,6 +484,7 @@ describe('seeded thread open chunks', () => {
     );
     expect(source).toContain('yielded={yielded}');
     expect(source).toContain('keepDock={parked}');
+    expect(source).toContain('if (parkedRef.current) return;');
     expect(source).toContain('zIndex={SHEET_Z.discover}');
     expect(source).not.toContain('SHEET_Z.overlayHost');
     expect(source).not.toContain('yielded={parked}');

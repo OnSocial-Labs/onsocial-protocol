@@ -156,10 +156,13 @@ async function clearHtmlNavigations() {
 
 function navigationFetch(request) {
   // WebKit can leave an offline navigation fetch pending instead of rejecting.
+  // A rejected fetch must not escape respondWith, or the page sees Load failed.
   return Promise.race([
-    fetch(request),
+    fetch(request).catch(() => {
+      throw new Error('offline');
+    }),
     new Promise((_, reject) => {
-      setTimeout(() => reject(new Error('offline')), 1500);
+      setTimeout(() => reject(new Error('offline')), 8000);
     }),
   ]);
 }
@@ -177,6 +180,10 @@ async function networkOnlyNavigate(request) {
   } catch {
     return offlineAppResponse();
   }
+}
+
+function offlineNavigationResponse(request) {
+  return networkOnlyNavigate(request).catch(() => offlineAppResponse());
 }
 
 self.addEventListener('fetch', (event) => {
@@ -217,7 +224,7 @@ self.addEventListener('fetch', (event) => {
       event.respondWith(networkFirstCollectibles(request));
       return;
     }
-    event.respondWith(networkOnlyNavigate(request));
+    event.respondWith(offlineNavigationResponse(request));
     return;
   }
 

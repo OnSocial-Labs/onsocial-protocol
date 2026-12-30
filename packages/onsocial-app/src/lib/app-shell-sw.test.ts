@@ -23,6 +23,7 @@ describe('app shell service worker', () => {
     expect(sw).toContain("includes('text/html')");
     expect(sw).toContain('isAppPagePath');
     expect(sw).toContain("pathname.startsWith('/developer/')");
+    expect(sw).toContain('offlineNavigationResponse');
   });
 
   it('shows a sender icon, a monochrome badge, and Open / Mark read', () => {
