@@ -135,7 +135,7 @@ test.describe('owner scarce sales total', () => {
     await expect(page.locator('.portfolio-payout-sheet-total')).toContainText(
       '41.00'
     );
-    await expect(page.getByText('Print 1')).toBeVisible();
+    await expect(page.getByText('Print 1', { exact: true })).toBeVisible();
     expect(PAGE_TOTAL).not.toBe(LIFETIME_TOTAL);
   });
 });
