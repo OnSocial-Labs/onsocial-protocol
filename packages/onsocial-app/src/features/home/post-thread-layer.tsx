@@ -1441,7 +1441,15 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
    */
   const stampUnderlay = useCallback(() => {
     if (underlayPathRef.current != null) return;
-    const href = captureUnderlayHref(pathname, routerSearch);
+    // Discover writes `?q=` with replaceState. Next search params can still
+    // be empty, and Back has to restore that query or the results unmount.
+    const href =
+      typeof window === 'undefined'
+        ? captureUnderlayHref(pathname, routerSearch)
+        : captureUnderlayHref(
+            window.location.pathname,
+            window.location.search
+          );
     underlayPathRef.current = href;
     setUnderlayPath(href);
     if (typeof window !== 'undefined') {

@@ -371,10 +371,14 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
   const [socialSessionAccountId, setSocialSessionAccountId] = useState<
     string | null
   >(null);
+  const hasSocialSessionRef = useRef(false);
+  const socialSessionAccountIdRef = useRef<string | null>(null);
 
   const commitSocialSession = useCallback(
     (ready: boolean, forAccountId?: string | null): boolean => {
       if (!ready) {
+        hasSocialSessionRef.current = false;
+        socialSessionAccountIdRef.current = null;
         setHasSocialSession(false);
         setSocialSessionAccountId(null);
         return false;
@@ -386,6 +390,8 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       ) {
         return false;
       }
+      hasSocialSessionRef.current = true;
+      socialSessionAccountIdRef.current = sessionAccountId;
       setSocialSessionAccountId(sessionAccountId);
       setHasSocialSession(true);
       return true;
@@ -604,6 +610,14 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         if (!isWalletUserCancellation(error)) {
           console.warn('OnSocial session restore failed', error);
+        }
+        // A later key check can fail while the local session is still good.
+        // Dropping it here puts Messages on Allow access mid-thread.
+        if (
+          hasSocialSessionRef.current &&
+          sameWalletAccount(socialSessionAccountIdRef.current, nextAccountId)
+        ) {
+          return true;
         }
         commitSocialSession(false);
         return false;

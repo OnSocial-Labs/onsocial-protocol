@@ -36,6 +36,12 @@ describe('drawer back', () => {
     expect(topOpenDrawer()).toBeNull();
   });
 
+  it('ignores a drawer that is already closing', () => {
+    const drawer = sheet(20);
+    drawer.inert = true;
+    expect(topOpenDrawer()).toBeNull();
+  });
+
   it('closes the drawer through its Escape handler', () => {
     sheet(20);
     const onKey = (event: KeyboardEvent) => {

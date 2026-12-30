@@ -394,6 +394,7 @@ describe('place underlay', () => {
     expect(layer).not.toContain('function underlayPathnameLive');
     expect(layer).not.toContain('function captureUnderlayPathname');
     expect(layer).toContain('captureUnderlayHref(pathname, routerSearch)');
+    expect(layer).toContain('window.location.search');
     expect(layer).not.toContain('underlayPathRef.current = pathname');
     expect(layer).not.toContain('pendingShellLandRef');
     expect(layer).toContain('pathname !== underlayRoute');

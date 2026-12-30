@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   previousOsInAppHref,
   reduceOsInAppTrail,
+  restoreOsInAppTrail,
 } from '@/lib/os-in-app-trail';
 
 describe('os in-app trail', () => {
@@ -26,5 +27,15 @@ describe('os in-app trail', () => {
     let trail = reduceOsInAppTrail([], '/@them.near?tab=collection', false);
     trail = reduceOsInAppTrail(trail, '/@you.near/collectibles', false);
     expect(previousOsInAppHref(trail)).toBe('/@them.near?tab=collection');
+  });
+
+  it('keeps Discover under a hub after the provider remounts', () => {
+    expect(
+      restoreOsInAppTrail(['/discover', '/apps/night-market'], '/apps/night-market')
+    ).toEqual(['/discover', '/apps/night-market']);
+    expect(restoreOsInAppTrail(['/discover'], '/apps/night-market')).toEqual([
+      '/discover',
+      '/apps/night-market',
+    ]);
   });
 });

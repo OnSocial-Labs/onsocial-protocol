@@ -219,9 +219,20 @@ export function useDockAutoHide(
     const lastTops = new WeakMap<EventTarget, number>();
     seedDockScrollTop(lastTops, boundElement);
 
-    const applyHidden = (next: boolean) => {
+    const applyHidden = (next: boolean, delta = 0) => {
       const now = performance.now();
-      if (now < cooldownUntilRef.current) return;
+      // A flick or a return to the top must reveal even inside the settle
+      // cooldown. Dropping that scroll leaves the dock tucked with no later
+      // event to bring it back.
+      if (
+        dockToggleCooling({
+          delta,
+          now,
+          cooldownUntil: cooldownUntilRef.current,
+        })
+      ) {
+        return;
+      }
       setHidden((current) => {
         if (current === next) return current;
         cooldownUntilRef.current = now + DOCK_TOGGLE_COOLDOWN_MS;
@@ -245,16 +256,16 @@ export function useDockAutoHide(
       const delta = top - last;
       const room = scrollRoomOf(el);
       if (!canDockAutoHide(room) || top <= DOCK_TOP_REVEAL_PX) {
-        applyHidden(false);
+        applyHidden(false, delta);
       } else if (
         isAppScrollCorrection(el) &&
         Math.abs(delta) <= DOCK_HIDE_DELTA_PX
       ) {
         return;
       } else if (delta < -DOCK_SHOW_DELTA_PX) {
-        applyHidden(false);
+        applyHidden(false, delta);
       } else if (delta > DOCK_HIDE_DELTA_PX) {
-        applyHidden(true);
+        applyHidden(true, delta);
       }
     };
 
@@ -292,9 +303,17 @@ export function useDockAutoHide(
           : null
     );
 
-    const applyHidden = (next: boolean) => {
+    const applyHidden = (next: boolean, delta = 0) => {
       const now = performance.now();
-      if (now < cooldownUntilRef.current) return;
+      if (
+        dockToggleCooling({
+          delta,
+          now,
+          cooldownUntil: cooldownUntilRef.current,
+        })
+      ) {
+        return;
+      }
       setHidden((current) => {
         if (current === next) return current;
         cooldownUntilRef.current = now + DOCK_TOGGLE_COOLDOWN_MS;
@@ -321,16 +340,16 @@ export function useDockAutoHide(
       const delta = top - last;
       const room = scrollRoomOf(el);
       if (!canDockAutoHide(room) || top <= DOCK_TOP_REVEAL_PX) {
-        applyHidden(false);
+        applyHidden(false, delta);
       } else if (
         isAppScrollCorrection(el) &&
         Math.abs(delta) <= DOCK_HIDE_DELTA_PX
       ) {
         return;
       } else if (delta < -DOCK_SHOW_DELTA_PX) {
-        applyHidden(false);
+        applyHidden(false, delta);
       } else if (delta > DOCK_HIDE_DELTA_PX) {
-        applyHidden(true);
+        applyHidden(true, delta);
       }
     };
 

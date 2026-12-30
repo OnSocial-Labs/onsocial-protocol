@@ -26,7 +26,13 @@ import {
   loadOsFaceLeaveState,
   persistOsFaceLeaveState,
 } from '@/lib/os-face-leave-store';
-import { previousOsInAppHref, reduceOsInAppTrail } from '@/lib/os-in-app-trail';
+import {
+  loadOsInAppTrail,
+  persistOsInAppTrail,
+  previousOsInAppHref,
+  reduceOsInAppTrail,
+  restoreOsInAppTrail,
+} from '@/lib/os-in-app-trail';
 
 export type OsFaceLeaveContextValue = {
   leaveHref: string;
@@ -97,20 +103,25 @@ export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
     if (!armedRef.current) {
       armedRef.current = true;
       lastNotedRef.current = href;
-      depthRef.current = 1;
-      trailRef.current = reduceOsInAppTrail([], href, false);
+      // A full load remounts this provider. The tab still opened the screen
+      // under this one, so Back must pop that screen instead of the parent.
+      trailRef.current = restoreOsInAppTrail(loadOsInAppTrail(), href);
+      depthRef.current = Math.max(1, trailRef.current.length);
+      persistOsInAppTrail(trailRef.current);
       return;
     }
     if (popping) {
       popPendingRef.current = false;
       lastNotedRef.current = href;
-      depthRef.current = Math.max(1, depthRef.current - 1);
       trailRef.current = reduceOsInAppTrail(trailRef.current, href, true);
+      depthRef.current = Math.max(1, trailRef.current.length);
+      persistOsInAppTrail(trailRef.current);
       return;
     }
     lastNotedRef.current = href;
-    depthRef.current += 1;
     trailRef.current = reduceOsInAppTrail(trailRef.current, href, false);
+    depthRef.current = Math.max(1, trailRef.current.length);
+    persistOsInAppTrail(trailRef.current);
   }, []);
 
   const previousInAppHref = useCallback(

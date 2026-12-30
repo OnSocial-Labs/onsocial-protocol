@@ -14842,6 +14842,17 @@ a.os-surface-row,
     );
   }
 
+  /* Activity tabs sit under the nav band. Count that rail in the pre-measure
+     chrome height so the retry whisper clears the tabs. */
+  .os-app-screen[data-compact-chrome='true'][data-os-chrome~='activity-tabs'] {
+    --os-app-screen-chrome-height: calc(
+      env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y) +
+        var(--os-app-screen-nav-row-height) +
+        var(--os-app-chrome-chip-gap, 0.28rem) +
+        var(--os-app-chrome-rail-height, 1.85rem) + var(--os-app-chrome-pad-y)
+    );
+  }
+
   /* Home — toolbar-only chip rail (no nav row). One nav-band seat. */
   .os-app-screen[data-compact-chrome='true'][data-os-chrome~='compact']:not(
       [data-os-chrome~='nav-row']

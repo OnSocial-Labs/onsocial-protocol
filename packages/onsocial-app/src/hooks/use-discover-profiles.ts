@@ -505,7 +505,7 @@ export function useDiscoverProfiles(
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (window.location.pathname !== pathname) return;
     const params = new URLSearchParams(window.location.search);
     if (urlQueryValue) {
