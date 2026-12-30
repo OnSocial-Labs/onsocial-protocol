@@ -238,6 +238,8 @@ export interface DmMailboxPage {
   messages: DmMailboxMessage[];
   nextCursor: string | null;
   deletedIds?: string[];
+  /** Present when more unsend ids remain after this bounded page. */
+  deletedNextCursor?: string | null;
 }
 
 export interface DmMailboxWait {
@@ -721,10 +723,12 @@ export class DmModule {
     device: DmDeviceKeys;
     limit?: number;
     cursor?: string;
+    deletedCursor?: string;
   }): Promise<DmMailboxPage> {
     const params = new URLSearchParams();
     params.set('limit', String(input.limit ?? DM_V1_PAGE_DEFAULT));
     if (input.cursor) params.set('cursor', input.cursor);
+    if (input.deletedCursor) params.set('deletedCursor', input.deletedCursor);
     const path = `/developer/dm/v1/messages?${params}`;
     return this.http.get<DmMailboxPage>(
       path,

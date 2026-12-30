@@ -129,7 +129,7 @@ describe('DM mailbox wait hub', () => {
     expect(__dmDeletePurgeAtForTests()).toBe(1_000);
     expect(await maybePurgeExpiredDeletes(1_100)).toBe(0);
     expect(__dmDeletePurgeAtForTests()).toBe(1_000);
-    expect(await store.listDeletedIds('bob.near')).toContain(
+    expect((await store.listDeletedIds('bob.near')).ids).toContain(
       'olddelete0000001'
     );
     expect(await store.hasDeletedMessage('olddelete0000001')).toBe(true);

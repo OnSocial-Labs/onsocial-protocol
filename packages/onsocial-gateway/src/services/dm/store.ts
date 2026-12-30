@@ -10,6 +10,18 @@ const DM_POOL_CONNECT_MS = 5_000;
 const DM_DELETE_PURGE_EVERY_MS = 60_000;
 /** One mailbox read purges at most this many wraps, then empty messages. */
 export const DM_PURGE_BATCH = 200;
+/** One mailbox list returns at most this many unsend ids, newest first. */
+export const DM_DELETE_LIST_MAX = 500;
+
+export type DmDeletedIdCursor = {
+  deletedAt: string;
+  messageId: string;
+};
+
+export type DmDeletedIdPage = {
+  ids: string[];
+  next: DmDeletedIdCursor | null;
+};
 
 export interface StoredMessage {
   id: string;
@@ -127,7 +139,10 @@ export interface DmStore {
     accountId: string;
     deletedAt: string;
   }): Promise<boolean>;
-  listDeletedIds(accountId: string): Promise<string[]>;
+  listDeletedIds(
+    accountId: string,
+    before?: DmDeletedIdCursor
+  ): Promise<DmDeletedIdPage>;
   latestDeleteAt(accountId: string): Promise<string | null>;
   hasDeletedMessage(messageId: string): Promise<boolean>;
   purgeExpiredDeletes(nowMs: number): Promise<number>;
@@ -440,15 +455,19 @@ class MemoryDmStore implements DmStore {
     return true;
   }
 
-  async listDeletedIds(accountId: string): Promise<string[]> {
-    return [...this.deletes.values()]
+  async listDeletedIds(
+    accountId: string,
+    before?: DmDeletedIdCursor
+  ): Promise<DmDeletedIdPage> {
+    const rows = [...this.deletes.values()]
       .filter(
         (row) =>
           row.senderAccountId === accountId ||
           row.recipientAccountId === accountId
       )
-      .sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1))
-      .map((row) => row.messageId);
+      .filter((row) => !before || deletedIdIsBefore(row, before))
+      .sort(compareDeletedIds);
+    return deletedIdPage(rows);
   }
 
   async hasDeletedMessage(messageId: string): Promise<boolean> {
@@ -479,6 +498,39 @@ class MemoryDmStore implements DmStore {
 function iso(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
   return String(value);
+}
+
+function compareDeletedIds(
+  a: { deletedAt: string; messageId: string },
+  b: { deletedAt: string; messageId: string }
+): number {
+  if (a.deletedAt !== b.deletedAt) return a.deletedAt < b.deletedAt ? 1 : -1;
+  if (a.messageId === b.messageId) return 0;
+  return a.messageId < b.messageId ? 1 : -1;
+}
+
+function deletedIdIsBefore(
+  row: { deletedAt: string; messageId: string },
+  before: DmDeletedIdCursor
+): boolean {
+  if (row.deletedAt !== before.deletedAt)
+    return row.deletedAt < before.deletedAt;
+  return row.messageId < before.messageId;
+}
+
+function deletedIdPage(
+  rows: Array<{ deletedAt: string; messageId: string }>
+): DmDeletedIdPage {
+  const extra = rows.length > DM_DELETE_LIST_MAX;
+  const page = extra ? rows.slice(0, DM_DELETE_LIST_MAX) : rows;
+  const last = page[page.length - 1];
+  return {
+    ids: page.map((row) => row.messageId),
+    next:
+      extra && last
+        ? { deletedAt: last.deletedAt, messageId: last.messageId }
+        : null,
+  };
 }
 
 function parseWrapHashes(value: unknown): string[] {
@@ -985,15 +1037,32 @@ class PostgresDmStore implements DmStore {
     }
   }
 
-  async listDeletedIds(accountId: string): Promise<string[]> {
+  async listDeletedIds(
+    accountId: string,
+    before?: DmDeletedIdCursor
+  ): Promise<DmDeletedIdPage> {
     const result = await this.pool.query(
-      `SELECT message_id FROM dm_v1.dm_message_deletes
-       WHERE sender_account_id = $1 OR recipient_account_id = $1
-       ORDER BY deleted_at DESC`,
-      [accountId]
+      `SELECT message_id, deleted_at FROM dm_v1.dm_message_deletes
+       WHERE (sender_account_id = $1 OR recipient_account_id = $1)
+         AND (
+           $2::timestamptz IS NULL
+           OR deleted_at < $2
+           OR (deleted_at = $2 AND message_id < $3)
+         )
+       ORDER BY deleted_at DESC, message_id DESC
+       LIMIT $4`,
+      [
+        accountId,
+        before?.deletedAt ?? null,
+        before?.messageId ?? null,
+        DM_DELETE_LIST_MAX + 1,
+      ]
     );
-    return result.rows.map((row) =>
-      String((row as { message_id: string }).message_id)
+    return deletedIdPage(
+      result.rows.map((row) => ({
+        messageId: String((row as { message_id: string }).message_id),
+        deletedAt: iso((row as { deleted_at: unknown }).deleted_at),
+      }))
     );
   }
 

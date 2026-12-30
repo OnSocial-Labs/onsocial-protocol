@@ -73,6 +73,7 @@ describePostgres('DM Postgres store', () => {
       '024_dm_v1_backup.sql',
       '027_dm_v1_deletes.sql',
       '028_dm_v1_delete_retention.sql',
+      '029_dm_v1_delete_cursor.sql',
     ]) {
       await pool.query(readFileSync(join(migrations, file), 'utf8'));
     }
@@ -109,7 +110,7 @@ describePostgres('DM Postgres store', () => {
       deletedAt: new Date(Date.now() - 91 * 24 * 60 * 60 * 1000).toISOString(),
     });
     expect(await store.purgeExpiredDeletes(Date.now())).toBe(0);
-    expect(await store.listDeletedIds('bob.near')).toContain(id);
+    expect((await store.listDeletedIds('bob.near')).ids).toContain(id);
     await expect(
       store.insertMessage(message(id), [wrap(id)])
     ).rejects.toMatchObject({ status: 409, code: 'DELETED' });

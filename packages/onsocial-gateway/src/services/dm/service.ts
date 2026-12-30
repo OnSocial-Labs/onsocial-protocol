@@ -475,6 +475,14 @@ function pageLimit(value: unknown): number {
   return limit;
 }
 
+function decodeDeletedCursor(
+  value: unknown
+): { deletedAt: string; messageId: string } | undefined {
+  const cursor = decodeCursor(value);
+  if (!cursor) return undefined;
+  return { deletedAt: cursor.createdAt, messageId: cursor.id };
+}
+
 function decodeCursor(
   value: unknown
 ): { createdAt: string; id: string } | undefined {
@@ -542,16 +550,18 @@ export async function waitForDmMailboxRequest(
 
 export async function listDmMessages(
   device: DmDeviceContext,
-  query: { limit?: unknown; cursor?: unknown }
+  query: { limit?: unknown; cursor?: unknown; deletedCursor?: unknown }
 ): Promise<{
   messages: DmWireMessage[];
   nextCursor: string | null;
   deletedIds: string[];
+  deletedNextCursor: string | null;
 }> {
   await purgeAckedDmMailbox(Date.now(), device.accountId);
   await maybePurgeExpiredDeletes(Date.now());
   const limit = pageLimit(query.limit);
   const before = decodeCursor(query.cursor);
+  const deletedBefore = decodeDeletedCursor(query.deletedCursor);
   const entries = await dmStore().listForDevice(
     device.accountId,
     device.deviceId,
@@ -563,11 +573,17 @@ export async function listDmMessages(
   const acks = await dmStore().listAcks(entries.map((entry) => entry.id));
   const last =
     entries.length === limit ? entries[entries.length - 1] : undefined;
-  const deletedIds = await dmStore().listDeletedIds(device.accountId);
+  const deleted = await dmStore().listDeletedIds(
+    device.accountId,
+    deletedBefore
+  );
   return {
     messages: entries.map((entry) => toWire(entry, acks)),
     nextCursor: last ? encodeDmCursor(last.createdAt, last.id) : null,
-    deletedIds,
+    deletedIds: deleted.ids,
+    deletedNextCursor: deleted.next
+      ? encodeDmCursor(deleted.next.deletedAt, deleted.next.messageId)
+      : null,
   };
 }
 

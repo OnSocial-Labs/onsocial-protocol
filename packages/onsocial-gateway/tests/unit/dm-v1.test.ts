@@ -18,6 +18,7 @@ import { dmRouter } from '../../src/routes/dm.js';
 import { dmV1Router } from '../../src/routes/dm-v1.js';
 import { __setDmDeviceChainVerifierForTests } from '../../src/services/dm/device-chain.js';
 import {
+  DM_DELETE_LIST_MAX,
   dmStore,
   __resetDmDeletePurgeForTests,
   __resetDmMailboxForTests,
@@ -474,6 +475,7 @@ describe('DM v1 mailbox', () => {
       .set(authed('bob.near', bob, 'GET', listPath));
     expect(listed.body.messages).toHaveLength(0);
     expect(listed.body.deletedIds).toContain(envelope.id);
+    expect(listed.body.deletedNextCursor).toBeNull();
 
     const replay = await request(createApp('alice.near'))
       .post(path)
@@ -488,7 +490,7 @@ describe('DM v1 mailbox', () => {
     expect(scheduleDmNotification).toHaveBeenCalledTimes(1);
   });
 
-  it('lists every unsend record, including ones past the old list cap', async () => {
+  it('pages every unsend id and keeps each response bounded', async () => {
     const store = dmStore();
     for (let i = 0; i < 2001; i += 1) {
       const id = `del${String(i).padStart(13, '0')}`;
@@ -523,8 +525,47 @@ describe('DM v1 mailbox', () => {
         deletedAt: new Date(1_700_000_100_000 + i).toISOString(),
       });
     }
-    const ids = await store.listDeletedIds('bob.near');
-    expect(ids).toHaveLength(2001);
+    const seen = new Set<string>();
+    let before: { deletedAt: string; messageId: string } | undefined;
+    let pages = 0;
+    do {
+      const page = await store.listDeletedIds('bob.near', before);
+      expect(page.ids.length).toBeLessThanOrEqual(DM_DELETE_LIST_MAX);
+      expect(page.ids.length).toBeGreaterThan(0);
+      for (const id of page.ids) seen.add(id);
+      before = page.next ?? undefined;
+      pages += 1;
+    } while (before);
+    expect(pages).toBe(Math.ceil(2001 / DM_DELETE_LIST_MAX));
+    expect(seen.size).toBe(2001);
+    expect(await store.hasDeletedMessage('del0000000000000')).toBe(true);
+    await expect(
+      store.insertMessage(
+        {
+          id: 'del0000000000000',
+          conversationId: 'alice.near:bob.near',
+          senderAccountId: 'alice.near',
+          recipientAccountId: 'bob.near',
+          senderDeviceId: 'a'.repeat(64),
+          createdAt: new Date(1_700_000_000_000).toISOString(),
+          ciphertext: 'YQ==',
+          nonce: 'YQ==',
+          signature: 'YQ==',
+          signatureDomain: 'onsocial-dm-v1:message',
+          wrapHashes: ['h'],
+        },
+        [
+          {
+            messageId: 'del0000000000000',
+            recipientAccountId: 'bob.near',
+            recipientDeviceId: 'b'.repeat(64),
+            kemCiphertext: 'YQ==',
+            wrappedKey: 'YQ==',
+            wrapNonce: 'YQ==',
+          },
+        ]
+      )
+    ).rejects.toMatchObject({ status: 409, code: 'DELETED' });
   });
 
   it('refuses a second wait on the same device', async () => {

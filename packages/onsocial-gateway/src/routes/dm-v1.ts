@@ -157,6 +157,7 @@ dmV1Router.get('/dm/v1/messages', async (req: Request, res: Response) => {
     const page = await listDmMessages(device, {
       limit: req.query.limit,
       cursor: req.query.cursor,
+      deletedCursor: req.query.deletedCursor,
     });
     res.json(page);
   } catch (error) {
