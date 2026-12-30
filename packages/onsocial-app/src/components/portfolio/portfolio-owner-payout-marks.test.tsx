@@ -65,13 +65,49 @@ vi.mock('@/lib/social-spend-profile', () => ({
   fetchProfileSupportBalanceYocto: () => supportBalance.next,
 }));
 
-vi.mock('@/lib/scarce-creator-earnings', () => ({
-  fetchScarceCreatorEarnings: async () => ({ totalYocto: '0', items: [] }),
-  formatEarningsNearCompact: () => '',
+const earnings = vi.hoisted(() => ({
+  page: Promise.resolve({ items: [] as unknown[] }),
+  totals: Promise.resolve({
+    totalYocto: '0',
+    salesYocto: '0',
+    royaltiesYocto: '0',
+  }),
 }));
+
+vi.mock('@/lib/scarce-creator-earnings', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/lib/scarce-creator-earnings')
+  >('@/lib/scarce-creator-earnings');
+  return {
+    ...actual,
+    fetchScarceCreatorEarnings: async () => {
+      const page = await earnings.page;
+      return {
+        ...page,
+        hasMore: page.items.length >= 40,
+      };
+    },
+    fetchScarceCreatorEarningsTotal: () => earnings.totals,
+  };
+});
 
 vi.mock('@/features/scarces/listing-actions', () => ({
   fetchListingActions: async () => ({ items: [] }),
+}));
+
+const sheetSeed = vi.hoisted(() => ({
+  fetchedAt: -1,
+}));
+
+vi.mock('@/components/portfolio/portfolio-scarce-earnings-sheet', () => ({
+  PortfolioScarceEarningsSheet: ({
+    initialFetchedAt,
+  }: {
+    initialFetchedAt?: number;
+  }) => {
+    sheetSeed.fetchedAt = initialFetchedAt ?? -1;
+    return null;
+  },
 }));
 
 const ALICE = 'alice.testnet';
@@ -79,6 +115,13 @@ const ALICE = 'alice.testnet';
 beforeEach(() => {
   resetDmReadCursorStore();
   supportBalance.next = Promise.resolve(0n);
+  earnings.page = Promise.resolve({ items: [] });
+  earnings.totals = Promise.resolve({
+    totalYocto: '0',
+    salesYocto: '0',
+    royaltiesYocto: '0',
+  });
+  sheetSeed.fetchedAt = -1;
 });
 
 afterEach(() => {
@@ -111,10 +154,14 @@ describe('owner portfolio Messages badge', () => {
     supportBalance.next = new Promise<bigint>(() => {});
     render(<PortfolioOwnerPayoutMarks accountId={ALICE} />);
     expect(
-      screen.getByRole('button', { name: 'Boost — lock SOCIAL to grow influence' })
+      screen.getByRole('button', {
+        name: 'Boost — lock SOCIAL to grow influence',
+      })
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Messages' })).toBeTruthy();
-    expect(screen.queryByRole('status', { name: 'Loading payouts' })).toBeNull();
+    expect(
+      screen.queryByRole('status', { name: 'Loading payouts' })
+    ).toBeNull();
   });
 
   it('leaves the Messages mark unlabeled when nothing is unread', async () => {
@@ -122,6 +169,46 @@ describe('owner portfolio Messages badge', () => {
     const messages = await screen.findByRole('button', { name: 'Messages' });
     expect(messages.getAttribute('aria-label')).toBe('Messages');
     expect(messages.textContent).not.toContain('9+');
+  });
+
+  it('paints the lifetime sales total even when the recent page is shorter', async () => {
+    earnings.page = Promise.resolve({
+      items: Array.from({ length: 40 }, (_, index) => ({
+        key: `sale-${index}`,
+        buyerId: 'buyer.testnet',
+        paymentYocto: '1000000000000000000000000',
+        title: 'Print',
+        kind: 'sale' as const,
+        blockTimestamp: 1,
+        blockHeight: index + 1,
+      })),
+    });
+    earnings.totals = Promise.resolve({
+      totalYocto: '41000000000000000000000000',
+      salesYocto: '41000000000000000000000000',
+      royaltiesYocto: '0',
+    });
+    render(<PortfolioOwnerPayoutMarks accountId={ALICE} />);
+    const sales = await screen.findByRole('button', {
+      name: '41.00 NEAR from scarce sales',
+    });
+    expect(sales.textContent).toContain('41.00');
+    expect(sales.textContent).not.toContain('40.00');
+  });
+
+  it('keeps the lifetime sales total when the recent page fails', async () => {
+    earnings.page = Promise.reject(new Error('recent sales unavailable'));
+    earnings.totals = Promise.resolve({
+      totalYocto: '41000000000000000000000000',
+      salesYocto: '41000000000000000000000000',
+      royaltiesYocto: '0',
+    });
+    render(<PortfolioOwnerPayoutMarks accountId={ALICE} />);
+    const sales = await screen.findByRole('button', {
+      name: '41.00 NEAR from scarce sales',
+    });
+    expect(sales.textContent).toContain('41.00');
+    expect(sheetSeed.fetchedAt).toBe(0);
   });
 
   it('renders when localStorage throws SecurityError', async () => {

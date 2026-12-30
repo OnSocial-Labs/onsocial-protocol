@@ -13,6 +13,8 @@
 //   `collectionsCurrentByIds()` → `scarces_collections_current`
 // Rankings: `collectionLoveFans()` → `scarce_collection_love_fans`;
 //   `collectionTradeStats()` → `scarces_collections_trade_stats`
+// Creator payout list: `creatorEarnings()` → `scarces_creator_earning_events`
+// Creator payout total: `creatorEarningsTotal()` → `scarces_creator_earnings`
 // Owned inventory: `ownedBy()` → `scarces_token_owners`
 // Open offers: `activeOffers()` → `scarces_active_offers`
 // Drop allowlist roster: `allowlist()` → `scarces_allowlist`
@@ -23,6 +25,12 @@ import { compareHasuraInt, hasuraIntegerString } from './hasura-numeric.js';
 import type { QueryModule } from './index.js';
 import { GraphQLValidationError } from './_shared.js';
 import { escapeLike } from './raw.js';
+
+function digitYocto(value: string | number | null | undefined): string {
+  if (value == null || value === '') return '0';
+  const digits = hasuraIntegerString(value);
+  return digits === '0' || /^[0-9]+$/.test(digits) ? digits : '0';
+}
 
 /** Name and avatar from `profile_search`, nested on a catalog row. */
 export interface ScarcesCatalogProfile {
@@ -77,6 +85,8 @@ export interface ScarcesEventRow {
   marketplaceFee: string | null;
   appPoolAmount: string | null;
   creatorPayment: string | null;
+  /** Paying amount from `scarces_creator_earning_events`. Absent on raw events. */
+  paymentYocto?: string | null;
   /** Dollar sticker (millionths of a dollar) on list/purchase events. */
   usdE6: string | null;
 
@@ -988,24 +998,120 @@ export class ScarcesQuery {
   }
 
   /**
-   * Creator payout events — primary lazy/collection purchases plus secondary
-   * `royalty_paid` rows where `creatorId` matches. Newest first. Prefer
-   * `creatorPayment` on each row when summing earnings.
+   * Paying creator sales and royalties, newest first. Backed by
+   * `scarces_creator_earning_events`, which drops zero-payment rows with
+   * the same rule as {@link creatorEarningsTotal}. Same-block rows stay
+   * ordered by id.
    */
   async creatorEarnings(
     creatorId: string,
     opts: { limit?: number; offset?: number } = {}
   ): Promise<ScarcesEventRow[]> {
-    return this.events({
-      creatorId,
-      operation: [
-        ...LAZY_PURCHASE_OPS,
-        ...COLLECTION_PURCHASE_OPS,
-        ...ROYALTY_PAID_OPS,
-      ],
-      limit: opts.limit ?? 40,
-      offset: opts.offset,
+    const id = creatorId.trim();
+    if (!id) return [];
+    const res = await this._q.graphql<{
+      scarcesCreatorEarningEvents: ScarcesEventRow[];
+    }>({
+      query: `query ScarcesCreatorEarningEvents($creatorId: String!, $limit: Int!, $offset: Int!) {
+        scarcesCreatorEarningEvents(
+          where: { creatorId: {_eq: $creatorId} }
+          limit: $limit
+          offset: $offset
+          orderBy: [{blockHeight: DESC}, {id: DESC}]
+        ) {
+          id
+          operation
+          author
+          buyerId
+          sellerId
+          tokenId
+          listingId
+          collectionId
+          price
+          creatorPayment
+          usdE6
+          extraData
+          blockHeight
+          blockTimestamp
+          paymentYocto
+        }
+      }`,
+      variables: {
+        creatorId: id,
+        limit: opts.limit ?? 40,
+        offset: opts.offset ?? 0,
+      },
     });
+    return (res.data?.scarcesCreatorEarningEvents ?? []).map((row) => ({
+      ...row,
+      eventType: row.eventType ?? '',
+      creatorId: row.creatorId ?? id,
+      tokenId: row.tokenId ?? null,
+      collectionId: row.collectionId ?? null,
+      listingId: row.listingId ?? null,
+      ownerId: row.ownerId ?? null,
+      bidder: row.bidder ?? null,
+      accountId: row.accountId ?? null,
+      appId: row.appId ?? null,
+      scarceContractId: row.scarceContractId ?? null,
+      amount: row.amount ?? null,
+      oldPrice: row.oldPrice ?? null,
+      newPrice: row.newPrice ?? null,
+      bidAmount: row.bidAmount ?? null,
+      marketplaceFee: row.marketplaceFee ?? null,
+      appPoolAmount: row.appPoolAmount ?? null,
+      quantity: row.quantity ?? null,
+      totalSupply: row.totalSupply ?? null,
+      redeemCount: row.redeemCount ?? null,
+      maxRedeems: row.maxRedeems ?? null,
+      reservePrice: row.reservePrice ?? null,
+      buyNowPrice: row.buyNowPrice ?? null,
+      expiresAt: row.expiresAt ?? null,
+      reason: row.reason ?? null,
+      memo: row.memo ?? null,
+    }));
+  }
+
+  /**
+   * Lifetime creator payout from `scarces_creator_earnings`. One row, exact
+   * yocto digit strings. Missing creators read as zero.
+   */
+  async creatorEarningsTotal(creatorId: string): Promise<{
+    totalYocto: string;
+    salesYocto: string;
+    royaltiesYocto: string;
+  }> {
+    const id = creatorId.trim();
+    const empty = { totalYocto: '0', salesYocto: '0', royaltiesYocto: '0' };
+    if (!id) return empty;
+    const res = await this._q.graphql<{
+      scarcesCreatorEarnings: Array<{
+        creatorId: string;
+        totalYocto: string | number | null;
+        salesYocto: string | number | null;
+        royaltiesYocto: string | number | null;
+      }>;
+    }>({
+      query: `query ScarcesCreatorEarnings($creatorId: String!) {
+        scarcesCreatorEarnings(
+          where: { creatorId: {_eq: $creatorId} }
+          limit: 1
+        ) {
+          creatorId
+          totalYocto
+          salesYocto
+          royaltiesYocto
+        }
+      }`,
+      variables: { creatorId: id },
+    });
+    const row = res.data?.scarcesCreatorEarnings?.[0];
+    if (!row) return empty;
+    return {
+      totalYocto: digitYocto(row.totalYocto),
+      salesYocto: digitYocto(row.salesYocto),
+      royaltiesYocto: digitYocto(row.royaltiesYocto),
+    };
   }
 
   /**

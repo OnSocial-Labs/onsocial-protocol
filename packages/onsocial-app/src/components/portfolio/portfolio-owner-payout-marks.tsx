@@ -38,6 +38,7 @@ import { refreshAppSocialBalanceAfterClaim } from '@/lib/app-social-balance-sync
 import { formatSocialCompact } from '@/lib/format-social-balance';
 import {
   fetchScarceCreatorEarnings,
+  fetchScarceCreatorEarningsTotal,
   formatEarningsNearCompact,
   type ScarceCreatorEarningRow,
 } from '@/lib/scarce-creator-earnings';
@@ -62,7 +63,10 @@ export function PortfolioOwnerPayoutMarks({
   const { openBoostSheet } = useBoostSheet();
   const [claimableYocto, setClaimableYocto] = useState<bigint | null>(null);
   const [salesYocto, setSalesYocto] = useState<string | null>(null);
+  const [salesKindSalesYocto, setSalesKindSalesYocto] = useState('0');
+  const [salesKindRoyaltiesYocto, setSalesKindRoyaltiesYocto] = useState('0');
   const [salesItems, setSalesItems] = useState<ScarceCreatorEarningRow[]>([]);
+  const [salesHasMore, setSalesHasMore] = useState(false);
   const [salesFetchedAt, setSalesFetchedAt] = useState(0);
   const [listingActions, setListingActions] = useState<ListingActionItem[]>([]);
   const [listingsFetchedAt, setListingsFetchedAt] = useState(0);
@@ -93,16 +97,29 @@ export function PortfolioOwnerPayoutMarks({
   );
 
   const refreshSales = useCallback(async () => {
-    try {
-      // Same page size as the sales sheet — one fetch seeds mark + drawer.
-      const page = await fetchScarceCreatorEarnings(accountId, { limit: 40 });
-      setSalesYocto(page.totalYocto);
-      setSalesItems(page.items);
-      setSalesFetchedAt(Date.now());
-    } catch {
+    // Lifetime total is the indexer view. The sheet still seeds from this page.
+    // A failed recent-sales page must not hide a total that already loaded.
+    const [pageResult, totalsResult] = await Promise.allSettled([
+      fetchScarceCreatorEarnings(accountId, { limit: 40 }),
+      fetchScarceCreatorEarningsTotal(accountId),
+    ]);
+    if (totalsResult.status === 'fulfilled') {
+      setSalesYocto(totalsResult.value.totalYocto);
+      setSalesKindSalesYocto(totalsResult.value.salesYocto);
+      setSalesKindRoyaltiesYocto(totalsResult.value.royaltiesYocto);
+    } else {
       setSalesYocto('0');
-      setSalesItems([]);
+      setSalesKindSalesYocto('0');
+      setSalesKindRoyaltiesYocto('0');
+    }
+    if (pageResult.status === 'fulfilled') {
+      setSalesItems(pageResult.value.items);
+      setSalesHasMore(pageResult.value.hasMore);
       setSalesFetchedAt(Date.now());
+    } else {
+      setSalesItems([]);
+      setSalesHasMore(false);
+      setSalesFetchedAt(0);
     }
   }, [accountId]);
 
@@ -130,6 +147,8 @@ export function PortfolioOwnerPayoutMarks({
   useEffect(() => {
     setClaimableYocto(null);
     setSalesYocto(null);
+    setSalesKindSalesYocto('0');
+    setSalesKindRoyaltiesYocto('0');
     setSalesItems([]);
     setSalesFetchedAt(0);
     setListingActions([]);
@@ -397,7 +416,10 @@ export function PortfolioOwnerPayoutMarks({
           open={salesOpen}
           accountId={accountId}
           totalLabel={salesLabel}
+          salesYocto={salesKindSalesYocto}
+          royaltiesYocto={salesKindRoyaltiesYocto}
           initialItems={salesItems}
+          initialHasMore={salesHasMore}
           initialFetchedAt={salesFetchedAt}
           onOpenChange={setSalesOpen}
         />
