@@ -43,10 +43,7 @@ test.describe('offline shell', () => {
     // before the document commits. Ask the controlling worker for the Home
     // document and paint that response.
     const html = await page.evaluate(async () => {
-      const response = await fetch('/home?offline=1', {
-        headers: { Accept: 'text/html' },
-        cache: 'no-store',
-      });
+      const response = await fetch('/home?offline=1', { cache: 'no-store' });
       return response.text();
     });
     expect(html).toContain("You're offline.");

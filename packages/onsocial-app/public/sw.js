@@ -44,8 +44,16 @@ function isApiPath(pathname) {
   return (
     pathname.startsWith('/api/') ||
     pathname.startsWith('/graph') ||
+    pathname.startsWith('/developer/') ||
     pathname.includes('/onapi/')
   );
+}
+
+/** App pages have no file extension. */
+function isAppPagePath(pathname) {
+  if (pathname.startsWith('/_next/')) return false;
+  if (/\.[a-z0-9]+$/i.test(pathname)) return false;
+  return true;
 }
 
 async function cacheFirst(request) {
@@ -194,13 +202,15 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/collectibles/');
 
   // WebKit can mark a same-tab navigation with destination "document"
-  // and a mode other than "navigate". Answer both, or offline Home never
-  // reaches the offline shell.
+  // and a mode other than "navigate". A page fetch() also has an empty
+  // destination, and browsers ignore a forged Accept header. Answer app
+  // pages either way, or offline Home never reaches the offline shell.
   const wantsHtml = (request.headers.get('accept') || '').includes('text/html');
   const documentNavigation =
     request.mode === 'navigate' ||
     request.destination === 'document' ||
-    wantsHtml;
+    wantsHtml ||
+    isAppPagePath(url.pathname);
 
   if (documentNavigation) {
     if (collectiblesPath) {
