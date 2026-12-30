@@ -27,9 +27,11 @@ test.describe('offline shell', () => {
     );
 
     await context.setOffline(true);
-    // Already on Home, so assign does not reload. Reload lets the service
-    // worker answer with the offline shell. page.goto crashes WebKit here.
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    // Playwright goto/reload crash WebKit while offline. A same-tab assign
+    // to a new URL still navigates, and the service worker answers it.
+    await page.evaluate(() => {
+      window.location.href = '/home?offline=1';
+    });
     await expect(page.getByText("You're offline.")).toBeVisible({
       timeout: 15_000,
     });

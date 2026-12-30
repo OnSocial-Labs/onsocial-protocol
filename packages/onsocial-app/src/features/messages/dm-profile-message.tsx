@@ -98,11 +98,21 @@ async function viewerDeviceIsReady(
   keys: DmDeviceKeys
 ): Promise<boolean> {
   const rows = await readIndexedRows(client, accountId);
-  const registered = rows
+  let registered = rows
     ? indexedLiveDmDevices(rows).map((device) => device.device_id)
     : (await client.dm.listDevices(accountId)).map(
         (device) => device.device_id
       );
+  if (
+    mailboxNeedsDeviceSetup({
+      localDeviceId: keys.id,
+      registeredDeviceIds: registered,
+    })
+  ) {
+    registered = (await client.dm.listDevices(accountId)).map(
+      (device) => device.device_id
+    );
+  }
   return !mailboxNeedsDeviceSetup({
     localDeviceId: keys.id,
     registeredDeviceIds: registered,
@@ -112,7 +122,7 @@ async function viewerDeviceIsReady(
 async function peerCanReceive(peer: string): Promise<boolean> {
   const client = createAppOnSocialClient(peer);
   const rows = await readIndexedRows(client, peer);
-  if (rows) return indexedPeerHasMessagingDevice(rows);
+  if (rows && indexedPeerHasMessagingDevice(rows)) return true;
   try {
     const listed = await client.dm.listDevices(peer);
     return activeDmMessagingDevices(listed).length > 0;

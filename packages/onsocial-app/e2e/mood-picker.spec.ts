@@ -226,6 +226,14 @@ async function stubDaoCouncilCall(page: Page) {
       await route.continue();
       return;
     }
+    if (method === 'delegation_balance_of' && accountId === DAO_ACCOUNT) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(nearViewResult('0')),
+      });
+      return;
+    }
     if (
       accountId === 'staking-governance.onsocial.testnet' &&
       method === 'get_user'

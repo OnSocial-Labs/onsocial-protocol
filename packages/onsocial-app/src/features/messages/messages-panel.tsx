@@ -440,8 +440,18 @@ export function MessagesPanel({
         return;
       }
       setChainDevices([]);
-      const registered = await listMailboxDevices(client, accountId);
+      let registered = await listMailboxDevices(client, accountId);
       if (loadId.current !== id) return;
+      // An indexer row for another device is not proof this browser was revoked.
+      if (
+        mailboxNeedsDeviceSetup({
+          localDeviceId: keys.id,
+          registeredDeviceIds: registered.map((record) => record.device_id),
+        })
+      ) {
+        registered = await client.dm.listDevices(accountId);
+        if (loadId.current !== id) return;
+      }
       if (
         mailboxNeedsDeviceSetup({
           localDeviceId: keys.id,
@@ -2406,7 +2416,16 @@ async function listPeerMessagingDevices(
       return null;
     }
   }
-  return indexedLiveDmDevices(rows);
+  const devices = indexedLiveDmDevices(rows);
+  // An empty indexer page is not proof the peer has no device.
+  if (devices.length === 0 || !indexedPeerHasMessagingDevice(rows)) {
+    try {
+      return await client.dm.listDevices(accountId);
+    } catch {
+      return null;
+    }
+  }
+  return devices;
 }
 
 async function readIndexedDmDeviceRowsForAccounts(
@@ -2457,8 +2476,8 @@ async function peerReachFlags(
       peers.map(async (peer) => {
         const rows =
           batch?.get(peer) ?? (await readIndexedDmDeviceRows(client, peer));
-        if (rows) {
-          flags[peer] = !indexedPeerHasMessagingDevice(rows);
+        if (rows && indexedPeerHasMessagingDevice(rows)) {
+          flags[peer] = false;
           return;
         }
         const listed = await client.dm.listDevices(peer);

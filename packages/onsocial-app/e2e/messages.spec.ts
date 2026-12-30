@@ -684,7 +684,9 @@ test.describe('DM v1 messages and devices', () => {
     });
     await origin.hover();
     await expect(reply).toBeVisible();
-    await expect(origin.getByRole('button', { name: 'React' })).toHaveCount(0);
+    await expect(
+      origin.getByRole('button', { name: 'React', exact: true })
+    ).toHaveCount(0);
     await expect(reply).toHaveText('');
     await reply.click();
     await expect(page.locator('.os-write-dock-reply-preview')).toHaveText(
@@ -1862,7 +1864,7 @@ test.describe('DM v1 messages and devices', () => {
     await dismissNextDevOverlay(page);
     await expect(page.getByText('Latest studio note.')).toBeVisible();
     await expect(
-      page.locator('.messages-day').filter({ hasText: /Jun 2/ })
+      page.locator('.messages-day').filter({ hasText: /Jun 2/ }).first()
     ).toBeVisible();
 
     const stuck = await page.evaluate(() => {
