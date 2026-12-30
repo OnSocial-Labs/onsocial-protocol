@@ -782,6 +782,7 @@ export type {
   DmOpenResult,
   DmOpenTextResult,
   DmMailboxPage,
+  DmMailboxWait,
   DmMediaContentType,
   DmMediaDownload,
   DmMediaUploadResult,

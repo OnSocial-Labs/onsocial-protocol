@@ -25,8 +25,10 @@ import {
 } from '@onsocial/sdk';
 import { scheduleDmNotification } from '../notifications/dm-alert.js';
 import { DmMailboxError } from './errors.js';
+import { DM_MAILBOX_WAIT_MS, waitForDmMailbox } from './wait-hub.js';
 import {
   dmStore,
+  maybePurgeExpiredDeletes,
   type MailboxEntry,
   type StoredAck,
   type StoredMessage,
@@ -445,13 +447,15 @@ export async function sendDmMessage(
   const saved = await dmStore().insertMessage(stored, wraps);
   // Mailbox commit is the send result. Alert lookups and insert run after
   // the response so a slow or failing alert cannot hold or fail the send.
-  scheduleDmNotification({
-    messageId: saved.message.id,
-    senderAccountId: saved.message.senderAccountId,
-    recipientAccountId: saved.message.recipientAccountId,
-    conversationId: saved.message.conversationId,
-    createdAt: saved.message.createdAt,
-  });
+  if (saved.outcome === 'created') {
+    scheduleDmNotification({
+      messageId: saved.message.id,
+      senderAccountId: saved.message.senderAccountId,
+      recipientAccountId: saved.message.recipientAccountId,
+      conversationId: saved.message.conversationId,
+      createdAt: saved.message.createdAt,
+    });
+  }
   return {
     created: saved.outcome === 'created',
     message: {
@@ -469,6 +473,14 @@ function pageLimit(value: unknown): number {
     throw new DmMailboxError(400, 'MALFORMED', 'limit must be 1..100');
   }
   return limit;
+}
+
+function decodeDeletedCursor(
+  value: unknown
+): { deletedAt: string; messageId: string } | undefined {
+  const cursor = decodeCursor(value);
+  if (!cursor) return undefined;
+  return { deletedAt: cursor.createdAt, messageId: cursor.id };
 }
 
 function decodeCursor(
@@ -513,13 +525,43 @@ export async function purgeAckedDmMailbox(
   return dmStore().purgeAckedEnvelopes(nowMs, accountId);
 }
 
+export { DM_MAILBOX_WAIT_MS, waitForDmMailbox };
+
+function readWaitAfter(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !MESSAGE_ID_RE.test(value)) {
+    throw new DmMailboxError(400, 'MALFORMED', 'after is invalid');
+  }
+  return value;
+}
+
+/** Validate `after`, then hold on the shared mailbox wait. */
+export async function waitForDmMailboxRequest(
+  device: DmDeviceContext,
+  query: { after?: unknown },
+  opts?: {
+    timeoutMs?: number;
+    tickMs?: number;
+    signal?: AbortSignal;
+  }
+): Promise<{ changed: boolean; latestId: string | null }> {
+  return waitForDmMailbox(device, { after: readWaitAfter(query.after) }, opts);
+}
+
 export async function listDmMessages(
   device: DmDeviceContext,
-  query: { limit?: unknown; cursor?: unknown }
-): Promise<{ messages: DmWireMessage[]; nextCursor: string | null }> {
+  query: { limit?: unknown; cursor?: unknown; deletedCursor?: unknown }
+): Promise<{
+  messages: DmWireMessage[];
+  nextCursor: string | null;
+  deletedIds: string[];
+  deletedNextCursor: string | null;
+}> {
   await purgeAckedDmMailbox(Date.now(), device.accountId);
+  await maybePurgeExpiredDeletes(Date.now());
   const limit = pageLimit(query.limit);
   const before = decodeCursor(query.cursor);
+  const deletedBefore = decodeDeletedCursor(query.deletedCursor);
   const entries = await dmStore().listForDevice(
     device.accountId,
     device.deviceId,
@@ -531,10 +573,44 @@ export async function listDmMessages(
   const acks = await dmStore().listAcks(entries.map((entry) => entry.id));
   const last =
     entries.length === limit ? entries[entries.length - 1] : undefined;
+  const deleted = await dmStore().listDeletedIds(
+    device.accountId,
+    deletedBefore
+  );
   return {
     messages: entries.map((entry) => toWire(entry, acks)),
     nextCursor: last ? encodeDmCursor(last.createdAt, last.id) : null,
+    deletedIds: deleted.ids,
+    deletedNextCursor: deleted.next
+      ? encodeDmCursor(deleted.next.deletedAt, deleted.next.messageId)
+      : null,
   };
+}
+
+export async function deleteDmMessage(
+  device: DmDeviceContext,
+  messageId: string
+): Promise<{ deleted: boolean }> {
+  if (!MESSAGE_ID_RE.test(messageId)) {
+    throw new DmMailboxError(400, 'MALFORMED', 'Message id is invalid');
+  }
+  const entry = await dmStore().getForDevice(
+    device.accountId,
+    device.deviceId,
+    messageId
+  );
+  if (!entry) {
+    throw new DmMailboxError(404, 'NOT_FOUND', 'Message not found');
+  }
+  if (entry.senderAccountId !== device.accountId) {
+    throw new DmMailboxError(403, 'FORBIDDEN', 'Only the sender can delete');
+  }
+  const deleted = await dmStore().deleteMessage({
+    messageId,
+    accountId: device.accountId,
+    deletedAt: new Date().toISOString(),
+  });
+  return { deleted };
 }
 
 export async function getDmMessage(

@@ -237,6 +237,14 @@ export interface DmMailboxMessage {
 export interface DmMailboxPage {
   messages: DmMailboxMessage[];
   nextCursor: string | null;
+  deletedIds?: string[];
+  /** Present when more unsend ids remain after this bounded page. */
+  deletedNextCursor?: string | null;
+}
+
+export interface DmMailboxWait {
+  changed: boolean;
+  latestId: string | null;
 }
 
 export interface DmSendResult {
@@ -508,6 +516,37 @@ export class DmModule {
   }
 
   /**
+   * Device lists for several accounts. Each account still reads chain,
+   * with the same 30s cache as {@link listDevices}. Concurrency stays at 4.
+   */
+  async listDevicesForAccounts(
+    accountIds: readonly string[]
+  ): Promise<Record<string, DmDeviceRecord[]>> {
+    const ids = [
+      ...new Set(
+        accountIds.map((id) => id.trim().toLowerCase()).filter(Boolean)
+      ),
+    ];
+    const out: Record<string, DmDeviceRecord[]> = {};
+    const limit = 4;
+    let cursor = 0;
+    const workers = Array.from(
+      { length: Math.min(limit, ids.length) },
+      async () => {
+        while (cursor < ids.length) {
+          const index = cursor;
+          cursor += 1;
+          const id = ids[index];
+          if (!id) return;
+          out[id] = await this.listDevices(id);
+        }
+      }
+    );
+    await Promise.all(workers);
+    return out;
+  }
+
+  /**
    * Delete `dm_device/<deviceId>` and `dm_device_pq/<deviceId>` together.
    * Uses the same delegate-or-wallet fallback as registration.
    */
@@ -684,12 +723,36 @@ export class DmModule {
     device: DmDeviceKeys;
     limit?: number;
     cursor?: string;
+    deletedCursor?: string;
   }): Promise<DmMailboxPage> {
     const params = new URLSearchParams();
     params.set('limit', String(input.limit ?? DM_V1_PAGE_DEFAULT));
     if (input.cursor) params.set('cursor', input.cursor);
+    if (input.deletedCursor) params.set('deletedCursor', input.deletedCursor);
     const path = `/developer/dm/v1/messages?${params}`;
     return this.http.get<DmMailboxPage>(
+      path,
+      dmDeviceAuthHeaders({
+        accountId: input.accountId.trim().toLowerCase(),
+        device: input.device,
+        method: 'GET',
+        path,
+      })
+    );
+  }
+
+  async wait(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    after?: string | null;
+  }): Promise<DmMailboxWait> {
+    const params = new URLSearchParams();
+    if (input.after) params.set('after', input.after);
+    const query = params.toString();
+    const path = query
+      ? `/developer/dm/v1/messages/wait?${query}`
+      : '/developer/dm/v1/messages/wait';
+    return this.http.get<DmMailboxWait>(
       path,
       dmDeviceAuthHeaders({
         accountId: input.accountId.trim().toLowerCase(),
@@ -728,6 +791,27 @@ export class DmModule {
         method: 'POST',
         path,
         body,
+      })
+    );
+  }
+
+  async deleteMessage(input: {
+    accountId: string;
+    device: DmDeviceKeys;
+    messageId: string;
+  }): Promise<{ deleted: boolean }> {
+    const accountId = input.accountId.trim().toLowerCase();
+    const path = `/developer/dm/v1/messages/${encodeURIComponent(input.messageId)}`;
+    return this.http.request<{ deleted: boolean }>(
+      'DELETE',
+      path,
+      undefined,
+      false,
+      dmDeviceAuthHeaders({
+        accountId,
+        device: input.device,
+        method: 'DELETE',
+        path,
       })
     );
   }

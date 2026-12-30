@@ -1417,6 +1417,15 @@ describe('DM v1 device list and revoke', () => {
 
     const listed = await mod.listDevices(accountId);
     expect(listed.map((record) => record.device_id)).toEqual([active.id]);
+    const batched = await mod.listDevicesForAccounts([
+      accountId,
+      accountId,
+      'bob.testnet',
+    ]);
+    expect(Object.keys(batched).sort()).toEqual([accountId, 'bob.testnet']);
+    expect(batched[accountId]?.map((record) => record.device_id)).toEqual([
+      active.id,
+    ]);
   });
 
   it('revokes a device by writing null through the delegate, then the wallet', async () => {
@@ -1885,6 +1894,9 @@ describe('DM v1 mailbox client', () => {
           },
         });
       }
+      if (target.includes('/developer/dm/v1/messages/wait')) {
+        return jsonResponse({ changed: false, latestId: null });
+      }
       if (target.includes('/developer/dm/v1/messages?')) {
         return jsonResponse({ messages: [], nextCursor: null });
       }
@@ -1936,11 +1948,30 @@ describe('DM v1 mailbox client', () => {
       })
     ).toBe('sealed');
     await mod.list({ accountId: 'alice.near', device: alice });
+    await expect(
+      mod.wait({ accountId: 'alice.near', device: alice })
+    ).resolves.toEqual({ changed: false, latestId: null });
     await mod.ack({
       accountId: 'alice.near',
       device: alice,
       messageId: '0123456789abcdef',
     });
+    fetch.mockImplementationOnce(async (url: string, init?: RequestInit) => {
+      expect(String(url)).toContain(
+        '/developer/dm/v1/messages/0123456789abcdef'
+      );
+      expect(init?.method).toBe('DELETE');
+      const headers = init?.headers as Record<string, string>;
+      expect(headers['x-onsocial-dm-device']).toBe(alice.id);
+      return jsonResponse({ deleted: true });
+    });
+    await expect(
+      mod.deleteMessage({
+        accountId: 'alice.near',
+        device: alice,
+        messageId: '0123456789abcdef',
+      })
+    ).resolves.toEqual({ deleted: true });
     expect(
       new OnSocial({ fetch: fetch as unknown as typeof fetch }).dm
     ).toBeInstanceOf(DmModule);

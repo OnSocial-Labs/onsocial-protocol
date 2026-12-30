@@ -35,9 +35,11 @@ import {
 import {
   ackDmMessage,
   authenticateDmDevice,
+  deleteDmMessage,
   getDmMessage,
   listDmMessages,
   sendDmMessage,
+  waitForDmMailboxRequest,
 } from '../services/dm/service.js';
 
 /**
@@ -155,12 +157,49 @@ dmV1Router.get('/dm/v1/messages', async (req: Request, res: Response) => {
     const page = await listDmMessages(device, {
       limit: req.query.limit,
       cursor: req.query.cursor,
+      deletedCursor: req.query.deletedCursor,
     });
     res.json(page);
   } catch (error) {
     fail(req, res, error, 'Failed to list messages');
   }
 });
+
+dmV1Router.get('/dm/v1/messages/wait', async (req: Request, res: Response) => {
+  const abort = new AbortController();
+  const onClose = () => abort.abort();
+  req.on('close', onClose);
+  try {
+    const device = await deviceFrom(req);
+    const result = await waitForDmMailboxRequest(
+      device,
+      { after: req.query.after },
+      { signal: abort.signal }
+    );
+    if (!res.writableEnded) res.json(result);
+  } catch (error) {
+    if (!res.writableEnded)
+      fail(req, res, error, 'Failed to wait for messages');
+  } finally {
+    req.off('close', onClose);
+  }
+});
+
+dmV1Router.delete(
+  '/dm/v1/messages/:messageId',
+  async (req: Request, res: Response) => {
+    try {
+      const device = await deviceFrom(req);
+      const result = await deleteDmMessage(
+        device,
+        String(req.params.messageId ?? '')
+      );
+      res.json(result);
+    } catch (error) {
+      fail(req, res, error, 'Failed to delete message');
+    }
+  }
+);
 
 dmV1Router.get(
   '/dm/v1/messages/:messageId',
