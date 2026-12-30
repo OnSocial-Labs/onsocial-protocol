@@ -394,9 +394,16 @@ export async function enrichEarningRows(
     }
   }
 
-  const hrefs = await resolvePostThreadHrefsFromSourcePaths(
-    pending.map((entry) => entry.face.sourcePath ?? undefined)
-  );
+  // Main resolved each post inside the token/listing read and kept the title
+  // when that lookup failed. A failed batch must not drop the sales mark.
+  let hrefs = new Map<string, string>();
+  try {
+    hrefs = await resolvePostThreadHrefsFromSourcePaths(
+      pending.map((entry) => entry.face.sourcePath ?? undefined)
+    );
+  } catch {
+    hrefs = new Map();
+  }
 
   for (const entry of pending) {
     const postHref = entry.face.sourcePath

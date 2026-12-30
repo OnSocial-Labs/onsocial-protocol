@@ -99,15 +99,27 @@ export function PortfolioOwnerPayoutMarks({
   const refreshSales = useCallback(async () => {
     try {
       // Lifetime total is the indexer view. The sheet still seeds from this page.
-      const [page, totals] = await Promise.all([
+      // A failed recent-sales page must not hide a total that already loaded.
+      const [pageResult, totalsResult] = await Promise.allSettled([
         fetchScarceCreatorEarnings(accountId, { limit: 40 }),
         fetchScarceCreatorEarningsTotal(accountId),
       ]);
-      setSalesYocto(totals.totalYocto);
-      setSalesKindSalesYocto(totals.salesYocto);
-      setSalesKindRoyaltiesYocto(totals.royaltiesYocto);
-      setSalesItems(page.items);
-      setSalesHasMore(page.hasMore);
+      if (totalsResult.status === 'fulfilled') {
+        setSalesYocto(totalsResult.value.totalYocto);
+        setSalesKindSalesYocto(totalsResult.value.salesYocto);
+        setSalesKindRoyaltiesYocto(totalsResult.value.royaltiesYocto);
+      } else {
+        setSalesYocto('0');
+        setSalesKindSalesYocto('0');
+        setSalesKindRoyaltiesYocto('0');
+      }
+      if (pageResult.status === 'fulfilled') {
+        setSalesItems(pageResult.value.items);
+        setSalesHasMore(pageResult.value.hasMore);
+      } else {
+        setSalesItems([]);
+        setSalesHasMore(false);
+      }
       setSalesFetchedAt(Date.now());
     } catch {
       setSalesYocto('0');

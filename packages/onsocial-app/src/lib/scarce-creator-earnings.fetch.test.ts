@@ -7,6 +7,10 @@ const graph = vi.hoisted(() => ({
   collectionCurrent: vi.fn(),
 }));
 
+const posts = vi.hoisted(() => ({
+  fail: false,
+}));
+
 const chain = vi.hoisted(() => ({
   viewNearContract: vi.fn(),
 }));
@@ -44,6 +48,7 @@ vi.mock('@/lib/post-routes', async () => {
     resolvePostThreadHrefsFromSourcePaths: async (
       paths: Array<string | undefined>
     ) => {
+      if (posts.fail) throw new Error('post lookup failed');
       const out = new Map<string, string>();
       for (const path of paths) {
         if (!path) continue;
@@ -108,6 +113,7 @@ beforeEach(() => {
   graph.creatorEarningsTotal.mockReset();
   graph.collectionCurrent.mockReset().mockResolvedValue(null);
   chain.viewNearContract.mockReset().mockResolvedValue(null);
+  posts.fail = false;
 });
 
 describe('fetchScarceCreatorEarningsTotal', () => {
@@ -319,5 +325,29 @@ describe('fetchScarceCreatorEarnings', () => {
     expect(graph.collectionCurrent).toHaveBeenCalledWith(
       'onsocial-music-album-1-2elrg0'
     );
+  });
+
+  it('keeps a resolved title when the post lookup fails', async () => {
+    posts.fail = true;
+    graph.creatorEarnings.mockResolvedValue([
+      event({
+        id: 'lazy-s338',
+        tokenId: 's:338',
+        listingId: 'll:337',
+        extraData: '{"listing_id":"ll:337","token_id":"s:338"}',
+        paymentYocto: '98500000000000000000000',
+      }),
+    ]);
+    chain.viewNearContract.mockResolvedValue({
+      metadata: {
+        title: "What's up #OnSocial",
+        extra: JSON.stringify({
+          sourcePost: { path: 'test03.onsocial.testnet/post/1784378071325' },
+        }),
+      },
+    });
+    const page = await fetchScarceCreatorEarnings('creator.near');
+    expect(page.items[0]?.title).toBe("What's up #OnSocial");
+    expect(page.items[0]?.postHref).toBeUndefined();
   });
 });

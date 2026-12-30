@@ -184,6 +184,20 @@ describe('owner portfolio Messages badge', () => {
     expect(sales.textContent).not.toContain('40.00');
   });
 
+  it('keeps the lifetime sales total when the recent page fails', async () => {
+    earnings.page = Promise.reject(new Error('recent sales unavailable'));
+    earnings.totals = Promise.resolve({
+      totalYocto: '41000000000000000000000000',
+      salesYocto: '41000000000000000000000000',
+      royaltiesYocto: '0',
+    });
+    render(<PortfolioOwnerPayoutMarks accountId={ALICE} />);
+    const sales = await screen.findByRole('button', {
+      name: '41.00 NEAR from scarce sales',
+    });
+    expect(sales.textContent).toContain('41.00');
+  });
+
   it('renders when localStorage throws SecurityError', async () => {
     const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
     Object.defineProperty(window, 'localStorage', {
