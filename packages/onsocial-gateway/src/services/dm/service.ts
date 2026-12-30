@@ -25,6 +25,7 @@ import {
 } from '@onsocial/sdk';
 import { scheduleDmNotification } from '../notifications/dm-alert.js';
 import { DmMailboxError } from './errors.js';
+import { DM_MAILBOX_WAIT_MS, waitForDmMailbox } from './wait-hub.js';
 import {
   dmStore,
   type MailboxEntry,
@@ -445,13 +446,15 @@ export async function sendDmMessage(
   const saved = await dmStore().insertMessage(stored, wraps);
   // Mailbox commit is the send result. Alert lookups and insert run after
   // the response so a slow or failing alert cannot hold or fail the send.
-  scheduleDmNotification({
-    messageId: saved.message.id,
-    senderAccountId: saved.message.senderAccountId,
-    recipientAccountId: saved.message.recipientAccountId,
-    conversationId: saved.message.conversationId,
-    createdAt: saved.message.createdAt,
-  });
+  if (saved.outcome === 'created') {
+    scheduleDmNotification({
+      messageId: saved.message.id,
+      senderAccountId: saved.message.senderAccountId,
+      recipientAccountId: saved.message.recipientAccountId,
+      conversationId: saved.message.conversationId,
+      createdAt: saved.message.createdAt,
+    });
+  }
   return {
     created: saved.outcome === 'created',
     message: {
@@ -513,9 +516,7 @@ export async function purgeAckedDmMailbox(
   return dmStore().purgeAckedEnvelopes(nowMs, accountId);
 }
 
-/** How long a mailbox wait holds before the client asks again. */
-export const DM_MAILBOX_WAIT_MS = 20_000;
-const DM_MAILBOX_WAIT_TICK_MS = 400;
+export { DM_MAILBOX_WAIT_MS, waitForDmMailbox };
 
 function readWaitAfter(value: unknown): string | undefined {
   if (value === undefined) return undefined;
@@ -525,11 +526,8 @@ function readWaitAfter(value: unknown): string | undefined {
   return value;
 }
 
-/**
- * Hold until this device's newest mailbox id differs from `after`, or the
- * wait ends. The list read stays the source of the messages themselves.
- */
-export async function waitForDmMailbox(
+/** Validate `after`, then hold on the shared mailbox wait. */
+export async function waitForDmMailboxRequest(
   device: DmDeviceContext,
   query: { after?: unknown },
   opts?: {
@@ -538,40 +536,7 @@ export async function waitForDmMailbox(
     signal?: AbortSignal;
   }
 ): Promise<{ changed: boolean; latestId: string | null }> {
-  const after = readWaitAfter(query.after);
-  const timeoutMs = opts?.timeoutMs ?? DM_MAILBOX_WAIT_MS;
-  const tickMs = opts?.tickMs ?? DM_MAILBOX_WAIT_TICK_MS;
-  const deadline = Date.now() + timeoutMs;
-  const startedDeleteAt = await dmStore().latestDeleteAt(device.accountId);
-  while (!opts?.signal?.aborted) {
-    const newest = (
-      await dmStore().listForDevice(device.accountId, device.deviceId, {
-        limit: 1,
-      })
-    )[0];
-    const latestId = newest?.id ?? null;
-    const deletedAt = await dmStore().latestDeleteAt(device.accountId);
-    if (
-      (latestId && latestId !== (after ?? null)) ||
-      (deletedAt != null && deletedAt !== startedDeleteAt)
-    ) {
-      return { changed: true, latestId };
-    }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return { changed: false, latestId };
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, Math.min(tickMs, remaining));
-      opts?.signal?.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(timer);
-          resolve();
-        },
-        { once: true }
-      );
-    });
-  }
-  return { changed: false, latestId: after ?? null };
+  return waitForDmMailbox(device, { after: readWaitAfter(query.after) }, opts);
 }
 
 export async function listDmMessages(
@@ -583,6 +548,7 @@ export async function listDmMessages(
   deletedIds: string[];
 }> {
   await purgeAckedDmMailbox(Date.now(), device.accountId);
+  await dmStore().purgeExpiredDeletes(Date.now());
   const limit = pageLimit(query.limit);
   const before = decodeCursor(query.cursor);
   const entries = await dmStore().listForDevice(
@@ -596,7 +562,7 @@ export async function listDmMessages(
   const acks = await dmStore().listAcks(entries.map((entry) => entry.id));
   const last =
     entries.length === limit ? entries[entries.length - 1] : undefined;
-  const deletedIds = await dmStore().listDeletedIds(device.accountId, 500);
+  const deletedIds = await dmStore().listDeletedIds(device.accountId);
   return {
     messages: entries.map((entry) => toWire(entry, acks)),
     nextCursor: last ? encodeDmCursor(last.createdAt, last.id) : null,

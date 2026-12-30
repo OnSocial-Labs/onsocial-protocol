@@ -5,6 +5,8 @@ import { DmMailboxError } from './errors.js';
 
 /** Active-device wraps purge 24h after that device acks. Backup wraps stay. */
 export const DM_ACK_PURGE_MS = 24 * 60 * 60 * 1000;
+/** Unsend records stay this long so a device that was away can still drop them. */
+export const DM_DELETE_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 /** One mailbox read purges at most this many wraps, then empty messages. */
 export const DM_PURGE_BATCH = 200;
 
@@ -124,8 +126,10 @@ export interface DmStore {
     accountId: string;
     deletedAt: string;
   }): Promise<boolean>;
-  listDeletedIds(accountId: string, limit: number): Promise<string[]>;
+  listDeletedIds(accountId: string): Promise<string[]>;
   latestDeleteAt(accountId: string): Promise<string | null>;
+  hasDeletedMessage(messageId: string): Promise<boolean>;
+  purgeExpiredDeletes(nowMs: number): Promise<number>;
 }
 
 export interface StoredMedia {
@@ -200,6 +204,9 @@ class MemoryDmStore implements DmStore {
     message: StoredMessage,
     wraps: StoredWrap[]
   ): Promise<{ outcome: 'created' | 'replayed'; message: StoredMessage }> {
+    if (this.deletes.has(message.id)) {
+      throw new DmMailboxError(409, 'DELETED', 'Message was unsent');
+    }
     const existing = this.messages.get(message.id);
     if (existing) {
       if (!sameMessage(existing, message)) {
@@ -356,6 +363,9 @@ class MemoryDmStore implements DmStore {
         saved.push(existing);
         continue;
       }
+      if (this.deletes.has(grant.messageId)) {
+        throw new DmMailboxError(409, 'DELETED', 'Message was unsent');
+      }
       this.grants.set(grant.id, grant);
       saved.push(grant);
     }
@@ -375,6 +385,7 @@ class MemoryDmStore implements DmStore {
       if (Date.parse(grant.expiresAt) <= input.nowMs) return false;
       if (input.token !== undefined && grant.token !== input.token)
         return false;
+      if (this.deletes.has(grant.messageId)) return false;
       return true;
     });
   }
@@ -422,10 +433,13 @@ class MemoryDmStore implements DmStore {
     for (const key of [...this.acks.keys()]) {
       if (key.startsWith(`${message.id}:`)) this.acks.delete(key);
     }
+    for (const [grantId, grant] of [...this.grants.entries()]) {
+      if (grant.messageId === message.id) this.grants.delete(grantId);
+    }
     return true;
   }
 
-  async listDeletedIds(accountId: string, limit: number): Promise<string[]> {
+  async listDeletedIds(accountId: string): Promise<string[]> {
     return [...this.deletes.values()]
       .filter(
         (row) =>
@@ -433,8 +447,22 @@ class MemoryDmStore implements DmStore {
           row.recipientAccountId === accountId
       )
       .sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1))
-      .slice(0, limit)
       .map((row) => row.messageId);
+  }
+
+  async hasDeletedMessage(messageId: string): Promise<boolean> {
+    return this.deletes.has(messageId);
+  }
+
+  async purgeExpiredDeletes(nowMs: number): Promise<number> {
+    const cutoff = nowMs - DM_DELETE_RETENTION_MS;
+    let removed = 0;
+    for (const [id, row] of [...this.deletes.entries()]) {
+      if (Date.parse(row.deletedAt) > cutoff) continue;
+      this.deletes.delete(id);
+      removed += 1;
+    }
+    return removed;
   }
 
   async latestDeleteAt(accountId: string): Promise<string | null> {
@@ -494,6 +522,13 @@ class PostgresDmStore implements DmStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      const deleted = await client.query(
+        `SELECT 1 FROM dm_v1.dm_message_deletes WHERE message_id = $1`,
+        [message.id]
+      );
+      if (deleted.rows[0]) {
+        throw new DmMailboxError(409, 'DELETED', 'Message was unsent');
+      }
       const existing = await client.query(
         `SELECT * FROM dm_v1.dm_messages WHERE id = $1`,
         [message.id]
@@ -779,6 +814,13 @@ class PostgresDmStore implements DmStore {
         saved.push(stored);
         continue;
       }
+      const deleted = await this.pool.query(
+        `SELECT 1 FROM dm_v1.dm_message_deletes WHERE message_id = $1`,
+        [grant.messageId]
+      );
+      if (deleted.rows[0]) {
+        throw new DmMailboxError(409, 'DELETED', 'Message was unsent');
+      }
       await this.pool.query(
         `INSERT INTO dm_v1.dm_history_grants (
            id, account_id, sender_device_id, target_device_id, token,
@@ -847,6 +889,10 @@ class PostgresDmStore implements DmStore {
          AND target_device_id = $2
          AND acked_at IS NULL
          AND expires_at > $3::timestamptz
+         AND NOT EXISTS (
+           SELECT 1 FROM dm_v1.dm_message_deletes d
+           WHERE d.message_id = dm_v1.dm_history_grants.message_id
+         )
          ${tokenSql}
        ORDER BY created_at ASC, id ASC`,
       params
@@ -913,6 +959,10 @@ class PostgresDmStore implements DmStore {
           input.deletedAt,
         ]
       );
+      await client.query(
+        `DELETE FROM dm_v1.dm_history_grants WHERE message_id = $1`,
+        [input.messageId]
+      );
       await client.query(`DELETE FROM dm_v1.dm_messages WHERE id = $1`, [
         input.messageId,
       ]);
@@ -926,17 +976,34 @@ class PostgresDmStore implements DmStore {
     }
   }
 
-  async listDeletedIds(accountId: string, limit: number): Promise<string[]> {
+  async listDeletedIds(accountId: string): Promise<string[]> {
     const result = await this.pool.query(
       `SELECT message_id FROM dm_v1.dm_message_deletes
        WHERE sender_account_id = $1 OR recipient_account_id = $1
-       ORDER BY deleted_at DESC
-       LIMIT $2`,
-      [accountId, limit]
+       ORDER BY deleted_at DESC`,
+      [accountId]
     );
     return result.rows.map((row) =>
       String((row as { message_id: string }).message_id)
     );
+  }
+
+  async hasDeletedMessage(messageId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM dm_v1.dm_message_deletes WHERE message_id = $1`,
+      [messageId]
+    );
+    return Boolean(result.rows[0]);
+  }
+
+  async purgeExpiredDeletes(nowMs: number): Promise<number> {
+    const cutoff = new Date(nowMs - DM_DELETE_RETENTION_MS).toISOString();
+    const result = await this.pool.query(
+      `DELETE FROM dm_v1.dm_message_deletes
+       WHERE deleted_at <= $1::timestamptz`,
+      [cutoff]
+    );
+    return result.rowCount ?? 0;
   }
 
   async latestDeleteAt(accountId: string): Promise<string | null> {

@@ -53,6 +53,17 @@ describe('os leave map', () => {
     expect(row('drop-create').parent).toBe(APP_DROPS_PATH);
   });
 
+  it('keeps dock Back off create pages that leave from the header', () => {
+    for (const id of [
+      'guild-create',
+      'hub-create',
+      'dao-create',
+      'drop-create',
+    ] as const) {
+      expect(row(id).dockBack).toBe(false);
+    }
+  });
+
   it('sends visitor drops to Drops', () => {
     expect(row('drop')).toMatchObject({
       parent: APP_DROPS_PATH,

@@ -52,6 +52,29 @@ export function graftConfirmedReply(
   return sort === 'newest' ? [node, ...nodes] : [...nodes, node];
 }
 
+/** Drop a sending reply that never landed. */
+export function ungraftThreadReply(
+  nodes: ThreadNode[],
+  replyKey: string
+): ThreadNode[] {
+  let changed = false;
+  const next: ThreadNode[] = [];
+  for (const node of nodes) {
+    if (postKey(node.post) === replyKey) {
+      changed = true;
+      continue;
+    }
+    const replies = ungraftThreadReply(node.replies, replyKey);
+    if (replies !== node.replies) {
+      changed = true;
+      next.push({ ...node, replies });
+      continue;
+    }
+    next.push(node);
+  }
+  return changed ? next : nodes;
+}
+
 /** True when this reply is already grafted in the painted tree. */
 export function threadHasConfirmedReply(
   nodes: readonly ThreadNode[],

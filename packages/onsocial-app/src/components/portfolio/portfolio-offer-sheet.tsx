@@ -8,6 +8,7 @@ import {
   OsHugSheet,
   OsSheetAction,
   OsSheetActions,
+  noteGlassSheetHistoryLeave,
 } from '@onsocial/ui';
 import { OfferAddedTime } from '@/components/portfolio/offer-added-time';
 import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
@@ -230,6 +231,8 @@ export function PortfolioOffersSheet({
         onMessage={() => {
           if (messagingBlocked || !showMessage) return;
           if (isSelf) {
+            noteGlassSheetHistoryLeave();
+            onClose();
             router.push(messagesPath());
             return;
           }
@@ -246,6 +249,8 @@ export function PortfolioOffersSheet({
               const id = readStoredWalletAccountId();
               if (!id) return;
               if (accountIdsEqual(id, pageAccountId)) {
+                noteGlassSheetHistoryLeave();
+                onClose();
                 router.push(messagesPath());
                 return;
               }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { noteGlassSheetHistoryLeave } from '@onsocial/ui';
 import { osAppNavPathname } from '@/lib/os-apps';
 
 /** Keep a sheet up until Next paints the destination route under it. */
@@ -52,6 +53,7 @@ export function useDeferSheetCloseUntilRoute({
 
   const navigateThenDeferClose = useCallback(
     (href: string, push: (href: string) => void) => {
+      noteGlassSheetHistoryLeave();
       push(href);
       deferCloseUntilRoute(osAppNavPathname(href));
     },

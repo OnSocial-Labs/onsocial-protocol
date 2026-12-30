@@ -130,6 +130,30 @@ describe('OsSlideOverScreen focus', () => {
     vi.unstubAllGlobals();
   });
 
+  it('gives an occupying slide-over its own Back seat', async () => {
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return createElement(OsSlideOverScreen, {
+        open,
+        viewport: true as const,
+        title: 'Edit about',
+        closeAriaLabel: 'Back',
+        onClose: () => setOpen(false),
+        children: 'About',
+      });
+    }
+
+    render(createElement(Host));
+    expect(
+      (window.history.state as { osGlassSheetHistory?: string } | null)
+        ?.osGlassSheetHistory
+    ).toEqual(expect.any(String));
+    window.history.back();
+    await vi.waitFor(() => {
+      expect(document.querySelector('.os-slide-over')).toBeNull();
+    });
+  });
+
   it('lands on Close when it opens and returns focus to the opener', async () => {
     function Host() {
       const [open, setOpen] = useState(false);

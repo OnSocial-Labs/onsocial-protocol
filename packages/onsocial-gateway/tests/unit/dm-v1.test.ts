@@ -17,7 +17,14 @@ import {
 import { dmRouter } from '../../src/routes/dm.js';
 import { dmV1Router } from '../../src/routes/dm-v1.js';
 import { __setDmDeviceChainVerifierForTests } from '../../src/services/dm/device-chain.js';
-import { __resetDmMailboxForTests } from '../../src/services/dm/store.js';
+import {
+  dmStore,
+  __resetDmMailboxForTests,
+} from '../../src/services/dm/store.js';
+import {
+  __resetDmWaitHubForTests,
+  __setDmWaitLimitsForTests,
+} from '../../src/services/dm/wait-hub.js';
 import {
   emitDmNotification,
   scheduleDmNotification,
@@ -105,6 +112,7 @@ beforeEach(() => {
 describe('DM v1 mailbox', () => {
   beforeEach(() => {
     __resetDmMailboxForTests();
+    __resetDmWaitHubForTests();
     __setDmDeviceChainVerifierForTests(async () => ({ ok: true }));
   });
 
@@ -146,7 +154,7 @@ describe('DM v1 mailbox', () => {
       .send(body);
     expect(replay.status).toBe(200);
     expect(replay.body.message.id).toBe(envelope.id);
-    expect(emitDmNotification).toHaveBeenCalledTimes(2);
+    expect(emitDmNotification).toHaveBeenCalledTimes(1);
 
     const listPath = '/developer/dm/v1/messages?limit=10';
     const listed = await request(createApp('bob.near'))
@@ -464,6 +472,76 @@ describe('DM v1 mailbox', () => {
       .set(authed('bob.near', bob, 'GET', listPath));
     expect(listed.body.messages).toHaveLength(0);
     expect(listed.body.deletedIds).toContain(envelope.id);
+
+    const replay = await request(createApp('alice.near'))
+      .post(path)
+      .set(authed('alice.near', alice, 'POST', path, body))
+      .send(body);
+    expect(replay.status).toBe(409);
+    expect(replay.body.code).toBe('DELETED');
+    const again = await request(createApp('bob.near'))
+      .get(listPath)
+      .set(authed('bob.near', bob, 'GET', listPath));
+    expect(again.body.messages).toHaveLength(0);
+    expect(scheduleDmNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists every unsend record, not only the latest 500', async () => {
+    const store = dmStore();
+    for (let i = 0; i < 501; i += 1) {
+      const id = `del${String(i).padStart(13, '0')}`;
+      await store.insertMessage(
+        {
+          id,
+          conversationId: 'alice.near:bob.near',
+          senderAccountId: 'alice.near',
+          recipientAccountId: 'bob.near',
+          senderDeviceId: 'a'.repeat(64),
+          createdAt: new Date(1_700_000_000_000 + i).toISOString(),
+          ciphertext: 'YQ==',
+          nonce: 'YQ==',
+          signature: 'YQ==',
+          signatureDomain: 'onsocial-dm-v1:message',
+          wrapHashes: ['h'],
+        },
+        [
+          {
+            messageId: id,
+            recipientAccountId: 'bob.near',
+            recipientDeviceId: 'b'.repeat(64),
+            kemCiphertext: 'YQ==',
+            wrappedKey: 'YQ==',
+            wrapNonce: 'YQ==',
+          },
+        ]
+      );
+      await store.deleteMessage({
+        messageId: id,
+        accountId: 'alice.near',
+        deletedAt: new Date(1_700_000_100_000 + i).toISOString(),
+      });
+    }
+    const ids = await store.listDeletedIds('bob.near');
+    expect(ids).toHaveLength(501);
+  });
+
+  it('refuses a second wait on the same device', async () => {
+    __setDmWaitLimitsForTests({ maxPerDevice: 1, tickMs: 20 });
+    const { waitForDmMailbox } = await import(
+      '../../src/services/dm/service.js'
+    );
+    const device = {
+      accountId: 'bob.near',
+      deviceId: 'b'.repeat(64),
+      publicKey: new Uint8Array(32),
+      mldsaPublicKey: null,
+    };
+    const first = waitForDmMailbox(device, {}, { timeoutMs: 80, tickMs: 20 });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await expect(
+      waitForDmMailbox(device, {}, { timeoutMs: 80, tickMs: 20 })
+    ).rejects.toMatchObject({ status: 429, code: 'WAIT_BUSY' });
+    await expect(first).resolves.toMatchObject({ changed: false });
   });
 
   it('pages with a cursor', async () => {
@@ -717,5 +795,13 @@ describe('DM v1 migration', () => {
       'CREATE TABLE IF NOT EXISTS dm_v1.dm_message_deletes'
     );
     expect(runner).toContain("'dm_v1.dm_message_deletes'");
+    const retention = readFileSync(
+      new URL(
+        '../../migrations/028_dm_v1_delete_retention.sql',
+        import.meta.url
+      ),
+      'utf8'
+    );
+    expect(retention).toContain('idx_dm_v1_deletes_deleted_at');
   });
 });

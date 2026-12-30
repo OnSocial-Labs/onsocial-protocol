@@ -15,3 +15,10 @@ describe('quoted post expanded audio', () => {
     expect(quote).toContain('setQuoteAudioOpen(true)');
   });
 });
+
+describe('quoted drop jacket without a mint raster', () => {
+  it('paints the live card when the drop has no cover URL', () => {
+    expect(quote).toContain('disableLiveSvg={Boolean(attachment.mediaUrl)}');
+    expect(quote).not.toMatch(/disableLiveSvg\s*\n/);
+  });
+});

@@ -41,6 +41,7 @@ import {
   patchThreadCachesAfterConfirmedReply,
   replyBelongsToThread,
   threadHasConfirmedReply,
+  ungraftThreadReply,
   withConfirmedLocalsInThreadPage,
   withIndexedTimestamp,
 } from '@/lib/thread-confirmed-reply';
@@ -993,6 +994,28 @@ export function useThreadData({
     [pin, reconcile, rootPath, setList, setLocals]
   );
 
+  /** Drop a sending reply that never confirmed. */
+  const dropLocalReply = useCallback(
+    (replyKey: string) => {
+      const current = listRef.current;
+      const locals = localsRef.current.filter(
+        (row) => postKey(row) !== replyKey
+      );
+      if (locals.length === localsRef.current.length) {
+        const tree = ungraftThreadReply(current.tree, replyKey);
+        if (tree === current.tree) return;
+        setList({ ...current, tree });
+        return;
+      }
+      setLocals(locals);
+      setList({
+        ...current,
+        tree: ungraftThreadReply(current.tree, replyKey),
+      });
+    },
+    [setList, setLocals]
+  );
+
   const insertConfirmedQuote = useCallback(
     (quote: PostRow) => {
       setLocalQuotes((current) => [...current, quote]);
@@ -1033,6 +1056,7 @@ export function useThreadData({
     trim,
     findReply,
     insertConfirmedReply,
+    dropLocalReply,
     insertConfirmedQuote,
   };
 }

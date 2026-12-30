@@ -481,6 +481,16 @@ function glassSheetHistoryToken(state: unknown): string | null {
   return typeof token === 'string' ? token : null;
 }
 
+const REPLY_DOCK_HISTORY_KEY = 'osReplyDock';
+
+function replyDockHistoryToken(state: unknown): boolean {
+  return Boolean(
+    state &&
+      typeof state === 'object' &&
+      (state as Record<string, unknown>)[REPLY_DOCK_HISTORY_KEY]
+  );
+}
+
 /**
  * Closing a nested sheet pops its dummy entry. That peel is not Back on the
  * post or the media face when the landing entry is still that occupying seat.
@@ -516,6 +526,7 @@ export function withPlaceLayerHistoryState(depth: number): object {
   // later face release history.back() into a prior drop route.
   delete base.onsocialMediaFace;
   delete base.onsocialMediaFaceKey;
+  delete base[GLASS_SHEET_HISTORY_KEY];
   return {
     ...base,
     // Next popstate hard-reloads when __NA is missing. Overlay entries copy
@@ -646,6 +657,18 @@ export function pushPlaceLayer(href: string): void {
     noteTopPlaceHref(href, 1);
     return;
   }
+  // A drawer dummy under the first place seat would eat the next Back after
+  // that place closes. Take the dummy over instead of stacking on it.
+  if (
+    guard.depth <= 0 &&
+    typeof window !== 'undefined' &&
+    (glassSheetHistoryToken(window.history.state) ||
+      replyDockHistoryToken(window.history.state))
+  ) {
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(1), href);
+    noteTopPlaceHref(href, 1);
+    return;
+  }
   const next = guard.depth + 1;
   nativeHistoryPushState(withPlaceLayerHistoryState(next), href);
   noteTopPlaceHref(href, next);
@@ -668,6 +691,17 @@ export function replacePlaceLayer(href: string): void {
 /** Push an overlay entry at an exact depth. Waits out an in-flight jump. */
 export function pushPlaceLayerAt(href: string, depth: number): void {
   if (deferPlaceWrite(() => pushPlaceLayerAt(href, depth))) return;
+  const guard = getPlaceHistoryGuard();
+  if (
+    depth === 1 &&
+    guard.depth <= 0 &&
+    typeof window !== 'undefined' &&
+    glassSheetHistoryToken(window.history.state)
+  ) {
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(1), href);
+    noteTopPlaceHref(href, 1);
+    return;
+  }
   nativeHistoryPushState(withPlaceLayerHistoryState(depth), href);
   noteTopPlaceHref(href, depth);
 }

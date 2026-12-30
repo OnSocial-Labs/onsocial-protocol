@@ -1402,6 +1402,17 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     return true;
   }, [beginCloseTop, setStack]);
 
+  /** Header, dock, and sheet Back. A drawer on top closes first. */
+  const requestPlaceBack = useCallback(() => {
+    if (
+      typeof window !== 'undefined' &&
+      getPlaceHistoryGuard().closeDrawer?.()
+    ) {
+      return true;
+    }
+    return closePostThread();
+  }, [closePostThread]);
+
   const publishClosingHistory = useCallback(
     (canonical: string, depth: number) => {
       if (typeof window === 'undefined') return;
@@ -2415,11 +2426,10 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     guard.closeDrawer = () => {
       if (closePopPendingRef.current || closingIdRef.current) return false;
       if (profileHopRef.current) return false;
-      const top = stackRef.current[stackRef.current.length - 1];
-      const onThread = top
-        ? top.kind === 'post' || top.kind === 'quotes'
-        : document.querySelector('[data-thread-opened-post]') != null;
-      return onThread && closeTopDrawer();
+      const placeOpen =
+        stackRef.current.length > 0 ||
+        document.querySelector('[data-thread-opened-post]') != null;
+      return placeOpen && closeTopDrawer();
     };
     guard.closeTop = () => {
       // The sheet is already animating closed. Another Back must not leave the page.
@@ -2847,7 +2857,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         onProfileHop={onProfileHop}
         readDockVisible={readDockVisible}
         fallbackHref={underlayPath ?? '/home'}
-        onBack={closePostThread}
+        onBack={requestPlaceBack}
       />
       <PlaceDepthContext.Provider
         value={onProfileHop ? 0 : withoutClosingLayer(stack, closingId).length}
@@ -2864,7 +2874,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               parked={onProfileHop || !isTop}
               yielded={onProfileHop}
               open={entry.id !== closingId}
-              onClose={closePostThread}
+              onClose={requestPlaceBack}
               onClosed={() => handleSheetClosed(entry.id)}
               onLeave={openProfileFromLayer}
               zIndex={entry.zIndex}
@@ -2881,7 +2891,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               open={entry.id !== closingId}
               parked={onProfileHop || !isTop}
               yielded={onProfileHop || !isTop}
-              onClose={closePostThread}
+              onClose={requestPlaceBack}
               onClosed={() => handleSheetClosed(entry.id)}
             />
           );
@@ -2899,7 +2909,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
                 open={entry.id !== closingId}
                 layerId={entry.id}
                 onReadThread={reportReadThread}
-                onClose={closePostThread}
+                onClose={requestPlaceBack}
                 onClosed={() => handleSheetClosed(entry.id)}
                 onLeave={leaveFeedRead}
               />
@@ -2914,7 +2924,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               open={entry.id !== closingId}
               layerId={entry.id}
               onReadThread={reportReadThread}
-              onClose={closePostThread}
+              onClose={requestPlaceBack}
               onClosed={() => handleSheetClosed(entry.id)}
               onLeave={openProfileFromLayer}
             />
@@ -2932,7 +2942,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             yielded={onProfileHop}
             onOpenProfile={openProfileFromLayer}
             open={entry.id !== closingId}
-            onClose={closePostThread}
+            onClose={requestPlaceBack}
             onClosed={() => handleSheetClosed(entry.id)}
             zIndex={entry.zIndex}
             moodId={viewerMood.moodId ?? undefined}

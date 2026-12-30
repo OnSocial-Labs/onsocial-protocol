@@ -113,6 +113,8 @@ interface UsePersonalComposerOptions {
   faceDaoAccountId?: string | null;
   faceDaoLabel?: string | null;
   onConfirmed?: (post: PostRow, parent?: PostRow | null) => void;
+  /** Feed reply in flight — open the thread with that pending row. */
+  onReplySending?: (reply: PostRow | null, target: PostRow) => void;
   onUnreposted?: (target: PostRow) => void;
 }
 
@@ -129,6 +131,7 @@ export function usePersonalComposer({
   faceDaoAccountId = null,
   faceDaoLabel = null,
   onConfirmed,
+  onReplySending,
   onUnreposted,
 }: UsePersonalComposerOptions) {
   const router = useRouter();
@@ -146,6 +149,7 @@ export function usePersonalComposer({
       opts?: {
         accessPending?: boolean;
         blockedMessage?: string | null;
+        joinGroupId?: string | null;
       }
     ) => void
   >(() => {});
@@ -267,10 +271,11 @@ export function usePersonalComposer({
       probe: Extract<GuildPostWriteProbe, { ok: false }>,
       mode: 'reply' | 'sheet'
     ): void => {
-      // Reply — lock the field in place (join / room / load). No toast, no navigate.
+      // Reply — lock the field in place (join / room / load). Join sits on the bar.
       if (mode === 'reply') {
         startReplyRef.current(target, {
           blockedMessage: guildReplyDenial(probe),
+          joinGroupId: probe.kind === 'join' ? target.groupId : null,
         });
         return;
       }
@@ -312,6 +317,7 @@ export function usePersonalComposer({
       sheetOpen: Boolean(composer),
       authorNameFor: (accountId) => authorProfiles?.[accountId]?.displayName,
       onExpand: openFullReply,
+      onSending: onReplySending,
       onConfirmed,
     });
   useLayoutEffect(() => {

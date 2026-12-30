@@ -31,11 +31,13 @@ import {
   ChevronRightIcon,
   MultiplyIcon,
   OsIconAction,
+  useGlassSheetHistory,
   useOverlayStackZ,
   useScrollLock,
   useSheetFocusTrap,
   useSheetStackEntry,
 } from '@onsocial/ui';
+import { closeTopDrawer } from '@/lib/drawer-back';
 import { useRegisterDockScrollRoot } from '@/contexts/dock-chrome-context';
 import { useOsPortalHost } from '@/contexts/os-portal-host-context';
 import { probeOsCardHost, resolveOsOverlayPortal } from '@/lib/os-card-host';
@@ -146,6 +148,12 @@ export interface OsSlideOverScreenProps {
   mediaPostKey?: string | null;
   /** The player that owns this film. The sound element stays in the card. */
   faceOwnerId?: string | null;
+  /**
+   * Dummy history so browser Back closes this slide-over. Default true.
+   * Place Reads, Discover articles, and media faces pass false — those
+   * seats already own Back.
+   */
+  history?: boolean;
 }
 
 /**
@@ -185,6 +193,7 @@ export function OsSlideOverScreen({
   yielded = false,
   mediaPostKey = null,
   faceOwnerId = null,
+  history = true,
 }: OsSlideOverScreenProps) {
   const titleId = useId();
   useSheetStackEntry(open, 'page');
@@ -353,6 +362,7 @@ export function OsSlideOverScreen({
     setClosing(true);
     setEntered(false);
   }, [closeDisabled, closing, onBeforeClose]);
+  useGlassSheetHistory(open && history, requestClose);
 
   useEffect(() => {
     const root = slideRootRef.current;
@@ -484,7 +494,10 @@ export function OsSlideOverScreen({
                 <OsIconAction
                   ariaLabel={closeAriaLabel}
                   disabled={closeDisabled}
-                  onClick={requestClose}
+                  onClick={() => {
+                    if (closeTopDrawer()) return;
+                    requestClose();
+                  }}
                 >
                   {closeIcon === 'chevron-right' ? (
                     <ChevronRightIcon

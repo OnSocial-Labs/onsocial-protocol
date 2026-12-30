@@ -2,7 +2,10 @@
 import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useGlassSheetHistory } from './glass-sheet-history.js';
+import {
+  noteGlassSheetHistoryLeave,
+  useGlassSheetHistory,
+} from './glass-sheet-history.js';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -38,9 +41,89 @@ describe('useGlassSheetHistory', () => {
     });
     expect(window.location.pathname).toBe('/alice');
     act(() => {
+      window.history.replaceState(null, '', '/alice');
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the sheet underneath when a nested sheet drops its dummy', () => {
+    const parentClose = vi.fn();
+    const childClose = vi.fn();
+    function Nested({
+      parentOpen,
+      childOpen,
+    }: {
+      parentOpen: boolean;
+      childOpen: boolean;
+    }) {
+      useGlassSheetHistory(parentOpen, parentClose);
+      useGlassSheetHistory(childOpen, childClose);
+      return null;
+    }
+    act(() => {
+      root.render(<Nested parentOpen childOpen={false} />);
+    });
+    const parentToken = (
+      window.history.state as { osGlassSheetHistory?: string }
+    ).osGlassSheetHistory;
+    act(() => {
+      root.render(<Nested parentOpen childOpen />);
+    });
+    expect(
+      (window.history.state as { osGlassSheetHistory?: string })
+        .osGlassSheetHistory
+    ).not.toBe(parentToken);
+    act(() => {
+      window.history.replaceState(
+        { osGlassSheetHistory: parentToken },
+        '',
+        '/alice'
+      );
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(childClose).toHaveBeenCalledTimes(1);
+    expect(parentClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps every sheet underneath when the top dummy pops', () => {
+    const walletClose = vi.fn();
+    const accountClose = vi.fn();
+    const editorClose = vi.fn();
+    function Stack({
+      walletOpen,
+      accountOpen,
+      editorOpen,
+    }: {
+      walletOpen: boolean;
+      accountOpen: boolean;
+      editorOpen: boolean;
+    }) {
+      useGlassSheetHistory(walletOpen, walletClose);
+      useGlassSheetHistory(accountOpen, accountClose);
+      useGlassSheetHistory(editorOpen, editorClose);
+      return null;
+    }
+    act(() => {
+      root.render(<Stack walletOpen accountOpen editorOpen={false} />);
+    });
+    const accountToken = (
+      window.history.state as { osGlassSheetHistory?: string }
+    ).osGlassSheetHistory;
+    act(() => {
+      root.render(<Stack walletOpen accountOpen editorOpen />);
+    });
+    act(() => {
+      window.history.replaceState(
+        { osGlassSheetHistory: accountToken },
+        '',
+        '/alice'
+      );
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(editorClose).toHaveBeenCalledTimes(1);
+    expect(accountClose).not.toHaveBeenCalled();
+    expect(walletClose).not.toHaveBeenCalled();
   });
 
   it('drops the dummy entry when the sheet closes in place', async () => {
@@ -56,6 +139,29 @@ describe('useGlassSheetHistory', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(back).toHaveBeenCalled();
+    back.mockRestore();
+  });
+
+  it('lets a button leave finish opening its page before dropping history', async () => {
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    const onClose = vi.fn();
+    act(() => {
+      root.render(<Host open onClose={onClose} />);
+    });
+    act(() => {
+      noteGlassSheetHistoryLeave();
+      root.render(<Host open={false} onClose={onClose} />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(back).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/groups');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    expect(back).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/groups');
     back.mockRestore();
   });
 

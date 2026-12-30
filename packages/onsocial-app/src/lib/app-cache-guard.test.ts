@@ -39,7 +39,6 @@ const NOT_CACHES: Record<string, string> = {
   'lib/composer-thread-draft.ts:storedBeats': 'drafts',
   'lib/guild-membership-action-pending.ts:pendingByKey': 'pending actions',
   'lib/near-query-dedupe.ts:inflight': 'in-flight dedupe',
-  'lib/os-write-dock-draft.ts:drafts': 'drafts',
   'lib/os-write-dock-draft.ts:storedTexts': 'drafts',
   'lib/post-engagement-global.ts:globalRows': 'viewer state',
   'lib/public-read-fetch-dedupe.ts:inflight': 'in-flight dedupe',

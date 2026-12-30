@@ -1,4 +1,7 @@
 /** @vitest-environment jsdom */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeTopDrawer, topOpenDrawer } from './drawer-back';
 import {
@@ -112,5 +115,59 @@ describe('drawer back', () => {
         { __NA: true }
       )
     ).toBe(false);
+  });
+
+  it('takes over a drawer dummy when the first place seat opens', async () => {
+    const { pushPlaceLayer, historyHasPlaceLayer } = await import(
+      './place-history'
+    );
+    window.history.replaceState({ __NA: true }, '', '/@alice.near');
+    window.history.pushState(
+      { __NA: true, osGlassSheetHistory: 'sheet-book' },
+      '',
+      '/@alice.near'
+    );
+    pushPlaceLayer('/@alice.near');
+    expect(historyHasPlaceLayer()).toBe(true);
+    expect(
+      (window.history.state as { osGlassSheetHistory?: string })
+        .osGlassSheetHistory
+    ).toBeUndefined();
+    window.history.back();
+    await vi.waitFor(() => expect(historyHasPlaceLayer()).toBe(false));
+    expect(window.location.pathname).toBe('/@alice.near');
+  });
+});
+
+describe('in-app Back closes a drawer first', () => {
+  const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const src = (relativePath: string) =>
+    readFileSync(join(srcRoot, relativePath), 'utf8');
+
+  it('wires place, header, dock, and create Back through the drawer close', () => {
+    const layer = src('features/home/post-thread-layer.tsx');
+    expect(layer).toContain('const requestPlaceBack = useCallback');
+    expect(layer).toContain('getPlaceHistoryGuard().closeDrawer?.()');
+    expect(layer).toContain('onClose={requestPlaceBack}');
+    expect(layer).toContain('onBack={requestPlaceBack}');
+    expect(layer).toContain('return placeOpen && closeTopDrawer()');
+
+    expect(src('components/app/os-header-back.tsx')).toContain(
+      'if (closeTopDrawer()) return;'
+    );
+    expect(src('components/wallet/os-dock-back-zone.tsx')).toContain(
+      'if (closeTopDrawer()) return;'
+    );
+    expect(src('components/app/os-slide-over-screen.tsx')).toContain(
+      'if (closeTopDrawer()) return;'
+    );
+    for (const file of [
+      'features/guilds/guild-create-panel.tsx',
+      'features/scarces/create-app-panel.tsx',
+      'features/protocol/dao-create-panel.tsx',
+      'features/scarces/create-drop-panel.tsx',
+    ]) {
+      expect(src(file)).toContain('if (closeTopDrawer()) return;');
+    }
   });
 });

@@ -17578,6 +17578,25 @@ a.os-surface-row,
     min-width: 0;
   }
 
+  .os-write-dock-reply-join {
+    flex-shrink: 0;
+    border: 0;
+    background: transparent;
+    padding: 0.2rem 0.15rem;
+    min-height: 2rem;
+    font-size: var(--os-stamp-size, 0.75rem);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: rgb(var(--fg-rgb));
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .os-write-dock-reply-join:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
   .os-write-dock-reply-copy {
     display: flex;
     align-items: baseline;

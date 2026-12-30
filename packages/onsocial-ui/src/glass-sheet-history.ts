@@ -1,3 +1,5 @@
+'use client';
+
 import { useEffect, useRef } from 'react';
 
 const SHEET_HISTORY_KEY = 'osGlassSheetHistory';
@@ -12,6 +14,36 @@ type SheetHistoryClaim = {
 
 const claims = new Map<string, SheetHistoryClaim>();
 let pendingRelease: string | null = null;
+/** A close that also changes the page must not `history.back()` or Next cancels the leave. */
+let pendingLeave = false;
+/** Open dummy tokens, oldest first. A buried sheet stays until its own dummy pops. */
+const openTokens: string[] = [];
+
+/**
+ * Call before `router.push` / `router.replace` that closes a sheet.
+ * Same wait as a sheet link: drop the dummy only after the new page is up.
+ */
+export function noteGlassSheetHistoryLeave(): void {
+  pendingLeave = true;
+}
+
+function rememberOpenToken(token: string): void {
+  if (!openTokens.includes(token)) openTokens.push(token);
+}
+
+function forgetOpenToken(token: string): void {
+  const index = openTokens.lastIndexOf(token);
+  if (index >= 0) openTokens.splice(index, 1);
+}
+
+/** True when this dummy is still under the live top entry. */
+function sheetTokenStillBuried(token: string): boolean {
+  const live = topSheetToken();
+  if (!live || live === token) return live === token;
+  const index = openTokens.indexOf(token);
+  const liveIndex = openTokens.indexOf(live);
+  return index >= 0 && liveIndex > index;
+}
 
 function sheetHistoryAvailable(): boolean {
   return (
@@ -90,9 +122,10 @@ function sheetLinkLeavesPage(event: MouseEvent): boolean {
 /**
  * Browser Back closes the open sheet before it leaves the page.
  * Close from X / backdrop / Escape drops the dummy entry. A route change
- * leaves history alone so Message can open `/messages`. A sheet link that
- * closes the sheet waits for that route change before dropping the dummy
- * entry — otherwise Back cancels the page open.
+ * leaves history alone so Message can open `/messages`. A sheet link, or
+ * `noteGlassSheetHistoryLeave` before a button leave, waits for that route
+ * change before dropping the dummy entry — otherwise Back cancels the page
+ * open.
  * React Strict Mode remounts reuse the same dummy entry.
  */
 export function useGlassSheetHistory(open: boolean, onClose: () => void): void {
@@ -111,10 +144,13 @@ export function useGlassSheetHistory(open: boolean, onClose: () => void): void {
     if (!reuse) pushSheetHistory(token);
     if (reuse) pendingRelease = null;
     claimToken(token);
+    rememberOpenToken(token);
 
     let closedByPop = false;
     let leaveForNavigation = false;
     const onPop = () => {
+      // A nested sheet peels its own dummy. Every sheet underneath stays.
+      if (sheetTokenStillBuried(token) || topSheetToken() === token) return;
       closedByPop = true;
       onCloseRef.current();
     };
@@ -127,6 +163,7 @@ export function useGlassSheetHistory(open: boolean, onClose: () => void): void {
     return () => {
       window.removeEventListener('popstate', onPop);
       document.removeEventListener('click', onNavigateClick, true);
+      forgetOpenToken(token);
       releaseToken(token);
       pendingRelease = token;
       const started = Date.now();
@@ -141,16 +178,18 @@ export function useGlassSheetHistory(open: boolean, onClose: () => void): void {
         }
         if (window.location.href !== openedHref) {
           if (pendingRelease === token) pendingRelease = null;
+          pendingLeave = false;
           return;
         }
         if (
-          leaveForNavigation &&
+          (leaveForNavigation || pendingLeave) &&
           Date.now() - started < SHEET_LINK_NAV_WAIT_MS
         ) {
           window.setTimeout(settle, SHEET_LINK_NAV_POLL_MS);
           return;
         }
         if (pendingRelease === token) pendingRelease = null;
+        pendingLeave = false;
         if (topSheetToken() !== token) return;
         window.history.back();
       };

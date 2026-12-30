@@ -354,7 +354,7 @@ export function QuotedPostInset({
                       post={post}
                       variant="feed"
                       mediaUrl={attachment.mediaUrl}
-                      disableLiveSvg
+                      disableLiveSvg={Boolean(attachment.mediaUrl)}
                       audio={attachment.audio}
                       creatorDisplayName={authorProfile?.displayName}
                       interactive={false}
@@ -774,7 +774,7 @@ function QuoteAttachmentThumb({
           post={post}
           variant="feed"
           mediaUrl={attachment.mediaUrl}
-          disableLiveSvg
+          disableLiveSvg={Boolean(attachment.mediaUrl)}
           audio={attachment.audio}
           creatorDisplayName={authorProfile?.displayName}
           interactive={false}

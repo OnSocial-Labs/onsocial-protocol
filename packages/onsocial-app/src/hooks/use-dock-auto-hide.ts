@@ -24,6 +24,17 @@ export function scrollTopOf(target: EventTarget | null): number | null {
   return null;
 }
 
+/** Resting line so the first real scroll can hide or show chrome. */
+export function seedDockScrollTop(
+  lastTops: WeakMap<EventTarget, number>,
+  target: EventTarget | null
+): void {
+  if (!target) return;
+  const top = scrollTopOf(target);
+  if (top == null) return;
+  lastTops.set(target, top);
+}
+
 export function scrollElementOf(target: EventTarget | null): Element | null {
   if (target instanceof Element) return target;
   if (target instanceof Document) {
@@ -206,9 +217,7 @@ export function useDockAutoHide(
     }
 
     const lastTops = new WeakMap<EventTarget, number>();
-    if (listen === 'element') {
-      lastTops.set(boundElement, boundElement.scrollTop);
-    }
+    seedDockScrollTop(lastTops, boundElement);
 
     const applyHidden = (next: boolean) => {
       const now = performance.now();
@@ -272,6 +281,14 @@ export function useDockAutoHide(
 
     const lastTops = new WeakMap<EventTarget, number>();
     const rootRef = usesRef ? scrollRoot : null;
+    seedDockScrollTop(
+      lastTops,
+      rootRef
+        ? resolveScrollRoot(rootRef)
+        : typeof document !== 'undefined'
+          ? document.querySelector('.os-app-screen-body')
+          : null
+    );
 
     const applyHidden = (next: boolean) => {
       const now = performance.now();

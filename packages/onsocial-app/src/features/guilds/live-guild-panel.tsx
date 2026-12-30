@@ -179,6 +179,7 @@ import { useGuildPageData } from '@/features/guilds/use-guild-page-data';
 import {
   dispatchPersonalQuoteConfirmed,
   dispatchPersonalReplyConfirmed,
+  dispatchPersonalReplySendFailed,
 } from '@/features/scarces/drop-compose-host';
 import { seedScarceEmbedsFromSsr } from '@/features/scarces/scarce-embed-ledger';
 import { isDropComposeDraftReady } from '@/features/scarces/drop-compose-draft';
@@ -1094,7 +1095,9 @@ export function LiveGuildPanel({
 
   const { openPostThread } = usePostThreadLayer();
   const placeDepth = usePlaceDepth();
+  const sendingReplyKeyRef = useRef<string | null>(null);
   const landGuildReply = (reply: PostRow, parent: PostRow) => {
+    sendingReplyKeyRef.current = null;
     openFeedOriginatedReplyThread(
       openPostThread,
       parent,
@@ -1106,6 +1109,25 @@ export function LiveGuildPanel({
       placeDepth
     );
     scheduleReconcile();
+  };
+  const sendGuildReply = (reply: PostRow | null, parent: PostRow) => {
+    if (reply) {
+      sendingReplyKeyRef.current = postKey(reply);
+      openFeedOriginatedReplyThread(
+        openPostThread,
+        parent,
+        reply,
+        {
+          guildId: groupId,
+          roomId: selectedFeedFilterId === 'all' ? null : selectedFeedFilterId,
+        },
+        placeDepth
+      );
+      return;
+    }
+    const failed = sendingReplyKeyRef.current;
+    sendingReplyKeyRef.current = null;
+    if (failed) dispatchPersonalReplySendFailed(failed);
   };
 
   const startReplyRef = useRef<
@@ -1153,6 +1175,7 @@ export function LiveGuildPanel({
     sheetOpen: Boolean(composer),
     authorNameFor: (accountId) => postAuthorProfiles[accountId]?.displayName,
     onExpand: expandReply,
+    onSending: sendGuildReply,
     onConfirmed: landGuildReply,
   });
   useLayoutEffect(() => {

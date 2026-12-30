@@ -52,6 +52,7 @@ import {
 } from '@/features/home/post-thread-layer';
 import { usePersonalComposer } from '@/features/home/use-personal-composer';
 import {
+  dispatchPersonalReplySendFailed,
   listBufferedPersonalPostsConfirmed,
   subscribePersonalPostConfirmed,
 } from '@/features/scarces/drop-compose-host';
@@ -795,9 +796,31 @@ export function ProfileFeedClient({
 
   const destinationLabel = useMemo(() => `@${accountId} · Public`, [accountId]);
 
+  const sendingReplyKeyRef = useRef<string | null>(null);
+  const onReplySending = useCallback(
+    (reply: PostRow | null, parent: PostRow) => {
+      if (reply) {
+        sendingReplyKeyRef.current = postKey(reply);
+        openFeedOriginatedReplyThread(
+          openPostThread,
+          parent,
+          reply,
+          null,
+          placeDepth
+        );
+        return;
+      }
+      const failed = sendingReplyKeyRef.current;
+      sendingReplyKeyRef.current = null;
+      if (failed) dispatchPersonalReplySendFailed(failed);
+    },
+    [openPostThread, placeDepth]
+  );
+
   const onConfirmed = useCallback(
     (post: PostRow, parent?: PostRow | null) => {
       if (parent) {
+        sendingReplyKeyRef.current = null;
         openFeedOriginatedReplyThread(
           openPostThread,
           parent,
@@ -845,6 +868,7 @@ export function ProfileFeedClient({
     replyDockEnabled: true,
     destinationLabel,
     onConfirmed,
+    onReplySending,
     onUnreposted,
   });
 

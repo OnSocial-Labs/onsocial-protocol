@@ -116,7 +116,7 @@ describe('drop create ease polish', () => {
       'setDescriptionOpen(dropCreateDescriptionOpen(description))'
     );
     expect(createDropTs).toMatch(
-      /if \(!accountId\) \{[\s\S]*?clearPins\(\);\s*resetFormFields\(\);/
+      /if \(!accountId\) \{[\s\S]*?if \(isLoading\) return;[\s\S]*?clearPins\(\);\s*resetFormFields\(\);/
     );
     expect(createDropTs).toContain('setSupplyInput(');
     expect(createDropTs).not.toMatch(

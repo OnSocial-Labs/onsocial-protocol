@@ -457,6 +457,10 @@ export {
   type OsProposalCardSurface,
 } from './os-proposal-card.js';
 export {
+  noteGlassSheetHistoryLeave,
+  useGlassSheetHistory,
+} from './glass-sheet-history.js';
+export {
   DISCARD_CONFIRM_Z,
   DiscardConfirmSheet,
   discardConfirmFooterA11y,

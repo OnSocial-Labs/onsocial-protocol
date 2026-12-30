@@ -681,6 +681,7 @@ export function WritingReadSheet({
     <OsSlideOverScreen
       open={open}
       yielded={yielded}
+      history={false}
       onClose={onClose}
       onBeforeClose={beforeClose}
       onClosed={onClosed}

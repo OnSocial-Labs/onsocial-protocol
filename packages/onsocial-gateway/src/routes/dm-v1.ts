@@ -39,7 +39,7 @@ import {
   getDmMessage,
   listDmMessages,
   sendDmMessage,
-  waitForDmMailbox,
+  waitForDmMailboxRequest,
 } from '../services/dm/service.js';
 
 /**
@@ -170,7 +170,7 @@ dmV1Router.get('/dm/v1/messages/wait', async (req: Request, res: Response) => {
   req.on('close', onClose);
   try {
     const device = await deviceFrom(req);
-    const result = await waitForDmMailbox(
+    const result = await waitForDmMailboxRequest(
       device,
       { after: req.query.after },
       { signal: abort.signal }

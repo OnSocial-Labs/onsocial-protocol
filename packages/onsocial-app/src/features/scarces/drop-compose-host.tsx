@@ -323,6 +323,27 @@ export function subscribePersonalReplyConfirmed(
 
 export { dispatchPersonalReplyConfirmed };
 
+const PERSONAL_REPLY_SEND_FAILED = 'onsocial:personal-reply-send-failed';
+
+export function dispatchPersonalReplySendFailed(replyKey: string) {
+  if (typeof window === 'undefined' || !replyKey) return;
+  window.dispatchEvent(
+    new CustomEvent(PERSONAL_REPLY_SEND_FAILED, { detail: replyKey })
+  );
+}
+
+export function subscribePersonalReplySendFailed(
+  listener: (replyKey: string) => void
+): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  const handler = (event: Event) => {
+    const detail = (event as CustomEvent<string>).detail;
+    if (detail) listener(detail);
+  };
+  window.addEventListener(PERSONAL_REPLY_SEND_FAILED, handler);
+  return () => window.removeEventListener(PERSONAL_REPLY_SEND_FAILED, handler);
+}
+
 const PERSONAL_QUOTE_CONFIRMED = 'onsocial:personal-quote-confirmed';
 
 function dispatchPersonalQuoteConfirmed(parent: PostRow) {

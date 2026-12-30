@@ -131,7 +131,10 @@ import {
   usePostThreadLayer,
 } from '@/features/home/post-thread-layer';
 import { usePersonalComposer } from '@/features/home/use-personal-composer';
-import { subscribePersonalPostConfirmed } from '@/features/scarces/drop-compose-host';
+import {
+  dispatchPersonalReplySendFailed,
+  subscribePersonalPostConfirmed,
+} from '@/features/scarces/drop-compose-host';
 import {
   filterDeletedPersonalPosts,
   subscribePersonalPostDeleted,
@@ -1897,11 +1900,33 @@ export const HomePagePanel = memo(function HomePagePanel({
     [accountId]
   );
 
+  const sendingReplyKeyRef = useRef<string | null>(null);
+  const onReplySending = useCallback(
+    (reply: PostRow | null, parent: PostRow) => {
+      if (reply) {
+        sendingReplyKeyRef.current = postKey(reply);
+        openFeedOriginatedReplyThread(
+          openPostThread,
+          parent,
+          reply,
+          null,
+          placeDepthRef.current
+        );
+        return;
+      }
+      const failed = sendingReplyKeyRef.current;
+      sendingReplyKeyRef.current = null;
+      if (failed) dispatchPersonalReplySendFailed(failed);
+    },
+    [openPostThread]
+  );
+
   const onConfirmed = useCallback(
     (post: PostRow, parent?: PostRow | null) => {
       // Feed-list reply — open the thread with green focus; Back restores
       // underlay scroll. Do not yank the timeline to top (new roots only).
       if (parent) {
+        sendingReplyKeyRef.current = null;
         openFeedOriginatedReplyThread(
           openPostThread,
           parent,
@@ -2168,6 +2193,7 @@ export const HomePagePanel = memo(function HomePagePanel({
             registerPen={Boolean(isConnected && accountId)}
             destinationLabel={destinationLabel}
             onConfirmed={onConfirmed}
+            onReplySending={onReplySending}
             onUnreposted={onUnreposted}
           />
         </OsAppChromePage>
@@ -2200,12 +2226,14 @@ function HomeFeedComposerHost({
   registerPen,
   destinationLabel,
   onConfirmed,
+  onReplySending,
   onUnreposted,
 }: {
   apiRef: RefObject<HomeFeedComposerApi | null>;
   registerPen: boolean;
   destinationLabel: string;
   onConfirmed: (post: PostRow, parent?: PostRow | null) => void;
+  onReplySending: (reply: PostRow | null, target: PostRow) => void;
   onUnreposted: (target: PostRow) => void;
 }) {
   const pathname = usePathname();
@@ -2214,6 +2242,7 @@ function HomeFeedComposerHost({
     replyDockEnabled: pathname === APP_HOME_PATH,
     destinationLabel,
     onConfirmed,
+    onReplySending,
     onUnreposted,
   });
   apiRef.current = api;

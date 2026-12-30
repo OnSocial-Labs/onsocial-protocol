@@ -163,13 +163,6 @@ export function writeDockReplyPreview(
   return truncatePostPreview(shown, maxChars);
 }
 
-export function writeDockIsThoughtEnlarge(
-  feedMediumOpen: boolean,
-  mode: string
-): boolean {
-  return feedMediumOpen && mode === 'viewer';
-}
-
 let writeDockDraftViewer: string | null = null;
 
 /** Bind compose / DM drafts to the connected viewer. */

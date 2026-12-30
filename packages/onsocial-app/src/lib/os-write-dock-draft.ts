@@ -1,3 +1,5 @@
+import { createAppCache } from '@/lib/app-cache';
+
 export type WriteDockDraft = {
   text: string;
   files: File[];
@@ -10,9 +12,24 @@ export const WRITE_DOCK_REPLY_DRAFT_LIMIT = 30;
 const ORDER_STORAGE_KEY = 'os-write-dock-order';
 const STORED_DRAFT_MARK = 1;
 
-const drafts = new Map<string, WriteDockDraft>();
+const replyDrafts = createAppCache<WriteDockDraft>({
+  name: 'write-dock-reply-drafts',
+  max: WRITE_DOCK_REPLY_DRAFT_LIMIT,
+  idleMs: null,
+  viewer: true,
+});
+const otherDrafts = createAppCache<WriteDockDraft>({
+  name: 'write-dock-drafts',
+  max: WRITE_DOCK_REPLY_DRAFT_LIMIT,
+  idleMs: null,
+  viewer: true,
+});
 /** Text only — survives memory drop when localStorage is missing (tests / private). */
 const storedTexts = new Map<string, string>();
+
+function draftCache(key: string) {
+  return key.startsWith('post:') ? replyDrafts : otherDrafts;
+}
 
 export function emptyWriteDockDraft(): WriteDockDraft {
   return { text: '', files: [] };
@@ -106,7 +123,7 @@ function writeStoredDraft(key: string, draft: WriteDockDraft): void {
 
 export function readWriteDockDraft(key: string): WriteDockDraft {
   if (!key) return emptyWriteDockDraft();
-  const memory = drafts.get(key);
+  const memory = draftCache(key).get(key);
   if (memory) return memory;
   const stored = readStoredDraft(key);
   if (!stored.text.trim()) return emptyWriteDockDraft();
@@ -153,18 +170,25 @@ function writeOrder(order: string[]): void {
 }
 
 function dropDraft(key: string): void {
-  drafts.delete(key);
+  draftCache(key).delete(key);
   writeStoredDraft(key, emptyWriteDockDraft());
 }
 
 function capReplyDrafts(key: string): void {
   if (!isReplyDraft(key)) return;
-  const memory = [...drafts.keys()].filter(isReplyDraft);
+  const memory = replyDrafts.keys();
   for (const old of memory.slice(
     0,
     Math.max(0, memory.length - WRITE_DOCK_REPLY_DRAFT_LIMIT)
   )) {
     dropDraft(old);
+  }
+  const stored = [...storedTexts.keys()].filter(isReplyDraft);
+  for (const old of stored.slice(
+    0,
+    Math.max(0, stored.length - WRITE_DOCK_REPLY_DRAFT_LIMIT)
+  )) {
+    if (old !== key) dropDraft(old);
   }
   if (typeof window === 'undefined') return;
   const order = readOrder();
@@ -206,8 +230,8 @@ export function writeWriteDockDraft(key: string, draft: WriteDockDraft): void {
     clearWriteDockDraft(key);
     return;
   }
-  drafts.delete(key);
-  drafts.set(key, normalized);
+  draftCache(key).delete(key);
+  draftCache(key).set(key, normalized);
   writeStoredDraft(key, normalized);
   capReplyDrafts(key);
 }
@@ -222,7 +246,7 @@ export function clearWriteDockDraft(key: string): void {
 /** Drop the in-memory row only — simulates a reload. Storage stays. */
 export function dropWriteDockDraftMemory(key: string): void {
   if (!key) return;
-  drafts.delete(key);
+  draftCache(key).delete(key);
 }
 
 export function writeDockToComposerSeed(draft: WriteDockDraft): {

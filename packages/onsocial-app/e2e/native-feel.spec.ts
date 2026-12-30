@@ -41,6 +41,51 @@ function feedRow(index: number) {
   };
 }
 
+async function stubDiscoverPeople(page: Page): Promise<void> {
+  await page.route('**/api/discover?*', async (route) => {
+    const url = new URL(route.request().url());
+    const offset = Number(url.searchParams.get('offset') ?? '0');
+    const profiles = Array.from({ length: 24 }, (_, index) => {
+      const n = offset + index;
+      return {
+        accountId: `dir-${String(n).padStart(3, '0')}.testnet`,
+        name: `Directory ${n}`,
+        bio: `Row ${n} in the native-feel directory stub.`,
+        avatarUrl: null,
+        kind: 'person',
+        industry: null,
+        offerCount: 0,
+        openJobsCount: 0,
+        faceLine: null,
+        standingCount: 3,
+        standingWithCount: 1,
+        mutualStandingCount: 0,
+        endorsementsReceivedCount: 0,
+        endorsementsGivenCount: 0,
+        moodId: 'protocol',
+        viewerStanding: false,
+        theyStandWithViewer: false,
+        targetEndorsedViewer: false,
+        viewerEndorsed: false,
+      };
+    });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        query: '',
+        face: 'all',
+        industry: '',
+        craft: '',
+        limit: 24,
+        offset,
+        hasMore: false,
+        profiles,
+      }),
+    });
+  });
+}
+
 async function stubHomeFeed(page: Page): Promise<void> {
   await page.route('**/api/onapi/graph/query', async (route) => {
     const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody;
@@ -202,6 +247,7 @@ test.describe('native feel', () => {
   }) => {
     await phonePortrait(page);
     await setE2eGraphDiscover(page, 'lists');
+    await stubDiscoverPeople(page);
     await gotoApp(page, '/discover');
     await dismissNextDevOverlay(page);
     await expectTabSelected(page, 'Discover', 'Moving');
