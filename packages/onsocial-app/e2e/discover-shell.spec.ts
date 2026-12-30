@@ -180,6 +180,7 @@ test.describe('discover leave and return', () => {
   test('Active person stays on the profile and Back restores Moving scroll', async ({
     page,
   }) => {
+    await setE2eGraphDiscover(page, 'lists');
     await gotoApp(page, '/discover');
     await dismissNextDevOverlay(page);
     await expectTabSelected(page, 'Discover', 'Moving');
@@ -203,11 +204,12 @@ test.describe('discover leave and return', () => {
   test('Hot hubs See all stays in Discover and Back returns to Moving', async ({
     page,
   }) => {
+    await setE2eGraphDiscover(page, 'lists');
     await gotoApp(page, '/discover');
     await dismissNextDevOverlay(page);
-    const hotHubs = page.getByRole('heading', { name: 'Hot hubs' });
+    const hotHubs = page.getByRole('region', { name: 'Hot hubs' });
     await expect(hotHubs).toBeVisible({ timeout: 20_000 });
-    await hotHubs.locator('xpath=..').getByRole('button', { name: 'See all' }).click();
+    await hotHubs.getByRole('button', { name: 'See all' }).click();
     await expect(page).toHaveURL(/\/discover\?tab=hubs/);
     await expectTabSelected(page, 'Discover', 'Hubs');
     await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -216,6 +218,7 @@ test.describe('discover leave and return', () => {
   });
 
   test('a hub opened from Discover returns to Discover', async ({ page }) => {
+    await setE2eGraphDiscover(page, 'lists');
     await gotoApp(page, '/discover');
     await dismissNextDevOverlay(page);
     const hub = page.locator('a[href^="/apps/"]').first();

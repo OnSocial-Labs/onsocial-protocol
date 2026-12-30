@@ -379,10 +379,9 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           return;
         }
         // UI close already dropped the drawer. Popping its dummy entry must
-        // not close the post underneath.
+        // not close the post underneath. Leave the event alone so the Back
+        // stack can still close a sheet that is open above this place.
         if (before && placeSheetDummyPeel(before.state, event.state)) {
-          event.stopImmediatePropagation();
-          event.stopPropagation();
           return;
         }
         /*

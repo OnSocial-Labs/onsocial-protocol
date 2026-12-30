@@ -23,6 +23,10 @@ import {
   readE2eSignerCalls,
   seedE2eMockSigner,
 } from './helpers/e2e-mock-signer';
+import {
+  E2E_SESSION_ACCESS_KEY_PERMISSION,
+  seedE2eSocialSession,
+} from './helpers/e2e-social-session';
 
 const DM_PLAINTEXT_DOMAIN = 'onsocial-dm-v1:body';
 
@@ -165,7 +169,7 @@ function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 'onsocial-dm',
-          result: { permission: 'FullAccess' },
+          result: { permission: E2E_SESSION_ACCESS_KEY_PERMISSION },
         }),
       });
       return;
@@ -411,6 +415,7 @@ test.describe('DM v1 messages and devices', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -760,6 +765,7 @@ test.describe('DM v1 messages and devices', () => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await installRpc(page, { [ALICE]: [] });
     await page.route(
@@ -818,6 +824,7 @@ test.describe('DM v1 messages and devices', () => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await installRpc(page, { [ALICE]: [] });
     await page.route(
@@ -876,6 +883,7 @@ test.describe('DM v1 messages and devices', () => {
   }) => {
     test.setTimeout(120_000);
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await installRpc(page, { [ALICE]: [] });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
@@ -904,6 +912,7 @@ test.describe('DM v1 messages and devices', () => {
     const alice = generateDmDevice();
     const aliceRecord = signedRecord(ALICE, alice);
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, { [ALICE]: [aliceRecord], [BOB]: [] });
@@ -941,6 +950,7 @@ test.describe('DM v1 messages and devices', () => {
     const alice = generateDmDevice();
     const bob = generateDmDevice();
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -1017,6 +1027,7 @@ test.describe('DM v1 messages and devices', () => {
     const wrap = text.wraps.find((item) => item.recipientDeviceId === alice.id);
     if (!wrap) throw new Error('missing wrap');
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -1075,6 +1086,7 @@ test.describe('DM v1 messages and devices', () => {
     const alice = generateDmDevice();
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     let bobHasDevice = true;
@@ -1149,6 +1161,7 @@ test.describe('DM v1 messages and devices', () => {
     const alice = generateDmDevice();
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await page.route('**/api/onapi/graph/query', async (route) => {
@@ -1242,6 +1255,7 @@ test.describe('DM v1 messages and devices', () => {
     let sendPosts = 0;
 
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -1549,6 +1563,7 @@ test.describe('DM v1 messages and devices', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -1737,6 +1752,7 @@ test.describe('DM v1 messages and devices', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -1906,6 +1922,7 @@ test.describe('DM v1 messages and devices', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -1981,6 +1998,7 @@ test.describe('DM v1 messages and devices', () => {
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, { [ALICE]: [signedRecord(ALICE, alice)] });
@@ -2030,6 +2048,7 @@ test.describe('DM v1 messages and devices', () => {
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -2097,6 +2116,7 @@ test.describe('DM v1 messages and devices', () => {
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -2172,6 +2192,7 @@ test.describe('DM v1 messages and devices', () => {
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {

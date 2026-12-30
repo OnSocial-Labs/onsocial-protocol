@@ -16,6 +16,10 @@ import {
   e2eVaultOwnedRows,
   e2eDiscoverArticleRows,
   e2eDiscoverHashtagRows,
+  e2eDiscoverMovingHubAppRows,
+  e2eDiscoverMovingHubStatsRows,
+  e2eDiscoverMovingPostRows,
+  e2eDiscoverMovingProfileRows,
   e2eDiscoverTickerRows,
   e2eWritingDropRow,
   e2eWritingReaderRows,
@@ -460,6 +464,38 @@ describe('resolveE2eGraphStub', () => {
         query: 'query TrendingTickers($limit: Int!) { tickerCounts }',
       })
     ).toBeNull();
+    expect(
+      resolveE2eGraphStub({
+        query: 'query Feed { postsFeed }',
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({ data: { postsFeed: e2eDiscoverMovingPostRows() } });
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query ProfileStatsBatch($ids: [String!]!, $limit: Int!) { profileSearch }',
+        variables: { ids: ['dir-000.testnet'] },
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({
+      data: {
+        profileSearch: e2eDiscoverMovingProfileRows(['dir-000.testnet']),
+        profileKinds: [],
+      },
+    });
+    expect(
+      resolveE2eGraphStub({
+        query: 'query MovingHubStats($limit: Int!) { scarcesAppStats }',
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({ data: { scarcesAppStats: e2eDiscoverMovingHubStatsRows() } });
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query RankedHubApps($ids: [String!]!, $limit: Int!) { scarcesApps }',
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({ data: { scarcesApps: e2eDiscoverMovingHubAppRows() } });
   });
 
   it('returns Writing shelf articles when opted in', () => {

@@ -124,6 +124,7 @@ export function FeedMediaThreadSheet({
          gap/fade; glass frost under the pill was the full-bg tray. */
       surface="page"
       dragDismiss={false}
+      history={false}
       keepDock
       ariaLabelledBy={titleId}
       backdropLabel="Close post"

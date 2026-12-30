@@ -36,6 +36,7 @@ test.describe('phone keyboard and reduced motion', () => {
     for (const path of ['/home', '/discover', '/messages', '/notifications']) {
       await gotoApp(page, path);
       await dismissNextDevOverlay(page);
+      await expect(page.getByRole('button').first()).toBeVisible();
       await page.keyboard.press('Tab');
       const tag = await page.evaluate(
         () => document.activeElement?.tagName ?? ''

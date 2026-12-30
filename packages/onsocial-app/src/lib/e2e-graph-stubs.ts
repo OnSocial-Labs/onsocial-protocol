@@ -42,7 +42,7 @@ export type E2eGraphDrop = 'default' | 'held' | 'missing';
 export type E2eGraphDrops = 'covers' | 'events' | 'window';
 export type E2eGraphWriting = 'shelf' | 'reader' | 'empty';
 export type E2eGraphArticles = 'list' | 'window';
-/** Discover Topics / Tickers rows so e2e can assert the lists without a live indexer. */
+/** Discover Topics / Tickers / Moving rows so e2e can assert the lists without a live indexer. */
 export type E2eGraphDiscover = 'lists';
 /** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. `book` pins Chapter One on that banner face. `signature` seeds Signature mood and its unlock. */
 export type E2eGraphProfile =
@@ -779,6 +779,60 @@ export function e2eDiscoverHashtagRows() {
     postCount: 24 - index,
     lastBlock: 24 - index,
   }));
+}
+
+/** Moving posts with distinct authors so Active and Hot posts can paint. */
+export function e2eDiscoverMovingPostRows() {
+  return Array.from({ length: 24 }, (_, index) => ({
+    accountId: `dir-${String(index).padStart(3, '0')}.testnet`,
+    postId: `moving-${index}`,
+    value: JSON.stringify({ v: 1, text: `Moving row ${index}` }),
+    blockHeight: 240 - index,
+    blockTimestamp: 1_700_000_000_000 - index,
+    receiptId: `receipt-moving-${index}`,
+    parentPath: '',
+    parentAuthor: '',
+    parentType: '',
+    refPath: '',
+    refAuthor: '',
+    refType: '',
+    channel: '',
+    kind: 'post',
+    audiences: '',
+    groupId: '',
+    isGroupContent: false,
+    authorName: `Directory ${index}`,
+    authorAvatar: null,
+    groupName: null,
+    amplifyHeat: 2,
+  }));
+}
+
+export function e2eDiscoverMovingProfileRows(ids: readonly string[]) {
+  return ids.map((accountId) => ({
+    accountId,
+    name: accountId.replace(/\.testnet$/, ''),
+    bio: null,
+    avatar: null,
+  }));
+}
+
+export function e2eDiscoverMovingHubStatsRows() {
+  return [
+    {
+      appId: 'night-market',
+      lastActivityTimestamp: '2023-11-14T22:13:00.000Z',
+    },
+  ];
+}
+
+export function e2eDiscoverMovingHubAppRows() {
+  return [
+    {
+      appId: 'night-market',
+      metadata: JSON.stringify({ name: 'Night Market' }),
+    },
+  ];
 }
 
 /** Face with social icons and a long bio, so the links sit on the pill. */
@@ -1832,6 +1886,26 @@ export function resolveE2eGraphStub(opts: {
   }
   if (parsed.discover === 'lists' && opts.query.includes('hashtagCounts')) {
     return { data: { hashtagCounts: e2eDiscoverHashtagRows() } };
+  }
+  if (parsed.discover === 'lists' && isPostsFeedQuery(opts.query)) {
+    return { data: { postsFeed: e2eDiscoverMovingPostRows() } };
+  }
+  if (parsed.discover === 'lists' && isProfileBatchQuery(opts.query)) {
+    const ids = Array.isArray(variables.ids)
+      ? variables.ids.filter((id): id is string => typeof id === 'string')
+      : e2eDiscoverMovingPostRows().map((row) => row.accountId);
+    return {
+      data: {
+        profileSearch: e2eDiscoverMovingProfileRows(ids),
+        profileKinds: [],
+      },
+    };
+  }
+  if (parsed.discover === 'lists' && opts.query.includes('scarcesAppStats')) {
+    return { data: { scarcesAppStats: e2eDiscoverMovingHubStatsRows() } };
+  }
+  if (parsed.discover === 'lists' && opts.query.includes('RankedHubApps')) {
+    return { data: { scarcesApps: e2eDiscoverMovingHubAppRows() } };
   }
 
   if (parsed.profile === 'banner' && isProfileGetQuery(opts.query)) {

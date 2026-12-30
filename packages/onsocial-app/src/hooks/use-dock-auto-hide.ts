@@ -240,9 +240,8 @@ export function useDockAutoHide(
       const el = scrollElementOf(event.target);
       if (!el) return;
       const top = el.scrollTop;
-      const last = lastTops.get(el);
+      const last = lastTops.get(el) ?? lastTops.get(boundElement) ?? 0;
       lastTops.set(el, top);
-      if (last === undefined) return;
       const delta = top - last;
       const room = scrollRoomOf(el);
       if (!canDockAutoHide(room) || top <= DOCK_TOP_REVEAL_PX) {
@@ -311,10 +310,11 @@ export function useDockAutoHide(
       const top = scrollTopOf(target);
       if (top == null || !el) return;
 
-      const last = lastTops.get(target);
+      const last =
+        lastTops.get(target) ??
+        (scopedRoot ? lastTops.get(scopedRoot) : undefined) ??
+        0;
       lastTops.set(target, top);
-      if (last === undefined) return;
-
       const delta = top - last;
       const room = scrollRoomOf(el);
       if (!canDockAutoHide(room) || top <= DOCK_TOP_REVEAL_PX) {
