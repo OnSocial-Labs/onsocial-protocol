@@ -1115,7 +1115,7 @@ function useSheetGesture(
       // A hug drawer owns Escape while it is mounted, including its close
       // frames. The page sheet underneath must stay open.
       if (
-        surface === 'page' &&
+        root.dataset.surface === 'page' &&
         root.ownerDocument.querySelector(
           '.glass-sheet-root[data-sizing="hug"]:not(.post-thread-sheet-parked)'
         )
@@ -1129,7 +1129,7 @@ function useSheetGesture(
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [closeOnEscape, onClose, open, surface]);
+  }, [closeOnEscape, onClose, open]);
 
   const isMobile = useCallback(
     () =>
