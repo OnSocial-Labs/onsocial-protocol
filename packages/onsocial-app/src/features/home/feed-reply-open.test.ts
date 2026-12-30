@@ -136,6 +136,8 @@ describe('feed reply open wiring', () => {
     expect(composer).toContain('retarget');
     expect(composer).toContain('blockedMessage');
     expect(composer).toContain('guildReplyDenial');
+    expect(composer).toContain('joinGroupId');
+    expect(composer).toContain('onReplySending');
     expect(composer).toContain('peekGuildPostWriteAccess');
     expect(composer).toContain('returnComposerDraft');
     expect(composer).not.toMatch(
@@ -147,6 +149,9 @@ describe('feed reply open wiring', () => {
     expect(dock).toContain('accessPending');
     expect(dock).toContain('keepChipWhilePending');
     expect(dock).toContain('blockedMessage');
+    expect(dock).toContain('GuildReplyJoinSeat');
+    expect(dock).toContain('useReplyDockHistory');
+    expect(dock).toContain('onSending');
     expect(dock).toContain('scheduleOpenedPostAboveWriteDock');
     expect(dock).not.toContain('clearWriteDockDraft');
     expect(writeDock).toContain('accessPending');

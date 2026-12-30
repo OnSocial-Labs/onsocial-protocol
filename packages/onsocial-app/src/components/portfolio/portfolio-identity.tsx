@@ -183,11 +183,7 @@ export function PortfolioIdentity({
               if (node?.complete && node.naturalWidth > 0) markAvatarReady();
             }}
             alt={titleLabel}
-            className={
-              avatarReady
-                ? 'portfolio-avatar-img is-resolved'
-                : 'portfolio-avatar-img'
-            }
+            className="portfolio-avatar-img is-resolved"
             src={face.avatarUrl}
             srcSet={avatarSrcSet}
             sizes={avatarSrcSet ? '104px' : undefined}

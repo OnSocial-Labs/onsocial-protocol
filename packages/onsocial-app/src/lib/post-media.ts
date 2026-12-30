@@ -1,8 +1,4 @@
 import type { MediaRef } from '@onsocial/sdk';
-import {
-  POST_QUOTE_PREVIEW_CHARS,
-  truncatePostPreview,
-} from '@/lib/post-display';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
 
 export const POST_VIDEO_MAX_SECONDS = 120;
@@ -188,14 +184,6 @@ export function formatMediaDuration(seconds: number): string {
   const mins = Math.floor(total / 60);
   const secs = total % 60;
   return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
-
-/** Quote inset body copy — hard cap with ellipsis. */
-export function truncateQuoteText(
-  text: string,
-  maxChars = POST_QUOTE_PREVIEW_CHARS
-): string {
-  return truncatePostPreview(text, maxChars);
 }
 
 export function isPostMediaMime(mime: string): boolean {

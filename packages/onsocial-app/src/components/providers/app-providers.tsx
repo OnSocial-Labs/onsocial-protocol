@@ -36,6 +36,8 @@ import { DropComposeHost } from '@/features/scarces/drop-compose-host';
 import { useResetScarceEmbedOverrides } from '@/features/scarces/scarce-embed-account';
 import { ViewerMuteBlockHost } from '@/components/providers/viewer-mute-block-host';
 import { OsFaceLeaveProvider } from '@/components/providers/os-face-leave-provider';
+import { DmArrivalHost } from '@/components/providers/dm-arrival-host';
+import { DmProfileMessageProvider } from '@/features/messages/dm-profile-message';
 import { NotificationsHost } from '@/components/providers/notifications-host';
 import { AppSmoothScrollProvider } from '@/components/providers/app-smooth-scroll-provider';
 import { NetworkStandingHandoffHost } from '@/components/panels/network-standing-handoff-host';
@@ -57,14 +59,9 @@ function ScarceEmbedOverrideReset() {
   return null;
 }
 
-/** Remount the join/claim ledger when the wallet account changes. */
+/** Join/claim ledger resets inside the provider so an open post stays mounted. */
 function SeasonParticipationGate({ children }: { children: React.ReactNode }) {
-  const { accountId } = useAppWallet();
-  return (
-    <SeasonParticipationProvider key={accountId ?? 'guest'}>
-      {children}
-    </SeasonParticipationProvider>
-  );
+  return <SeasonParticipationProvider>{children}</SeasonParticipationProvider>;
 }
 
 /** Body flag e2e waits on before interacting — clicks pre-hydration are lost. */
@@ -120,25 +117,30 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
                                             <CollectiblesNowPlayingProvider>
                                               <PostThreadLayerProvider>
                                                 <HeldPostcardReturnCover />
-                                                <PersonPeekHost>
-                                                  <NotificationsHost>
-                                                    <WebPushProvider>
-                                                      <FeedSessionHost
-                                                        page={children}
-                                                      >
-                                                        <NetworkStandingHandoffHost />
-                                                      </FeedSessionHost>
-                                                      <ViewerMuteBlockHost />
-                                                      <DropComposeHost />
-                                                      <Suspense fallback={null}>
-                                                        <WalletSheetDeepLink />
-                                                        <BoostSheetDeepLink />
-                                                        <RallySheetDeepLink />
-                                                      </Suspense>
-                                                      <AppAccountSheetHost />
-                                                    </WebPushProvider>
-                                                  </NotificationsHost>
-                                                </PersonPeekHost>
+                                                <DmProfileMessageProvider>
+                                                  <PersonPeekHost>
+                                                    <NotificationsHost>
+                                                      <DmArrivalHost />
+                                                      <WebPushProvider>
+                                                        <FeedSessionHost
+                                                          page={children}
+                                                        >
+                                                          <NetworkStandingHandoffHost />
+                                                        </FeedSessionHost>
+                                                        <ViewerMuteBlockHost />
+                                                        <DropComposeHost />
+                                                        <Suspense
+                                                          fallback={null}
+                                                        >
+                                                          <WalletSheetDeepLink />
+                                                          <BoostSheetDeepLink />
+                                                          <RallySheetDeepLink />
+                                                        </Suspense>
+                                                        <AppAccountSheetHost />
+                                                      </WebPushProvider>
+                                                    </NotificationsHost>
+                                                  </PersonPeekHost>
+                                                </DmProfileMessageProvider>
                                               </PostThreadLayerProvider>
                                             </CollectiblesNowPlayingProvider>
                                           </RallySheetProvider>

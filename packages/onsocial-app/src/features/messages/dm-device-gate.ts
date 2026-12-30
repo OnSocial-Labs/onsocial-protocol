@@ -4,7 +4,7 @@ import { DmRegistrationError, OnSocialError } from '@onsocial/sdk';
 export class DmGatewayAuthRequiredError extends Error {
   readonly code = 'DM_GATEWAY_AUTH_REQUIRED' as const;
 
-  constructor(message = 'Sign in to read your messages.') {
+  constructor(message = 'Connect to read your messages.') {
     super(message);
     this.name = 'DmGatewayAuthRequiredError';
   }
@@ -16,11 +16,11 @@ export const DM_PEER_NEEDS_DEVICE =
 
 /** Shown before the wallet signs a device registration. */
 export const DM_REGISTER_DEVICE_COPY =
-  'The wallet asks you to sign to set up Messages on this device. If the account cannot cover the setup, the wallet asks you to approve a small deposit, and unused deposit is refunded.';
+  'The wallet asks you to sign to set up Messages on this device. If a small deposit is needed, unused deposit is refunded.';
 
 /** Shown before a backup or restore step opens the wallet. */
 export const DM_BACKUP_WALLET_COPY =
-  'This signs a NEAR account message (NEP-413) and writes the record with core.set. The deposit is 1 yoctoNEAR when the storage allowance covers it, or a wallet-paid storage deposit of about 0.025–0.03 NEAR. Unused deposit is refunded.';
+  'The wallet asks you to confirm this backup. The deposit is 1 yoctoNEAR when storage is already covered, or about 0.025–0.03 NEAR if it is not. Unused deposit is refunded.';
 
 export const DM_BACKUP_COVERS_COPY =
   'A backup covers messages sent after it is set up.';

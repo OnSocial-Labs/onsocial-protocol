@@ -12,6 +12,10 @@ const mocks = vi.hoisted(() => ({
   groupsByIds: vi.fn(),
   loadPostEngagementMap: vi.fn(async () => ({})),
   hydrateScarceEmbedsForPosts: vi.fn(async () => ({})),
+  hydrateQuotedFeedPaint: vi.fn(async () => ({
+    scarceEmbeds: {},
+    tallies: {},
+  })),
 }));
 
 vi.mock('@/lib/create-server-onsocial-client', () => ({
@@ -38,6 +42,7 @@ vi.mock('@/lib/fetch-personal-post', () => ({
 vi.mock('@/lib/feed-paint-hydrate', () => ({
   loadPostEngagementMap: mocks.loadPostEngagementMap,
   hydrateScarceEmbedsForPosts: mocks.hydrateScarceEmbedsForPosts,
+  hydrateQuotedFeedPaint: mocks.hydrateQuotedFeedPaint,
 }));
 
 vi.mock('@/lib/fetch-page-drawer-meta', () => ({

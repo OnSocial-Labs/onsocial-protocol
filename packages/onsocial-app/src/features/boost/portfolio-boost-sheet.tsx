@@ -125,6 +125,8 @@ interface PortfolioBoostSheetProps {
   onOpenChange: (open: boolean) => void;
   /** Default 56 — pass higher when stacking over another sheet (e.g. leaderboard). */
   zIndex?: number;
+  /** Dummy Back seat. URL-owned boost sheets pass false. */
+  history?: boolean;
 }
 
 /**
@@ -138,6 +140,7 @@ export function PortfolioBoostSheet({
   position,
   onOpenChange,
   zIndex = SHEET_Z.overShell,
+  history = true,
 }: PortfolioBoostSheetProps) {
   const titleId = useId();
   const [closing, setClosing] = useState(false);
@@ -808,6 +811,7 @@ export function PortfolioBoostSheet({
       onClosed={handleSheetClosed}
       tone="os"
       sizing="hug"
+      history={history}
       moodId={mood?.id}
       panelStyle={panelStyle}
       panelClassName={`os-gesture-sheet-panel os-gesture-sheet-panel--tall profile-support-sheet-panel${

@@ -37,6 +37,7 @@ import {
   type PostCardMenuPostProps,
 } from '@/features/home/post-card-menu';
 import { PostCardBody } from '@/features/home/post-card-body';
+import { postHidesLinkPreview } from '@/features/home/post-link-preview-flag';
 import {
   hasReachableMediaFace,
   onDismissReplyDrawers,
@@ -265,6 +266,12 @@ export interface PostCardQuoteProps {
   quotedAuthorProfile?: PostAuthorProfile;
   /** Click-through to the quoted post's own page. */
   quotedHref?: string;
+  /** Tally for a quoted poll. Voting stays on the original. */
+  quotedPollTally?: PollTally;
+  /** Inner post when the quoted original is itself a quote. */
+  nestedQuotedPost?: PostRow;
+  nestedQuotedAuthorProfile?: PostAuthorProfile;
+  nestedQuotedPollTally?: PollTally;
   /**
    * Home page already resolved this quote (hit or miss). A miss paints no
    * inset. Unset keeps the gray seat for feeds that still fill in later.
@@ -381,6 +388,10 @@ function PostCardImpl({
   quotedPost,
   quotedAuthorProfile,
   quotedHref,
+  quotedPollTally,
+  nestedQuotedPost,
+  nestedQuotedAuthorProfile,
+  nestedQuotedPollTally,
   quoteSettled = false,
   showRelationBadge = true,
   authorProfiles,
@@ -1779,6 +1790,10 @@ function PostCardImpl({
             relationTargetProfileName={relationTargetProfileName}
             text={text}
             hasMedia={hasMedia}
+            compactLink={
+              hasMedia || Boolean(article) || showScarceArt || scarceArtSeat
+            }
+            hideLinkPreview={postHidesLinkPreview(post.value)}
             startExpanded={mediaFocused}
             hideText={
               (Boolean(poll) && text === poll?.question) ||
@@ -1970,7 +1985,12 @@ function PostCardImpl({
             authorProfile={quotedAuthorProfile}
             href={quotedHref}
             expanded={detailLayout}
+            compactAttachment={!detailLayout && hasMedia}
+            nestedPost={nestedQuotedPost}
+            nestedAuthorProfile={nestedQuotedAuthorProfile}
+            nestedPollTally={nestedQuotedPollTally}
             sheetContext={sheetContext}
+            pollTally={quotedPollTally}
           />
         ) : postNeedsQuoteSeat(post) &&
           !(
@@ -1979,7 +1999,7 @@ function PostCardImpl({
               post.refPath?.trim() && hasQuotedPostCacheEntry(post.refPath)
             )
           ) ? (
-          <QuotedPostInsetPending />
+          <QuotedPostInsetPending compact={!detailLayout && hasMedia} />
         ) : postNeedsQuoteSeat(post) && !quotedPost ? (
           <QuotedPostInsetDeleted />
         ) : null}

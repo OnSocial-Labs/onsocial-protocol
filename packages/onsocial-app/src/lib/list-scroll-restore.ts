@@ -15,7 +15,7 @@ export type ListScrollMemoryOptions = {
   /**
    * Treat a saved line of 0 as a restore to the top.
    * Off by default: a fresh mount must not write scrollTop.
-   * Discover Profiles turns it on — that list shares a scroller with Moving.
+   * Discover turns it on — every tab shares one scroller with Moving.
    */
   restoreTop?: boolean;
 };

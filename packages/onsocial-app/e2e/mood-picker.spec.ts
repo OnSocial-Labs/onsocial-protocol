@@ -923,50 +923,52 @@ test.describe('mood picker after save', () => {
     );
 
     const openPage = page.getByRole('button', { name: 'Open page' });
-    if ((await openPage.count()) > 0) {
-      await openPage.click();
-      const drawer = page.locator('.page-drawer-panel');
-      await expect(drawer).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(openPage).toBeVisible();
+    await openPage.click();
+    const drawer = page.locator('.page-drawer-panel');
+    await expect(drawer).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect
+      .poll(async () =>
+        drawer.locator('.page-drawer-name').evaluate((el) => {
+          el.closest('.page-drawer-panel')?.setAttribute('data-mood', 'noir');
+          return getComputedStyle(el).filter;
+        })
+      )
+      .toBe('grayscale(1)');
+    const joinedArrow = drawer.locator('.page-drawer-joined-arrow');
+    await expect(joinedArrow).toBeVisible();
+    await expect(joinedArrow).toHaveCSS('opacity', '0.4');
+    const postName = drawer.locator('.post-identity-name').first();
+    if ((await postName.count()) > 0) {
+      await expect(postName).toHaveCSS('filter', 'grayscale(1)');
+    }
+    const postBody = drawer.locator('.post-card-body').first();
+    if ((await postBody.count()) > 0) {
+      await expect(postBody).toHaveCSS('filter', 'grayscale(1)');
+    }
+    const drawerMark = drawer.locator('.protocol-identity-mark').first();
+    const faceMark = frame
+      .locator(
+        '.portfolio-identity .portfolio-handle-marks .protocol-identity-mark'
+      )
+      .first();
+    if ((await drawerMark.count()) > 0 && (await faceMark.count()) > 0) {
       await expect
         .poll(async () =>
-          drawer.locator('.page-drawer-name').evaluate((el) => {
-            el.closest('.page-drawer-panel')?.setAttribute('data-mood', 'noir');
-            return getComputedStyle(el).filter;
+          drawerMark.evaluate((el) => {
+            el.style.transition = 'none';
+            return getComputedStyle(el).color;
           })
         )
-        .toBe('grayscale(1)');
-      const postName = drawer.locator('.post-identity-name').first();
-      if ((await postName.count()) > 0) {
-        await expect(postName).toHaveCSS('filter', 'grayscale(1)');
-      }
-      const postBody = drawer.locator('.post-card-body').first();
-      if ((await postBody.count()) > 0) {
-        await expect(postBody).toHaveCSS('filter', 'grayscale(1)');
-      }
-      const drawerMark = drawer.locator('.protocol-identity-mark').first();
-      const faceMark = frame
-        .locator(
-          '.portfolio-identity .portfolio-handle-marks .protocol-identity-mark'
-        )
-        .first();
-      if ((await drawerMark.count()) > 0 && (await faceMark.count()) > 0) {
-        await expect
-          .poll(async () =>
-            drawerMark.evaluate((el) => {
-              el.style.transition = 'none';
-              return getComputedStyle(el).color;
-            })
-          )
-          .toBe(
-            await faceMark.evaluate((el) => {
-              el.style.transition = 'none';
-              return getComputedStyle(el).color;
-            })
-          );
-      }
-      await drawer.getByRole('button', { name: 'Close page' }).click();
-      await expect(drawer).toBeHidden();
+        .toBe(
+          await faceMark.evaluate((el) => {
+            el.style.transition = 'none';
+            return getComputedStyle(el).color;
+          })
+        );
     }
+    await drawer.getByRole('button', { name: 'Close page' }).click();
+    await expect(drawer).toBeHidden();
 
     await openWalletFromDock(page);
     await openAccountMenu(page);

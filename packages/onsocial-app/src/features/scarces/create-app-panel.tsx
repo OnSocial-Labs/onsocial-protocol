@@ -20,15 +20,21 @@ import {
   SuffixField,
   osFieldBorderedClassName,
   useDiscardConfirm,
+  useUnloadGuard,
   type ChoiceOption,
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
+import { closeTopDrawer } from '@/lib/drawer-back';
 import {
   CreateDisclosure,
   CreateRevealPanel,
 } from '@/components/create/create-disclosure';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import {
+  noteCreatePageLeave,
+  useDirtyHistoryGuard,
+} from '@/hooks/use-dirty-history-guard';
 import { useMobileFieldFocusScroll } from '@/hooks/use-mobile-field-focus-scroll';
 import {
   keyboardLiftCssVars,
@@ -74,11 +80,7 @@ import {
   hubCreateAboutToggle,
 } from '@/features/scarces/hub-create-voice';
 import { HubLookPreview } from '@/features/scarces/hub-look-preview';
-import {
-  APP_APPS_PATH,
-  appPath,
-  daoPortfolioPath,
-} from '@/lib/app-routes';
+import { APP_APPS_PATH, appPath, daoPortfolioPath } from '@/lib/app-routes';
 import {
   MEDIA_FRAME_PAN_CENTER,
   type MediaFramePan,
@@ -151,8 +153,9 @@ export function CreateAppPanel() {
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [bannerPreview, setBannerPreview] = useState<string | null>(null);
   const [logoPan, setLogoPan] = useState<MediaFramePan>(MEDIA_FRAME_PAN_CENTER);
-  const [bannerPan, setBannerPan] =
-    useState<MediaFramePan>(MEDIA_FRAME_PAN_CENTER);
+  const [bannerPan, setBannerPan] = useState<MediaFramePan>(
+    MEDIA_FRAME_PAN_CENTER
+  );
   const [commissionInput, setCommissionInput] = useState('2.5');
   const [creatorAccess, setCreatorAccess] = useState<CreatorAccess>('open');
   const [categories, setCategories] = useState<string[]>([]);
@@ -223,12 +226,22 @@ export function CreateAppPanel() {
       pending,
       onClose: leaveToHubs,
     });
+  useUnloadGuard(dirty && !pending);
+  useDirtyHistoryGuard(dirty && !pending, () => {
+    requestCloseOrConfirm();
+  });
 
   const handleDockBack = useCallback(() => {
+    if (closeTopDrawer()) return;
     if (requestCloseOrConfirm()) {
       leaveToHubs();
     }
   }, [requestCloseOrConfirm, leaveToHubs]);
+
+  const discardAndLeave = useCallback(() => {
+    noteCreatePageLeave();
+    discard();
+  }, [discard]);
 
   const handleFormFocusCapture = useCallback(
     (event: FocusEvent<HTMLFormElement>) => {
@@ -912,7 +925,7 @@ export function CreateAppPanel() {
       </form>
       <DiscardConfirmSheet
         open={discardConfirmOpen}
-        onDiscard={discard}
+        onDiscard={discardAndLeave}
         onKeepEditing={keepEditing}
         title="Discard hub?"
         body="Name, ID, look, and about won’t be saved."
@@ -923,9 +936,7 @@ export function CreateAppPanel() {
         body="Council reviews a Call that registers this hub with the DAO as owner."
         eligibility={selectedDaoEligibility}
         eligibilityLoading={
-          Boolean(selectedDaoId) &&
-          !selectedDaoEligibility &&
-          daoAuthorsLoading
+          Boolean(selectedDaoId) && !selectedDaoEligibility && daoAuthorsLoading
         }
         pending={pending}
         proposeLabel="Propose"

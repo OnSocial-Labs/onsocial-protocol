@@ -1,16 +1,35 @@
+import { createAppCache } from '@/lib/app-cache';
+
 export type WriteDockDraft = {
   text: string;
   files: File[];
+  hideLinkPreview?: boolean;
 };
 
 export const WRITE_DOCK_DRAFT_STORAGE_PREFIX = 'os-write-dock:';
 /** Reply drafts kept. The oldest go first. */
 export const WRITE_DOCK_REPLY_DRAFT_LIMIT = 30;
 const ORDER_STORAGE_KEY = 'os-write-dock-order';
+const STORED_DRAFT_MARK = 1;
 
-const drafts = new Map<string, WriteDockDraft>();
+const replyDrafts = createAppCache<WriteDockDraft>({
+  name: 'write-dock-reply-drafts',
+  max: WRITE_DOCK_REPLY_DRAFT_LIMIT,
+  idleMs: null,
+  viewer: true,
+});
+const otherDrafts = createAppCache<WriteDockDraft>({
+  name: 'write-dock-drafts',
+  max: WRITE_DOCK_REPLY_DRAFT_LIMIT,
+  idleMs: null,
+  viewer: true,
+});
 /** Text only — survives memory drop when localStorage is missing (tests / private). */
 const storedTexts = new Map<string, string>();
+
+function draftCache(key: string) {
+  return key.startsWith('post:') ? replyDrafts : otherDrafts;
+}
 
 export function emptyWriteDockDraft(): WriteDockDraft {
   return { text: '', files: [] };
@@ -24,26 +43,70 @@ export function writeDockDraftStorageKey(key: string): string {
   return `${WRITE_DOCK_DRAFT_STORAGE_PREFIX}${key}`;
 }
 
-function readStoredText(key: string): string {
-  if (!key) return '';
+function parseStoredDraft(stored: string): {
+  text: string;
+  hideLinkPreview: boolean;
+} {
+  const trimmed = stored.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(stored) as {
+        osWriteDock?: unknown;
+        text?: unknown;
+        hideLinkPreview?: unknown;
+      };
+      if (
+        parsed?.osWriteDock === STORED_DRAFT_MARK &&
+        typeof parsed.text === 'string'
+      ) {
+        return {
+          text: parsed.text,
+          hideLinkPreview: parsed.hideLinkPreview === true,
+        };
+      }
+    } catch {
+      // Plain text that happens to start with `{`.
+    }
+  }
+  return { text: stored, hideLinkPreview: false };
+}
+
+function serializeStoredDraft(draft: WriteDockDraft): string {
+  if (!draft.hideLinkPreview) return draft.text;
+  return JSON.stringify({
+    osWriteDock: STORED_DRAFT_MARK,
+    text: draft.text,
+    hideLinkPreview: true,
+  });
+}
+
+function readStoredDraft(key: string): {
+  text: string;
+  hideLinkPreview: boolean;
+} {
+  if (!key) return { text: '', hideLinkPreview: false };
   if (typeof window !== 'undefined') {
     try {
       const stored = window.localStorage.getItem(writeDockDraftStorageKey(key));
-      if (stored != null) return stored;
+      if (stored != null) return parseStoredDraft(stored);
     } catch {
       // fall through to the process map
     }
   }
-  return storedTexts.get(key) ?? '';
+  const stored = storedTexts.get(key);
+  return stored != null
+    ? parseStoredDraft(stored)
+    : { text: '', hideLinkPreview: false };
 }
 
-function writeStoredText(key: string, text: string): void {
+function writeStoredDraft(key: string, draft: WriteDockDraft): void {
   if (!key) return;
-  const trimmed = text.trim();
+  const trimmed = draft.text.trim();
+  const serialized = serializeStoredDraft(draft);
   if (!trimmed) {
     storedTexts.delete(key);
   } else {
-    storedTexts.set(key, text);
+    storedTexts.set(key, serialized);
   }
   if (typeof window === 'undefined') return;
   try {
@@ -52,7 +115,7 @@ function writeStoredText(key: string, text: string): void {
       window.localStorage.removeItem(storageKey);
       return;
     }
-    window.localStorage.setItem(storageKey, text);
+    window.localStorage.setItem(storageKey, serialized);
   } catch {
     // Private mode / quota — process map still holds the line.
   }
@@ -60,11 +123,15 @@ function writeStoredText(key: string, text: string): void {
 
 export function readWriteDockDraft(key: string): WriteDockDraft {
   if (!key) return emptyWriteDockDraft();
-  const memory = drafts.get(key);
+  const memory = draftCache(key).get(key);
   if (memory) return memory;
-  const stored = readStoredText(key);
-  if (!stored.trim()) return emptyWriteDockDraft();
-  return { text: stored, files: [] };
+  const stored = readStoredDraft(key);
+  if (!stored.text.trim()) return emptyWriteDockDraft();
+  return {
+    text: stored.text,
+    files: [],
+    ...(stored.hideLinkPreview ? { hideLinkPreview: true } : {}),
+  };
 }
 
 const listeners = new Set<(key: string) => void>();
@@ -103,18 +170,25 @@ function writeOrder(order: string[]): void {
 }
 
 function dropDraft(key: string): void {
-  drafts.delete(key);
-  writeStoredText(key, '');
+  draftCache(key).delete(key);
+  writeStoredDraft(key, emptyWriteDockDraft());
 }
 
 function capReplyDrafts(key: string): void {
   if (!isReplyDraft(key)) return;
-  const memory = [...drafts.keys()].filter(isReplyDraft);
+  const memory = replyDrafts.keys();
   for (const old of memory.slice(
     0,
     Math.max(0, memory.length - WRITE_DOCK_REPLY_DRAFT_LIMIT)
   )) {
     dropDraft(old);
+  }
+  const stored = [...storedTexts.keys()].filter(isReplyDraft);
+  for (const old of stored.slice(
+    0,
+    Math.max(0, stored.length - WRITE_DOCK_REPLY_DRAFT_LIMIT)
+  )) {
+    if (old !== key) dropDraft(old);
   }
   if (typeof window === 'undefined') return;
   const order = readOrder();
@@ -150,14 +224,15 @@ export function writeWriteDockDraft(key: string, draft: WriteDockDraft): void {
   const normalized: WriteDockDraft = {
     text: draft.text,
     files: draft.files,
+    ...(draft.hideLinkPreview ? { hideLinkPreview: true } : {}),
   };
   if (!writeDockDraftIsDirty(normalized)) {
     clearWriteDockDraft(key);
     return;
   }
-  drafts.delete(key);
-  drafts.set(key, normalized);
-  writeStoredText(key, normalized.text);
+  draftCache(key).delete(key);
+  draftCache(key).set(key, normalized);
+  writeStoredDraft(key, normalized);
   capReplyDrafts(key);
 }
 
@@ -171,30 +246,37 @@ export function clearWriteDockDraft(key: string): void {
 /** Drop the in-memory row only — simulates a reload. Storage stays. */
 export function dropWriteDockDraftMemory(key: string): void {
   if (!key) return;
-  drafts.delete(key);
+  draftCache(key).delete(key);
 }
 
 export function writeDockToComposerSeed(draft: WriteDockDraft): {
   initialText: string;
   initialFiles: File[];
+  initialHideLinkPreview: boolean;
 } {
   return {
     initialText: draft.text,
     initialFiles: [...draft.files],
+    initialHideLinkPreview: Boolean(draft.hideLinkPreview),
   };
 }
 
 export function writeDockDraftFromComposer(payload: {
   text: string;
   files: File[];
+  hideLinkPreview?: boolean;
 }): WriteDockDraft {
-  return { text: payload.text, files: [...payload.files] };
+  return {
+    text: payload.text,
+    files: [...payload.files],
+    ...(payload.hideLinkPreview ? { hideLinkPreview: true } : {}),
+  };
 }
 
 /** Hand the full composer's draft back to the dock. */
 export function returnComposerDraft(
   key: string,
-  payload: { text: string; files: File[] }
+  payload: { text: string; files: File[]; hideLinkPreview?: boolean }
 ): void {
   writeWriteDockDraft(key, writeDockDraftFromComposer(payload));
   for (const listener of listeners) listener(key);
@@ -203,8 +285,12 @@ export function returnComposerDraft(
 /** Live dock payload wins for media; draft fills text when the field is empty. */
 export function writeDockExpandSeed(
   key: string,
-  payload: { text: string; files: File[] }
-): { initialText: string; initialFiles: File[] } {
+  payload: { text: string; files: File[]; hideLinkPreview?: boolean }
+): {
+  initialText: string;
+  initialFiles: File[];
+  initialHideLinkPreview: boolean;
+} {
   const draft = readWriteDockDraft(key);
   const files =
     payload.files.length > 0
@@ -213,5 +299,12 @@ export function writeDockExpandSeed(
         ? [...draft.files]
         : [];
   const text = payload.text.trim() ? payload.text : draft.text;
-  return { initialText: text, initialFiles: files };
+  const hideLinkPreview = payload.text.trim()
+    ? Boolean(payload.hideLinkPreview)
+    : Boolean(draft.hideLinkPreview);
+  return {
+    initialText: text,
+    initialFiles: files,
+    initialHideLinkPreview: hideLinkPreview,
+  };
 }

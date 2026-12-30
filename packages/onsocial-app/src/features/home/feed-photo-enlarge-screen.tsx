@@ -293,7 +293,9 @@ export function FeedPhotoEnlargeScreen({
     yielded: facesYielded || videoSteppedAside,
   });
   const skipSnapRef = useRef(false);
-  const prevOpenRef = useRef(open);
+  /* Overlay-idle mounts this face already open. Start closed so that first
+   * paint snaps to the tapped photo instead of sliding over from photo 1. */
+  const prevOpenRef = useRef(false);
   const indexRef = useRef(index);
   const scrubbingRef = useRef(false);
   const resumeAfterScrubRef = useRef(false);

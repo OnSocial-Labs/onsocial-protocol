@@ -9,7 +9,6 @@ import {
   indexedGroupPostRefKey,
   indexedPostRefKey,
 } from '@/lib/fetch-personal-post';
-import { isRepostRefType } from '@/lib/post-relation';
 
 const GROUP_POST_PATH_PATTERN =
   /^([^/]+)\/groups\/([^/]+)\/content\/post\/(.+)$/;
@@ -207,9 +206,9 @@ export function useResolvedGroupPosts(paths: Array<string | undefined>) {
  * Resolve the quoted originals for the visible posts that are quotes
  * (`refPath` set).
  *
- * Repost shells get a second hop: the row renders the ORIGINAL as the card,
- * and if that original is itself a quote, its inset needs `refPath` resolved
- * too — otherwise the quote inset stays empty while loading.
+ * A second hop follows every resolved original that is itself a quote or a
+ * repost: the quote inset needs that inner post for the nested preview, and
+ * a bare repost of a quote needs the same hop before the inset can paint.
  */
 export function useQuotedPosts(
   posts: PostRow[],
@@ -220,7 +219,7 @@ export function useQuotedPosts(
   const secondHopPaths = useMemo(
     () =>
       posts
-        .filter((post) => isRepostRefType(post.refType) && post.refPath)
+        .filter((post) => Boolean(post.refPath))
         .map((post) => firstHop[post.refPath!]?.refPath),
     [posts, firstHop]
   );

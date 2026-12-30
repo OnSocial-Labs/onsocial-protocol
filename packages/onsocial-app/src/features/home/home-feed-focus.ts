@@ -21,7 +21,7 @@ import {
   parseHomePlaceParam,
   placeLabel,
 } from '@/lib/post-place';
-import { APP_HOME_PATH } from '@/lib/app-routes';
+import { APP_DISCOVER_PATH, APP_HOME_PATH } from '@/lib/app-routes';
 
 export type HomeFeedFocus =
   | { kind: 'hashtag'; value: string }
@@ -87,6 +87,16 @@ export function parseHomeFeedFocusCommit(raw: string): HomeFeedFocus | null {
 
 export function homeFeedFocusClearPath(): string {
   return APP_HOME_PATH;
+}
+
+/** Discover href that opened this Home ticker, topic, or place. */
+export function homeFeedFocusDiscoverReturnHref(
+  previousHref: string | null | undefined
+): string | null {
+  const raw = previousHref?.trim() ?? '';
+  if (!raw) return null;
+  const path = raw.split(/[?#]/)[0] ?? raw;
+  return path === APP_DISCOVER_PATH ? raw : null;
 }
 
 /** Stable string for effects — avoids re-fetch loops from new object identity. */

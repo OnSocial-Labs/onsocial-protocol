@@ -2114,7 +2114,9 @@ button.market-listing-title-link {
  * mirror the back chevron. The listen player uses the Post header.
  */
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger,
+.feed-photo-slide .os-media-face-trailing .glass-sheet-icon-action,
 .scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger,
+.scarce-thought-slide .os-media-face-trailing .glass-sheet-icon-action,
 .feed-article-slide .os-app-screen-actions .post-card-menu-trigger {
   position: relative;
   box-sizing: border-box;
@@ -2136,7 +2138,9 @@ button.market-listing-title-link {
 }
 
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger::before,
+.feed-photo-slide .os-media-face-trailing .glass-sheet-icon-action::before,
 .scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger::before,
+.scarce-thought-slide .os-media-face-trailing .glass-sheet-icon-action::before,
 .feed-article-slide .os-app-screen-actions .post-card-menu-trigger::before {
   content: '';
   position: absolute;
@@ -2154,7 +2158,9 @@ button.market-listing-title-link {
 }
 
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger > *,
+.feed-photo-slide .os-media-face-trailing .glass-sheet-icon-action > *,
 .scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger > *,
+.scarce-thought-slide .os-media-face-trailing .glass-sheet-icon-action > *,
 .feed-article-slide .os-app-screen-actions .post-card-menu-trigger > * {
   position: relative;
   z-index: 1;
@@ -2191,12 +2197,22 @@ button.market-listing-title-link {
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger:focus-visible,
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger:active,
 .feed-photo-slide .os-media-face-trailing .post-card-menu-trigger.is-open,
+.feed-photo-slide .os-media-face-trailing .glass-sheet-icon-action:hover,
+.feed-photo-slide
+  .os-media-face-trailing
+  .glass-sheet-icon-action:focus-visible,
+.feed-photo-slide .os-media-face-trailing .glass-sheet-icon-action:active,
 .scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger:hover,
 .scarce-thought-slide
   .os-media-face-trailing
   .post-card-menu-trigger:focus-visible,
 .scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger:active,
 .scarce-thought-slide .os-media-face-trailing .post-card-menu-trigger.is-open,
+.scarce-thought-slide .os-media-face-trailing .glass-sheet-icon-action:hover,
+.scarce-thought-slide
+  .os-media-face-trailing
+  .glass-sheet-icon-action:focus-visible,
+.scarce-thought-slide .os-media-face-trailing .glass-sheet-icon-action:active,
 .feed-article-slide .os-app-screen-actions .post-card-menu-trigger:hover,
 .feed-article-slide
   .os-app-screen-actions
@@ -2219,6 +2235,15 @@ button.market-listing-title-link {
 .feed-photo-slide
   .os-media-face-trailing
   .post-card-menu-trigger.is-open::before,
+.feed-photo-slide
+  .os-media-face-trailing
+  .glass-sheet-icon-action:hover::before,
+.feed-photo-slide
+  .os-media-face-trailing
+  .glass-sheet-icon-action:focus-visible::before,
+.feed-photo-slide
+  .os-media-face-trailing
+  .glass-sheet-icon-action:active::before,
 .scarce-thought-slide
   .os-media-face-trailing
   .post-card-menu-trigger:hover::before,
@@ -2231,6 +2256,15 @@ button.market-listing-title-link {
 .scarce-thought-slide
   .os-media-face-trailing
   .post-card-menu-trigger.is-open::before,
+.scarce-thought-slide
+  .os-media-face-trailing
+  .glass-sheet-icon-action:hover::before,
+.scarce-thought-slide
+  .os-media-face-trailing
+  .glass-sheet-icon-action:focus-visible::before,
+.scarce-thought-slide
+  .os-media-face-trailing
+  .glass-sheet-icon-action:active::before,
 .feed-article-slide
   .os-app-screen-actions
   .post-card-menu-trigger:hover::before,
@@ -9838,18 +9872,7 @@ a.os-surface-row,
   }
 
   .portfolio-avatar.has-blur-preview .portfolio-avatar-img {
-    opacity: 0;
-    transition: opacity 180ms ease;
-  }
-
-  .portfolio-avatar.has-blur-preview .portfolio-avatar-img.is-resolved {
     opacity: 1;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .portfolio-avatar.has-blur-preview .portfolio-avatar-img {
-      transition: none;
-    }
   }
 
   /* Face geometry from profile/kind only. Heuristic DAOs stamp kind=dao on the frame. */
@@ -10930,7 +10953,8 @@ a.os-surface-row,
   }
 
   .account-editor-sheet-form .os-account-field-leading {
-    color: rgb(var(--fg-rgb) / 0.48);
+    /* Opaque ink — mute on the glyph (see unlayered link-editor rules). */
+    color: rgb(var(--fg-rgb));
   }
 
   .account-editor-sheet-form .os-account-field span {
@@ -13727,7 +13751,8 @@ a.os-surface-row,
     align-items: center;
     justify-content: center;
     width: 1.75rem;
-    color: rgb(var(--fg-rgb) / 0.55);
+    /* Opaque ink — mute on the glyph (see unlayered link-editor rules). */
+    color: rgb(var(--fg-rgb));
   }
 
   .portfolio-sites-copy {
@@ -16378,8 +16403,6 @@ a.os-surface-row,
     padding-bottom: var(--portfolio-dock-clearance, 5.25rem);
   }
 
-  /* Hug / choice sheets — sit the panel on the dock, not under it. */
-
   .glass-sheet-root[data-keep-dock='true'] .dao-proposals-page .dao-workspace {
     padding-bottom: calc(1.25rem + var(--portfolio-dock-clearance, 5.25rem));
   }
@@ -17555,6 +17578,25 @@ a.os-surface-row,
     min-width: 0;
   }
 
+  .os-write-dock-reply-join {
+    flex-shrink: 0;
+    border: 0;
+    background: transparent;
+    padding: 0.2rem 0.15rem;
+    min-height: 2rem;
+    font-size: var(--os-stamp-size, 0.75rem);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: rgb(var(--fg-rgb));
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .os-write-dock-reply-join:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
   .os-write-dock-reply-copy {
     display: flex;
     align-items: baseline;
@@ -17585,9 +17627,10 @@ a.os-surface-row,
     text-overflow: ellipsis;
   }
 
-  /* The line being answered — quieter than the name, truncates first. */
+  /* The line being answered — quieter than the name, truncates first.
+     With no name, the quote uses the rest of the chip. */
   .os-write-dock-reply-preview {
-    flex: 0 2 auto;
+    flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -17830,7 +17873,8 @@ a.os-surface-row,
   .page-drawer-joined-arrow {
     width: 0.5rem;
     height: 0.5rem;
-    color: rgb(var(--fg-rgb) / 0.34);
+    /* Opaque ink — rest mute is ProtocolMotionArrow opacity-40. */
+    color: rgb(var(--fg-rgb));
   }
 
   .page-drawer-panel[data-tone='mood-thread'] .page-drawer-facts {
@@ -17853,11 +17897,19 @@ a.os-surface-row,
   }
 
   .page-drawer-panel[data-tone='mood-thread'] .page-drawer-joined-arrow {
-    color: color-mix(
-      in srgb,
-      var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.55)))
-        36%,
-      var(--mood-muted, rgb(var(--fg-rgb) / 0.36))
+    /* Solid mix — translucent currentColor stacks at stroke joins. */
+    color: rgb(
+      from
+        color-mix(
+          in srgb,
+          var(
+              --mood-accent-chrome,
+              var(--mood-accent, rgb(var(--fg-rgb) / 0.55))
+            )
+            36%,
+          var(--mood-muted, rgb(var(--fg-rgb) / 0.36))
+        )
+        r g b / 1
     );
   }
 
@@ -17892,7 +17944,8 @@ a.os-surface-row,
     width: 0.55rem;
     height: 0.55rem;
     flex-shrink: 0;
-    color: rgb(var(--fg-rgb) / 0.4);
+    /* Opaque ink — rest mute is ProtocolMotionArrow opacity-40. */
+    color: rgb(var(--fg-rgb));
   }
 
   .page-joined-facts-panel[data-tone='mood-thread'] .glass-sheet-header-eyebrow,
@@ -23463,7 +23516,8 @@ a.os-surface-row,
     display: block;
     width: 1rem;
     height: 1rem;
-    color: rgb(var(--fg-rgb) / 0.72);
+    /* Opaque ink — mute is unlayered opacity. */
+    color: rgb(var(--fg-rgb));
   }
 
   /* 24 viewBox @ 1rem → stroke 3 reads as ~2px. */
@@ -23581,7 +23635,8 @@ a.os-surface-row,
     flex-shrink: 0;
     width: 0.72rem;
     height: 0.72rem;
-    color: rgb(var(--fg-rgb) / 0.42);
+    /* Opaque ink — mute is unlayered opacity. */
+    color: rgb(var(--fg-rgb));
   }
 
   .home-feed-pull.is-armed .home-feed-pull-chevron {
@@ -23938,6 +23993,8 @@ a.os-surface-row,
   .post-card--openable .os-mention,
   .post-card--openable .os-ticker,
   .post-card--openable .os-link,
+  .post-card--openable .post-card-link-seat,
+  .post-card--openable .post-card-link-card,
   .post-card--openable .post-card-guild,
   .post-card--openable .post-card-scarce-buy,
   .post-card--openable .post-card-scarce-link,
@@ -23973,7 +24030,9 @@ a.os-surface-row,
 
   /* External links — always above the open-hit / quote-inset click catchers. */
   .post-card .os-link,
-  .post-card-quote-inset .os-link {
+  .post-card-quote-inset .os-link,
+  .post-card .post-card-link-seat,
+  .post-card .post-card-link-card {
     position: relative;
     z-index: 2;
     pointer-events: auto;
@@ -24647,6 +24706,113 @@ a.os-surface-row,
     line-height: inherit;
     white-space: pre-wrap;
     word-break: break-word;
+  }
+
+  .post-card-link-seat {
+    display: block;
+    width: 100%;
+    margin-top: 0.35rem;
+    min-width: 0;
+  }
+
+  .post-card-link-seat--chip {
+    line-height: var(--os-post-body-leading, 1.5);
+  }
+
+  .post-card-link-card {
+    display: flex;
+    align-items: stretch;
+    gap: var(--os-media-copy-gap, 0.55rem);
+    min-height: 5.375rem;
+    padding: 0.45rem 0;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .post-card-link-card.is-host-only {
+    align-items: center;
+  }
+
+  .post-card-link-card.is-host-only:not(.is-pending) {
+    min-height: 0;
+  }
+
+  .post-card-link-card-media {
+    flex: 0 0 4.5rem;
+    width: 4.5rem;
+    height: 4.5rem;
+    overflow: hidden;
+    border-radius: 0.6rem;
+    background: rgb(var(--fg-rgb) / 0.06);
+  }
+
+  .post-card-link-card-media img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .post-card-link-card-copy {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    gap: 0.1rem;
+  }
+
+  .post-card-link-card-title {
+    overflow: hidden;
+    color: inherit;
+    font-size: var(--os-post-body-size, 1rem);
+    font-weight: 500;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .post-card-link-card-desc {
+    overflow: hidden;
+    color: var(--mood-muted, rgb(var(--fg-rgb) / 0.55));
+    font-size: var(--os-stamp-size, 0.75rem);
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Site-name ink lives in feed-meta.css, same owner as .os-link. */
+  .post-card-link-card-host {
+    overflow: hidden;
+    font-size: var(--os-stamp-size, 0.75rem);
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .post-compose-link {
+    min-width: 0;
+  }
+
+  .post-compose-link-frame {
+    position: relative;
+    min-width: 0;
+  }
+
+  .post-compose-link .post-card-link-card {
+    position: relative;
+    padding: 0.45rem 1.85rem 0.45rem 0.45rem;
+    border-radius: 0.6rem;
+    background: rgb(var(--fg-rgb) / 0.04);
+  }
+
+  .post-compose-link .os-media-dismiss {
+    top: 0.3rem;
+    right: 0.3rem;
+  }
+
+  .os-write-dock .post-compose-link {
+    padding: 0.15rem 0.45rem 0.25rem;
   }
 
   /*
@@ -25558,6 +25724,10 @@ a.os-surface-row,
     min-height: 8.75rem;
   }
 
+  .post-card-quote-inset--pending-readable {
+    min-height: 14rem;
+  }
+
   /* Quote soft-fill seat — same chassis as live inset (sm avatar + identity). */
   .post-card-quote-inset-avatar-bone {
     flex: 0 0 1.35rem;
@@ -25590,8 +25760,9 @@ a.os-surface-row,
     min-width: 0;
   }
 
-  /* Opened post — quoted media sits under the line at page size. */
-  .post-card-quote-inset-body-row.is-expanded {
+  /* Readable quote — attachment sits under the line at card size. */
+  .post-card-quote-inset-body-row.is-expanded,
+  .post-card-quote-inset-body-row.is-readable {
     flex-direction: column;
     gap: 0.45rem;
   }
@@ -25604,14 +25775,35 @@ a.os-surface-row,
     white-space: normal;
   }
 
+  .post-card-quote-inset-body-row.is-readable .post-card-quote-inset-body,
   .post-card-quote-inset-body-row.is-expanded .post-card-quote-inset-body {
-    -webkit-line-clamp: 6;
+    -webkit-line-clamp: 5;
     flex: none;
     width: 100%;
   }
 
-  .post-card-quote-inset-body-row.is-expanded .post-media-strip {
+  .post-card-quote-inset-body-row.is-expanded .post-card-quote-inset-body {
+    -webkit-line-clamp: 6;
+  }
+
+  .post-card-quote-inset-body-row.is-expanded .post-media-strip,
+  .post-card-quote-inset-body-row.is-readable .post-media-strip {
     width: 100%;
+  }
+
+  .post-card-quote-inset--nested {
+    margin-top: 0.15rem;
+  }
+
+  .post-card-quote-inset--nested > [role='separator'] {
+    display: none;
+  }
+
+  .post-card-quote-inset
+    .post-card-quote-inset--nested
+    .post-card-quote-inset-body-row
+    .post-card-quote-inset-body {
+    -webkit-line-clamp: 2;
   }
 
   .post-card-quote-thumb {
@@ -25712,10 +25904,70 @@ a.os-surface-row,
     font-variant-numeric: normal;
   }
 
+  .post-card-quote-thumb--link,
+  .post-card-quote-thumb--card {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+
+  .post-card-quote-thumb--link img,
+  .post-card-quote-thumb--card .scarce-post-preview,
+  .post-card-quote-thumb--card .portfolio-writing-cover,
+  .post-card-quote-thumb--card .scarce-post-preview--feed {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    object-fit: cover;
+    pointer-events: none;
+  }
+
+  .post-card-quote-thumb-host {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    padding: 0.2rem;
+    color: rgb(var(--fg-rgb) / 0.72);
+    font-size: 0.58rem;
+    line-height: 1.15;
+    text-align: center;
+    word-break: break-word;
+  }
+
+  .post-card-quote-jacket,
+  .post-card-quote-poll {
+    width: 100%;
+    pointer-events: none;
+  }
+
+  .post-card-quote-jacket .scarce-post-preview--feed,
+  .post-card-quote-jacket.post-card-article-cover {
+    margin-top: 0;
+  }
+
+  /* Openable cards restore preview hits; quote jackets stay pictures. */
+  .post-card--openable .post-card-quote-inset .scarce-post-preview,
+  .post-card-quote-jacket .scarce-post-preview {
+    pointer-events: none;
+  }
+
+  .post-card-quote-inset-body-row.is-expanded .post-card-link-seat,
+  .post-card-quote-inset-body-row.is-expanded .post-poll-embed,
+  .post-card-quote-inset-body-row.is-readable .post-card-link-seat,
+  .post-card-quote-inset-body-row.is-readable .post-poll-embed,
+  .post-card-quote-inset-body-row.is-readable .post-card-quote-jacket {
+    width: 100%;
+  }
+
   .post-card-quote-inset-body {
     flex: 1;
     min-width: 0;
     margin: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    overflow: hidden;
     font-size: var(--os-post-body-size, 1rem);
     line-height: var(--os-post-body-leading, 1.45);
     color: rgb(var(--fg-rgb) / 0.68);
@@ -26739,9 +26991,38 @@ a.os-surface-row,
     max-height: 100%;
     aspect-ratio: 1 / 1;
     object-fit: contain;
-    border-radius: 0.75rem;
+    border-radius: 0.85rem;
     box-shadow: none;
     cursor: default;
+  }
+
+  /* Raster covers keep the photo's own shape, like a feed photo enlarge. */
+  .drop-art-overlay-stack .drop-art-overlay-stage--photo,
+  .drop-art-overlay-stack:has(.drop-art-overlay-nav-row)
+    .drop-art-overlay-stage--photo,
+  .drop-art-overlay-stack:has(.drop-art-overlay-footer)
+    .drop-art-overlay-stage--photo,
+  .drop-art-overlay-stack:has(.drop-art-overlay-nav-row):has(
+      .drop-art-overlay-footer
+    )
+    .drop-art-overlay-stage--photo {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    max-height: 100%;
+    aspect-ratio: auto;
+  }
+
+  .drop-art-overlay-stage--photo .drop-art-overlay-asset {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: auto;
+    object-fit: contain;
+    border-radius: 0.85rem;
+    background: rgb(var(--fg-rgb) / 0.06);
   }
 
   :root[data-theme='light'] .drop-art-overlay-asset {
@@ -29796,7 +30077,8 @@ a.os-surface-row,
     border: 0;
     border-radius: 9999px;
     background: transparent;
-    color: rgb(var(--fg-rgb) / 0.6);
+    /* Opaque ink — mute on the glyph (see unlayered Multiply clear rules). */
+    color: rgb(var(--fg-rgb));
     cursor: pointer;
     transition:
       background 160ms ease,
@@ -36110,7 +36392,8 @@ a.os-surface-row,
     border: 0;
     border-radius: 999px;
     /* Theme transport — same idea as overlay nav, not hard black. */
-    color: rgb(var(--fg-rgb) / 0.92);
+    /* Opaque ink — mute on the glyph (see unlayered collage rules). */
+    color: rgb(var(--fg-rgb));
     background: rgb(var(--fg-rgb) / 0.1);
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
@@ -36120,7 +36403,7 @@ a.os-surface-row,
   .drop-collage-arrow:hover:not(:disabled),
   .drop-collage-arrow:focus-visible {
     background: rgb(var(--fg-rgb) / 0.16);
-    color: rgb(var(--fg-rgb) / 1);
+    color: rgb(var(--fg-rgb));
     outline: none;
   }
 
@@ -42730,7 +43013,8 @@ a.os-surface-row,
     width: 0.8rem;
     height: 0.8rem;
     flex-shrink: 0;
-    color: rgb(var(--fg-rgb) / 0.55);
+    /* Opaque ink — mute is unlayered opacity. */
+    color: rgb(var(--fg-rgb));
   }
 
   .thread-view-quotes {
@@ -42775,7 +43059,8 @@ a.os-surface-row,
     height: 0.8rem;
     margin-left: auto;
     flex-shrink: 0;
-    color: rgb(var(--fg-rgb) / 0.55);
+    /* Opaque ink — mute is unlayered opacity. */
+    color: rgb(var(--fg-rgb));
   }
 
   /* Same fade as page sheets. The More from shell stays put; the card
@@ -42834,7 +43119,8 @@ a.os-surface-row,
     height: 0.85rem;
     margin-left: auto;
     flex-shrink: 0;
-    color: rgb(var(--fg-rgb) / 0.35);
+    /* Opaque ink — mute is unlayered opacity. */
+    color: rgb(var(--fg-rgb));
   }
 
   /* In-flow below hero; pins under elevated immersive chrome (no remount). */
@@ -43131,8 +43417,10 @@ a.os-surface-row,
     padding: 0.75rem 0.85rem;
   }
 
-  /* 16px — iOS zooms the page when a focused field is under 16px. */
-  @media (max-width: 639px) {
+  /* 16px — iOS zooms the page when a focused field is under 16px.
+     Phone by coarse pointer as well as narrow width, so landscape phones
+     (often wider than 639px) keep the same size. */
+  @media (max-width: 639px), (pointer: coarse) {
     .guild-field input,
     .guild-field textarea {
       font-size: 16px;
@@ -48947,6 +49235,145 @@ a.protocol-account-chip:focus-visible .protocol-account-chip-handle {
   opacity: 1;
 }
 
+/*
+ * Link editor, public sites sheet, Add link choice, Market clear, quiet
+ * chevrons, Home plus, and collage transport. Same solid ink + opacity
+ * as the face link mute — Chrome keeps color alpha and leaves opacity 1.
+ */
+.os-account-field-leading > .portfolio-link-icon,
+.os-account-field-leading > .mage-stroke-icon,
+.portfolio-sites-mark > .portfolio-link-icon,
+.portfolio-sites-mark > .mage-stroke-icon,
+.os-choice-sheet-leading > .portfolio-link-icon,
+.os-choice-sheet-leading > .mage-stroke-icon {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.55;
+}
+
+button.os-account-field-leading:hover > .portfolio-link-icon,
+button.os-account-field-leading:focus-visible > .portfolio-link-icon,
+button.os-account-field-leading:hover > .mage-stroke-icon,
+button.os-account-field-leading:focus-visible > .mage-stroke-icon,
+.os-choice-sheet-option:hover .os-choice-sheet-leading > .portfolio-link-icon,
+.os-choice-sheet-option:focus-visible
+  .os-choice-sheet-leading
+  > .portfolio-link-icon,
+.os-choice-sheet-option:hover .os-choice-sheet-leading > .mage-stroke-icon,
+.os-choice-sheet-option:focus-visible
+  .os-choice-sheet-leading
+  > .mage-stroke-icon {
+  opacity: 0.92;
+}
+
+.market-creator-filter-clear > .mage-stroke-icon,
+.market-creator-filter-clear > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.6;
+}
+
+.market-creator-filter-clear:hover > .mage-stroke-icon,
+.market-creator-filter-clear:focus-visible > .mage-stroke-icon,
+.market-creator-filter-clear:hover > svg,
+.market-creator-filter-clear:focus-visible > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 1;
+}
+
+.post-card-repost-line > .post-card-repost-line-icon {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.42;
+}
+
+.post-card-repost-line:hover > .post-card-repost-line-icon,
+.post-card-repost-line:focus-visible > .post-card-repost-line-icon {
+  color: inherit;
+  opacity: 1;
+}
+
+.post-quotes-repost-row-icon {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.35;
+}
+
+.thread-replies-sort-chevron,
+.thread-view-quotes-chevron {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.55;
+}
+
+.thread-replies-sort:hover > .thread-replies-sort-chevron,
+.thread-replies-sort:focus-visible > .thread-replies-sort-chevron,
+.thread-view-quotes:hover > .thread-view-quotes-chevron,
+.thread-view-quotes:focus-visible > .thread-view-quotes-chevron {
+  opacity: 0.92;
+}
+
+/* Unlayered so solid ink beats mage-stroke-icons.css and layered mood mixes. */
+.page-drawer-joined-arrow,
+.page-joined-fact-arrow {
+  color: rgb(var(--fg-rgb));
+}
+
+.page-drawer-panel[data-tone='mood-thread'] .page-drawer-joined-arrow {
+  color: rgb(
+    from
+      color-mix(
+        in srgb,
+        var(--mood-accent-chrome, var(--mood-accent, rgb(var(--fg-rgb) / 0.55)))
+          36%,
+        var(--mood-muted, rgb(var(--fg-rgb) / 0.36))
+      )
+      r g b / 1
+  );
+}
+
+.home-feed-chip-add > .home-feed-chip-add-icon,
+.home-feed-chip-add > .mage-stroke-icon {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.55;
+}
+
+.home-feed-chip-add:hover > .home-feed-chip-add-icon,
+.home-feed-chip-add:focus-visible > .home-feed-chip-add-icon,
+.home-feed-chip-add:hover > .mage-stroke-icon,
+.home-feed-chip-add:focus-visible > .mage-stroke-icon {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.92;
+}
+
+.home-feed-new-posts-chevron {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.72;
+}
+
+.home-feed-pull-chevron {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.42;
+}
+
+.drop-collage-arrow > .mage-stroke-icon,
+.drop-collage-arrow > .drop-cal-nav-icon,
+.drop-collage-arrow > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.92;
+}
+
+.drop-collage-arrow:hover:not(:disabled) > .mage-stroke-icon,
+.drop-collage-arrow:focus-visible > .mage-stroke-icon,
+.drop-collage-arrow:hover:not(:disabled) > .drop-cal-nav-icon,
+.drop-collage-arrow:focus-visible > .drop-cal-nav-icon,
+.drop-collage-arrow:hover:not(:disabled) > svg,
+.drop-collage-arrow:focus-visible > svg {
+  opacity: 1;
+}
+
+.drop-collage-arrow:disabled > .mage-stroke-icon,
+.drop-collage-arrow:disabled > .drop-cal-nav-icon,
+.drop-collage-arrow:disabled > svg {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.26;
+}
+
 .network-orbit-node-fallback-icon,
 .network-orbit-center-fallback-icon > .network-orbit-center-fallback-glyph {
   color: rgb(var(--fg-rgb));
@@ -50477,8 +50904,7 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
 }
 
 .page-drawer-panel[data-mood='noir'] .page-drawer-joined-arrow {
-  color: rgb(var(--fg-rgb) / 0.68);
-  opacity: 1;
+  color: rgb(var(--fg-rgb));
 }
 
 .page-drawer-panel[data-mood='noir']
@@ -50781,7 +51207,6 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
 .page-drawer-panel[data-mood='creative'] .post-card-relation,
 .page-drawer-panel[data-mood='creative'] .post-card-relation-handle,
 .page-drawer-panel[data-mood='creative'] .post-card-repost-line,
-.page-drawer-panel[data-mood='creative'] .post-card-repost-line-icon,
 .page-drawer-panel[data-mood='creative'] .post-card-scarce-cta-main,
 .page-drawer-panel[data-mood='creative'] .post-card-scarce-cta-meta,
 .page-drawer-panel[data-mood='creative']
@@ -50811,7 +51236,10 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
   color: rgb(var(--fg-rgb) / 0.68);
 }
 
-.page-drawer-panel[data-mood='creative'] .page-drawer-joined-arrow,
+.page-drawer-panel[data-mood='creative'] .page-drawer-joined-arrow {
+  color: rgb(var(--fg-rgb));
+}
+
 .page-drawer-panel[data-mood='creative'] .post-card-menu-icon,
 .page-drawer-panel[data-mood='creative']
   [role='tab']:not([aria-selected='true'])
@@ -51137,7 +51565,6 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
 .page-drawer-panel[data-mood='celebration'] .post-card-relation,
 .page-drawer-panel[data-mood='celebration'] .post-card-relation-handle,
 .page-drawer-panel[data-mood='celebration'] .post-card-repost-line,
-.page-drawer-panel[data-mood='celebration'] .post-card-repost-line-icon,
 .page-drawer-panel[data-mood='celebration'] .post-card-scarce-cta-main,
 .page-drawer-panel[data-mood='celebration'] .post-card-scarce-cta-meta,
 .page-drawer-panel[data-mood='celebration']
@@ -51167,7 +51594,10 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
   color: rgb(var(--fg-rgb) / 0.68);
 }
 
-.page-drawer-panel[data-mood='celebration'] .page-drawer-joined-arrow,
+.page-drawer-panel[data-mood='celebration'] .page-drawer-joined-arrow {
+  color: rgb(var(--fg-rgb));
+}
+
 .page-drawer-panel[data-mood='celebration'] .post-card-menu-icon,
 .page-drawer-panel[data-mood='celebration']
   [role='tab']:not([aria-selected='true'])
@@ -51522,7 +51952,6 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
 .page-drawer-panel[data-mood='build'] .post-card-relation,
 .page-drawer-panel[data-mood='build'] .post-card-relation-handle,
 .page-drawer-panel[data-mood='build'] .post-card-repost-line,
-.page-drawer-panel[data-mood='build'] .post-card-repost-line-icon,
 .page-drawer-panel[data-mood='build'] .post-card-scarce-cta-main,
 .page-drawer-panel[data-mood='build'] .post-card-scarce-cta-meta,
 .page-drawer-panel[data-mood='build']
@@ -51551,7 +51980,10 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
   color: rgb(var(--fg-rgb) / 0.68);
 }
 
-.page-drawer-panel[data-mood='build'] .page-drawer-joined-arrow,
+.page-drawer-panel[data-mood='build'] .page-drawer-joined-arrow {
+  color: rgb(var(--fg-rgb));
+}
+
 .page-drawer-panel[data-mood='build'] .post-card-menu-icon,
 .page-drawer-panel[data-mood='build']
   [role='tab']:not([aria-selected='true'])
@@ -51967,7 +52399,6 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
 .page-drawer-panel[data-mood='journal'] .post-card-relation,
 .page-drawer-panel[data-mood='journal'] .post-card-relation-handle,
 .page-drawer-panel[data-mood='journal'] .post-card-repost-line,
-.page-drawer-panel[data-mood='journal'] .post-card-repost-line-icon,
 .page-drawer-panel[data-mood='journal'] .post-card-scarce-cta-main,
 .page-drawer-panel[data-mood='journal'] .post-card-scarce-cta-meta,
 .page-drawer-panel[data-mood='journal']
@@ -51997,7 +52428,10 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
   color: rgb(var(--fg-rgb) / 0.68);
 }
 
-.page-drawer-panel[data-mood='journal'] .page-drawer-joined-arrow,
+.page-drawer-panel[data-mood='journal'] .page-drawer-joined-arrow {
+  color: rgb(var(--fg-rgb));
+}
+
 .page-drawer-panel[data-mood='journal'] .post-card-menu-icon,
 .page-drawer-panel[data-mood='journal']
   [role='tab']:not([aria-selected='true'])
@@ -52299,4 +52733,22 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
     .portfolio-payout-mark-icon--messages {
     color: rgb(62 88 118);
   }
+}
+
+/* These moods raise quiet copy to 0.68. Keep the repost mark on that
+   weight with solid ink, after the rest mute above. */
+.page-drawer-panel[data-mood='creative']
+  .post-card-repost-line:not(:hover):not(:focus-visible)
+  > .post-card-repost-line-icon,
+.page-drawer-panel[data-mood='celebration']
+  .post-card-repost-line:not(:hover):not(:focus-visible)
+  > .post-card-repost-line-icon,
+.page-drawer-panel[data-mood='build']
+  .post-card-repost-line:not(:hover):not(:focus-visible)
+  > .post-card-repost-line-icon,
+.page-drawer-panel[data-mood='journal']
+  .post-card-repost-line:not(:hover):not(:focus-visible)
+  > .post-card-repost-line-icon {
+  color: rgb(var(--fg-rgb));
+  opacity: 0.68;
 }

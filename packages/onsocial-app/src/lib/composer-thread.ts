@@ -28,13 +28,20 @@ export type ComposerBeat = {
   articleAlign: ProfileAboutAlign;
   /** Text-card cover craft pinned at publish when no photo is attached. */
   articleCoverTheme: ScarceCardThemeOptions;
+  /** Drop the preview card; the URL stays in the text. */
+  hideLinkPreview: boolean;
 };
 
 export function emptyComposerBeat(
   seed?: Partial<
     Pick<
       ComposerBeat,
-      'text' | 'files' | 'drop' | 'articleMode' | 'articleTitle'
+      | 'text'
+      | 'files'
+      | 'drop'
+      | 'articleMode'
+      | 'articleTitle'
+      | 'hideLinkPreview'
     >
   >
 ): ComposerBeat {
@@ -53,6 +60,7 @@ export function emptyComposerBeat(
     articleTitle: seed?.articleTitle ?? '',
     articleAlign: 'left',
     articleCoverTheme: defaultArticleCoverTheme(),
+    hideLinkPreview: seed?.hideLinkPreview ?? false,
   };
 }
 
@@ -257,6 +265,7 @@ export function beatToComposerSubmit(beat: ComposerBeat): ComposerSubmit {
     ...poll,
     ...place,
     ...labels,
+    ...(beat.hideLinkPreview ? { hideLinkPreview: true } : {}),
   };
 }
 

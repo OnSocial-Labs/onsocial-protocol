@@ -9,10 +9,11 @@ import {
   searchField,
   typeDiscoverPeopleSearch,
 } from './helpers';
+import { setE2eGraphDiscover } from './helpers/e2e-graph';
 
 /**
  * Smoke for Discover shell — omni search + purpose-shaped tabs.
- * Does not assert live profile/topic rows.
+ * Tickers asserts stubbed rows, or the human load error if the graph fails.
  */
 test.describe('discover shell', () => {
   test('loads search and Discover tabs', async ({ page }) => {
@@ -51,6 +52,52 @@ test.describe('discover shell', () => {
     await expectTabSelected(page, 'Discover', 'Topics');
   });
 
+  test('Tickers lists stubbed rows or the human load error', async ({
+    page,
+  }) => {
+    await setE2eGraphDiscover(page, 'lists');
+    await gotoApp(page, '/discover?tab=tickers');
+    await expectTabSelected(page, 'Discover', 'Tickers');
+    const row = page.locator('.discover-focus-row--ticker').filter({
+      hasText: '$SOCIAL',
+    });
+    const error = page.getByText('Could not load tickers.', { exact: true });
+    await expect(row.or(error)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/GraphQL query failed/)).toHaveCount(0);
+  });
+
+  test('Tickers load failure speaks Could not load tickers.', async ({
+    page,
+  }) => {
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      let query = '';
+      try {
+        query =
+          (JSON.parse(route.request().postData() ?? '{}') as { query?: string })
+            .query ?? '';
+      } catch {
+        query = '';
+      }
+      if (query.includes('tickerCounts')) {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            errors: [{ message: 'GraphQL query failed: tickerCounts' }],
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await gotoApp(page, '/discover?tab=tickers');
+    await expectTabSelected(page, 'Discover', 'Tickers');
+    await expect(
+      page.getByText('Could not load tickers.', { exact: true })
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/GraphQL query failed/)).toHaveCount(0);
+  });
+
   test('Hubs is the hub directory', async ({ page }) => {
     await stubHubDirectory(page);
     await gotoApp(page, '/discover?tab=hubs');
@@ -84,7 +131,9 @@ test.describe('discover shell', () => {
     const field = searchField(page, 'Search Hubs');
     await field.click();
     await field.fill('quiet');
-    await expect(page.getByRole('link', { name: 'Quiet Market' })).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Quiet Market' })
+    ).toBeVisible();
     await expect(page.getByRole('link', { name: 'New Market' })).toHaveCount(0);
   });
 
@@ -95,7 +144,9 @@ test.describe('discover shell', () => {
 
     const list = page.locator('#discover-panel-hubs .apps-directory-list a');
     await expect(list).toHaveCount(2);
-    await expect(page.getByRole('link', { name: 'Quiet Market' })).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Quiet Market' })
+    ).toBeVisible();
     await expect(page.getByRole('link', { name: 'New Market' })).toBeVisible();
   });
 
@@ -122,6 +173,80 @@ test.describe('discover shell', () => {
     await expectTabSelected(page, 'Discover', 'Profiles');
     await expectTabVisible(page, 'Filter profiles', 'Offers');
     await expectTabVisible(page, 'Filter profiles', 'Hiring');
+  });
+});
+
+test.describe('discover leave and return', () => {
+  test('Active person stays on the profile and Back restores Moving scroll', async ({
+    page,
+  }) => {
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await expectTabSelected(page, 'Discover', 'Moving');
+    const person = page.locator('a[href^="/@"]').first();
+    await expect(person).toBeVisible({ timeout: 20_000 });
+    const body = page.locator('.os-app-screen-body').first();
+    await body.evaluate((el) => {
+      el.scrollTop = 420;
+    });
+    await person.click();
+    await expect(page).toHaveURL(/\/@[^/?#]+\/?$/);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).toHaveURL(/\/discover\/?$/);
+    await expectTabSelected(page, 'Discover', 'Moving');
+    await expect
+      .poll(() => body.evaluate((el) => Math.round(el.scrollTop)))
+      .toBeGreaterThan(50);
+  });
+
+  test('Hot hubs See all stays in Discover and Back returns to Moving', async ({
+    page,
+  }) => {
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    const hotHubs = page.getByRole('heading', { name: 'Hot hubs' });
+    await expect(hotHubs).toBeVisible({ timeout: 20_000 });
+    await hotHubs.locator('xpath=..').getByRole('button', { name: 'See all' }).click();
+    await expect(page).toHaveURL(/\/discover\?tab=hubs/);
+    await expectTabSelected(page, 'Discover', 'Hubs');
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).toHaveURL(/\/discover\/?$/);
+    await expectTabSelected(page, 'Discover', 'Moving');
+  });
+
+  test('a hub opened from Discover returns to Discover', async ({ page }) => {
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    const hub = page.locator('a[href^="/apps/"]').first();
+    await expect(hub).toBeVisible({ timeout: 20_000 });
+    await hub.click();
+    await expect(page).toHaveURL(/\/apps\/[^/?#]+/);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).toHaveURL(/\/discover/);
+  });
+
+  test('clearing a ticker opened from Discover returns to Tickers', async ({
+    page,
+  }) => {
+    await setE2eGraphDiscover(page, 'lists');
+    await gotoApp(page, '/discover?tab=tickers');
+    await dismissNextDevOverlay(page);
+    const row = page.locator('.discover-focus-row--ticker').filter({
+      hasText: '$SOCIAL',
+    });
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await row.click();
+    await expect(page).toHaveURL(/\/home\?ticker=social/);
+    await page.getByRole('button', { name: 'Clear feed focus' }).click();
+    await expect(page).toHaveURL(/\/discover\?tab=tickers/);
+  });
+
+  test('clearing a ticker opened on Home stays on Home', async ({ page }) => {
+    await gotoApp(page, '/home?ticker=social');
+    await dismissNextDevOverlay(page);
+    await page.getByRole('button', { name: 'Clear feed focus' }).click();
+    await expect(page).toHaveURL(/\/home\/?$/);
   });
 });
 

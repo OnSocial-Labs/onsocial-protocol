@@ -7,6 +7,8 @@ import {
   useFocusWriteDock,
   type WriteDockSubmit,
 } from '@/contexts/compose-launcher-context';
+import { GuildReplyJoinSeat } from '@/features/guilds/guild-reply-join-seat';
+import { useReplyDockHistory } from '@/hooks/use-reply-dock-history';
 import { useReplyWriteDock } from '@/hooks/use-reply-write-dock';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
@@ -24,12 +26,14 @@ export function useFeedReplyWriteDock({
   sheetOpen,
   authorNameFor,
   onExpand,
+  onSending,
   onConfirmed,
 }: {
   enabled?: boolean;
   sheetOpen: boolean;
   authorNameFor?: (accountId: string) => string | null | undefined;
   onExpand: (target: PostRow, payload: WriteDockSubmit) => void;
+  onSending?: (reply: PostRow | null, target: PostRow) => void;
   onConfirmed?: (reply: PostRow, target: PostRow) => void;
 }) {
   const [target, setTarget] = useState<PostRow | null>(null);
@@ -42,6 +46,7 @@ export function useFeedReplyWriteDock({
   const [keepChipWhilePending, setKeepChipWhilePending] = useState(false);
   /** Room policy block — field shows the reason; typing stays off. */
   const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
+  const [joinGroupId, setJoinGroupId] = useState<string | null>(null);
   const focusWriteDock = useFocusWriteDock();
   const { safeMode } = useViewerSafeMode();
 
@@ -51,6 +56,7 @@ export function useFeedReplyWriteDock({
       opts?: {
         accessPending?: boolean;
         blockedMessage?: string | null;
+        joinGroupId?: string | null;
       }
     ) => {
       const blocked = opts?.blockedMessage?.trim() || null;
@@ -58,6 +64,7 @@ export function useFeedReplyWriteDock({
       setAccessPending(pending);
       setKeepChipWhilePending(false);
       setBlockedMessage(blocked);
+      setJoinGroupId(blocked ? opts?.joinGroupId?.trim() || null : null);
       setTarget(post);
       queueMicrotask(() => focusWriteDock());
       scheduleOpenedPostAboveWriteDock(postKey(post));
@@ -70,6 +77,7 @@ export function useFeedReplyWriteDock({
     setAccessPending(false);
     setKeepChipWhilePending(false);
     setBlockedMessage(null);
+    setJoinGroupId(null);
     setTarget(null);
   }, []);
 
@@ -95,13 +103,30 @@ export function useFeedReplyWriteDock({
     if (!target || !name) return null;
     if (accessPending && !keepChipWhilePending) return null;
     return (
-      <OsWriteDockReplyChip
-        label={name}
-        preview={writeDockReplyPreview(target.value, 96, safeMode) || null}
-        onCancel={clearReply}
-      />
+      <>
+        <OsWriteDockReplyChip
+          label={name}
+          preview={writeDockReplyPreview(target.value, 96, safeMode) || null}
+          onCancel={clearReply}
+        />
+        {joinGroupId ? (
+          <GuildReplyJoinSeat
+            groupId={joinGroupId}
+            onJoined={() => startReply(target)}
+          />
+        ) : null}
+      </>
     );
-  }, [accessPending, clearReply, keepChipWhilePending, name, safeMode, target]);
+  }, [
+    accessPending,
+    clearReply,
+    joinGroupId,
+    keepChipWhilePending,
+    name,
+    safeMode,
+    startReply,
+    target,
+  ]);
 
   const handleExpand = useCallback(
     (payload: WriteDockSubmit) => {
@@ -132,11 +157,14 @@ export function useFeedReplyWriteDock({
     onExpand:
       target && !blockedMessage && !accessPending ? handleExpand : undefined,
     onClearReply: clearReply,
+    onSending,
     onConfirmed: (reply, confirmedTarget) => {
       onConfirmed?.(reply, confirmedTarget);
       clearReply();
     },
   });
+
+  useReplyDockHistory(Boolean(target) && !sheetOpen, clearReply);
 
   return {
     startReply,

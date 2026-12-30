@@ -559,6 +559,10 @@ test.describe('collection drop page', () => {
     ).toHaveCount(0);
     await artCover.click();
     await expect(page.locator('.drop-art-page-sheet-panel')).toBeVisible();
+    await expect(page.locator('.drop-art-overlay-asset')).toHaveCSS(
+      'border-radius',
+      '13.6px'
+    );
   });
 
   test('held audio drop puts Play above the product row', async ({ page }) => {
@@ -931,6 +935,15 @@ test.describe('collection drop page', () => {
     expect(artBox!.width).toBeGreaterThan(36);
     expect(artBox!.width).toBeLessThan(96);
     expect(Math.abs(artBox!.width - artBox!.height)).toBeLessThan(2);
+    await artwork.click();
+    const enlarged = page.locator('img.drop-art-overlay-asset');
+    await expect(enlarged).toBeVisible();
+    await expect(enlarged).toHaveCSS('border-radius', '13.6px');
+    const enlargedBox = await enlarged.boundingBox();
+    expect(enlargedBox).toBeTruthy();
+    expect(enlargedBox!.width / enlargedBox!.height).toBeCloseTo(0.75, 1);
+    await page.getByRole('button', { name: 'Close preview' }).click();
+    await expect(page.locator('.drop-art-page-sheet-panel')).toHaveCount(0);
     await expect(pass.locator('.ticket-show-pass-name')).toHaveText(
       'Gate Pass'
     );

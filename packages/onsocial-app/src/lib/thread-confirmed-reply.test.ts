@@ -7,6 +7,7 @@ import {
   graftConfirmedReply,
   replyBelongsToThread,
   threadHasConfirmedReply,
+  ungraftThreadReply,
   withConfirmedLocalsInThreadPage,
   withIndexedTimestamp,
 } from '@/lib/thread-confirmed-reply';
@@ -121,6 +122,18 @@ describe('confirmed reply placement', () => {
     );
     expect(reply.blockTimestamp).toBe(ms * 1_000_000);
     expect(withIndexedTimestamp(reply)).toBe(reply);
+  });
+});
+
+describe('ungraftThreadReply', () => {
+  it('drops a sending reply that never landed', () => {
+    const rootPath = 'alice.near/post/root';
+    const reply = post('dave.near', 'mine', {
+      parentPath: rootPath,
+      parentAuthor: 'alice.near',
+    });
+    const tree = graftConfirmedReply([], reply, rootPath);
+    expect(ungraftThreadReply(tree, postKey(reply))).toEqual([]);
   });
 });
 

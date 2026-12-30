@@ -23,6 +23,7 @@ import {
   useUnloadGuard,
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
+import { closeTopDrawer } from '@/lib/drawer-back';
 import {
   CreateDisclosure,
   CreateRevealPanel,
@@ -31,6 +32,10 @@ import { PortfolioFaceEditorHero } from '@/components/wallet/portfolio-face-edit
 import { ProfileLinksEditor } from '@/components/wallet/profile-links-editor';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import {
+  noteCreatePageLeave,
+  useDirtyHistoryGuard,
+} from '@/hooks/use-dirty-history-guard';
 import { rememberCommunityDao } from '@/features/protocol/dao-accounts';
 import { buildDaoBrandingMetadata } from '@/features/protocol/dao-branding';
 import {
@@ -271,12 +276,21 @@ export function DaoCreatePanel() {
       onClose: leaveToDaos,
     });
   useUnloadGuard(dirty && !pending);
+  useDirtyHistoryGuard(dirty && !pending, () => {
+    requestCloseOrConfirm();
+  });
 
   const handleDockBack = useCallback(() => {
+    if (closeTopDrawer()) return;
     if (requestCloseOrConfirm()) {
       leaveToDaos();
     }
   }, [requestCloseOrConfirm, leaveToDaos]);
+
+  const discardAndLeave = useCallback(() => {
+    noteCreatePageLeave();
+    discard();
+  }, [discard]);
 
   const handleFormFocusCapture = useCallback(
     (event: FocusEvent<HTMLFormElement>) => {
@@ -852,7 +866,7 @@ export function DaoCreatePanel() {
       </form>
       <DiscardConfirmSheet
         open={discardConfirmOpen}
-        onDiscard={discard}
+        onDiscard={discardAndLeave}
         onKeepEditing={keepEditing}
         title="Discard DAO?"
         body="Name, account id, media, and purpose won’t be saved."

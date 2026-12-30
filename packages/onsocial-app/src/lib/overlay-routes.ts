@@ -687,6 +687,14 @@ export function panelLabel(panel: OverlayPanel): string {
 
 /** Stable key for cross-drawer swap + scroll cache (e.g. `standing:incoming`, `discover`). */
 export function parseOverlayPanelKey(pathname: string): string | null {
+  // App `/discover` shares the panel name with `/@account/discover`. Only a
+  // portfolio path is an overlay — otherwise leaving Discover for a face
+  // mounts the glass sheet on the stale app path and Back pops the face.
+  const pathOnly = pathname.split(/[?#]/)[0] ?? pathname;
+  if (!accountIdFromPath(pathOnly)) {
+    return null;
+  }
+
   const standingMatch = pathname.match(
     /\/standing\/(incoming|outgoing|mutual)(?:\/|$|\?)/
   );

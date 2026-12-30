@@ -107,6 +107,11 @@ export interface OsHugSheetProps {
   /** Sit the hug panel above the summon / write dock. */
   keepDock?: boolean;
   /**
+   * Dummy history so browser Back closes the sheet. Default true.
+   * Sheets that already have a URL pass false — that URL owns Back.
+   */
+  history?: boolean;
+  /**
    * GlassSheet portal. `null` → `document.body` (escape a filtered OS card).
    * Omit to use the app clip host.
    */
@@ -151,6 +156,7 @@ export function OsHugSheet({
   stack: stackProp,
   titleId: titleIdProp,
   keepDock = false,
+  history = true,
   portalContainer,
 }: OsHugSheetProps) {
   const generatedTitleId = useId();
@@ -173,6 +179,7 @@ export function OsHugSheet({
       sizing={sizing}
       deferEnter={deferEnter}
       keepDock={keepDock}
+      history={history}
       stack={stack}
       {...(portalContainer !== undefined ? { portalContainer } : {})}
       {...(moodId ? { moodId } : {})}

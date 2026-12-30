@@ -188,6 +188,7 @@ export function DiscoverArticlesList({
     <OsSlideOverScreen
       open={open}
       yielded={yielded}
+      history={false}
       // Covered / hop sheets keep data-os-slide-over. keepDock stops that
       // node from matching the tuck :has() while a Read wants the dock.
       keepDock={parked}

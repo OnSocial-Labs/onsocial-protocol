@@ -66,9 +66,6 @@ export const POST_FEED_PREVIEW_CHARS = 280;
 /** Tighter feed preview when the card also shows media. */
 export const POST_FEED_PREVIEW_CHARS_WITH_MEDIA = 140;
 
-/** Quoted-post inset preview. */
-export const POST_QUOTE_PREVIEW_CHARS = 120;
-
 /** Launcher / shelf post peek excerpt. */
 export const POST_PEEK_EXCERPT_CHARS = 120;
 

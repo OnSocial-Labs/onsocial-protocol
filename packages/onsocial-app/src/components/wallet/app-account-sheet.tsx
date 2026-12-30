@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   GlassSheet,
   OsSurfaceRow,
@@ -53,6 +53,7 @@ import {
   customDisplayName,
 } from '@/lib/profile-display';
 import { SHEET_Z } from '@/lib/sheet-z';
+import { APP_SHEET_PARAM, parseAppWalletSheetParam } from '@/lib/app-routes';
 
 interface AppAccountSheetProps {
   open: boolean;
@@ -85,6 +86,9 @@ export function AppAccountSheet({
   const customize = usePortfolioCustomize();
   const profileSeed = usePortfolioProfileSeed(accountId ?? '');
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const walletUrlOwnsBack =
+    parseAppWalletSheetParam(searchParams.get(APP_SHEET_PARAM)) === 'wallet';
   const router = useRouter();
   const patchProfileSeed = usePortfolioProfileSeedPatch();
   const { commit: commitPortfolioProfileSave } =
@@ -372,6 +376,7 @@ export function AppAccountSheet({
         onClosed={handleSheetClosed}
         tone="os"
         sizing="hug"
+        history={!walletUrlOwnsBack}
         initialDetent="full"
         peekRatio={ACCOUNT_SHEET_PEEK_RATIO}
         zIndex={SHEET_Z.account}

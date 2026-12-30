@@ -378,6 +378,13 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           holdCurrentEntry();
           return;
         }
+        // UI close already dropped the drawer. Popping its dummy entry must
+        // not close the post underneath.
+        if (before && placeSheetDummyPeel(before.state, event.state)) {
+          event.stopImmediatePropagation();
+          event.stopPropagation();
+          return;
+        }
         /*
          * Decide by the peeled seat, not the landing's media flag.
          * Media peel → close that face only. Place peel → onPop the place
@@ -446,11 +453,48 @@ export function nativeHistoryReplaceState(state: object, url: string): void {
 
 export function historyHasPlaceLayer(): boolean {
   if (typeof window === 'undefined') return false;
-  const state = window.history.state;
+  return historyStateHasPlaceLayer(window.history.state);
+}
+
+function historyStateHasPlaceLayer(state: unknown): boolean {
   return Boolean(
     state &&
       typeof state === 'object' &&
       (state as { [PLACE_LAYER_STATE_KEY]?: unknown })[PLACE_LAYER_STATE_KEY]
+  );
+}
+
+function historyStateHasMediaFace(state: unknown): boolean {
+  return Boolean(
+    state &&
+      typeof state === 'object' &&
+      (state as { onsocialMediaFace?: unknown }).onsocialMediaFace
+  );
+}
+
+/** Same key the Back stack writes on its dummy history entry. */
+const BACK_STACK_HISTORY_KEY = 'osBackStack';
+
+function backStackDummyLive(state: unknown): boolean {
+  return Boolean(
+    state &&
+      typeof state === 'object' &&
+      (state as Record<string, unknown>)[BACK_STACK_HISTORY_KEY]
+  );
+}
+
+/**
+ * Closing a nested sheet pops its dummy entry. That peel is not Back on the
+ * post or the media face when the landing entry is still that occupying seat.
+ */
+export function placeSheetDummyPeel(
+  before: unknown,
+  landing: unknown
+): boolean {
+  if (!backStackDummyLive(before)) return false;
+  if (backStackDummyLive(landing)) return false;
+  return (
+    historyStateHasPlaceLayer(landing) || historyStateHasMediaFace(landing)
   );
 }
 
@@ -473,6 +517,7 @@ export function withPlaceLayerHistoryState(depth: number): object {
   // later face release history.back() into a prior drop route.
   delete base.onsocialMediaFace;
   delete base.onsocialMediaFaceKey;
+  delete base[BACK_STACK_HISTORY_KEY];
   return {
     ...base,
     // Next popstate hard-reloads when __NA is missing. Overlay entries copy
@@ -603,6 +648,17 @@ export function pushPlaceLayer(href: string): void {
     noteTopPlaceHref(href, 1);
     return;
   }
+  // A drawer dummy under the first place seat would eat the next Back after
+  // that place closes. Take the dummy over instead of stacking on it.
+  if (
+    guard.depth <= 0 &&
+    typeof window !== 'undefined' &&
+    backStackDummyLive(window.history.state)
+  ) {
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(1), href);
+    noteTopPlaceHref(href, 1);
+    return;
+  }
   const next = guard.depth + 1;
   nativeHistoryPushState(withPlaceLayerHistoryState(next), href);
   noteTopPlaceHref(href, next);
@@ -625,6 +681,17 @@ export function replacePlaceLayer(href: string): void {
 /** Push an overlay entry at an exact depth. Waits out an in-flight jump. */
 export function pushPlaceLayerAt(href: string, depth: number): void {
   if (deferPlaceWrite(() => pushPlaceLayerAt(href, depth))) return;
+  const guard = getPlaceHistoryGuard();
+  if (
+    depth === 1 &&
+    guard.depth <= 0 &&
+    typeof window !== 'undefined' &&
+    backStackDummyLive(window.history.state)
+  ) {
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(1), href);
+    noteTopPlaceHref(href, 1);
+    return;
+  }
   nativeHistoryPushState(withPlaceLayerHistoryState(depth), href);
   noteTopPlaceHref(href, depth);
 }

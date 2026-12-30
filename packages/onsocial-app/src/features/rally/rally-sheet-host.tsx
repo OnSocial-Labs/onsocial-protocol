@@ -56,8 +56,12 @@ export function useRallySheetOptional(): RallySheetContextValue | null {
 
 export function RallySheetProvider({ children }: { children: ReactNode }) {
   const { accountId } = useAppWallet();
+  const searchParams = useSearchParams();
   const [open, setOpen] = useState(false);
   const season = useRallySeason(accountId, open);
+  const rallyUrlOwnsBack =
+    parsePortfolioSheetParam(searchParams.get(PORTFOLIO_SHEET_PARAM)) ===
+    'rally';
 
   const openRallySheet = useCallback(
     (seasonId?: string) => {
@@ -108,6 +112,7 @@ export function RallySheetProvider({ children }: { children: ReactNode }) {
         pastSeasons={season.pastSeasons}
         onSelectSeason={season.selectSeason}
         onOpenChange={handleSheetOpenChange}
+        history={!rallyUrlOwnsBack}
       />
     </RallySheetContext.Provider>
   );

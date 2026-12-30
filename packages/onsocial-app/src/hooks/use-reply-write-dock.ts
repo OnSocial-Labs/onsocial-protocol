@@ -60,7 +60,7 @@ export function useReplyWriteDock({
   const gateBusy = pending || accessPending || blocked;
 
   const submit = useCallback(
-    async (payload: { text: string; files: File[] }) => {
+    async (payload: WriteDockSubmit) => {
       if (!target || gateBusy) return false;
       if (!isConnected || !accountId) {
         await connect();

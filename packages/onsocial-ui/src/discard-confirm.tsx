@@ -115,7 +115,8 @@ export function useDiscardConfirm({
 
 /**
  * Refresh or tab close would lose this work. The browser asks in its own
- * words; in-app Back stays with `useDiscardConfirm`.
+ * words. Header Back and browser Back on a dirty create page stay with
+ * `useDiscardConfirm` and `useDirtyHistoryGuard`.
  */
 export function useUnloadGuard(active: boolean): void {
   useEffect(() => {

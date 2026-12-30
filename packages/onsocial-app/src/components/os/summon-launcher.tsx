@@ -62,6 +62,8 @@ import {
 import { OsWriteDock } from '@/components/os/os-write-dock';
 import { replyWriteFieldUp } from '@/lib/os-write-dock';
 import { useNotificationsUnreadCount } from '@/components/providers/notifications-host';
+import { useDmUnreadCount } from '@/features/messages/dm-read-cursor';
+import { launcherUnreadForApp } from '@/lib/launcher-unread';
 import { useOsPortalHost } from '@/contexts/os-portal-host-context';
 import { probeOsCardHost, resolveOsOverlayPortal } from '@/lib/os-card-host';
 import { accountIdsEqual } from '@/lib/account-match';
@@ -123,11 +125,6 @@ function launcherAppLabel(app: OsAppLink, openingPage: boolean) {
 
 function formatLauncherUnread(count: number): string {
   return count > 9 ? '9+' : String(count);
-}
-
-function launcherUnreadForApp(appId: string, activityUnread: number): number {
-  if (appId === 'activity') return activityUnread;
-  return 0;
 }
 
 function LauncherAppTile({
@@ -233,6 +230,7 @@ export function SummonLauncher({
   const { accountId } = useAppWallet();
   const rally = useRallySheetOptional();
   const activityUnread = useNotificationsUnreadCount();
+  const messagesUnread = useDmUnreadCount(accountId);
   const { moodId: dockMoodId, style: dockMoodStyle } =
     useViewerDockMood(pageAccountId);
   const { navigate, openingPage } = useOsAppNavigate(pageAccountId);
@@ -811,7 +809,8 @@ export function SummonLauncher({
                             active={isOsAppActive(app.id, activeAppId)}
                             unread={launcherUnreadForApp(
                               app.id,
-                              activityUnread
+                              activityUnread,
+                              messagesUnread
                             )}
                             onActivate={() => {
                               if (app.kind === 'external') {

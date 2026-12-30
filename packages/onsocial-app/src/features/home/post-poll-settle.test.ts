@@ -46,4 +46,36 @@ describe('closed poll percents', () => {
     expect(html).toContain('2 votes');
     expect(html).toContain('Closed');
   });
+
+  it('does not ask a quote to vote when the poll is read-only', () => {
+    const html = renderToStaticMarkup(
+      createElement(PostPollEmbedCard, {
+        poll: {
+          kind: 'poll',
+          question: '',
+          options: ['Love', 'Money'],
+        },
+      })
+    );
+    expect(html).toContain('Love');
+    expect(html).not.toContain('Vote to see results');
+    expect(html).not.toContain('Vote for Love');
+  });
+
+  it('shows quoted poll results before this viewer votes', () => {
+    const html = renderToStaticMarkup(
+      createElement(PostPollEmbedCard, {
+        poll: {
+          kind: 'poll',
+          question: '',
+          options: ['Love', 'Money'],
+        },
+        tally: { counts: [2, 1], total: 3, viewerOptionIndex: null },
+        revealResults: true,
+      })
+    );
+    expect(html).toContain('67%');
+    expect(html).toContain('3 votes');
+    expect(html).not.toContain('Vote to see results');
+  });
 });

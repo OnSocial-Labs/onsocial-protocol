@@ -8,7 +8,6 @@ import { useStandingButtonClick } from '@/hooks/use-standing-button-click';
 import { PortfolioDaoCouncilMarks } from '@/components/portfolio/portfolio-dao-council-marks';
 import { PortfolioOwnerPayoutMarks } from '@/components/portfolio/portfolio-owner-payout-marks';
 import { EndorseComposeSheet } from '@/components/panels/endorse-compose-sheet';
-import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
 import { ProfileSupportSheet } from '@/components/portfolio/profile-support-sheet';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useDaoPageCapability } from '@/hooks/use-dao-page-capability';
@@ -19,6 +18,7 @@ import { useViewerEndorsement } from '@/hooks/use-viewer-endorsement';
 import { useViewerStanding } from '@/hooks/use-viewer-standing';
 import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import { accountIdsEqual } from '@/lib/account-match';
+import { useStartDmProfileMessage } from '@/features/messages/dm-profile-message';
 import { displayName } from '@/lib/profile-display';
 import type { ResolvedMood } from '@/lib/moods/types';
 import {
@@ -138,6 +138,7 @@ function PortfolioIdentityGesturesVisitor({
   isDao = false,
   incomingStandingCount = 0,
 }: PortfolioIdentityGesturesProps) {
+  const startMessage = useStartDmProfileMessage();
   const { setTxResult } = useAppTransactionFeedback();
   const { viewerStanding, theyStandWithViewer, viewerEndorsed } =
     useViewerRelationship(pageAccountId);
@@ -147,7 +148,6 @@ function PortfolioIdentityGesturesVisitor({
   const { isMuting } = useViewerMute();
   const [supportOpen, setSupportOpen] = useState(false);
   const [endorseOpen, setEndorseOpen] = useState(false);
-  const [messageOpen, setMessageOpen] = useState(false);
   const peerReach = usePeerMessagingReach(pageAccountId, !isDao);
   const showMessage = !isDao && peerReach !== 'unreachable';
 
@@ -289,7 +289,7 @@ function PortfolioIdentityGesturesVisitor({
               disabled={messagingBlocked}
               onClick={() => {
                 if (messagingBlocked) return;
-                setMessageOpen(true);
+                startMessage({ peer: pageAccountId, name: label });
               }}
               aria-label={
                 viewerMuted
@@ -312,23 +312,14 @@ function PortfolioIdentityGesturesVisitor({
         onOpenChange={setSupportOpen}
       />
       {!isDao ? (
-        <>
-          <EndorseComposeSheet
-            open={endorseOpen}
-            pageAccountId={pageAccountId}
-            profileName={profileName}
-            avatarUrl={avatarUrl}
-            mood={mood}
-            onOpenChange={setEndorseOpen}
-          />
-          <DmComposeSheet
-            open={messageOpen}
-            pageAccountId={pageAccountId}
-            profileName={profileName}
-            mood={mood}
-            onOpenChange={setMessageOpen}
-          />
-        </>
+        <EndorseComposeSheet
+          open={endorseOpen}
+          pageAccountId={pageAccountId}
+          profileName={profileName}
+          avatarUrl={avatarUrl}
+          mood={mood}
+          onOpenChange={setEndorseOpen}
+        />
       ) : null}
     </div>
   );

@@ -21,7 +21,6 @@ import {
   POST_FEED_PREVIEW_CHARS,
   POST_FEED_PREVIEW_CHARS_WITH_MEDIA,
   POST_PEEK_EXCERPT_CHARS,
-  POST_QUOTE_PREVIEW_CHARS,
   POST_TEXT_MAX_LENGTH,
   truncatePostPreview,
 } from './post-display';
@@ -141,7 +140,6 @@ describe('post text preview', () => {
     expect(POST_TEXT_MAX_LENGTH).toBe(4000);
     expect(POST_FEED_PREVIEW_CHARS).toBe(280);
     expect(POST_FEED_PREVIEW_CHARS_WITH_MEDIA).toBe(140);
-    expect(POST_QUOTE_PREVIEW_CHARS).toBe(120);
     expect(POST_PEEK_EXCERPT_CHARS).toBe(120);
     expect(postFeedPreviewLimit(false)).toBe(280);
     expect(postFeedPreviewLimit(true)).toBe(140);

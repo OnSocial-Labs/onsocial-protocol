@@ -32,6 +32,16 @@ describe('DropArtOverlay page fill', () => {
     );
   });
 
+  it('opens a raster cover at the photo shape with the feed photo corner', () => {
+    expect(overlayTs).toContain('drop-art-overlay-stage--photo');
+    expect(globalsCss).toMatch(
+      /\.drop-art-overlay-stage--photo \.drop-art-overlay-asset \{[\s\S]*?aspect-ratio: auto;[\s\S]*?border-radius: 0\.85rem;/
+    );
+    expect(globalsCss).toMatch(
+      /\.drop-art-overlay-stage \{[\s\S]*?aspect-ratio: 1 \/ 1;/
+    );
+  });
+
   it('pins page surface to --bg so Glass/Carbon --mood-bg:transparent cannot leak', () => {
     expect(overlayTs).toContain("background: 'var(--bg)'");
     expect(overlayTs).toContain("['--mood-bg']: 'var(--bg)'");
@@ -106,7 +116,7 @@ describe('drop create ease polish', () => {
       'setDescriptionOpen(dropCreateDescriptionOpen(description))'
     );
     expect(createDropTs).toMatch(
-      /if \(!accountId\) \{[\s\S]*?clearPins\(\);\s*resetFormFields\(\);/
+      /if \(!accountId\) \{[\s\S]*?if \(isLoading\) return;[\s\S]*?clearPins\(\);\s*resetFormFields\(\);/
     );
     expect(createDropTs).toContain('setSupplyInput(');
     expect(createDropTs).not.toMatch(

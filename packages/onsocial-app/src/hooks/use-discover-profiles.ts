@@ -52,6 +52,7 @@ import {
 import {
   createListScrollMemory,
   resetListScrollMemory,
+  scrollLineOnLeave,
   scrollTopToPersist,
 } from '@/lib/list-scroll-restore';
 import {
@@ -83,7 +84,15 @@ import {
   readDiscoverListSession,
   writeDiscoverListSession,
 } from '@/lib/discover-list-session';
-import { replaceBrowserQueryUrl } from '@/lib/sync-browser-url-query';
+import {
+  noteDiscoverTabPop,
+  noteDiscoverTabPush,
+} from '@/lib/discover-tab-history';
+import {
+  buildPathWithQuery,
+  pushBrowserUrl,
+  replaceBrowserQueryUrl,
+} from '@/lib/sync-browser-url-query';
 import { overlayViewerEndorsedOnAccounts } from '@/lib/viewer-endorsement-ledger';
 import { getGlobalViewerEndorsementLedger } from '@/lib/viewer-endorsement-global';
 
@@ -248,7 +257,7 @@ export function useDiscoverProfiles(
       restoredSession
         ? readDiscoverTabScroll(restoredSession.tabScroll, tab)
         : 0,
-      tab === 'profiles' ? { restoreTop: true } : undefined
+      { restoreTop: true }
     )
   );
   const [profiles, setProfiles] = useState<DiscoverProfileSummary[]>(
@@ -316,13 +325,20 @@ export function useDiscoverProfiles(
       craft,
     });
   }, [craft, face, hasMore, industry, normalizedQuery, profiles, tab]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
-      const live = readElementScrollTop(scrollRootRef?.current);
+      // Layout cleanup still sees the scroller. A later effect cleanup
+      // reads 0 after the node is gone and would drop the Moving line.
+      const node = scrollRootRef?.current;
+      const memory = scrollMemoryRef.current;
+      const persisted =
+        node instanceof HTMLElement
+          ? scrollTopToPersist(memory, node.scrollTop)
+          : scrollLineOnLeave(0, memory.pending ?? memory.landed);
       const tabScroll = rememberDiscoverTabScroll(
         tabScrollRef.current,
         tabRef.current,
-        scrollTopToPersist(scrollMemoryRef.current, live)
+        persisted
       );
       writeDiscoverListSession({
         sessionKey: sessionKeyRef.current,
@@ -345,7 +361,7 @@ export function useDiscoverProfiles(
       resetListScrollMemory(
         scrollMemoryRef.current,
         readDiscoverTabScroll(tabScrollRef.current, next),
-        next === 'profiles' ? { restoreTop: true } : undefined
+        { restoreTop: true }
       );
       return next;
     },
@@ -353,7 +369,11 @@ export function useDiscoverProfiles(
   );
   const setTab = useCallback(
     (next: DiscoverTab) => {
-      setTabState((current) => commitTab(current, next));
+      const current = tabRef.current;
+      if (current === next) return;
+      commitTab(current, next);
+      tabRef.current = next;
+      setTabState(next);
     },
     [commitTab]
   );
@@ -361,7 +381,7 @@ export function useDiscoverProfiles(
   useListScrollRestore(
     scrollRootRef,
     scrollMemoryRef,
-    `${tab}:${profiles.length}`
+    `${tab}:${face}:${industry}:${craft}:${normalizedQuery}:${profiles.length}`
   );
 
   const skipFilterScrollResetRef = useRef(true);
@@ -371,7 +391,7 @@ export function useDiscoverProfiles(
       return;
     }
     tabScrollRef.current = {};
-    resetListScrollMemory(scrollMemoryRef.current, 0);
+    resetListScrollMemory(scrollMemoryRef.current, 0, { restoreTop: true });
   }, [face, industry, craft, normalizedQuery]);
 
   const setFace = useCallback((next: DiscoverFaceFilter) => {
@@ -401,9 +421,13 @@ export function useDiscoverProfiles(
   const setQuery = useCallback(
     (value: string) => {
       setSearchDraft(value);
-      setTabState((current) =>
-        commitTab(current, discoverTabForQueryDraft(value, current))
-      );
+      const current = tabRef.current;
+      const next = discoverTabForQueryDraft(value, current);
+      if (current !== next) {
+        commitTab(current, next);
+        tabRef.current = next;
+      }
+      setTabState(next);
     },
     [commitTab, setSearchDraft]
   );
@@ -482,6 +506,7 @@ export function useDiscoverProfiles(
   }, []);
 
   useEffect(() => {
+    if (window.location.pathname !== pathname) return;
     const params = new URLSearchParams(window.location.search);
     if (urlQueryValue) {
       params.set('q', urlQueryValue);
@@ -491,13 +516,31 @@ export function useDiscoverProfiles(
     applyDiscoverTabParam(params, tab);
     applyDiscoverFilterParams(params, face, industry, craft);
 
+    const currentTab = parseDiscoverTab(
+      new URLSearchParams(window.location.search).get(DISCOVER_TAB_QUERY_KEY)
+    );
+    // Tab steps are history entries so Back from Hubs returns to Moving.
+    // Search and filters stay on the same tab entry.
+    if (currentTab !== tab) {
+      if (pushBrowserUrl(buildPathWithQuery(pathname, params))) {
+        noteDiscoverTabPush();
+      }
+      return;
+    }
     replaceBrowserQueryUrl(pathname, params);
   }, [craft, face, industry, pathname, tab, urlQueryValue]);
 
   useEffect(() => {
     const handlePopState = () => {
+      if (window.location.pathname !== pathname) return;
       const params = new URLSearchParams(window.location.search);
       const nextTab = parseDiscoverTab(params.get(DISCOVER_TAB_QUERY_KEY));
+      const current = tabRef.current;
+      if (current !== nextTab) {
+        noteDiscoverTabPop();
+        commitTab(current, nextTab);
+        tabRef.current = nextTab;
+      }
       setTabState(nextTab);
       replaceSearch(restoreDiscoverQueryFromUrl(nextTab, params.get('q')));
       const restored = parseDiscoverProfileFilters({
@@ -512,7 +555,7 @@ export function useDiscoverProfiles(
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [replaceSearch]);
+  }, [commitTab, pathname, replaceSearch]);
 
   const loadPage = useCallback(
     async (
@@ -577,10 +620,8 @@ export function useDiscoverProfiles(
         setHasMore(response.hasMore);
       } catch (cause) {
         if (loadIdRef.current !== loadId || isAbortError(cause)) return;
-        const message =
-          cause instanceof Error ? cause.message : 'Could not load profiles.';
         if (!loadOptions?.background) {
-          setLoadError(message);
+          setLoadError('Could not load profiles.');
           if (!append) {
             setProfiles([]);
             setHasMore(false);
@@ -745,9 +786,7 @@ export function useDiscoverProfiles(
         })
         .catch((cause) => {
           if (loadIdRef.current !== loadId || isAbortError(cause)) return;
-          const message =
-            cause instanceof Error ? cause.message : 'Could not load profiles.';
-          setLoadError(message);
+          setLoadError('Could not load profiles.');
           if (!keepPainted) {
             setProfiles([]);
             setProfilesLensKey(nextLens);
@@ -915,10 +954,8 @@ export function useDiscoverProfiles(
               : profile
           )
         );
-      } catch (error) {
-        setActionError(
-          error instanceof Error ? error.message : 'Could not update standing.'
-        );
+      } catch {
+        setActionError('Could not update standing.');
       } finally {
         setPendingStandingIds((prev) => {
           const next = new Set(prev);

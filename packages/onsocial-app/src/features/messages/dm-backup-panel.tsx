@@ -184,7 +184,11 @@ function useQrIntake(setStatus: (status: string) => void) {
           setStatus(
             saved
               ? taken.skipped > 0
-                ? `${saved} ${taken.skipped} stayed sealed.`
+                ? `${saved} ${
+                    taken.skipped === 1
+                      ? '1 message could not be opened.'
+                      : `${taken.skipped} messages could not be opened.`
+                  }`
                 : saved
               : 'Waiting for the other device.'
           );
@@ -631,8 +635,8 @@ export function DmDeviceBackupSteps({
 
 function skippedCopy(skipped: number): string {
   return skipped === 1
-    ? '1 message stayed sealed. Its sender device could not be verified.'
-    : `${skipped} messages stayed sealed. Their sender devices could not be verified.`;
+    ? '1 message could not be opened.'
+    : `${skipped} messages could not be opened.`;
 }
 
 function MethodChoice({

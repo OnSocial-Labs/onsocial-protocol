@@ -224,4 +224,55 @@ test.describe('feed photo chrome', () => {
     await slide.locator('.feed-photo-image').nth(1).click();
     await expect(slide).not.toHaveClass(/is-chrome-quiet/);
   });
+
+  test('opening a later album photo lands on that photo', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubFeedGraph(page, [ALBUM_POST]);
+    await stubCdn(page);
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    const globalTab = page.getByRole('tab', { name: 'Global' });
+    if ((await globalTab.count()) > 0) {
+      await globalTab.click();
+    }
+    const feed = page.locator('.home-feed-list');
+    await expect(feed).toContainText('Quiet album post');
+    await page.evaluate(() => {
+      const probe = window as unknown as { __photoOpenPages: number[] };
+      probe.__photoOpenPages = [];
+      const tick = () => {
+        const track = document.querySelector('.feed-photo-track');
+        if (track instanceof HTMLElement && track.clientWidth > 0) {
+          probe.__photoOpenPages.push(track.scrollLeft / track.clientWidth);
+        }
+        if (probe.__photoOpenPages.length < 24) {
+          requestAnimationFrame(tick);
+        }
+      };
+      requestAnimationFrame(tick);
+    });
+    await feed.locator('.post-media-tile').nth(1).click();
+
+    const slide = page.locator('.feed-photo-slide');
+    const track = slide.locator('.feed-photo-track');
+    await expect(slide).toBeVisible({ timeout: 10_000 });
+    await expect(track).toBeVisible();
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const probe = window as unknown as { __photoOpenPages: number[] };
+          return probe.__photoOpenPages.length;
+        })
+      )
+      .toBeGreaterThan(8);
+    const pages = await page.evaluate(() => {
+      const probe = window as unknown as { __photoOpenPages: number[] };
+      return probe.__photoOpenPages;
+    });
+    expect(pages[0]).toBeGreaterThan(0.95);
+    expect(Math.min(...pages)).toBeGreaterThan(0.95);
+    await expect(slide.locator('.feed-photo-dot').nth(1)).toHaveClass(
+      /is-current/
+    );
+  });
 });

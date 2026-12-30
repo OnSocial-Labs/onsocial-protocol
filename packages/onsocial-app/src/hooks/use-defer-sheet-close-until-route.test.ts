@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   pathnameMatchesNavTarget,
@@ -13,5 +16,16 @@ describe('useDeferSheetCloseUntilRoute helpers', () => {
 
   it('uses a bounded nav-close wait', () => {
     expect(SHEET_NAV_CLOSE_TIMEOUT_MS).toBe(4_000);
+  });
+
+  it('notes a sheet leave before a route push', () => {
+    const src = readFileSync(
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        'use-defer-sheet-close-until-route.ts'
+      ),
+      'utf8'
+    );
+    expect(src).toContain('noteGlassSheetHistoryLeave()');
   });
 });

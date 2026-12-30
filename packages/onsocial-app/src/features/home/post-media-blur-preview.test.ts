@@ -106,10 +106,10 @@ describe('blurred image preview', () => {
       /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.post-media-element[^}]*transition:\s*none;/
     );
     expect(globalsCss).toMatch(
-      /\.portfolio-avatar\.has-blur-preview \.portfolio-avatar-img \{[^}]*opacity:\s*0;[^}]*transition:\s*opacity 180ms ease;/
+      /\.portfolio-avatar\.has-blur-preview \.portfolio-avatar-img \{[^}]*opacity:\s*1;/
     );
-    expect(globalsCss).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.portfolio-avatar\.has-blur-preview \.portfolio-avatar-img \{[^}]*transition:\s*none;/
+    expect(globalsCss).not.toMatch(
+      /\.portfolio-avatar\.has-blur-preview \.portfolio-avatar-img \{[^}]*opacity:\s*0;/
     );
     expect(avatarCss).toMatch(
       /\.ipfs-blur-preview \{[^}]*filter:\s*blur\(8px\);/

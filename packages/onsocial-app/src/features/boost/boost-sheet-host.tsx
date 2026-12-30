@@ -37,8 +37,12 @@ export function useBoostSheet(): BoostSheetContextValue {
 
 export function BoostSheetProvider({ children }: { children: ReactNode }) {
   const { accountId } = useAppWallet();
+  const searchParams = useSearchParams();
   const [open, setOpen] = useState(false);
   const position = useBoostPosition(accountId ?? '', { live: open });
+  const boostUrlOwnsBack =
+    parsePortfolioSheetParam(searchParams.get(PORTFOLIO_SHEET_PARAM)) ===
+    'boost';
 
   const openBoostSheet = useCallback(() => {
     setOpen(true);
@@ -58,6 +62,7 @@ export function BoostSheetProvider({ children }: { children: ReactNode }) {
         accountId={accountId ?? ''}
         position={position}
         onOpenChange={setOpen}
+        history={!boostUrlOwnsBack}
       />
     </BoostSheetContext.Provider>
   );

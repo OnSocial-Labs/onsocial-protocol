@@ -18,7 +18,11 @@ import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-c
 import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { isBareRepostShell } from '@/lib/feed-repost-card';
-import { isRepostRefType, withRepostOriginals } from '@/lib/post-relation';
+import {
+  isRepostRefType,
+  withQuotedOriginals,
+  withRepostOriginals,
+} from '@/lib/post-relation';
 import { displayName } from '@/lib/profile-display';
 import { postThreadPath } from '@/lib/post-routes';
 import {
@@ -272,8 +276,12 @@ export function ThreadDiscoverPeek({
   } = usePostEngagement(engagementPosts, {
     onError: onEngagementError,
   });
+  const pollPosts = useMemo(
+    () => withQuotedOriginals(engagementPosts, quotedPosts),
+    [engagementPosts, quotedPosts]
+  );
   const { pollTallyFor, castVote, isPollVotePending } = usePollVotes(
-    engagementPosts,
+    pollPosts,
     { onError: onEngagementError }
   );
 

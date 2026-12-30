@@ -15,6 +15,8 @@ import {
   e2eVaultCollectionRows,
   e2eVaultOwnedRows,
   e2eDiscoverArticleRows,
+  e2eDiscoverHashtagRows,
+  e2eDiscoverTickerRows,
   e2eWritingDropRow,
   e2eWritingReaderRows,
   e2eWritingShelfRows,
@@ -103,6 +105,16 @@ describe('parseE2eGraphCookie', () => {
     expect(parseE2eGraphCookie('drops=covers')).toEqual({ drops: 'covers' });
     expect(serializeE2eGraphCookie({ drops: 'covers' })).toBe('drops=covers');
     expect(parseE2eGraphCookie('drops=list')).toEqual({});
+  });
+
+  it('reads discover=lists', () => {
+    expect(parseE2eGraphCookie('discover=lists')).toEqual({
+      discover: 'lists',
+    });
+    expect(serializeE2eGraphCookie({ discover: 'lists' })).toBe(
+      'discover=lists'
+    );
+    expect(parseE2eGraphCookie('discover=live')).toEqual({});
   });
 
   it('reads market=shop and combined catalog+market', () => {
@@ -430,6 +442,26 @@ describe('resolveE2eGraphStub', () => {
     ).toBeNull();
   });
 
+  it('returns Discover ticker and hashtag rows when opted in', () => {
+    expect(
+      resolveE2eGraphStub({
+        query: 'query TrendingTickers($limit: Int!) { tickerCounts }',
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({ data: { tickerCounts: e2eDiscoverTickerRows() } });
+    expect(
+      resolveE2eGraphStub({
+        query: 'query TrendingHashtags($limit: Int!) { hashtagCounts }',
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({ data: { hashtagCounts: e2eDiscoverHashtagRows() } });
+    expect(
+      resolveE2eGraphStub({
+        query: 'query TrendingTickers($limit: Int!) { tickerCounts }',
+      })
+    ).toBeNull();
+  });
+
   it('returns Writing shelf articles when opted in', () => {
     expect(
       resolveE2eGraphStub({
@@ -647,7 +679,8 @@ describe('thread=alpha reply stub', () => {
 
   it('returns thread_page rows for the alpha cookie', () => {
     const stub = resolveE2eGraphStub({
-      query: 'query ThreadPage($anchor: String!) { threadPage(args: {anchor_path: $anchor}) { postId } }',
+      query:
+        'query ThreadPage($anchor: String!) { threadPage(args: {anchor_path: $anchor}) { postId } }',
       variables: { anchor: 'alice.near/post/alpha-post' },
       cookieValue: 'thread=alpha',
     });

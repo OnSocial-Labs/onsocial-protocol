@@ -39,6 +39,10 @@ vi.mock('@/features/home/home-feed-page-client', () => ({
 import { clearThreadSessionCache } from '@/lib/thread-session-cache';
 import { clearThreadFirstPageCache } from '@/lib/thread-first-page';
 import {
+  THREAD_REPLY_SORT_STORAGE_KEY,
+  writeThreadReplySort,
+} from '@/lib/thread-reply-sort';
+import {
   useThreadData,
   type ThreadDataSource,
 } from '@/features/home/use-thread-data';
@@ -146,6 +150,7 @@ describe('useThreadData', () => {
   beforeEach(() => {
     clearThreadSessionCache();
     clearThreadFirstPageCache();
+    window.localStorage.removeItem(THREAD_REPLY_SORT_STORAGE_KEY);
     groupsPost.mockReset();
     groupsPost.mockResolvedValue(fetchedRow());
     for (const read of Object.values(threads)) {
@@ -303,6 +308,50 @@ describe('useThreadData', () => {
     expect(latest.hasMoreReplies).toBe(false);
   });
 
+  it('opens the next thread on the last chosen sort', async () => {
+    writeThreadReplySort('newest');
+    threads.newestRepliesByPath.mockResolvedValue([reply('newest')]);
+    await paint(seed(indexedRow()));
+    await settle();
+    expect(latest.replySort).toBe('newest');
+    expect(latest.replyTree.map((node) => node.post.postId)).toEqual([
+      'newest',
+    ]);
+  });
+
+  it('keeps painted replies while the last chosen sort loads', async () => {
+    writeThreadReplySort('newest');
+    let release: (rows: PostRow[]) => void = () => {};
+    threads.newestRepliesByPath.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        })
+    );
+    const painted = reply('r0');
+    await paint({
+      ...seed(indexedRow(), true),
+      replies: [painted],
+      replyTree: [
+        {
+          post: painted,
+          path: 'bob.near/groups/dao/content/post/r0',
+          edge: 'reply',
+          depth: 1,
+          replies: [],
+          quotes: [],
+        },
+      ],
+    });
+    expect(latest.replySort).toBe('newest');
+    expect(latest.replyTree.map((node) => node.post.postId)).toEqual(['r0']);
+    expect(latest.repliesResolved).toBe(true);
+    await settle(() => release([reply('newest')]));
+    expect(latest.replyTree.map((node) => node.post.postId)).toEqual([
+      'newest',
+    ]);
+  });
+
   it('drops a late page after the sort changes', async () => {
     threads.repliesByPath.mockResolvedValueOnce(fullPage());
     await paint(seed(indexedRow()));
@@ -368,6 +417,29 @@ describe('useThreadData', () => {
     expect(latest.pinned.has('cara.near/groups/dao/content/post/linked')).toBe(
       true
     );
+  });
+
+  it('reloads the open thread when the viewer changes and keeps the post', async () => {
+    const painted = indexedRow();
+    await paint(seed(painted), 'me.near');
+    expect(latest.root).toBe(painted);
+    const readsBefore = threads.pageByPath.mock.calls.length;
+    const onResult = (result: typeof latest) => {
+      latest = result;
+    };
+    await act(async () => {
+      root.render(
+        createElement(Probe, {
+          initial: seed(painted),
+          viewer: 'other.near',
+          onResult,
+        })
+      );
+    });
+    await settle();
+    expect(latest.root?.postId).toBe('p1');
+    expect(latest.replyViewer).toBe('other.near');
+    expect(threads.pageByPath.mock.calls.length).toBeGreaterThan(readsBefore);
   });
 
   it('leaves a painted page alone when it was read without the viewer', async () => {

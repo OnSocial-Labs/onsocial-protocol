@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  resetGlobalPostEngagementForTests,
+  setGlobalReactionPending,
+} from '@/lib/post-engagement-global';
+import {
   applyViewerOverlayEngagement,
   confirmedAmplifyEngagement,
   confirmedReactionEngagement,
+  mergeReactionCountAfterUnlike,
   EMPTY_POST_ENGAGEMENT,
   engagementForAccountChange,
   engagementFromPartialFetch,
@@ -715,6 +720,45 @@ describe('mergeEngagementSoftUpgrade', () => {
     expect(merged[key]?.repostCount).toBe(3);
   });
 
+  it('keeps an in-flight like from another screen when this map is idle', () => {
+    resetGlobalPostEngagementForTests();
+    const key = 'alice.near:p1';
+    setGlobalReactionPending(key, true);
+    const merged = mergeEngagementSoftUpgrade(
+      {
+        [key]: row({ viewerReacted: true, reactionCount: 4 }),
+      },
+      {
+        [key]: row({ viewerReacted: false, reactionCount: 3 }),
+      },
+      new Set(),
+      new Set()
+    );
+    expect(merged[key]?.viewerReacted).toBe(true);
+    expect(merged[key]?.reactionCount).toBe(4);
+    resetGlobalPostEngagementForTests();
+  });
+
+  it('does not raise a confirmed unlike when the indexer still shows the old total', () => {
+    const key = 'alice.near:p1';
+    const merged = mergeEngagementSoftUpgrade(
+      {
+        [key]: row({
+          viewerReacted: false,
+          reactionCount: 2,
+          reactionRoll: 1,
+        }),
+      },
+      {
+        [key]: row({ viewerReacted: false, reactionCount: 3 }),
+      },
+      new Set(),
+      new Set()
+    );
+    expect(merged[key]?.viewerReacted).toBe(false);
+    expect(merged[key]?.reactionCount).toBe(2);
+  });
+
   it('applies fetched state when nothing is pending', () => {
     const key = 'alice.near:p1';
     const fetched = row({
@@ -889,5 +933,28 @@ describe('applyViewerOverlayEngagement', () => {
       { pendingReaction: false, pendingSave: false, unreposted: false }
     );
     expect(next.viewerSaved).toBe(false);
+  });
+
+  it('does not raise a confirmed unlike from a lagging overlay total', () => {
+    const next = applyViewerOverlayEngagement(
+      row({
+        viewerReacted: false,
+        reactionCount: 2,
+        reactionRoll: 1,
+        reactionCountReady: true,
+      }),
+      {
+        viewerReacted: false,
+        viewerSaved: false,
+        viewerAmplified: false,
+        viewerReposted: false,
+        viewerRepostId: null,
+        viewerRepostGroupId: null,
+        reactionCount: 3,
+      },
+      { pendingReaction: false, pendingSave: false, unreposted: false }
+    );
+    expect(next.viewerReacted).toBe(false);
+    expect(next.reactionCount).toBe(2);
   });
 });

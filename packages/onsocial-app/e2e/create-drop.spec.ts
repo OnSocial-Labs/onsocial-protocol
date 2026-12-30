@@ -690,6 +690,28 @@ test.describe('create drop', () => {
     ).toHaveCount(0);
   });
 
+  test('signed out, dirty browser Back asks to discard', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoApp(page, '/home');
+    await openCreateDrop(page);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'New drop' })
+    ).toBeVisible();
+    await page.locator('#drop-create-title').fill('Builders');
+    await page.goBack();
+    const discard = page.getByRole('dialog', { name: 'Discard draft?' });
+    await expect(discard).toBeVisible();
+    await expect(page).toHaveURL(/\/drops\/create\/?$/);
+    await discard
+      .locator('.os-sheet-action--danger')
+      .filter({ hasText: 'Discard draft' })
+      .click();
+    await page.waitForURL(/\/drops(?:\?|$)/, { timeout: 15_000 });
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'New drop' })
+    ).toHaveCount(0);
+  });
+
   test('discarding a ticket-link draft returns to Tickets', async ({
     page,
   }) => {
@@ -2147,9 +2169,7 @@ test.describe('create drop', () => {
       royalty.getByRole('group', { name: 'Resale royalty' })
     ).toBeVisible();
     await expect(
-      royalty.getByText(
-        'You earn 10% on resales after the 2% fee.'
-      )
+      royalty.getByText('You earn 10% on resales after the 2% fee.')
     ).toBeVisible();
     await royalty.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(

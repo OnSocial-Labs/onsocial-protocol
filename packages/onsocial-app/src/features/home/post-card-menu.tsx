@@ -31,12 +31,7 @@ import { BlockConfirmPanel } from '@/components/wallet/block-confirm-panel';
 import { MuteConfirmPanel } from '@/components/wallet/mute-confirm-panel';
 import { EndorseComposeSheet } from '@/components/panels/endorse-compose-sheet';
 import { ProfileSupportSheet } from '@/components/portfolio/profile-support-sheet';
-import {
-  BLOCK_ACTION_DESCRIPTION,
-  MUTE_ACTION_DESCRIPTION,
-  blockConfirmCopy,
-  muteConfirmCopy,
-} from '@/lib/block-confirm-copy';
+import { blockConfirmCopy, muteConfirmCopy } from '@/lib/block-confirm-copy';
 import { displayName } from '@/lib/profile-display';
 import { isDownloadAbort } from '@/lib/media-download';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -331,8 +326,11 @@ export const PostCardMenu = memo(function PostCardMenu({
       if (isWalletUserCancellation(error)) return;
       setTxResult({
         type: 'error',
-        msg: plainCaughtFailure(shouldMute ? txToastError.muteAccountFailed
-              : txToastError.unmuteAccountFailed),
+        msg: plainCaughtFailure(
+          shouldMute
+            ? txToastError.muteAccountFailed
+            : txToastError.unmuteAccountFailed
+        ),
       });
     } finally {
       setConfirmMute(false);
@@ -383,8 +381,11 @@ export const PostCardMenu = memo(function PostCardMenu({
       if (isWalletUserCancellation(error)) return;
       setTxResult({
         type: 'error',
-        msg: plainCaughtFailure(shouldBlock ? txToastError.blockAccountFailed
-              : txToastError.unblockAccountFailed),
+        msg: plainCaughtFailure(
+          shouldBlock
+            ? txToastError.blockAccountFailed
+            : txToastError.unblockAccountFailed
+        ),
       });
     } finally {
       setConfirmBlock(false);
@@ -497,7 +498,6 @@ export const PostCardMenu = memo(function PostCardMenu({
           : muted
             ? 'Unmute'
             : 'Mute',
-        description: muted ? undefined : MUTE_ACTION_DESCRIPTION,
         disabled: mutePending,
         leading: muted ? (
           <VolumeUpIcon className="os-action-drawer-icon" aria-hidden />
@@ -521,7 +521,6 @@ export const PostCardMenu = memo(function PostCardMenu({
           : blocked
             ? 'Unblock'
             : 'Block',
-        description: blocked ? undefined : BLOCK_ACTION_DESCRIPTION,
         destructive: !blocked,
         disabled: blockPending,
         leading: (

@@ -452,6 +452,7 @@ export function GuildProposalsSheet({
         closeAriaLabel="Close"
         backdropLabel="Close proposals"
         zIndex={SHEET_Z.facts}
+        history={false}
         sizing="full"
         initialDetent={focusProposal ? 'full' : 'peek'}
         peekRatio={GLASS_SHEET_PEEK_RATIO}

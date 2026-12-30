@@ -48,6 +48,8 @@ interface PortfolioRallySheetProps {
   onSelectSeason?: (seasonId: string | null) => void;
   onOpenChange: (open: boolean) => void;
   zIndex?: number;
+  /** Dummy Back seat. URL-owned rally sheets pass false. */
+  history?: boolean;
 }
 
 function RallySheetLoadingSkeleton() {
@@ -70,6 +72,7 @@ export function PortfolioRallySheet({
   onSelectSeason,
   onOpenChange,
   zIndex = 56,
+  history = true,
 }: PortfolioRallySheetProps) {
   const titleId = useId();
   const [closing, setClosing] = useState(false);
@@ -339,6 +342,7 @@ export function PortfolioRallySheet({
         onClosed={handleSheetClosed}
         tone="os"
         sizing="hug"
+        history={history}
         moodId={mood?.id}
         panelStyle={panelStyle}
         panelClassName="os-gesture-sheet-panel os-gesture-sheet-panel--tall profile-support-sheet-panel"

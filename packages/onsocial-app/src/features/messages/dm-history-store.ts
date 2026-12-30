@@ -148,6 +148,63 @@ export async function writeRestoredHistory(
   }
 }
 
+/** Drop restored rows the mailbox has deleted for both people. */
+export async function dropRestoredHistory(
+  accountId: string,
+  device: DmDeviceKeys,
+  ids: readonly string[]
+): Promise<RestoredHistoryItem[]> {
+  const drop = new Set(ids);
+  const existing = await readRestoredHistory(accountId, device);
+  const kept = existing.filter((item) => !drop.has(item.id));
+  if (kept.length === existing.length) return existing;
+  await replaceRestoredHistory(accountId, device, kept);
+  return kept;
+}
+
+async function replaceRestoredHistory(
+  accountId: string,
+  device: DmDeviceKeys,
+  items: readonly RestoredHistoryItem[]
+): Promise<void> {
+  const key = await wrappingKey(device);
+  const stored: StoredHistory['items'] = [];
+  for (const item of items) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = new Uint8Array(
+      await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: asBuffer(iv) },
+        key,
+        asBuffer(new TextEncoder().encode(item.text))
+      )
+    );
+    stored.push({
+      id: item.id,
+      conversationId: item.conversationId,
+      senderAccountId: item.senderAccountId,
+      recipientAccountId: item.recipientAccountId,
+      createdAt: item.createdAt,
+      ...(item.senderUnverified ? { senderUnverified: true } : {}),
+      iv: bytesToBase64(iv),
+      ciphertext: bytesToBase64(ciphertext),
+    });
+  }
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).put({
+        accountId: accountId.trim().toLowerCase(),
+        items: stored,
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('History store failed'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
 export async function readRestoredHistory(
   accountId: string,
   device: DmDeviceKeys

@@ -31,6 +31,7 @@ vi.mock('@/lib/create-server-onsocial-client', () => ({
 vi.mock('@/lib/feed-paint-hydrate', () => ({
   loadPostEngagementMap: async () => ({}),
   hydrateScarceEmbedsForPosts: async () => ({}),
+  hydrateQuotedFeedPaint: async () => ({ scarceEmbeds: {}, tallies: {} }),
 }));
 vi.mock('@/lib/fetch-page-drawer-meta', () => ({
   resolveDaoMembershipsForAccounts: async () => ({}),

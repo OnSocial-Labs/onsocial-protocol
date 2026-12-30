@@ -15,6 +15,7 @@ import {
   SheetBackButton,
   osFloatingPanelCountClassName,
   type ChoiceOption,
+  noteGlassSheetHistoryLeave,
 } from '@onsocial/ui';
 import { MediaFaceStandButton } from '@/components/ui/media-face-stand-button';
 import { useOverlayDismiss } from '@/contexts/overlay-dismiss-context';
@@ -96,6 +97,7 @@ export function useOpenNetworkStandingList() {
       });
       const routeAccountId = networkAccountIdFromPath(pathname ?? '');
       if (routeAccountId === subjectId) {
+        noteGlassSheetHistoryLeave();
         router.push(listHref);
         return;
       }
@@ -113,6 +115,7 @@ export function useOpenNetworkStandingList() {
       ) => void;
       prefetchFull(prefetch, portfolioPath(subjectId));
       prefetchFull(prefetch, listHref);
+      noteGlassSheetHistoryLeave();
       router.replace(portfolioPath(subjectId), { scroll: false });
     },
     [avatarUrl, displayName, isSelf, listHref, pathname, router, subjectId]

@@ -1,8 +1,16 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createAppCache } from '@/lib/app-cache';
 
 const STORAGE_PREFIX = 'onsocial.dm.read-cursor.v1:';
+
+const cursorCache = createAppCache<DmReadCursorRecord>({
+  name: 'dm-read-cursor',
+  max: 8,
+  idleMs: null,
+  viewer: true,
+});
 
 export interface DmPeerMessage {
   id: string;
@@ -25,9 +33,6 @@ const SERVER_RECORD: DmReadCursorRecord = {
   peerAt: {},
 };
 
-let cached: DmReadCursorRecord | null = null;
-const listeners = new Set<() => void>();
-
 function accountKey(accountId: string): string {
   return accountId.trim().toLowerCase();
 }
@@ -47,10 +52,6 @@ function safeLocalStorage(): Storage | null {
   } catch {
     return null;
   }
-}
-
-function emit(): void {
-  for (const listener of listeners) listener();
 }
 
 function sameTimes(
@@ -73,24 +74,25 @@ function sameTimes(
 function readRecord(accountId: string): DmReadCursorRecord {
   const id = accountKey(accountId);
   if (!id) return SERVER_RECORD;
-  if (cached?.accountId === id) return cached;
+  const hit = cursorCache.peek(id);
+  if (hit) return hit;
+  const loaded = loadRecord(id);
+  cursorCache.set(id, loaded, { notify: false });
+  return loaded;
+}
+
+function loadRecord(id: string): DmReadCursorRecord {
   const storage = safeLocalStorage();
-  if (!storage) {
-    cached = emptyRecord(id);
-    return cached;
-  }
+  if (!storage) return emptyRecord(id);
   try {
     const raw = storage.getItem(storageKey(id));
-    if (!raw) {
-      cached = emptyRecord(id);
-      return cached;
-    }
+    if (!raw) return emptyRecord(id);
     const parsed = JSON.parse(raw) as Partial<DmReadCursorRecord>;
     const readAt =
       parsed.readAt && typeof parsed.readAt === 'object' ? parsed.readAt : {};
     const peerAt =
       parsed.peerAt && typeof parsed.peerAt === 'object' ? parsed.peerAt : {};
-    cached = {
+    return {
       accountId: id,
       readAt: { ...readAt },
       peerAt: Object.fromEntries(
@@ -101,15 +103,13 @@ function readRecord(accountId: string): DmReadCursorRecord {
         )
       ),
     };
-    return cached;
   } catch {
-    cached = emptyRecord(id);
-    return cached;
+    return emptyRecord(id);
   }
 }
 
 function writeRecord(next: DmReadCursorRecord): void {
-  cached = next;
+  cursorCache.set(next.accountId, next);
   const storage = safeLocalStorage();
   if (storage) {
     try {
@@ -121,12 +121,10 @@ function writeRecord(next: DmReadCursorRecord): void {
       // QuotaExceededError / SecurityError: keep the in-memory cursor.
     }
   }
-  emit();
 }
 
 export function subscribeDmReadCursor(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  return cursorCache.subscribe(listener);
 }
 
 export function getDmReadCursor(accountId: string | null): DmReadCursorRecord {
@@ -197,6 +195,29 @@ export function publishDmPeerTimes(
   writeRecord({ ...current, peerAt: nextPeer });
 }
 
+/** Add newly seen peer times without dropping threads this page did not load. */
+export function mergeDmPeerTimes(
+  accountId: string,
+  peerAt: Record<string, readonly string[]>
+): void {
+  const current = readRecord(accountId);
+  const nextPeer: Record<string, string[]> = { ...current.peerAt };
+  let changed = false;
+  for (const [id, times] of Object.entries(peerAt)) {
+    const merged = [...new Set([...(nextPeer[id] ?? []), ...times])].sort();
+    const prev = nextPeer[id] ?? [];
+    if (
+      prev.length !== merged.length ||
+      prev.some((time, index) => time !== merged[index])
+    ) {
+      changed = true;
+    }
+    nextPeer[id] = merged;
+  }
+  if (!changed) return;
+  writeRecord({ ...current, peerAt: nextPeer });
+}
+
 export function markDmThreadRead(
   accountId: string,
   conversationId: string,
@@ -242,7 +263,7 @@ export function useDmUnreadCount(accountId: string | null): number {
 
 /** Test isolation. Drops the in-memory snapshot and this origin's cursors. */
 export function resetDmReadCursorStore(): void {
-  cached = null;
+  cursorCache.clear();
   const storage = safeLocalStorage();
   if (storage) {
     try {
@@ -256,5 +277,4 @@ export function resetDmReadCursorStore(): void {
       // A blocked store must not crash reset.
     }
   }
-  emit();
 }

@@ -14,6 +14,7 @@ import {
   nextDockAutoHidden,
   scrollBelongsToDockRoot,
   scrollRoomOf,
+  seedDockScrollTop,
 } from './use-dock-auto-hide';
 
 describe('dock auto-hide scroll room', () => {
@@ -166,5 +167,17 @@ describe('dock auto-hide follows the top screen', () => {
     expect(dockHiddenForScrollRoot({ hidden: false, rootChanged: false })).toBe(
       false
     );
+  });
+
+  it('seeds the resting line so the first scroll can tuck chrome', () => {
+    const lastTops = new WeakMap<EventTarget, number>();
+    const body = document.createElement('div');
+    Object.defineProperty(body, 'scrollTop', { value: 0, writable: true });
+    seedDockScrollTop(lastTops, body);
+    expect(lastTops.get(body)).toBe(0);
+    body.scrollTop = 240;
+    expect(lastTops.get(body)).toBe(0);
+    seedDockScrollTop(lastTops, null);
+    expect(lastTops.get(body)).toBe(0);
   });
 });

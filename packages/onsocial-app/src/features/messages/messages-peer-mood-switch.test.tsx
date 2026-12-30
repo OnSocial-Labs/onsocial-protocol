@@ -12,7 +12,7 @@ import type {
   DmDeviceRecord,
   DmMailboxMessage,
 } from '@onsocial/sdk';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { invalidatePageOwnerMoodCache } from '@/hooks/use-page-owner-mood';
 import { MessagesPanel } from './messages-panel';
 import { resetMessagesPanelViewerForTests } from './messages-panel-viewer';
@@ -57,6 +57,8 @@ vi.mock('@/contexts/app-wallet-context', () => ({
     accountId: ALICE,
     isLoading: false,
     isConnected: true,
+    hasSocialSession: true,
+    isBootstrappingSession: false,
     connect: vi.fn(),
   }),
 }));
@@ -66,6 +68,10 @@ vi.mock('@/lib/read-page-config', () => ({
     new Promise<{ mood: { id: string } }>((resolve) => {
       gate.resolvers[accountId] = resolve;
     }),
+}));
+
+vi.mock('@/components/providers/os-face-leave-provider', () => ({
+  useOsInAppPop: () => () => false,
 }));
 
 vi.mock('@/components/app/os-app-screen', () => ({
@@ -126,10 +132,12 @@ function mailbox(peer: string): DmMailboxMessage {
     id: `msg-${peer}`,
     conversationId: [ALICE, peer].sort().join('::'),
     senderAccountId: peer,
+    senderDeviceId: 'cd'.repeat(32),
     recipientAccountId: ALICE,
     createdAt:
       peer === CAROL ? '2026-06-01T12:00:00.000Z' : '2026-06-01T12:05:00.000Z',
-  } as DmMailboxMessage;
+    acks: [],
+  } as unknown as DmMailboxMessage;
 }
 
 vi.mock('@/features/messages/dm-gateway-auth', () => ({
@@ -146,11 +154,23 @@ vi.mock('@/features/messages/dm-gateway-auth', () => ({
           messages: [mailbox(CAROL), mailbox(BOB)],
           nextCursor: null,
         }),
+        wait: async () => ({ changed: false, latestId: null }),
+        ack: async () => ({
+          ack: {
+            messageId: 'ack',
+            accountId: ALICE,
+            deviceId: DEVICE_ID,
+            ackedAt: '2026-01-01T00:00:00.000Z',
+            signature: 'sig',
+            signatureDomain: 'onsocial-dm-v1:ack',
+          },
+        }),
         openText: async () => 'hello',
       },
       query: {
         profiles: {
           lookup: async () => null,
+          statsForAccounts: async () => [],
         },
       },
     },
@@ -160,6 +180,27 @@ vi.mock('@/features/messages/dm-gateway-auth', () => ({
 function screenMood(): string | null {
   return screen.getByTestId('os-app-screen').getAttribute('data-mood');
 }
+
+beforeEach(() => {
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {
+      return false;
+    },
+  })) as typeof window.matchMedia;
+});
 
 afterEach(() => {
   cleanup();

@@ -112,6 +112,17 @@ describe('keyboard dock chrome', () => {
     );
   });
 
+  it('seats the sort list flush like other choice drawers', () => {
+    const sort = readFileSync(
+      join(here, '../features/home/thread-replies-sort.tsx'),
+      'utf8'
+    );
+    expect(sort).not.toContain('keepDock');
+    expect(globalsCss).not.toMatch(
+      /\.glass-sheet-root\[data-keep-dock='true'\]\[data-sizing='hug'\]/
+    );
+  });
+
   it('keeps resizes-content seating and solid write frost under reduced transparency', () => {
     expect(layout).toContain("interactiveWidget: 'resizes-content'");
     expect(globalsCss).toMatch(

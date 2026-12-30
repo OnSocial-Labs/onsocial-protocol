@@ -612,6 +612,11 @@ describe('parseOverlayPanelKey', () => {
   it('returns null for portfolio root and unrelated paths', () => {
     expect(parseOverlayPanelKey('/@alice.testnet')).toBeNull();
     expect(parseOverlayPanelKey('/@alice.testnet/posts/abc')).toBeNull();
+    expect(parseOverlayPanelKey('/discover')).toBeNull();
+    expect(parseOverlayPanelKey('/discover?tab=hubs')).toBeNull();
+    expect(parseOverlayPanelKey('/home')).toBeNull();
+    expect(parseOverlayPanelKey('/writing')).toBeNull();
+    expect(parseOverlayPanelKey('/standing')).toBeNull();
   });
 });
 
@@ -631,6 +636,11 @@ describe('isPortfolioOverlayPath', () => {
 
   it('does not match portfolio root', () => {
     expect(isPortfolioOverlayPath('/@alice.testnet')).toBe(false);
+  });
+
+  it('does not match the app Discover index', () => {
+    expect(isPortfolioOverlayPath('/discover')).toBe(false);
+    expect(isPortfolioOverlayPath('/discover?tab=hubs')).toBe(false);
   });
 });
 

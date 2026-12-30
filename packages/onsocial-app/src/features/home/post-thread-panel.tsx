@@ -19,6 +19,7 @@ import { OsHeaderBack } from '@/components/app/os-header-back';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { OsWriteDockReplyChip } from '@/components/os/os-write-dock';
+import { GuildReplyJoinSeat } from '@/features/guilds/guild-reply-join-seat';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import {
@@ -88,6 +89,7 @@ import {
   dispatchPersonalQuoteConfirmed,
   dispatchPersonalReplyConfirmed,
   subscribePersonalReplyConfirmed,
+  subscribePersonalReplySendFailed,
 } from '@/features/scarces/drop-compose-host';
 import { seedScarceEmbedsFromSsr } from '@/features/scarces/scarce-embed-ledger';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
@@ -135,7 +137,10 @@ import {
 import { postKey } from '@/lib/post-display';
 import { settleReplyConfirmation } from '@/lib/reply-posted';
 import { readPostMediaUnmuteIndex } from '@/lib/post-media';
-import { collectRelationTargetAccountIds } from '@/lib/post-relation';
+import {
+  collectRelationTargetAccountIds,
+  withQuotedOriginals,
+} from '@/lib/post-relation';
 import {
   appendThreadFocusReply,
   postQuotesPath,
@@ -330,6 +335,7 @@ export function PostThreadPanel({
     loadMore,
     findReply,
     insertConfirmedReply,
+    dropLocalReply,
     insertConfirmedQuote,
   } = data;
 
@@ -347,11 +353,16 @@ export function PostThreadPanel({
 
   const [modalTarget, setModalTarget] = useState<PostRow | null>(null);
   const [modalMode, setModalMode] = useState<ComposerMode>('quote');
-  const [modalSeed, setModalSeed] = useState<{ text: string; files: File[] }>({
+  const [modalSeed, setModalSeed] = useState<{
+    text: string;
+    files: File[];
+    hideLinkPreview?: boolean;
+  }>({
     text: '',
     files: [],
   });
   const [dockTarget, setDockTarget] = useState<PostRow | null>(null);
+  const [dockJoinGroupId, setDockJoinGroupId] = useState<string | null>(null);
   const [dockBlockedMessage, setDockBlockedMessage] = useState<string | null>(
     null
   );
@@ -518,8 +529,12 @@ export function PostThreadPanel({
     retainPosts: retainEngagementPosts,
     onError: onEngagementError,
   });
+  const pollPosts = useMemo(
+    () => withQuotedOriginals(engagementPosts, quotedPosts),
+    [engagementPosts, quotedPosts]
+  );
   const { pollTallyFor, castVote, isPollVotePending } = usePollVotes(
-    engagementPosts,
+    pollPosts,
     { onError: onEngagementError, initial: paint.tallies }
   );
   const castVoteRef = useRef(castVote);
@@ -854,6 +869,14 @@ export function PostThreadPanel({
   }, [landConfirmedReply, rootPostId]);
 
   useEffect(() => {
+    if (!rootPostId) return;
+    return subscribePersonalReplySendFailed((replyKey) => {
+      setSendingReply(null);
+      dropLocalReply(replyKey);
+    });
+  }, [dropLocalReply, rootPostId]);
+
+  useEffect(() => {
     const bump = () => setDeleteEpoch((value) => value + 1);
     const stopDeleted = subscribePersonalPostDeleted(bump);
     const stopFailed = subscribePersonalPostDeleteFailed(bump);
@@ -987,6 +1010,9 @@ export function PostThreadPanel({
       ? (write.access?.denial(target) ?? null)
       : null;
     setDockBlockedMessage(denial);
+    setDockJoinGroupId(
+      denial === txToastInfo.guildJoinToReply ? (target.groupId ?? null) : null
+    );
     if (denial) {
       setDockTarget(target);
       write.focusWriteDock();
@@ -1014,7 +1040,14 @@ export function PostThreadPanel({
       const settle = (probe: GuildPostWriteProbe) => {
         if (seq !== probeSeqRef.current) return;
         setDockAccessPending(false);
-        if (!probe.ok) setDockBlockedMessage(guildReplyDenial(probe));
+        if (!probe.ok) {
+          setDockBlockedMessage(guildReplyDenial(probe));
+          setDockJoinGroupId(
+            probe.kind === 'join' ? (target.groupId ?? null) : null
+          );
+        } else {
+          setDockJoinGroupId(null);
+        }
         threadWriteRef.current.focusWriteDock();
       };
       const known = peekGuildPostWriteAccess(viewer, target);
@@ -1051,7 +1084,11 @@ export function PostThreadPanel({
       const target = gateWrite(post);
       if (!target) return;
       const seed = writeDockExpandSeed(draftKeyFor(target), payload);
-      setModalSeed({ text: seed.initialText, files: seed.initialFiles });
+      setModalSeed({
+        text: seed.initialText,
+        files: seed.initialFiles,
+        hideLinkPreview: seed.initialHideLinkPreview,
+      });
       threadWriteRef.current.openComposerModal('reply', target);
     },
     [gateWrite]
@@ -1143,15 +1180,30 @@ export function PostThreadPanel({
     probeSeqRef.current += 1;
     setDockAccessPending(false);
     setDockBlockedMessage(null);
+    setDockJoinGroupId(null);
     setDockTarget(null);
   }, []);
   const writeAbove =
-    nestedDockReply && writeName ? (
-      <OsWriteDockReplyChip
-        label={writeName}
-        preview={writePreview || null}
-        onCancel={clearDockReply}
-      />
+    (nestedDockReply && writeName) || dockJoinGroupId ? (
+      <>
+        {nestedDockReply && writeName ? (
+          <OsWriteDockReplyChip
+            label={writeName}
+            preview={writePreview || null}
+            onCancel={clearDockReply}
+          />
+        ) : null}
+        {dockJoinGroupId && writeTarget ? (
+          <GuildReplyJoinSeat
+            groupId={dockJoinGroupId}
+            onJoined={() => {
+              setDockBlockedMessage(null);
+              setDockJoinGroupId(null);
+              replyHandler(writeTarget);
+            }}
+          />
+        ) : null}
+      </>
     ) : null;
   useReplyWriteDock({
     target: writeTarget,
@@ -1451,10 +1503,7 @@ export function PostThreadPanel({
                       data-thread-focus-reply={ancestor.postId}
                       data-thread-focus-key={postKey(ancestor)}
                     >
-                      <ThreadRail
-                        up={index > 0 || showMissingAncestor}
-                        down
-                      />
+                      <ThreadRail up={index > 0 || showMissingAncestor} down />
                       <ResolvedFeedPostCard
                         {...cardProps}
                         post={ancestor}
@@ -1632,6 +1681,7 @@ export function PostThreadPanel({
       onModeChange={setModalMode}
       initialText={modalSeed.text}
       initialFiles={modalSeed.files}
+      initialHideLinkPreview={modalSeed.hideLinkPreview}
       pending={modalPending}
       zIndex={
         ownerZ != null

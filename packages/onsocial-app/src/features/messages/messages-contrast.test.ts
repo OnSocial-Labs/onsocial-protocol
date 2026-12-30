@@ -152,16 +152,6 @@ function endorseSignal(moodId: PageMoodId, mode: Mode): Rgba {
   return mix(raw, 0.68, THEME.light.fg);
 }
 
-function moodAccent(moodId: PageMoodId, mode: Mode): Rgba {
-  const preset = presets.find((item) => item.id === moodId);
-  if (!preset) throw new Error(`missing mood ${moodId}`);
-  const token =
-    mode === 'light'
-      ? (preset.theme.accentLight ?? preset.theme.accent)
-      : preset.theme.accent;
-  return parseColor(token);
-}
-
 function frostFill(
   accent: Rgba,
   accentWeight: number,
@@ -295,7 +285,7 @@ function resolveBackground(
         0.78
       );
     }
-    return frostFill(moodAccent(moodId, mode), 0.14, page, mode);
+    return opaque({ ...THEME[mode].canvas, a: 0.72 }, page);
   }
   const endorse = endorsePercent(flattened);
   if (endorse !== null) {
@@ -400,16 +390,17 @@ describe('DM message contrast', () => {
     }
   });
 
-  it('keeps muted stamps and the media download ink', () => {
+  it('keeps muted stamps and drops the photo download line', () => {
     expect(ruleDecls('.messages-bubble time').color).toBe(
       'var(--os-surface-muted-strong)'
     );
     expect(ruleDecls('.messages-device-badge').color).toBe(
       'var(--os-surface-muted-strong)'
     );
-    const download = ruleDecls('.messages-media-download');
-    expect(download.color).toBe('var(--protocol-blue-ink)');
-    expect(download['min-height']).toBe('24px');
+    expect(css).not.toContain('.messages-media-download');
+    expect(css).toMatch(
+      /\.messages-media-face-el \{[\s\S]*?border-radius: 0\.85rem;/
+    );
   });
 
   it('keeps light bubble text at 4.5:1 on every mood', () => {
@@ -441,21 +432,28 @@ describe('DM message contrast', () => {
     expect(theirs['border-radius']).toBe('1.05rem');
     expect(theirs.padding).toBe('0.48rem 0.7rem');
     expect(theirs['max-width']).toBe('78%');
-    expect(theirs.background).toContain('rgb(var(--bg-rgb) / 0.72)');
-    expect(theirs.background).toContain('78%');
-    expect(theirs.background).toContain('14%');
+    expect(theirs.background).toBe('rgb(var(--bg-rgb) / 0.72)');
+    expect(theirs.background).not.toContain('--mood-accent');
     expect(theirs['backdrop-filter']).toBe('blur(20px) saturate(1.3)');
     expect(theirs['backdrop-filter']).not.toContain('-webkit-');
     expect(css).not.toMatch(
       /\.messages-bubble[^{]*\{[^}]*-webkit-backdrop-filter/
     );
-    expect(theirs['box-shadow']).toContain('inset 0 1px 0');
+    expect(theirs['box-shadow']).toBe(
+      'inset 0 1px 0 rgb(var(--fg-rgb) / 0.12)'
+    );
     expect(theirs['box-shadow']).not.toContain('--os-chrome-elev-shadow');
+    expect(theirs['box-shadow']).not.toContain('--mood-accent');
     expect(mine.background).toContain('rgb(var(--bg-rgb) / 0.72)');
     expect(mine.background).toContain('78%');
     expect(mine.background).toContain('16%');
     expect(mine.background).toContain(
       'var(--signal-endorse, var(--mood-accent-chrome, var(--mood-accent)))'
+    );
+    expect(mine['box-shadow']).toContain('inset 0 1px 0');
+    expect(mine['box-shadow']).toContain('--signal-endorse');
+    expect(mine['box-shadow']).not.toContain(
+      '--mood-accent-chrome, var(--mood-accent)) 14%'
     );
     expect(mine.background).not.toContain('84%');
     expect(mine.background).not.toContain('var(--glass-surface-solid');
@@ -467,10 +465,15 @@ describe('DM message contrast', () => {
   });
 
   it('sticks a frosted day pill below the thread header', () => {
-    const rule = ruleDecls('.messages-day-rule');
+    const rule = ruleDecls('.messages-day-rule.is-stuck');
     const day = ruleDecls('.messages-day');
     expect(rule.position).toBe('sticky');
     expect(rule.top).toBe('0');
+    expect(rule.transform).toBe(
+      'translateY(var(--messages-day-stick-shift, 0px))'
+    );
+    expect(rule.height).toBeUndefined();
+    expect(ruleDecls('.messages-day-rule').position).toBeUndefined();
     expect(day['border-radius']).toBe('999px');
     expect(day['font-size']).toBe('var(--os-stamp-size)');
     expect(day.background).toContain('rgb(var(--bg-rgb) / 0.72)');
@@ -485,6 +488,10 @@ describe('DM message contrast', () => {
     expect(reduced).toContain('backdrop-filter: none');
     expect(reduced).toContain(
       'background: var(--glass-surface-solid, rgb(var(--bg-rgb) / 0.94))'
+    );
+    expect(reduced).toContain('.messages-bubble.is-mine');
+    expect(reduced).toContain(
+      'var(--signal-endorse, var(--mood-accent-chrome, var(--mood-accent))) 16%'
     );
     expect(ruleDecls('.messages-bubble')['box-shadow']).toContain(
       'inset 0 1px 0'
@@ -531,7 +538,6 @@ describe('DM message contrast', () => {
       '.messages-backup textarea:focus-visible',
       '.messages-backup input:focus-visible',
       'a.os-chrome-subject.messages-thread-subject:focus-visible',
-      '.messages-media-download:focus-visible',
       '.messages-bubble .messages-bubble-text a.os-hashtag:focus-visible',
       '.messages-bubble .messages-bubble-text a.os-mention:focus-visible',
       '.messages-bubble .messages-bubble-text a.os-ticker:focus-visible',
@@ -540,6 +546,7 @@ describe('DM message contrast', () => {
       '.messages-private-info:focus-visible',
       '.messages-bubble-reply:focus-visible',
       'button.messages-bubble-quote:focus-visible',
+      '.messages-reaction-pick:focus-visible',
     ]) {
       expect(selectors).toContain(name);
     }
@@ -580,6 +587,53 @@ describe('DM message contrast', () => {
     );
   });
 
+  it('keeps the reply arrow and a one-line quote', () => {
+    const reply = ruleDecls('.messages-bubble-reply');
+    const preview = ruleDecls('.messages-bubble-quote-preview');
+    const quote = ruleDecls('.messages-bubble-quote');
+    expect(reply.width).toBe('var(--os-icon-hit, 3.25rem)');
+    expect(reply.height).toBe('var(--os-icon-hit, 3.25rem)');
+    expect(reply.background).toBe('transparent');
+    expect(css).toContain(
+      'left: calc(100% + var(--os-media-copy-gap, 0.55rem))'
+    );
+    expect(css).toContain(
+      'right: calc(100% + var(--os-media-copy-gap, 0.55rem))'
+    );
+    expect(quote.background).toBe('transparent');
+    expect(quote['border-left']).toBeUndefined();
+    expect(preview['white-space']).toBe('nowrap');
+    expect(preview['text-overflow']).toBe('ellipsis');
+    expect(css).not.toMatch(/\.messages-bubble-react(?:\s|,|\{|:)/);
+    expect(css).not.toContain('.messages-bubble-row:focus-within');
+    expect(css).toContain('.messages-bubble:focus .messages-bubble-reply');
+    expect(ruleDecls('.messages-reaction-picks')['flex-wrap']).toBe('wrap');
+    expect(ruleDecls('.messages-reaction-block')['margin-bottom']).toBe(
+      'var(--os-gutter)'
+    );
+    const pick = ruleDecls('.messages-reaction-pick');
+    expect(pick.display).toBe('inline-flex');
+    expect(pick['align-items']).toBe('center');
+    expect(pick['justify-content']).toBe('center');
+    expect(pick.padding).toBe('0');
+    expect(ruleDecls('.messages-reaction-pick:hover').background).toBe(
+      'var(--os-surface-fill-hover, rgb(var(--fg-rgb) / 0.06))'
+    );
+    expect(ruleDecls('.messages-reaction-pick.is-mine').background).toBe(
+      'rgb(var(--fg-rgb) / 0.08)'
+    );
+    expect(ruleDecls('.messages-reaction-more')['grid-template-rows']).toBe(
+      '0fr'
+    );
+    expect(
+      ruleDecls('.messages-reaction-more.is-open')['grid-template-rows']
+    ).toBe('1fr');
+    expect(css).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.messages-reaction-more,[\s\S]*?transition: none;/
+    );
+  });
+
   it('keeps reply rows from stretching edge to edge', () => {
     expect(ruleDecls('.messages-bubble-row')['width']).toBe('100%');
     expect(ruleDecls('.messages-bubble-row > .messages-bubble')['width']).toBe(
@@ -592,6 +646,15 @@ describe('DM message contrast', () => {
       ruleDecls('.messages-thread')['padding-bottom'] ?? ''
     ).replace(/\s+/g, ' ');
     expect(threadPad).toContain('--messages-composer-height');
+  });
+
+  it('keeps a hanging reaction clear of the bubble time', () => {
+    expect(
+      ruleDecls('.messages-bubble:has(.messages-bubble-reactions)')[
+        'padding-bottom'
+      ]
+    ).toBe('calc(var(--os-gutter) + var(--os-gutter) / 2)');
+    expect(ruleDecls('.messages-bubble-reaction')['min-height']).toBe('1.5rem');
   });
 
   it('gives the thread subject a 24px target', () => {
@@ -656,10 +719,10 @@ describe('DM message contrast', () => {
     }
   });
 
-  it('gives the failed-send retry a 24px target and 4.5:1 ink', () => {
+  it('gives the failed-send retry a shared hit target and 4.5:1 ink', () => {
     const retry = ruleDecls('.messages-send-retry');
-    expect(retry['min-width']).toBe('24px');
-    expect(retry['min-height']).toBe('24px');
+    expect(retry['min-width']).toBe('var(--os-icon-hit, 3.25rem)');
+    expect(retry['min-height']).toBe('var(--os-icon-hit, 3.25rem)');
     expect(retry.color).toContain('var(--protocol-red-ink)');
     expect(retry.background).toContain('var(--glass-surface-solid');
     for (const preset of presets) {
