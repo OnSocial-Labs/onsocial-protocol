@@ -361,29 +361,6 @@ describe('ScarcesQuery.creatorEarnings', () => {
   });
 });
 
-describe('ScarcesQuery.lazyListingCreatedByIds', () => {
-  it('loads create events for the requested listing ids', async () => {
-    const { mod, spies } = makeQuery(() => ({
-      data: {
-        scarcesEvents: [
-          {
-            listingId: 'll:1',
-            extraData: '{"title":"Drop"}',
-            id: 'created-1',
-          },
-        ],
-      },
-    }));
-    const q = new ScarcesQuery(mod);
-    const rows = await q.lazyListingCreatedByIds(['ll:1', 'll:1', '']);
-    expect(rows[0]?.listingId).toBe('ll:1');
-    expect(rows[0]?.operation).toBe('created');
-    const req = spies.graphql.mock.calls[0]![0];
-    expect(req.query).toContain('LAZY_LISTING_UPDATE');
-    expect(req.variables).toEqual({ ids: ['ll:1'], limit: 2 });
-  });
-});
-
 describe('ScarcesQuery.creatorEarningsTotal', () => {
   it('reads the per-creator view and keeps a yocto total above 2^53', async () => {
     const total = '2000000000000000000000002';

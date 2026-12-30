@@ -4,10 +4,11 @@ import type { ScarcesEventRow } from '@onsocial/sdk';
 const graph = vi.hoisted(() => ({
   creatorEarnings: vi.fn(),
   creatorEarningsTotal: vi.fn(),
-  tokensCurrentByIds: vi.fn(),
-  tokenFaceEventsByIds: vi.fn(),
-  lazyListingCreatedByIds: vi.fn(),
-  collectionsCurrentByIds: vi.fn(),
+  collectionCurrent: vi.fn(),
+}));
+
+const chain = vi.hoisted(() => ({
+  viewNearContract: vi.fn(),
 }));
 
 vi.mock('@/lib/create-readonly-onsocial-client', () => ({
@@ -16,14 +17,22 @@ vi.mock('@/lib/create-readonly-onsocial-client', () => ({
       scarces: {
         creatorEarnings: graph.creatorEarnings,
         creatorEarningsTotal: graph.creatorEarningsTotal,
-        tokensCurrentByIds: graph.tokensCurrentByIds,
-        tokenFaceEventsByIds: graph.tokenFaceEventsByIds,
-        lazyListingCreatedByIds: graph.lazyListingCreatedByIds,
-        collectionsCurrentByIds: graph.collectionsCurrentByIds,
+        collectionCurrent: graph.collectionCurrent,
       },
     },
   }),
 }));
+
+vi.mock('@/lib/app-near-rpc', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/lib/app-near-rpc')>(
+      '@/lib/app-near-rpc'
+    );
+  return {
+    ...actual,
+    viewNearContract: chain.viewNearContract,
+  };
+});
 
 vi.mock('@/lib/post-routes', async () => {
   const actual =
@@ -97,10 +106,8 @@ function event(partial: Partial<ScarcesEventRow>): ScarcesEventRow {
 beforeEach(() => {
   graph.creatorEarnings.mockReset();
   graph.creatorEarningsTotal.mockReset();
-  graph.tokensCurrentByIds.mockReset().mockResolvedValue([]);
-  graph.tokenFaceEventsByIds.mockReset().mockResolvedValue([]);
-  graph.lazyListingCreatedByIds.mockReset().mockResolvedValue([]);
-  graph.collectionsCurrentByIds.mockReset().mockResolvedValue([]);
+  graph.collectionCurrent.mockReset().mockResolvedValue(null);
+  chain.viewNearContract.mockReset().mockResolvedValue(null);
 });
 
 describe('fetchScarceCreatorEarningsTotal', () => {
@@ -198,46 +205,119 @@ describe('fetchScarceCreatorEarnings', () => {
     });
   });
 
-  it('fills a missing title from batched indexer reads', async () => {
+  it('fills lazy, royalty, and collection titles from the same sources as main', async () => {
     graph.creatorEarnings.mockResolvedValue([
       event({
-        tokenId: 's:9',
+        id: 'lazy-s338',
+        eventType: 'LAZY_LISTING_UPDATE',
+        operation: 'purchased',
+        tokenId: 's:338',
+        listingId: 'll:337',
+        extraData:
+          '{"listing_id":"ll:337","token_id":"s:338","token_ids":["s:338"],"quantity":1,"remaining":4}',
+        paymentYocto: '98500000000000000000000',
+      }),
+      event({
+        id: 'royalty-s338',
+        eventType: 'SCARCE_UPDATE',
+        operation: 'royalty_paid',
+        tokenId: 's:338',
         listingId: null,
-        extraData: null,
+        extraData:
+          '{"token_id":"s:338","creator_payment":"24500000000000000000000","price":"500000000000000000000000"}',
+        creatorPayment: '24500000000000000000000',
+        price: '500000000000000000000000',
+        paymentYocto: '24500000000000000000000',
+      }),
+      event({
+        id: 'royalty-collection',
+        eventType: 'SCARCE_UPDATE',
+        operation: 'royalty_paid',
+        tokenId: 'royalty-test:1',
+        listingId: null,
+        extraData: '{"token_id":"royalty-test:1"}',
         paymentYocto: '1000000000000000000000000',
       }),
       event({
+        id: 'drop-sale',
+        eventType: 'COLLECTION_UPDATE',
+        operation: 'purchase',
         tokenId: null,
-        listingId: 'll:4',
-        extraData: null,
+        listingId: null,
+        collectionId: 'onsocial-music-album-1-2elrg0',
+        extraData:
+          '{"collection_id":"onsocial-music-album-1-2elrg0","token_ids":["onsocial-music-album-1-2elrg0:1"]}',
         paymentYocto: '1000000000000000000000000',
       }),
-    ]);
-    graph.tokensCurrentByIds.mockResolvedValue([
-      {
-        tokenId: 's:9',
-        title: 'Quick note',
-        sourcePostPath: 'alice.near/post/9',
-        metadata: null,
-      },
-    ]);
-    graph.lazyListingCreatedByIds.mockResolvedValue([
       event({
-        listingId: 'll:4',
-        extraData: JSON.stringify({
-          title: 'Drop four',
-          extra: { sourcePost: { path: 'bob.near/post/4' } },
-        }),
+        id: 'lazy-multi',
+        eventType: 'LAZY_LISTING_UPDATE',
+        operation: 'purchased',
+        tokenId: 's:401',
+        listingId: 'll:400',
+        extraData:
+          '{"listing_id":"ll:400","token_id":"s:401","token_ids":["s:401","s:402"],"quantity":2}',
+        paymentYocto: '2000000000000000000000000',
       }),
     ]);
+    chain.viewNearContract.mockImplementation(
+      async (
+        _contract: string,
+        method: string,
+        args: { token_id?: string }
+      ) => {
+        if (method !== 'nft_token') return null;
+        if (args.token_id === 's:338' || args.token_id === 's:401') {
+          return {
+            metadata: {
+              title:
+                args.token_id === 's:338'
+                  ? "What's up #OnSocial"
+                  : 'Lazy Art #1',
+              extra: JSON.stringify({
+                sourcePost: {
+                  path:
+                    args.token_id === 's:338'
+                      ? 'test03.onsocial.testnet/post/1784378071325'
+                      : 'onsocial.testnet/post/1',
+                },
+              }),
+            },
+          };
+        }
+        if (args.token_id === 'royalty-test:1') {
+          return { metadata: { title: 'Royalty Test #{}', extra: null } };
+        }
+        return null;
+      }
+    );
+    graph.collectionCurrent.mockResolvedValue({
+      collectionId: 'onsocial-music-album-1-2elrg0',
+      title: 'Onsocial music album #1',
+      sourcePostPath: null,
+      banned: false,
+    });
 
     const page = await fetchScarceCreatorEarnings('creator.near');
-    expect(page.items.map((row) => [row.title, row.postHref])).toEqual([
-      ['Quick note', '/@alice.near/posts/9'],
-      ['Drop four', '/@bob.near/posts/4'],
+    expect(page.items.map((row) => [row.title, row.postHref ?? null])).toEqual([
+      ["What's up #OnSocial", '/@test03.onsocial.testnet/posts/1784378071325'],
+      ["What's up #OnSocial", '/@test03.onsocial.testnet/posts/1784378071325'],
+      ['Royalty Test #{}', null],
+      ['Onsocial music album #1', null],
+      ['Lazy Art #1', '/@onsocial.testnet/posts/1'],
     ]);
-    expect(graph.tokensCurrentByIds).toHaveBeenCalledWith(['s:9']);
-    expect(graph.lazyListingCreatedByIds).toHaveBeenCalledWith(['ll:4']);
-    expect(graph.tokenFaceEventsByIds).toHaveBeenCalledWith(['s:9']);
+    expect(chain.viewNearContract).toHaveBeenCalledWith(
+      'scarces.onsocial.testnet',
+      'nft_token',
+      { token_id: 's:338' }
+    );
+    expect(chain.viewNearContract).toHaveBeenCalledWith(
+      'scarces.onsocial.testnet',
+      'nft_token',
+      { token_id: 'royalty-test:1' }
+    );
+    expect(graph.collectionCurrent).toHaveBeenCalledWith(
+      'onsocial-music-album-1-2elrg0'
+    );
   });
 });
