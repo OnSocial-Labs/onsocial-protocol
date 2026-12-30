@@ -27,7 +27,12 @@ test.describe('offline shell', () => {
     );
 
     await context.setOffline(true);
-    await page.goto('/home', { waitUntil: 'domcontentloaded' });
+    // WebKit reports an internal error for page.goto while offline, even when
+    // the service worker is ready to answer. A same-tab assign still hits it.
+    await page.evaluate(() => {
+      window.location.assign('/home');
+    });
+    await page.waitForURL(/\/home\/?$/, { timeout: 15_000 });
     await expect(page.getByText("You're offline.")).toBeVisible({
       timeout: 15_000,
     });

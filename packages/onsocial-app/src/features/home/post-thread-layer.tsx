@@ -27,6 +27,7 @@ import {
   OsPageSheet,
   resolveGlassSheetZIndex,
   setOverlayDockClearance,
+  useScrollLock,
 } from '@onsocial/ui';
 import { publishDockLayer } from '@/lib/dock-layer';
 import { OsAppScreen } from '@/components/app/os-app-screen';
@@ -974,6 +975,8 @@ function DropLayerSheet({
 }) {
   const titleId = useId();
   const dropFillRef = useRef<HTMLDivElement | null>(null);
+  // Mint locks the same scroller. Closing mint must not leave the drop unlocked.
+  useScrollLock(open && !parked);
   const renderedZ = resolveGlassSheetZIndex(zIndex, layer.openedAboveMediaFace);
   const leaveFromDrop = (event: ReactMouseEvent) => {
     leavePlaceLayer(event, onLeave);
@@ -1446,10 +1449,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const href =
       typeof window === 'undefined'
         ? captureUnderlayHref(pathname, routerSearch)
-        : captureUnderlayHref(
-            window.location.pathname,
-            window.location.search
-          );
+        : captureUnderlayHref(window.location.pathname, window.location.search);
     underlayPathRef.current = href;
     setUnderlayPath(href);
     if (typeof window !== 'undefined') {
@@ -1612,10 +1612,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Cold tap waits for the chunk so the sheet never mounts blank.
       // A chunk that already loaded opens in this tap, with the seeded post.
       const commitOpen = () => {
-        const personalPage = parseInAppPostLayerHref(pathname);
+        // Back can restore the feed before Next's pathname catches up. The
+        // address bar is the screen the tap is on.
+        const livePath =
+          typeof window === 'undefined' ? pathname : window.location.pathname;
+        const personalPage = parseInAppPostLayerHref(livePath);
         const guildPage = personalPage
           ? null
-          : parseGuildPostLayerHref(pathname);
+          : parseGuildPostLayerHref(livePath);
         const currentPage = personalPage
           ? {
               accountId: personalPage.accountId,
@@ -2491,6 +2495,26 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           noteMediaFaceHistoryPop();
         }
         setPlaceHistoryTop(null, 0);
+        // Back from an essay lands on Discover. The underlay still has `?q=`
+        // even when that pop dropped the query from the address bar.
+        const underlay = underlayPathRef.current;
+        if (
+          underlay &&
+          typeof window !== 'undefined' &&
+          window.location.pathname === underlayRoutePath(underlay)
+        ) {
+          const target = underlayClearTarget(
+            underlay,
+            window.location.pathname,
+            window.location.search
+          );
+          if (
+            target !==
+            appLocationHref(window.location.pathname, window.location.search)
+          ) {
+            discoverQueryRepairRef.current = target;
+          }
+        }
         applyDiscoverQueryRepair();
         return;
       }
@@ -2513,6 +2537,24 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       beginCloseTop();
+      const underlay = underlayPathRef.current;
+      if (
+        underlay &&
+        typeof window !== 'undefined' &&
+        window.location.pathname === underlayRoutePath(underlay)
+      ) {
+        const target = underlayClearTarget(
+          underlay,
+          window.location.pathname,
+          window.location.search
+        );
+        if (
+          target !==
+          appLocationHref(window.location.pathname, window.location.search)
+        ) {
+          discoverQueryRepairRef.current = target;
+        }
+      }
       applyDiscoverQueryRepair();
     };
   }, [applyDiscoverQueryRepair, beginCloseTop, closePostThread]);
@@ -2545,6 +2587,13 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             })
           ) {
             router.replace(target, { scroll: false });
+          } else if (
+            closePopPendingRef.current &&
+            hrefAppLocation(bar) !== hrefAppLocation(target)
+          ) {
+            // The close pop has not landed. Keep the catalog query so that
+            // pop can put `?q=` back after Discover clears the field.
+            discoverQueryRepairRef.current = target;
           }
         }
         setProfileHop(null);

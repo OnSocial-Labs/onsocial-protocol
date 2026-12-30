@@ -103,7 +103,7 @@ test.describe('discover shell', () => {
     await gotoApp(page, '/discover?tab=hubs');
     await expectTabSelected(page, 'Discover', 'Hubs');
     await expect(
-      page.locator('#discover-panel-hubs .dao-discover-status')
+      page.locator('#discover-panel-hubs .dao-discover-status').first()
     ).toHaveText('Creator hubs');
     await expect(
       page.getByRole('heading', { name: 'Most traded' })

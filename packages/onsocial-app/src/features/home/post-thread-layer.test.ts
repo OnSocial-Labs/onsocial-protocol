@@ -406,6 +406,12 @@ describe('place underlay', () => {
     expect(layer).not.toContain('dismissShellOntoHref');
     expect(layer).not.toContain('finishShellLand');
   });
+
+  it('puts the Discover query back when Back from an essay drops it', () => {
+    const layer = readFileSync(join(layerSrc, 'post-thread-layer.tsx'), 'utf8');
+    expect(layer).toContain('discoverQueryRepairRef.current = target');
+    expect(layer).toContain('window.location.pathname');
+  });
 });
 
 describe('seeded thread open chunks', () => {
