@@ -44,6 +44,7 @@ function saleRow(index: number) {
     marketplaceFee: null,
     appPoolAmount: null,
     creatorPayment: ONE_NEAR,
+    paymentYocto: ONE_NEAR,
     usdE6: null,
     quantity: null,
     totalSupply: null,
@@ -92,7 +93,7 @@ async function stubSalesGraph(page: Page): Promise<void> {
       });
       return;
     }
-    if (query.includes('ScarcesEvents')) {
+    if (query.includes('ScarcesCreatorEarningEvents')) {
       const offset =
         typeof body.variables?.offset === 'number' ? body.variables.offset : 0;
       const rows =
@@ -102,7 +103,9 @@ async function stubSalesGraph(page: Page): Promise<void> {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: { scarcesEvents: rows } }),
+        body: JSON.stringify({
+          data: { scarcesCreatorEarningEvents: rows },
+        }),
       });
       return;
     }

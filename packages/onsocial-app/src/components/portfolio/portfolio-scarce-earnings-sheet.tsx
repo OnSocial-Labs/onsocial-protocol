@@ -55,6 +55,7 @@ interface PortfolioScarceEarningsSheetProps {
   royaltiesYocto: string;
   /** Face-mark fetch — paint immediately; skip refetch while fresh. */
   initialItems?: ScarceCreatorEarningRow[];
+  initialHasMore?: boolean;
   initialFetchedAt?: number;
   onOpenChange: (open: boolean) => void;
 }
@@ -166,6 +167,7 @@ export function PortfolioScarceEarningsSheet({
   salesYocto,
   royaltiesYocto,
   initialItems,
+  initialHasMore = false,
   initialFetchedAt = 0,
   onOpenChange,
 }: PortfolioScarceEarningsSheetProps) {
@@ -207,7 +209,7 @@ export function PortfolioScarceEarningsSheet({
     const cached =
       cacheRef.current?.accountId === accountId ? cacheRef.current : null;
     const warmItems = seed ?? cached?.items ?? null;
-    const warmHasMore = seed ? seed.length >= 40 : Boolean(cached?.hasMore);
+    const warmHasMore = seed ? initialHasMore : Boolean(cached?.hasMore);
     const warmAt = seed ? initialFetchedAt : (cached?.fetchedAt ?? 0);
 
     if (warmItems) {
@@ -240,7 +242,7 @@ export function PortfolioScarceEarningsSheet({
       try {
         const page = await fetchScarceCreatorEarnings(accountId, { limit: 40 });
         if (cancelled) return;
-        const hasMoreNext = page.items.length >= 40;
+        const hasMoreNext = page.hasMore;
         setItems(page.items);
         setHasMore(hasMoreNext);
         cacheRef.current = {
@@ -281,7 +283,7 @@ export function PortfolioScarceEarningsSheet({
         const next = page.items.filter((row) => !seen.has(row.key));
         return next.length ? [...(prev ?? []), ...next] : (prev ?? []);
       });
-      setHasMore(page.items.length >= 40);
+      setHasMore(page.hasMore);
     } catch {
       setHasMore(false);
     } finally {

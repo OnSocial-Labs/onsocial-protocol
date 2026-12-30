@@ -13,6 +13,7 @@
 //   `collectionsCurrentByIds()` → `scarces_collections_current`
 // Rankings: `collectionLoveFans()` → `scarce_collection_love_fans`;
 //   `collectionTradeStats()` → `scarces_collections_trade_stats`
+// Creator payout list: `creatorEarnings()` → `scarces_creator_earning_events`
 // Creator payout total: `creatorEarningsTotal()` → `scarces_creator_earnings`
 // Owned inventory: `ownedBy()` → `scarces_token_owners`
 // Open offers: `activeOffers()` → `scarces_active_offers`
@@ -84,6 +85,8 @@ export interface ScarcesEventRow {
   marketplaceFee: string | null;
   appPoolAmount: string | null;
   creatorPayment: string | null;
+  /** Paying amount from `scarces_creator_earning_events`. Absent on raw events. */
+  paymentYocto?: string | null;
   /** Dollar sticker (millionths of a dollar) on list/purchase events. */
   usdE6: string | null;
 
@@ -995,25 +998,183 @@ export class ScarcesQuery {
   }
 
   /**
-   * Creator payout events — primary lazy/collection purchases plus secondary
-   * `royalty_paid` rows where `creatorId` matches. Newest first. Prefer
-   * `creatorPayment` on each row. Lifetime totals come from
-   * {@link creatorEarningsTotal}, not from summing this page.
+   * Paying creator sales and royalties, newest first. Backed by
+   * `scarces_creator_earning_events`, which drops zero-payment rows with
+   * the same rule as {@link creatorEarningsTotal}. Same-block rows stay
+   * ordered by id.
    */
   async creatorEarnings(
     creatorId: string,
     opts: { limit?: number; offset?: number } = {}
   ): Promise<ScarcesEventRow[]> {
-    return this.events({
-      creatorId,
-      operation: [
-        ...LAZY_PURCHASE_OPS,
-        ...COLLECTION_PURCHASE_OPS,
-        ...ROYALTY_PAID_OPS,
-      ],
-      limit: opts.limit ?? 40,
-      offset: opts.offset,
+    const id = creatorId.trim();
+    if (!id) return [];
+    const res = await this._q.graphql<{
+      scarcesCreatorEarningEvents: ScarcesEventRow[];
+    }>({
+      query: `query ScarcesCreatorEarningEvents($creatorId: String!, $limit: Int!, $offset: Int!) {
+        scarcesCreatorEarningEvents(
+          where: { creatorId: {_eq: $creatorId} }
+          limit: $limit
+          offset: $offset
+          orderBy: [{blockHeight: DESC}, {id: DESC}]
+        ) {
+          id
+          operation
+          author
+          buyerId
+          sellerId
+          tokenId
+          listingId
+          collectionId
+          price
+          creatorPayment
+          usdE6
+          extraData
+          blockHeight
+          blockTimestamp
+          paymentYocto
+        }
+      }`,
+      variables: {
+        creatorId: id,
+        limit: opts.limit ?? 40,
+        offset: opts.offset ?? 0,
+      },
     });
+    return (res.data?.scarcesCreatorEarningEvents ?? []).map((row) => ({
+      ...row,
+      eventType: row.eventType ?? '',
+      creatorId: row.creatorId ?? id,
+      tokenId: row.tokenId ?? null,
+      collectionId: row.collectionId ?? null,
+      listingId: row.listingId ?? null,
+      ownerId: row.ownerId ?? null,
+      bidder: row.bidder ?? null,
+      accountId: row.accountId ?? null,
+      appId: row.appId ?? null,
+      scarceContractId: row.scarceContractId ?? null,
+      amount: row.amount ?? null,
+      oldPrice: row.oldPrice ?? null,
+      newPrice: row.newPrice ?? null,
+      bidAmount: row.bidAmount ?? null,
+      marketplaceFee: row.marketplaceFee ?? null,
+      appPoolAmount: row.appPoolAmount ?? null,
+      quantity: row.quantity ?? null,
+      totalSupply: row.totalSupply ?? null,
+      redeemCount: row.redeemCount ?? null,
+      maxRedeems: row.maxRedeems ?? null,
+      reservePrice: row.reservePrice ?? null,
+      buyNowPrice: row.buyNowPrice ?? null,
+      expiresAt: row.expiresAt ?? null,
+      reason: row.reason ?? null,
+      memo: row.memo ?? null,
+    }));
+  }
+
+  /**
+   * Lazy listing `created` rows for these listing ids. Sold-out listings
+   * leave `scarces_active_listings`, but the create event stays in the log.
+   */
+  async lazyListingCreatedByIds(
+    listingIds: readonly string[]
+  ): Promise<ScarcesEventRow[]> {
+    const ids = [...new Set(listingIds.map((id) => id.trim()).filter(Boolean))];
+    if (ids.length === 0) return [];
+    const res = await this._q.graphql<{
+      scarcesEvents: ScarcesEventRow[];
+    }>({
+      query: `query LazyListingCreatedByIds($ids: [String!]!, $limit: Int!) {
+        scarcesEvents(
+          where: {
+            listingId: {_in: $ids}
+            eventType: {_eq: "LAZY_LISTING_UPDATE"}
+            operation: {_eq: "created"}
+          }
+          limit: $limit
+          orderBy: [{blockHeight: DESC}, {id: DESC}]
+        ) {
+          listingId
+          tokenId
+          collectionId
+          extraData
+          blockHeight
+          id
+        }
+      }`,
+      variables: { ids, limit: ids.length * 2 },
+    });
+    return (res.data?.scarcesEvents ?? []).map((row) => ({
+      ...row,
+      eventType: row.eventType ?? 'LAZY_LISTING_UPDATE',
+      operation: row.operation ?? 'created',
+      author: row.author ?? '',
+      blockHeight: row.blockHeight ?? 0,
+      blockTimestamp: row.blockTimestamp ?? 0,
+      tokenId: row.tokenId ?? null,
+      collectionId: row.collectionId ?? null,
+      listingId: row.listingId ?? null,
+      ownerId: row.ownerId ?? null,
+      creatorId: row.creatorId ?? null,
+      buyerId: row.buyerId ?? null,
+      sellerId: row.sellerId ?? null,
+      bidder: row.bidder ?? null,
+      accountId: row.accountId ?? null,
+      appId: row.appId ?? null,
+      scarceContractId: row.scarceContractId ?? null,
+      amount: row.amount ?? null,
+      price: row.price ?? null,
+      oldPrice: row.oldPrice ?? null,
+      newPrice: row.newPrice ?? null,
+      bidAmount: row.bidAmount ?? null,
+      marketplaceFee: row.marketplaceFee ?? null,
+      appPoolAmount: row.appPoolAmount ?? null,
+      creatorPayment: row.creatorPayment ?? null,
+      quantity: row.quantity ?? null,
+      totalSupply: row.totalSupply ?? null,
+      redeemCount: row.redeemCount ?? null,
+      maxRedeems: row.maxRedeems ?? null,
+      reservePrice: row.reservePrice ?? null,
+      buyNowPrice: row.buyNowPrice ?? null,
+      expiresAt: row.expiresAt ?? null,
+      reason: row.reason ?? null,
+      memo: row.memo ?? null,
+      extraData: row.extraData ?? null,
+    }));
+  }
+
+  /**
+   * Face events for tokens missing from `scarces_tokens_current`.
+   * Lazy mints and collection editions are not in that quick-mint table.
+   */
+  async tokenFaceEventsByIds(
+    tokenIds: readonly string[]
+  ): Promise<ScarcesEventRow[]> {
+    const ids = [...new Set(tokenIds.map((id) => id.trim()).filter(Boolean))];
+    if (ids.length === 0) return [];
+    const res = await this._q.graphql<{
+      scarcesEvents: ScarcesEventRow[];
+    }>({
+      query: `query TokenFaceEventsByIds($ids: [String!]!, $limit: Int!) {
+        scarcesEvents(
+          where: {
+            tokenId: {_in: $ids}
+            operation: {_in: ["quick_mint", "purchased", "purchase"]}
+          }
+          limit: $limit
+          orderBy: [{blockHeight: DESC}, {id: DESC}]
+        ) {
+          tokenId
+          listingId
+          collectionId
+          extraData
+          blockHeight
+          id
+        }
+      }`,
+      variables: { ids, limit: Math.min(500, ids.length * 20) },
+    });
+    return res.data?.scarcesEvents ?? [];
   }
 
   /**

@@ -314,6 +314,76 @@ describe('ScarcesQuery.tokensCurrentByIds', () => {
   });
 });
 
+describe('ScarcesQuery.creatorEarnings', () => {
+  it('reads paying rows with a stable same-block order', async () => {
+    const { mod, spies } = makeQuery(() => ({
+      data: {
+        scarcesCreatorEarningEvents: [
+          {
+            id: 'sale-2',
+            operation: 'purchased',
+            author: 'buyer.near',
+            buyerId: 'buyer.near',
+            price: '4',
+            creatorPayment: '4',
+            paymentYocto: '4',
+            blockHeight: 40,
+            blockTimestamp: '400',
+            extraData: '{"title":"Print"}',
+          },
+        ],
+      },
+    }));
+    const q = new ScarcesQuery(mod);
+    const rows = await q.creatorEarnings('  creator.near  ', {
+      limit: 40,
+      offset: 40,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.paymentYocto).toBe('4');
+    expect(rows[0]?.creatorId).toBe('creator.near');
+    const req = spies.graphql.mock.calls[0]![0];
+    expect(req.query).toContain('scarcesCreatorEarningEvents');
+    expect(req.query).toContain('blockHeight: DESC');
+    expect(req.query).toContain('id: DESC');
+    expect(req.variables).toEqual({
+      creatorId: 'creator.near',
+      limit: 40,
+      offset: 40,
+    });
+  });
+
+  it('skips the graph for a blank creator', async () => {
+    const { mod, spies } = makeQuery(() => ({ data: {} }));
+    const q = new ScarcesQuery(mod);
+    await expect(q.creatorEarnings('  ')).resolves.toEqual([]);
+    expect(spies.graphql).not.toHaveBeenCalled();
+  });
+});
+
+describe('ScarcesQuery.lazyListingCreatedByIds', () => {
+  it('loads create events for the requested listing ids', async () => {
+    const { mod, spies } = makeQuery(() => ({
+      data: {
+        scarcesEvents: [
+          {
+            listingId: 'll:1',
+            extraData: '{"title":"Drop"}',
+            id: 'created-1',
+          },
+        ],
+      },
+    }));
+    const q = new ScarcesQuery(mod);
+    const rows = await q.lazyListingCreatedByIds(['ll:1', 'll:1', '']);
+    expect(rows[0]?.listingId).toBe('ll:1');
+    expect(rows[0]?.operation).toBe('created');
+    const req = spies.graphql.mock.calls[0]![0];
+    expect(req.query).toContain('LAZY_LISTING_UPDATE');
+    expect(req.variables).toEqual({ ids: ['ll:1'], limit: 2 });
+  });
+});
+
 describe('ScarcesQuery.creatorEarningsTotal', () => {
   it('reads the per-creator view and keeps a yocto total above 2^53', async () => {
     const total = '2000000000000000000000002';

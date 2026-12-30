@@ -4,6 +4,10 @@ import type { ScarcesEventRow } from '@onsocial/sdk';
 const graph = vi.hoisted(() => ({
   creatorEarnings: vi.fn(),
   creatorEarningsTotal: vi.fn(),
+  tokensCurrentByIds: vi.fn(),
+  tokenFaceEventsByIds: vi.fn(),
+  lazyListingCreatedByIds: vi.fn(),
+  collectionsCurrentByIds: vi.fn(),
 }));
 
 vi.mock('@/lib/create-readonly-onsocial-client', () => ({
@@ -12,19 +16,35 @@ vi.mock('@/lib/create-readonly-onsocial-client', () => ({
       scarces: {
         creatorEarnings: graph.creatorEarnings,
         creatorEarningsTotal: graph.creatorEarningsTotal,
+        tokensCurrentByIds: graph.tokensCurrentByIds,
+        tokenFaceEventsByIds: graph.tokenFaceEventsByIds,
+        lazyListingCreatedByIds: graph.lazyListingCreatedByIds,
+        collectionsCurrentByIds: graph.collectionsCurrentByIds,
       },
     },
   }),
 }));
 
-vi.mock('@/lib/app-near-rpc', async () => {
+vi.mock('@/lib/post-routes', async () => {
   const actual =
-    await vi.importActual<typeof import('@/lib/app-near-rpc')>(
-      '@/lib/app-near-rpc'
+    await vi.importActual<typeof import('@/lib/post-routes')>(
+      '@/lib/post-routes'
     );
   return {
     ...actual,
-    viewNearContract: async () => null,
+    resolvePostThreadHrefsFromSourcePaths: async (
+      paths: Array<string | undefined>
+    ) => {
+      const out = new Map<string, string>();
+      for (const path of paths) {
+        if (!path) continue;
+        const match = path.match(/^(.+)\/post\/(.+)$/);
+        if (match?.[1] && match[2]) {
+          out.set(path, `/@${match[1]}/posts/${match[2]}`);
+        }
+      }
+      return out;
+    },
   };
 });
 
@@ -77,6 +97,10 @@ function event(partial: Partial<ScarcesEventRow>): ScarcesEventRow {
 beforeEach(() => {
   graph.creatorEarnings.mockReset();
   graph.creatorEarningsTotal.mockReset();
+  graph.tokensCurrentByIds.mockReset().mockResolvedValue([]);
+  graph.tokenFaceEventsByIds.mockReset().mockResolvedValue([]);
+  graph.lazyListingCreatedByIds.mockReset().mockResolvedValue([]);
+  graph.collectionsCurrentByIds.mockReset().mockResolvedValue([]);
 });
 
 describe('fetchScarceCreatorEarningsTotal', () => {
@@ -110,6 +134,7 @@ describe('fetchScarceCreatorEarnings', () => {
       limit: 40,
     });
     expect(page.items).toHaveLength(40);
+    expect(page.hasMore).toBe(true);
     expect(page).not.toHaveProperty('totalYocto');
     expect(graph.creatorEarnings).toHaveBeenCalledWith('creator.near', {
       limit: 40,
@@ -150,5 +175,69 @@ describe('fetchScarceCreatorEarnings', () => {
       ['Invalid pay', '3000000000000000000000000', 'sale'],
       ['Royalty', '400000000000000000000000', 'royalty'],
     ]);
+  });
+
+  it('keeps paging open when the indexer page is full', async () => {
+    graph.creatorEarnings.mockResolvedValue(
+      Array.from({ length: 40 }, (_, index) =>
+        event({
+          id: `sale-${index}`,
+          paymentYocto: '1000000000000000000000000',
+          extraData: JSON.stringify({ title: `Print ${index}` }),
+        })
+      )
+    );
+    const page = await fetchScarceCreatorEarnings('creator.near', {
+      limit: 40,
+      offset: 40,
+    });
+    expect(page.hasMore).toBe(true);
+    expect(graph.creatorEarnings).toHaveBeenCalledWith('creator.near', {
+      limit: 40,
+      offset: 40,
+    });
+  });
+
+  it('fills a missing title from batched indexer reads', async () => {
+    graph.creatorEarnings.mockResolvedValue([
+      event({
+        tokenId: 's:9',
+        listingId: null,
+        extraData: null,
+        paymentYocto: '1000000000000000000000000',
+      }),
+      event({
+        tokenId: null,
+        listingId: 'll:4',
+        extraData: null,
+        paymentYocto: '1000000000000000000000000',
+      }),
+    ]);
+    graph.tokensCurrentByIds.mockResolvedValue([
+      {
+        tokenId: 's:9',
+        title: 'Quick note',
+        sourcePostPath: 'alice.near/post/9',
+        metadata: null,
+      },
+    ]);
+    graph.lazyListingCreatedByIds.mockResolvedValue([
+      event({
+        listingId: 'll:4',
+        extraData: JSON.stringify({
+          title: 'Drop four',
+          extra: { sourcePost: { path: 'bob.near/post/4' } },
+        }),
+      }),
+    ]);
+
+    const page = await fetchScarceCreatorEarnings('creator.near');
+    expect(page.items.map((row) => [row.title, row.postHref])).toEqual([
+      ['Quick note', '/@alice.near/posts/9'],
+      ['Drop four', '/@bob.near/posts/4'],
+    ]);
+    expect(graph.tokensCurrentByIds).toHaveBeenCalledWith(['s:9']);
+    expect(graph.lazyListingCreatedByIds).toHaveBeenCalledWith(['ll:4']);
+    expect(graph.tokenFaceEventsByIds).toHaveBeenCalledWith(['s:9']);
   });
 });

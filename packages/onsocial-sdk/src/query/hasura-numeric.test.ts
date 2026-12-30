@@ -81,10 +81,12 @@ describe('Hasura stringify numeric types', () => {
       totalYocto: YOCTO,
       salesYocto: YOCTO,
       royaltiesYocto: '2',
+      paymentYocto: YOCTO,
     });
     expect(row.totalYocto).toBe(YOCTO);
     expect(row.salesYocto).toBe(YOCTO);
     expect(row.royaltiesYocto).toBe('2');
+    expect(row.paymentYocto).toBe(YOCTO);
   });
 
   it('keeps a digit-string clock inside quotedPost and recovers a JSON number', () => {

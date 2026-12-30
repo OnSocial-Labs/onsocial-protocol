@@ -31,6 +31,46 @@ INSERT INTO scarces_events (
     'small.near', 'buyer.near', '50', '50'
   );
 
+-- page.near: zero-payment rows sit in front of older paid sales. A raw
+-- event page would stop before those paid rows.
+INSERT INTO scarces_events (
+  id, block_height, block_timestamp, receipt_id, event_type, operation, author,
+  creator_id, buyer_id, price, creator_payment
+)
+SELECT
+  'earn-fixture-page-zero-' || g,
+  500 + g,
+  5000 + g,
+  'r-page-zero-' || g,
+  'LAZY_LISTING_UPDATE',
+  'purchased',
+  'buyer.near',
+  'page.near',
+  'buyer.near',
+  '9',
+  '0'
+FROM generate_series(1, 40) AS g;
+
+INSERT INTO scarces_events (
+  id, block_height, block_timestamp, receipt_id, event_type, operation, author,
+  creator_id, buyer_id, price, creator_payment
+) VALUES
+  (
+    'earn-fixture-page-paid-a', 40, 400, 'r-page-paid-a',
+    'LAZY_LISTING_UPDATE', 'purchased', 'buyer.near',
+    'page.near', 'buyer.near', '4', '4'
+  ),
+  (
+    'earn-fixture-page-paid-b', 40, 400, 'r-page-paid-b',
+    'COLLECTION_UPDATE', 'purchase', 'buyer.near',
+    'page.near', 'buyer.near', '5', '5'
+  ),
+  (
+    'earn-fixture-page-paid-c', 39, 390, 'r-page-paid-c',
+    'SCARCE_UPDATE', 'royalty_paid', 'buyer.near',
+    'page.near', 'buyer.near', '8', '2'
+  );
+
 -- busy.near: 41 paid sales. A 40-row page would sum to 40.
 INSERT INTO scarces_events (
   id, block_height, block_timestamp, receipt_id, event_type, operation, author,

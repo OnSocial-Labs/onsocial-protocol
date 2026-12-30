@@ -1,16 +1,10 @@
 import type { ScarcesEventRow } from '@onsocial/sdk';
-import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
-import { viewNearContract, yoctoToNear } from '@/lib/app-near-rpc';
+import { yoctoToNear } from '@/lib/app-near-rpc';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import {
   personalPostPath,
-  resolvePostThreadHrefFromSourcePath,
+  resolvePostThreadHrefsFromSourcePaths,
 } from '@/lib/post-routes';
-
-const SCARCES_CONTRACT =
-  ACTIVE_NEAR_NETWORK === 'mainnet'
-    ? 'scarces.onsocial.near'
-    : 'scarces.onsocial.testnet';
 
 export type ScarceEarningKind = 'sale' | 'royalty';
 
@@ -37,6 +31,8 @@ export interface ScarceCreatorEarningRow {
 
 export interface ScarceCreatorEarnings {
   items: ScarceCreatorEarningRow[];
+  /** True when the indexer page was full. Offset is the paying-row count. */
+  hasMore: boolean;
 }
 
 export interface ScarceCreatorEarningsTotal {
@@ -194,81 +190,63 @@ export function isFallbackEarningTitle(
   return false;
 }
 
-async function fetchTokenMeta(tokenId: string): Promise<{
+type EarningFace = {
   title: string | null;
-  postHref: string | null;
-}> {
-  try {
-    const token = await viewNearContract<{
-      metadata?: { title?: string | null; extra?: string | null };
-    } | null>(SCARCES_CONTRACT, 'nft_token', { token_id: tokenId });
-    const title = token?.metadata?.title?.trim() || null;
-    let extra: Record<string, unknown> | null = null;
-    if (token?.metadata?.extra) {
-      try {
-        extra = asRecord(JSON.parse(token.metadata.extra));
-      } catch {
-        extra = null;
-      }
+  sourcePath: string | null;
+};
+
+function extraRecord(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      return asRecord(JSON.parse(raw));
+    } catch {
+      return null;
     }
-    const postHref = await resolvePostThreadHrefFromSourcePath(
-      sourcePostPathFromExtra(extra)
-    );
-    return { title, postHref };
-  } catch {
-    return { title: null, postHref: null };
   }
+  return asRecord(raw);
 }
 
-async function fetchLazyListingMeta(listingId: string): Promise<{
-  title: string | null;
-  postHref: string | null;
-}> {
-  try {
-    const listing = await viewNearContract<{
-      title?: string | null;
-      metadata?: { title?: string | null; extra?: string | null };
-      extra?: string | null;
-    } | null>(SCARCES_CONTRACT, 'get_lazy_listing', {
-      listing_id: listingId,
-    });
-    if (!listing) return { title: null, postHref: null };
-    const title =
-      listing.title?.trim() || listing.metadata?.title?.trim() || null;
-    let extra: Record<string, unknown> | null = null;
-    const extraRaw = listing.extra ?? listing.metadata?.extra ?? null;
-    if (extraRaw) {
-      try {
-        extra = asRecord(JSON.parse(extraRaw));
-      } catch {
-        extra = null;
-      }
-    }
-    const postHref = await resolvePostThreadHrefFromSourcePath(
-      sourcePostPathFromExtra(extra)
-    );
-    return { title, postHref };
-  } catch {
-    return { title: null, postHref: null };
-  }
+function faceFromEventExtra(extraData: string | null | undefined): EarningFace {
+  const parsed = parseEventExtraRecord(extraData);
+  const meta = asRecord(parsed?.metadata ?? null);
+  const title =
+    stringField(parsed, 'title') ?? stringField(meta, 'title') ?? null;
+  const extra =
+    extraRecord(parsed?.extra) ?? extraRecord(meta?.extra) ?? parsed;
+  return {
+    title,
+    sourcePath: sourcePostPathFromExtra(extra) ?? null,
+  };
 }
 
-async function fetchCollectionMeta(collectionId: string): Promise<{
-  title: string | null;
-  postHref: string | null;
-}> {
-  try {
-    const client = createReadOnlyOnSocialClient();
-    const row = await client.query.scarces.collectionCurrent(collectionId);
-    if (!row || row.banned) return { title: null, postHref: null };
-    const title = row.title?.trim() || null;
-    const postHref = await resolvePostThreadHrefFromSourcePath(
-      row.sourcePostPath ?? undefined
-    );
-    return { title, postHref };
-  } catch {
-    return { title: null, postHref: null };
+function faceFromTokenMetadata(
+  title: string | null | undefined,
+  sourcePostPath: string | null | undefined,
+  metadata: string | null | undefined
+): EarningFace {
+  const parsed = extraRecord(metadata);
+  const extra = extraRecord(parsed?.extra) ?? parsed;
+  return {
+    title: title?.trim() || stringField(parsed, 'title'),
+    sourcePath:
+      sourcePostPath?.trim() || sourcePostPathFromExtra(extra) || null,
+  };
+}
+
+function rememberFace(
+  faces: Map<string, EarningFace>,
+  id: string,
+  face: EarningFace
+) {
+  const current = faces.get(id);
+  if (!current) {
+    faces.set(id, face);
+    return;
   }
+  faces.set(id, {
+    title: current.title || face.title,
+    sourcePath: current.sourcePath || face.sourcePath,
+  });
 }
 
 /**
@@ -317,52 +295,96 @@ export async function enrichEarningRows(
     return items;
   }
 
-  const [tokenMetas, listingMetas, collectionMetas] = await Promise.all([
-    Promise.all(
-      [...needToken.keys()].map(
-        async (id) => [id, await fetchTokenMeta(id)] as const
-      )
-    ),
-    Promise.all(
-      [...needListing.keys()].map(
-        async (id) => [id, await fetchLazyListingMeta(id)] as const
-      )
-    ),
-    Promise.all(
-      [...needCollection.keys()].map(
-        async (id) => [id, await fetchCollectionMeta(id)] as const
-      )
-    ),
-  ]);
+  const client = createReadOnlyOnSocialClient();
+  const tokenIds = [...needToken.keys()];
+  const listingIds = [...needListing.keys()];
+  const collectionIds = [...needCollection.keys()];
+
+  const [tokenRows, listingRows, collectionRows, tokenEvents] =
+    await Promise.all([
+      tokenIds.length
+        ? client.query.scarces.tokensCurrentByIds(tokenIds)
+        : Promise.resolve([]),
+      listingIds.length
+        ? client.query.scarces.lazyListingCreatedByIds(listingIds)
+        : Promise.resolve([]),
+      collectionIds.length
+        ? client.query.scarces.collectionsCurrentByIds(collectionIds)
+        : Promise.resolve([]),
+      tokenIds.length
+        ? client.query.scarces.tokenFaceEventsByIds(tokenIds)
+        : Promise.resolve([]),
+    ]);
+
+  const tokenFaces = new Map<string, EarningFace>();
+  for (const row of tokenRows) {
+    rememberFace(
+      tokenFaces,
+      row.tokenId,
+      faceFromTokenMetadata(row.title, row.sourcePostPath, row.metadata)
+    );
+  }
+  // Quick-mint table misses lazy and collection tokens. The event log still
+  // has the mint or purchase extra, including a sold-out listing's token.
+  for (const row of tokenEvents) {
+    const tokenId = row.tokenId?.trim();
+    if (!tokenId) continue;
+    rememberFace(tokenFaces, tokenId, faceFromEventExtra(row.extraData));
+  }
+
+  const listingFaces = new Map<string, EarningFace>();
+  for (const row of listingRows) {
+    const listingId = row.listingId?.trim();
+    if (!listingId) continue;
+    rememberFace(listingFaces, listingId, faceFromEventExtra(row.extraData));
+  }
+
+  const collectionFaces = new Map<string, EarningFace>();
+  for (const row of collectionRows) {
+    if (row.banned) continue;
+    collectionFaces.set(row.collectionId, {
+      title: row.title?.trim() || null,
+      sourcePath: row.sourcePostPath?.trim() || null,
+    });
+  }
+
+  const paths = [
+    ...tokenFaces.values(),
+    ...listingFaces.values(),
+    ...collectionFaces.values(),
+  ].map((face) => face.sourcePath ?? undefined);
+  const hrefs = await resolvePostThreadHrefsFromSourcePaths(paths);
 
   const next = items.slice();
 
   function applyMeta(
     indexes: number[],
-    meta: { title: string | null; postHref: string | null },
+    face: EarningFace | undefined,
     tokenId?: string
   ) {
+    if (!face) return;
+    const postHref = face.sourcePath ? hrefs.get(face.sourcePath) : undefined;
     for (const index of indexes) {
       const cur = next[index]!;
       next[index] = {
         ...cur,
-        ...(meta.title &&
+        ...(face.title &&
         isFallbackEarningTitle(cur.title, tokenId ?? cur.tokenId)
-          ? { title: meta.title }
+          ? { title: face.title }
           : {}),
-        ...(meta.postHref && !cur.postHref ? { postHref: meta.postHref } : {}),
+        ...(postHref && !cur.postHref ? { postHref } : {}),
       };
     }
   }
 
-  for (const [tokenId, meta] of tokenMetas) {
-    applyMeta(needToken.get(tokenId) ?? [], meta, tokenId);
+  for (const [tokenId, indexes] of needToken) {
+    applyMeta(indexes, tokenFaces.get(tokenId), tokenId);
   }
-  for (const [listingId, meta] of listingMetas) {
-    applyMeta(needListing.get(listingId) ?? [], meta);
+  for (const [listingId, indexes] of needListing) {
+    applyMeta(indexes, listingFaces.get(listingId));
   }
-  for (const [collectionId, meta] of collectionMetas) {
-    applyMeta(needCollection.get(collectionId) ?? [], meta);
+  for (const [collectionId, indexes] of needCollection) {
+    applyMeta(indexes, collectionFaces.get(collectionId));
   }
 
   // Second pass: rows still placeholder after token/listing — try collection.
@@ -376,13 +398,29 @@ export async function enrichEarningRows(
     stillNeedCollection.set(collectionId, idxs);
   });
   if (stillNeedCollection.size > 0) {
-    const more = await Promise.all(
-      [...stillNeedCollection.keys()].map(
-        async (id) => [id, await fetchCollectionMeta(id)] as const
-      )
-    );
-    for (const [collectionId, meta] of more) {
-      applyMeta(stillNeedCollection.get(collectionId) ?? [], meta);
+    const more = await client.query.scarces.collectionsCurrentByIds([
+      ...stillNeedCollection.keys(),
+    ]);
+    const morePaths = more
+      .filter((row) => !row.banned)
+      .map((row) => row.sourcePostPath ?? undefined);
+    const moreHrefs = await resolvePostThreadHrefsFromSourcePaths(morePaths);
+    for (const row of more) {
+      if (row.banned) continue;
+      const sourcePath = row.sourcePostPath?.trim() || null;
+      applyMeta(stillNeedCollection.get(row.collectionId) ?? [], {
+        title: row.title?.trim() || null,
+        sourcePath,
+      });
+      if (sourcePath) {
+        const href = moreHrefs.get(sourcePath);
+        if (href) {
+          for (const index of stillNeedCollection.get(row.collectionId) ?? []) {
+            const cur = next[index]!;
+            if (!cur.postHref) next[index] = { ...cur, postHref: href };
+          }
+        }
+      }
     }
   }
 
@@ -500,14 +538,19 @@ export async function fetchScarceCreatorEarnings(
   opts: { limit?: number; offset?: number } = {}
 ): Promise<ScarceCreatorEarnings> {
   const client = createReadOnlyOnSocialClient();
+  const limit = opts.limit ?? 40;
   const rows = await client.query.scarces.creatorEarnings(creatorId, {
-    limit: opts.limit ?? 40,
+    limit,
     offset: opts.offset ?? 0,
   });
 
   const items: ScarceCreatorEarningRow[] = [];
   for (const row of rows) {
-    const pay = paymentYocto(row);
+    const fromView = row.paymentYocto?.trim();
+    const pay =
+      fromView && /^\d+$/.test(fromView) && fromView !== '0'
+        ? fromView
+        : paymentYocto(row);
     if (!pay) continue;
     const buyerId = row.buyerId?.trim() || row.author?.trim() || 'unknown';
     const price = salePriceYocto(row);
@@ -521,7 +564,9 @@ export async function fetchScarceCreatorEarnings(
       ? postHrefFromSourcePath(fromExtra.sourcePostPath)
       : null;
     items.push({
-      key: `${row.blockHeight}:${listingId ?? ''}:${tokenId ?? ''}:${pay}:${buyerId}`,
+      key:
+        row.id?.trim() ||
+        `${row.blockHeight}:${listingId ?? ''}:${tokenId ?? ''}:${pay}:${buyerId}`,
       buyerId,
       paymentYocto: pay,
       title: saleTitleFromRow(row),
@@ -539,5 +584,5 @@ export async function fetchScarceCreatorEarnings(
   }
 
   const enriched = await enrichEarningRows(items);
-  return { items: enriched };
+  return { items: enriched, hasMore: rows.length >= limit };
 }

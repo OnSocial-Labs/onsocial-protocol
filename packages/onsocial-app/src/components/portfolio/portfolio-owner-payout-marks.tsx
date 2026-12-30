@@ -66,6 +66,7 @@ export function PortfolioOwnerPayoutMarks({
   const [salesKindSalesYocto, setSalesKindSalesYocto] = useState('0');
   const [salesKindRoyaltiesYocto, setSalesKindRoyaltiesYocto] = useState('0');
   const [salesItems, setSalesItems] = useState<ScarceCreatorEarningRow[]>([]);
+  const [salesHasMore, setSalesHasMore] = useState(false);
   const [salesFetchedAt, setSalesFetchedAt] = useState(0);
   const [listingActions, setListingActions] = useState<ListingActionItem[]>([]);
   const [listingsFetchedAt, setListingsFetchedAt] = useState(0);
@@ -106,12 +107,14 @@ export function PortfolioOwnerPayoutMarks({
       setSalesKindSalesYocto(totals.salesYocto);
       setSalesKindRoyaltiesYocto(totals.royaltiesYocto);
       setSalesItems(page.items);
+      setSalesHasMore(page.hasMore);
       setSalesFetchedAt(Date.now());
     } catch {
       setSalesYocto('0');
       setSalesKindSalesYocto('0');
       setSalesKindRoyaltiesYocto('0');
       setSalesItems([]);
+      setSalesHasMore(false);
       setSalesFetchedAt(Date.now());
     }
   }, [accountId]);
@@ -412,6 +415,7 @@ export function PortfolioOwnerPayoutMarks({
           salesYocto={salesKindSalesYocto}
           royaltiesYocto={salesKindRoyaltiesYocto}
           initialItems={salesItems}
+          initialHasMore={salesHasMore}
           initialFetchedAt={salesFetchedAt}
           onOpenChange={setSalesOpen}
         />

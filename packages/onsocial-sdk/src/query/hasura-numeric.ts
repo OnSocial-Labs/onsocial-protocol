@@ -46,6 +46,7 @@ const TEXT_DIGIT_KEYS = new Set([
   'marketplaceFee',
   'appPoolAmount',
   'creatorPayment',
+  'paymentYocto',
   'totalYocto',
   'salesYocto',
   'royaltiesYocto',

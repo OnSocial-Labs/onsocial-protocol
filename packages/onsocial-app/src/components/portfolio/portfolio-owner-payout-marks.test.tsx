@@ -80,7 +80,13 @@ vi.mock('@/lib/scarce-creator-earnings', async () => {
   >('@/lib/scarce-creator-earnings');
   return {
     ...actual,
-    fetchScarceCreatorEarnings: () => earnings.page,
+    fetchScarceCreatorEarnings: async () => {
+      const page = await earnings.page;
+      return {
+        ...page,
+        hasMore: page.items.length >= 40,
+      };
+    },
     fetchScarceCreatorEarningsTotal: () => earnings.totals,
   };
 });
