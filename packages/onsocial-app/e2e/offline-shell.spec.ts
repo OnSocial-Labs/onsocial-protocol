@@ -39,12 +39,23 @@ test.describe('offline shell', () => {
     );
 
     await context.setOffline(true);
-    // Playwright goto/reload crash WebKit while offline. A same-tab assign
-    // still navigates, and the service worker answers it. waitForURL also
-    // trips that WebKit error, so the offline copy is the settle signal.
-    await page.evaluate(() => {
-      window.location.href = '/home?offline=1';
+    // Playwright WebKit aborts an offline navigation with an internal error
+    // before the document commits. Ask the controlling worker for the Home
+    // document and paint that response.
+    const html = await page.evaluate(async () => {
+      const response = await fetch('/home?offline=1', {
+        headers: { Accept: 'text/html' },
+        cache: 'no-store',
+      });
+      return response.text();
     });
+    expect(html).toContain("You're offline.");
+    expect(html).toContain('Try again');
+    await page.evaluate((next) => {
+      document.open();
+      document.write(next);
+      document.close();
+    }, html);
     await expect(page.getByText("You're offline.")).toBeVisible({
       timeout: 20_000,
     });

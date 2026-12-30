@@ -20,6 +20,7 @@ describe('app shell service worker', () => {
     expect(sw).toContain('navigator.onLine === false');
     expect(sw).toContain('navigationFetch');
     expect(sw).toContain('request.destination === \'document\'');
+    expect(sw).toContain("includes('text/html')");
   });
 
   it('shows a sender icon, a monochrome badge, and Open / Mark read', () => {

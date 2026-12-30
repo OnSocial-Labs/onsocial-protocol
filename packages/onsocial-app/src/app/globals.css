@@ -16931,6 +16931,23 @@ a.os-surface-row,
     transition: opacity 180ms ease;
   }
 
+  /* Owner compose mounts after the wallet hint. Hold the pen seat so the
+     dock does not widen when Compose a post arrives. */
+  html[data-portfolio-owner='1']
+    .portfolio-summon-dock
+    .os-dock-pill.portfolio-summon:not(.is-writing):not(
+      :has(.portfolio-summon-compose)
+    )::after {
+    content: '';
+    flex-shrink: 0;
+    align-self: stretch;
+    box-sizing: border-box;
+    min-width: calc(var(--os-dock-height, 3.25rem) + 1px);
+    margin-block: 0.45rem;
+    border-left: 1px solid
+      color-mix(in srgb, rgb(var(--fg-rgb)) 16%, transparent);
+  }
+
   /* Dock pen — context-aware compose segment; only mounted on composable surfaces. */
   .portfolio-summon-compose {
     flex-shrink: 0;

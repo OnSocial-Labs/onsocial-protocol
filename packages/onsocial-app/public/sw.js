@@ -196,8 +196,11 @@ self.addEventListener('fetch', (event) => {
   // WebKit can mark a same-tab navigation with destination "document"
   // and a mode other than "navigate". Answer both, or offline Home never
   // reaches the offline shell.
+  const wantsHtml = (request.headers.get('accept') || '').includes('text/html');
   const documentNavigation =
-    request.mode === 'navigate' || request.destination === 'document';
+    request.mode === 'navigate' ||
+    request.destination === 'document' ||
+    wantsHtml;
 
   if (documentNavigation) {
     if (collectiblesPath) {

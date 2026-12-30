@@ -15,6 +15,7 @@ const hook = readFileSync(
 describe('DAO article / post compose on portfolio', () => {
   it('registers the pen for council Call propose, not only page ownership', () => {
     expect(composer).toContain('canProposeCall');
+    expect(composer).toContain('useKnownWalletAccount');
     expect(composer).toContain('faceDaoAccountId');
     expect(composer).toContain('canCompose ? openPost : null');
     expect(composer).not.toMatch(/if \(!isOwner\) return null/);
