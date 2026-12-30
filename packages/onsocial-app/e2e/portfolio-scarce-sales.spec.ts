@@ -123,19 +123,25 @@ test.describe('owner scarce sales total', () => {
 
     const sales = page.getByRole('button', {
       name: '41.00 NEAR from scarce sales',
+      exact: true,
     });
     await expect(sales).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await expect(sales).toContainText('41.00');
     await expect(
-      page.getByRole('button', { name: '40.00 NEAR from scarce sales' })
+      page.getByRole('button', {
+        name: '40.00 NEAR from scarce sales',
+        exact: true,
+      })
     ).toHaveCount(0);
 
     await sales.click();
-    await expect(page.getByText('Scarce sales')).toBeVisible();
+    await expect(page.getByText('Scarce sales', { exact: true })).toBeVisible();
+    await expect(page.locator('.portfolio-payout-sheet-total')).toHaveCount(1);
     await expect(page.locator('.portfolio-payout-sheet-total')).toContainText(
       '41.00'
     );
     await expect(page.getByText('Print 1', { exact: true })).toBeVisible();
+    await expect(page.getByText('Print 10', { exact: true })).toBeVisible();
     expect(PAGE_TOTAL).not.toBe(LIFETIME_TOTAL);
   });
 });
