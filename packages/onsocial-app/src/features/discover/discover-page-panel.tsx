@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { feedColumnSession } from '@/components/providers/feed-column-session';
 import { useOsInAppPop } from '@/components/providers/os-face-leave-provider';
+import { navigateAppHref } from '@/lib/profile-place-open';
 import { DiscoverPanelContent } from '@/features/discover/discover-panel-content';
 import {
   DiscoverHeaderTabs,
@@ -55,7 +56,7 @@ function DiscoverPageScreen({
       return;
     }
     if (popInApp()) return;
-    router.push(backFallbackHref);
+    navigateAppHref(router, backFallbackHref);
   }, [backFallbackHref, popInApp, router]);
 
   return (

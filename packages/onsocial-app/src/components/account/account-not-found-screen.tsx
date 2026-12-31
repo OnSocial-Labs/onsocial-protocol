@@ -15,7 +15,7 @@ export function AccountNotFoundScreen() {
   const accountId = accountIdFromPath(pathname);
 
   return (
-    <main className="gate app-surface">
+    <main className="gate app-surface" data-account-not-found="true">
       <section className="not-found-card">
         <div className="not-found-logo" aria-label="OnSocial">
           <svg

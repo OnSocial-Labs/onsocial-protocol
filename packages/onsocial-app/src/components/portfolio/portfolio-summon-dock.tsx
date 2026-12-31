@@ -43,7 +43,11 @@ import { useDockAutoHide } from '@/hooks/use-dock-auto-hide';
 import { useSummonDockOccupiedHeight } from '@/hooks/use-summon-dock-occupied-height';
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
 import { accountIdsEqual } from '@/lib/account-match';
-import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
+import { navigateAppHref } from '@/lib/profile-place-open';
+import {
+  livePortfolioPathname,
+  portfolioSwipeOpensPage,
+} from '@/lib/portfolio-feed-reveal';
 import {
   pageContentDrawerPanelStyle,
   portfolioMoodShellStyle,
@@ -96,7 +100,9 @@ export function PortfolioSummonDock({
   const previousInAppHref = useOsPreviousInAppHref();
   const beginInAppPop = useOsInAppBeginPop();
   const router = useRouter();
-  const swipeOpens = portfolioSwipeOpensPage(usePathname());
+  const swipeOpens = portfolioSwipeOpensPage(
+    livePortfolioPathname(usePathname())
+  );
   const leaveToOrigin = useCallback(() => {
     const href = consumeLeave();
     // The screen right under this one has to come back the way browser Back
@@ -106,7 +112,7 @@ export function PortfolioSummonDock({
       router.back();
       return;
     }
-    router.push(href);
+    navigateAppHref(router, href);
   }, [beginInAppPop, consumeLeave, previousInAppHref, router]);
   const faceDockBack = useMemo<DockBackRegistration>(
     () => ({

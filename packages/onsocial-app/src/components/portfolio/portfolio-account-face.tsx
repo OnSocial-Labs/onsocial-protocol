@@ -26,6 +26,10 @@ import { PortfolioLinks } from '@/components/portfolio/portfolio-links';
 import { PortfolioShellRoot } from '@/components/portfolio/portfolio-shell-root';
 import { PortfolioProfileSeed } from '@/components/portfolio/portfolio-profile-seed';
 import { PortfolioSignalsShell } from '@/components/portfolio/portfolio-signals-shell';
+import {
+  seedPublicProfileFace,
+  type PublicProfileFaceSeed,
+} from '@/lib/public-profile-face-seed';
 import { ProtocolFacePairFallback } from '@/components/portfolio/protocol-face-pair';
 import {
   APP_WALLET_ACCOUNT_HINT_COOKIE,
@@ -144,6 +148,32 @@ export async function PortfolioAccountFace({
         postCount={postCount}
         activated={Boolean(data.activated)}
       />
+      {seedPublicProfileFace({
+        accountId,
+        displayName: name,
+        avatarUrl,
+        bio: portfolioBio,
+        kind: shell?.kind ?? null,
+        isDao: daoEntity.isDao,
+        moodId: mood.id as PublicProfileFaceSeed['moodId'],
+        bannerUrl: shell?.bannerUrl ?? null,
+        bannerMedia:
+          shell?.bannerMedia ?? daoPage?.branding.bannerMedia ?? null,
+        avatarMedia:
+          shell?.avatarMedia ?? daoPage?.branding.avatarMedia ?? null,
+        links: shell?.links ?? null,
+        linkNotes: data.config.linkNotes ?? null,
+        linkLines: data.config.linkLines ?? null,
+        linkImages: data.config.linkImages ?? null,
+        heroSource: committedHeroSource,
+        standingCount: signals?.standingCount,
+        standingWithCount: signals?.standingWithCount,
+        mutualStandingCount: signals?.mutualStandingCount,
+        endorsementsReceivedCount: signals?.endorsementsReceivedCount,
+        endorsementsGivenCount: signals?.endorsementsGivenCount,
+        postCount,
+        reputation: signals?.reputation?.reputation ?? null,
+      })}
       <PortfolioShellRoot
         mood={mood}
         pageAccountId={accountId}
@@ -221,8 +251,12 @@ export async function PortfolioAccountFace({
           />
         ) : null}
 
-        {signals && !daoEntity.isDao ? (
-          <PortfolioSignalsShell accountId={accountId} signals={signals} />
+        {!daoEntity.isDao ? (
+          signals ? (
+            <PortfolioSignalsShell accountId={accountId} signals={signals} />
+          ) : (
+            <div className="portfolio-signals" data-signals-seat="reserved" />
+          )
         ) : null}
         <PortfolioLinks
           links={shell?.links}

@@ -4,6 +4,7 @@ import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useOsInAppHrefs } from '@/components/providers/os-face-leave-provider';
 import { resolveWritingShelfLeaveHref } from '@/lib/overlay-routes';
+import { navigateAppHref } from '@/lib/profile-place-open';
 
 /**
  * Solid Writing dock Back.
@@ -21,7 +22,8 @@ export function useWritingShelfDockBack(accountId: string): () => void {
 
   return useCallback(() => {
     const search = typeof window === 'undefined' ? '' : window.location.search;
-    router.push(
+    navigateAppHref(
+      router,
       resolveWritingShelfLeaveHref(accountRef.current, search, trail())
     );
   }, [router, trail]);

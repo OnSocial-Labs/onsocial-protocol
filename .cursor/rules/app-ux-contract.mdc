@@ -20,7 +20,7 @@ Goal: every screen feels instant and stable. Zero layout shift, bounded memory, 
 - Before using Next.js APIs, read the matching guide in `node_modules/next/dist/docs/` (this Next version differs from training data).
 - No `framer-motion` (portal-only), `react-query`, `SWR`, `react-window`, or parallel UI systems.
 - Navigation, lists, and prefetch: `OsRouteSettle`, `useFeedWindow`, `useListScrollRestore`, `IntentPrefetchHost`.
-- Seeds: `home-feed-session`, `PortfolioProfileSeed`, `standing-list-cache`, `writing-shelf-warm`, `launcher-mine-session`, `launcher-latest-session`.
+- Seeds: `home-feed-session`, `PortfolioProfileSeed`, `public-profile-face-seed`, `standing-list-cache`, `writing-shelf-warm`, `launcher-mine-session`, `launcher-latest-session`.
 - Sheets: `OsHugSheet`, `OsGestureSheet`, or `GlassSheet`.
 - Follow sibling rules by concern (do not duplicate or invent alternatives): `app-loading-contract.mdc` (with `app-loading-contract.ts` + `app-loading-matrix.ts`), `app-button-toast-contract.mdc`, `app-chrome-spacing.mdc`, `app-dao-face.mdc`, `app-empty-copy.mdc`, `app-mage-icons.mdc`, `hug-drawer-actions.mdc`, `app-gesture-opens-surface.mdc`, `app-indexer-first-paint.mdc`, `app-portfolio-face.mdc`, and `implement-clean.mdc`.
 

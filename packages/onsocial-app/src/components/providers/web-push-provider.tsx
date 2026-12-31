@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
+import { navigateAppHref } from '@/lib/profile-place-open';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { usePwa } from '@/components/providers/pwa-provider';
 import { requestNotificationsUnreadRefresh } from '@/components/providers/notifications-host';
@@ -151,7 +152,10 @@ export function WebPushProvider({ children }: { children: ReactNode }) {
       }
       const target = new URL(data.url, window.location.origin);
       if (target.origin !== window.location.origin) return;
-      router.push(`${target.pathname}${target.search}${target.hash}`);
+      navigateAppHref(
+        router,
+        `${target.pathname}${target.search}${target.hash}`
+      );
     };
     container.addEventListener('message', onMessage);
     return () => container.removeEventListener('message', onMessage);

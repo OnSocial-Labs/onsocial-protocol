@@ -10,6 +10,7 @@ import {
 } from '@/features/discover/discover-omni-search';
 import { useDiscoverPanel } from '@/features/discover/discover-panel-context';
 import { PROFILE_SEARCH_MAX_QUERY_LENGTH } from '@/lib/profile-account-search';
+import { navigateAppHref } from '@/lib/profile-place-open';
 
 const IDLE_PLACEHOLDER = 'Search';
 
@@ -28,7 +29,7 @@ export function DiscoverOmniSearchField({ className }: { className?: string }) {
       const intent = classifyDiscoverSearch(query);
       if (intent.kind === 'people') return;
       setQuery('');
-      router.push(intent.href);
+      navigateAppHref(router, intent.href);
     },
     [query, router, setQuery]
   );

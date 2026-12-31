@@ -69,8 +69,10 @@ export default async function AccountPage({
   params,
   searchParams,
 }: AccountPageProps) {
-  const { accountId } = await resolveAccountPage(params);
-  const search = await searchParams;
+  const [{ accountId }, search] = await Promise.all([
+    resolveAccountPage(params),
+    searchParams ?? Promise.resolve(undefined),
+  ]);
   const sibling = protocolFacePairSibling(accountId);
   const kind = resolveProtocolFaceDaoKind(accountId);
   if (!sibling || !kind) {

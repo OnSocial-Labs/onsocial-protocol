@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
 import {
   IpfsBlurPreview,
   IpfsImg,
@@ -34,6 +35,10 @@ import {
 import { profileAboutHasMoreThanFace } from '@/lib/profile-bio-face';
 import { profileIdentityTopics } from '@/lib/profile-identity-topics';
 import type { ResolvedMood } from '@/lib/moods/types';
+import {
+  peekPublicProfileFace,
+  publicProfileFaceCache,
+} from '@/lib/public-profile-face-seed';
 
 function portraitKey(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -77,6 +82,8 @@ interface PortfolioIdentityProps {
   pairActiveAccountId?: string | null;
   /** Cookie wallet hint for first HTML — not auth. */
   walletHintAccountId?: string | null;
+  /** List already painted this avatar — skip the blur stand-in. */
+  reusePaintedAvatar?: boolean;
 }
 
 export function PortfolioIdentity({
@@ -102,6 +109,7 @@ export function PortfolioIdentity({
   articlePresence = null,
   pairActiveAccountId = null,
   walletHintAccountId = null,
+  reusePaintedAvatar = false,
 }: PortfolioIdentityProps) {
   const ssrFace = useMemo(
     () => ({
@@ -152,10 +160,23 @@ export function PortfolioIdentity({
   });
   const handleLabel = portfolioHandleForMood(accountId, mood.id);
   const avatarSrcSet = ipfsImgSrcSet(face.avatarUrl, [128, 384]);
-  const avatarBlurPreview = Boolean(ipfsImgVariantUrl(face.avatarUrl, 128));
+  const listAvatarSrc = ipfsImgVariantUrl(face.avatarUrl, 128);
+  const faceCacheStamp = useAppCacheKeys(
+    publicProfileFaceCache(),
+    accountId.trim().toLowerCase()
+  );
+  const reuseAvatar =
+    reusePaintedAvatar ||
+    (faceCacheStamp !== '' &&
+      Boolean(peekPublicProfileFace(accountId)?.avatarUrl));
+  const avatarBlurPreview = !reuseAvatar && Boolean(listAvatarSrc);
   const portrait = portraitKey(face.avatarUrl);
   const [shownPortrait, setShownPortrait] = useState<string | null>(null);
   const avatarReady = portrait != null && shownPortrait === portrait;
+  const paintedAvatarSrc =
+    reuseAvatar && !avatarReady && listAvatarSrc
+      ? listAvatarSrc
+      : face.avatarUrl;
   const markAvatarReady = () => {
     if (portrait && shownPortrait !== portrait) setShownPortrait(portrait);
   };
@@ -188,8 +209,8 @@ export function PortfolioIdentity({
                 ? 'portfolio-avatar-img is-resolved'
                 : 'portfolio-avatar-img'
             }
-            src={face.avatarUrl}
-            srcSet={avatarSrcSet}
+            src={paintedAvatarSrc ?? face.avatarUrl}
+            srcSet={reuseAvatar && !avatarReady ? undefined : avatarSrcSet}
             sizes={avatarSrcSet ? '104px' : undefined}
             decoding="async"
             onLoad={markAvatarReady}

@@ -25,6 +25,7 @@ import { AccountAvatar } from '@/components/profile/account-avatar';
 import { useNetworkOrbit } from '@/components/panels/network-orbit-context';
 import { PROFILE_SEARCH_MAX_QUERY_LENGTH } from '@/lib/profile-account-search';
 import { networkAccountIdFromPath, portfolioPath } from '@/lib/overlay-routes';
+import { openProfilePlace } from '@/lib/profile-place-open';
 import {
   armNetworkStandingHandoff,
   holdNetworkStandingFrame,
@@ -116,7 +117,10 @@ export function useOpenNetworkStandingList() {
       prefetchFull(prefetch, portfolioPath(subjectId));
       prefetchFull(prefetch, listHref);
       noteGlassSheetHistoryLeave();
-      router.replace(portfolioPath(subjectId), { scroll: false });
+      openProfilePlace(router, portfolioPath(subjectId), {
+        replace: true,
+        scroll: false,
+      });
     },
     [avatarUrl, displayName, isSelf, listHref, pathname, router, subjectId]
   );

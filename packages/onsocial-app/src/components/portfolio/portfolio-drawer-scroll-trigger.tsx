@@ -11,6 +11,7 @@ import { PORTFOLIO_FEED_SECTION_ID } from '@/lib/overlay-routes';
 import {
   PORTFOLIO_FEED_REVEAL_EVENT,
   isPortfolioFeedLayoutScroll,
+  livePortfolioPathname,
   portfolioSwipeOpensPage,
   shouldRevealPortfolioFeed,
 } from '@/lib/portfolio-feed-reveal';
@@ -27,7 +28,7 @@ function hasPortfolioFeedHash(): boolean {
  */
 export function PortfolioDrawerScrollTrigger() {
   const pathname = usePathname();
-  const swipeOpens = portfolioSwipeOpensPage(pathname);
+  const swipeOpens = portfolioSwipeOpensPage(livePortfolioPathname(pathname));
   const { isOpen, open } = usePageContentDrawer();
   const userGesturedRef = useRef(false);
   const anchorRef = useRef<HTMLSpanElement>(null);

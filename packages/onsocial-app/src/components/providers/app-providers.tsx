@@ -50,6 +50,7 @@ import { WebPushProvider } from '@/components/providers/web-push-provider';
 import { GlassSheetPortalProvider } from '@onsocial/ui';
 import { AppPasskeyLockGate } from '@/components/app-passkey-lock-gate';
 import { IntentPrefetchHost } from '@/components/providers/intent-prefetch-host';
+import { ProfilePlaceHost } from '@/components/portfolio/profile-place-host';
 import { SingleMediaPlaybackHost } from '@/components/providers/single-media-playback-host';
 
 /** Optimistic scarce CTAs belong to the viewer who signed them. */
@@ -116,6 +117,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
                                             that died when the drop closed. */}
                                             <CollectiblesNowPlayingProvider>
                                               <PostThreadLayerProvider>
+                                                <ProfilePlaceHost />
                                                 <HeldPostcardReturnCover />
                                                 <DmProfileMessageProvider>
                                                   <PersonPeekHost>

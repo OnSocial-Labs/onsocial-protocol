@@ -19,7 +19,10 @@ import type {
   ResolvedPageHero,
 } from '@/lib/page-data';
 import { resolvePageFace } from '@/lib/page-face';
-import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
+import {
+  livePortfolioPathname,
+  portfolioSwipeOpensPage,
+} from '@/lib/portfolio-feed-reveal';
 import type { ResolvedMood } from '@/lib/moods/types';
 
 interface PortfolioShellProps {
@@ -79,7 +82,9 @@ export function PortfolioShell({
   const isMoodOnly = !hasBanner;
   const isGlassFinish = mood.id === 'glass';
   const shellStyle = portfolioMoodShellStyle(mood.cssVars);
-  const swipeOpens = portfolioSwipeOpensPage(usePathname());
+  const swipeOpens = portfolioSwipeOpensPage(
+    livePortfolioPathname(usePathname())
+  );
 
   return (
     <MoodThemeProvider moodId={mood.id} style={shellStyle as CSSProperties}>
