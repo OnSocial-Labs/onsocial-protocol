@@ -59,7 +59,7 @@ describe('ReputationBreakdownFacts', () => {
         reputation: null,
       })
     );
-    expect(html).toContain('No reputation indexed for @bob.near yet');
+    expect(html).toContain('No reputation for @bob.near yet');
   });
 
   it('omits rank label when unranked', () => {

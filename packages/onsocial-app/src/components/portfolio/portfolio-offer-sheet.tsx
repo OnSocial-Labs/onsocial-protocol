@@ -12,13 +12,11 @@ import {
 } from '@onsocial/ui';
 import { OfferAddedTime } from '@/components/portfolio/offer-added-time';
 import { PortfolioBioBlocks } from '@/components/portfolio/portfolio-bio-blocks';
-import { useAppWallet } from '@/contexts/app-wallet-context';
+import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { usePeerMessagingReach } from '@/hooks/use-peer-messaging-reach';
+import { txToastInfo } from '@/lib/transaction-toast-copy';
 import { useViewerMute } from '@/hooks/use-viewer-mute';
-import {
-  readStoredWalletAccountId,
-  useKnownWalletAccount,
-} from '@/hooks/use-wallet-storage-hint';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import { accountIdsEqual } from '@/lib/account-match';
 import { useStartDmProfileMessage } from '@/features/messages/dm-profile-message';
 import { messagesPath } from '@/lib/app-routes';
@@ -43,6 +41,7 @@ function OfferDetailSheet({
   onClose,
   onMessage,
   messageDisabled = false,
+  messageUnavailable = false,
   showMessage = true,
   profileName,
   offer,
@@ -52,6 +51,7 @@ function OfferDetailSheet({
   onClose: () => void;
   onMessage: () => void;
   messageDisabled?: boolean;
+  messageUnavailable?: boolean;
   showMessage?: boolean;
   profileName: string;
   offer: OfferRecord | null;
@@ -106,8 +106,13 @@ function OfferDetailSheet({
           <OsSheetAction
             type="button"
             variant="primary"
-            ready={!messageDisabled}
+            ready={!messageDisabled && !messageUnavailable}
             disabled={messageDisabled}
+            aria-label={
+              messageUnavailable
+                ? `Message. ${txToastInfo.peerNeedsMessages}`
+                : undefined
+            }
             onClick={onMessage}
           >
             Message
@@ -141,8 +146,8 @@ export function PortfolioOffersSheet({
   zIndex?: number;
 }) {
   const router = useRouter();
+  const { setTxResult } = useAppTransactionFeedback();
   const startMessage = useStartDmProfileMessage();
-  const { connect } = useAppWallet();
   const knownAccount = useKnownWalletAccount();
   const { isMuting } = useViewerMute();
   const isSelf =
@@ -155,7 +160,8 @@ export function PortfolioOffersSheet({
     pageAccountId,
     Boolean(knownAccount) && !isSelf
   );
-  const showMessage = isSelf || !knownAccount || peerReach !== 'unreachable';
+  const showMessage = Boolean(knownAccount);
+  const messageUnavailable = !isSelf && peerReach === 'unreachable';
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   if (!open && selectedId !== null) setSelectedId(null);
@@ -227,40 +233,28 @@ export function PortfolioOffersSheet({
           else setSelectedId(null);
         }}
         messageDisabled={messagingBlocked}
+        messageUnavailable={messageUnavailable}
         showMessage={showMessage}
         onMessage={() => {
           if (messagingBlocked || !showMessage) return;
+          if (messageUnavailable) {
+            setTxResult({
+              type: 'info',
+              msg: txToastInfo.peerNeedsMessages,
+            });
+            return;
+          }
           if (isSelf) {
             noteGlassSheetHistoryLeave();
             onClose();
             router.push(messagesPath());
             return;
           }
-          if (knownAccount) {
-            onClose();
-            startMessage({
-              peer: pageAccountId,
-              name: profileName.trim() || pageAccountId,
-            });
-            return;
-          }
-          void connect()
-            .then(() => {
-              const id = readStoredWalletAccountId();
-              if (!id) return;
-              if (accountIdsEqual(id, pageAccountId)) {
-                noteGlassSheetHistoryLeave();
-                onClose();
-                router.push(messagesPath());
-                return;
-              }
-              onClose();
-              startMessage({
-                peer: pageAccountId,
-                name: profileName.trim() || pageAccountId,
-              });
-            })
-            .catch(() => undefined);
+          onClose();
+          startMessage({
+            peer: pageAccountId,
+            name: profileName.trim() || pageAccountId,
+          });
         }}
         profileName={profileName}
         offer={selected}

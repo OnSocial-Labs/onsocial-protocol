@@ -244,6 +244,7 @@ export function seedPostAuthorProfiles(
       avatarUrl: profile.avatarUrl,
       bio: profile.bio,
       kind: profile.kind,
+      industry: profile.industry,
     })),
     { notify: options?.notify === true }
   );
@@ -264,18 +265,26 @@ export function seedPostAuthorProfilesFromFeed(
 ): void {
   const profiles: PostAuthorProfile[] = [];
   for (const post of posts) {
+    const cached = peekPostAuthorProfile(post.accountId);
     const main = toPostAuthorProfile(
       post.accountId,
       post.authorName,
-      post.authorAvatar
+      post.authorAvatar,
+      cached?.kind,
+      cached?.bio,
+      cached?.industry
     );
     if (main) profiles.push(main);
 
     if (post.refAuthor) {
+      const quotedCached = peekPostAuthorProfile(post.refAuthor);
       const quoted = toPostAuthorProfile(
         post.refAuthor,
         post.refAuthorName,
-        post.refAuthorAvatar
+        post.refAuthorAvatar,
+        quotedCached?.kind,
+        quotedCached?.bio,
+        quotedCached?.industry
       );
       if (quoted) profiles.push(quoted);
     }

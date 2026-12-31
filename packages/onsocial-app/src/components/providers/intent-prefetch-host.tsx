@@ -12,6 +12,14 @@ import { prefetchPortfolioHref } from '@/components/portfolio/account-place-link
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
 import { isPlaceLayerHref } from '@/lib/post-routes';
 import { onPressIntent } from '@/lib/press-intent';
+import {
+  prefetchProfilePlaceHref,
+  prefetchProfilePlacePinsHref,
+} from '@/lib/profile-place-prefetch';
+import {
+  isProfilePlaceOpenHref,
+  profileFaceAccountId,
+} from '@/lib/profile-place-open';
 
 const PROFILE_HOVER_INTENT_MS = 100;
 
@@ -70,6 +78,7 @@ export function IntentPrefetchHost() {
           ) => void,
           href
         );
+        if (isProfilePlaceOpenHref(href)) prefetchProfilePlaceHref(href);
         return;
       }
       routerRef.current.prefetch(href);
@@ -114,9 +123,12 @@ export function IntentPrefetchHost() {
     };
     let cancelPress = () => {};
     const onTouchStart = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch' || !event.isPrimary) return;
+      if (!event.isPrimary) return;
       const anchor = linkFromTarget(event.target);
       if (!anchor) return;
+      const href = anchor.getAttribute('href');
+      if (href && isProfilePlaceOpenHref(href)) prefetchProfilePlaceHref(href);
+      if (event.pointerType !== 'touch') return;
       cancelPress();
       cancelPress = onPressIntent(event, () =>
         request(anchor, 'touchstart', false)
@@ -132,9 +144,49 @@ export function IntentPrefetchHost() {
     document.addEventListener('pointerover', onPointerOver, true);
     document.addEventListener('pointerdown', onTouchStart, true);
     document.addEventListener('focusin', onFocusIn, true);
+
+    const warmedPins = new Set<string>();
+    const pinObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const anchor = entry.target;
+          if (!(anchor instanceof HTMLAnchorElement)) continue;
+          const href = anchor.getAttribute('href');
+          if (!href || !isProfilePlaceOpenHref(href)) continue;
+          const accountId = profileFaceAccountId(href);
+          if (!accountId || warmedPins.has(accountId)) continue;
+          warmedPins.add(accountId);
+          prefetchProfilePlacePinsHref(href);
+        }
+      },
+      { rootMargin: '80px 0px', threshold: 0.01 }
+    );
+    const watchProfileLinks = (root: ParentNode) => {
+      root.querySelectorAll('a[href^="/@"]').forEach((node) => {
+        pinObserver.observe(node);
+      });
+    };
+    watchProfileLinks(document);
+    const linkWatcher = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (!(node instanceof Element)) return;
+          if (node instanceof HTMLAnchorElement) {
+            pinObserver.observe(node);
+            return;
+          }
+          watchProfileLinks(node);
+        });
+      }
+    });
+    linkWatcher.observe(document.body, { childList: true, subtree: true });
+
     return () => {
       cancelPress();
       window.clearTimeout(hoverTimer);
+      pinObserver.disconnect();
+      linkWatcher.disconnect();
       document.removeEventListener('scroll', onScroll, true);
       document.removeEventListener('pointerover', onPointerOver, true);
       document.removeEventListener('pointerdown', onTouchStart, true);

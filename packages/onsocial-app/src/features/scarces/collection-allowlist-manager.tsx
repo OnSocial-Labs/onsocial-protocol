@@ -21,6 +21,7 @@ import {
   OsSheetActions,
   UserPlusIcon,
   osFieldBorderedClassName,
+  profileAvatarPriorityForIndex,
   useScrollLock,
 } from '@onsocial/ui';
 import type { AllowlistEntry } from '@onsocial/sdk';
@@ -1023,7 +1024,7 @@ function CollectionAllowlistSheet({
                 </button>
               </div>
               <ul className="collection-allowlist-selected">
-                {selectedFaces.map((face) => {
+                {selectedFaces.map((face, index) => {
                   const removing = face.allocation <= 0;
                   return (
                     <li
@@ -1048,6 +1049,7 @@ function CollectionAllowlistSheet({
                           src={face.avatarUrl}
                           fallbackInitial={face.name}
                           size="sm"
+                          priority={profileAvatarPriorityForIndex(index)}
                           className="collection-allowlist-chip-avatar"
                         />
                         <span className="collection-allowlist-chip-label">
@@ -1086,7 +1088,7 @@ function CollectionAllowlistSheet({
                   On list · {onListVisible.length}
                 </p>
                 <ul className="collection-allowlist-selected">
-                  {onListVisible.map((accountId) => {
+                  {onListVisible.map((accountId, index) => {
                     const profile = profiles[accountId];
                     const name = displayName(
                       accountId,
@@ -1112,6 +1114,7 @@ function CollectionAllowlistSheet({
                             src={profile?.avatarUrl ?? null}
                             fallbackInitial={name}
                             size="sm"
+                            priority={profileAvatarPriorityForIndex(index)}
                             className="collection-allowlist-chip-avatar"
                           />
                           <span className="collection-allowlist-chip-label">

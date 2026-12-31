@@ -14,12 +14,12 @@ const FACE_COPY: Record<
 > = {
   governance: {
     label: 'Governance',
-    hint: 'Votes on protocol upgrades and policy.',
+    hint: 'Votes on upgrades and policy.',
     actionLabel: 'View Governance',
   },
   treasury: {
     label: 'Treasury',
-    hint: 'Holds and allocates protocol funds.',
+    hint: 'Holds and shares the common funds.',
     actionLabel: 'View Treasury',
   },
 };

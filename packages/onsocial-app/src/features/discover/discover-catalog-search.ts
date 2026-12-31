@@ -1,6 +1,9 @@
 import { resolveScarceMediaUrl } from '@/features/market/market-listings';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
-import { fetchDiscoverProfiles } from '@/lib/discover-profiles';
+import {
+  fetchDiscoverProfiles,
+  type DiscoverProfileSummary,
+} from '@/lib/discover-profiles';
 import {
   seedProfileEntityRows,
   withProfileEntityRow,
@@ -36,6 +39,16 @@ export type DiscoverCatalogPerson = {
   accountId: string;
   name: string;
   avatarUrl: string | null;
+  bio?: string | null;
+  kind?: DiscoverProfileSummary['kind'];
+  industry?: string | null;
+  moodId?: DiscoverProfileSummary['moodId'];
+  standingCount?: number;
+  standingWithCount?: number;
+  mutualStandingCount?: number;
+  endorsementsReceivedCount?: number;
+  endorsementsGivenCount?: number;
+  reputation?: number;
 };
 
 export type DiscoverCatalogArticle = {
@@ -121,6 +134,16 @@ async function searchPeople(query: string): Promise<{
     accountId: profile.accountId,
     name: profile.name?.trim() || profile.accountId,
     avatarUrl: profile.avatarUrl,
+    bio: profile.bio,
+    kind: profile.kind,
+    industry: profile.industry,
+    moodId: profile.moodId,
+    standingCount: profile.standingCount,
+    standingWithCount: profile.standingWithCount,
+    mutualStandingCount: profile.mutualStandingCount,
+    endorsementsReceivedCount: profile.endorsementsReceivedCount,
+    endorsementsGivenCount: profile.endorsementsGivenCount,
+    reputation: profile.reputation,
   }));
   const preview = takePreview(people);
   return {

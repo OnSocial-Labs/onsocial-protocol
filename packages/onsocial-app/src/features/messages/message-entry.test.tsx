@@ -1,13 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from 'react';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { OfferRecord } from '@onsocial/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -37,6 +31,7 @@ const reach = vi.hoisted(() => ({
 const push = vi.hoisted(() => vi.fn());
 const connect = vi.hoisted(() => vi.fn(async () => undefined));
 const startMessage = vi.hoisted(() => vi.fn());
+const setTxResult = vi.hoisted(() => vi.fn());
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -67,7 +62,7 @@ vi.mock('@/features/messages/dm-profile-message', () => ({
 }));
 
 vi.mock('@/contexts/app-transaction-feedback-context', () => ({
-  useAppTransactionFeedback: () => ({ setTxResult: vi.fn() }),
+  useAppTransactionFeedback: () => ({ setTxResult }),
 }));
 
 vi.mock('@/hooks/use-dao-page-capability', () => ({
@@ -111,6 +106,10 @@ vi.mock('@/components/panels/endorse-compose-sheet', () => ({
 
 vi.mock('@/components/portfolio/profile-support-sheet', () => ({
   ProfileSupportSheet: () => null,
+}));
+
+vi.mock('@/components/portfolio/portfolio-owner-payout-marks', () => ({
+  PortfolioOwnerPayoutMarks: () => <div>Boost Messages</div>,
 }));
 
 vi.mock('@onsocial/ui', async () => {
@@ -157,6 +156,7 @@ afterEach(() => {
   cleanup();
   push.mockReset();
   startMessage.mockReset();
+  setTxResult.mockReset();
   connect.mockReset();
   connect.mockImplementation(async () => undefined);
   wallet.accountId = null;
@@ -221,12 +221,42 @@ describe('Message entry points keep the peer', () => {
     expect(screen.getByRole('button', { name: /Message / })).toBeTruthy();
   });
 
-  it('hides Message after the indexer reports no live peer device', () => {
+  it('keeps Message on the row until the peer device check answers', () => {
+    wallet.accountId = 'alice.testnet';
+    wallet.isConnected = true;
+    reach.value = 'unknown';
+    render(<PortfolioIdentityGestures pageAccountId={BOB} profileName="Bob" />);
+    const message = screen.getByRole('button', { name: 'Message Bob' });
+    expect(message).toBeTruthy();
+    expect((message as HTMLButtonElement).disabled).toBe(false);
+    expect(message.classList.contains('is-muted')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Support Bob' })).toBeTruthy();
+  });
+
+  it('omits Message on your own portfolio', () => {
+    wallet.accountId = BOB;
+    wallet.isConnected = true;
+    render(<PortfolioIdentityGestures pageAccountId={BOB} profileName="Bob" />);
+    expect(screen.queryByRole('button', { name: 'Message Bob' })).toBeNull();
+    expect(screen.queryByText('Message')).toBeNull();
+  });
+
+  it('mutes Message and toasts when the peer has no live device', () => {
     wallet.accountId = 'alice.testnet';
     wallet.isConnected = true;
     reach.value = 'unreachable';
     render(<PortfolioIdentityGestures pageAccountId={BOB} profileName="Bob" />);
-    expect(screen.queryByRole('button', { name: 'Message Bob' })).toBeNull();
+    const message = screen.getByRole('button', {
+      name: "Message Bob. They haven't set up Messages yet.",
+    });
+    expect(message.classList.contains('is-muted')).toBe(true);
+    expect((message as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(message);
+    expect(startMessage).not.toHaveBeenCalled();
+    expect(setTxResult).toHaveBeenCalledWith({
+      type: 'info',
+      msg: "They haven't set up Messages yet.",
+    });
     expect(screen.getByRole('button', { name: 'Support Bob' })).toBeTruthy();
   });
 
@@ -271,6 +301,43 @@ describe('Message entry points keep the peer', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('keeps peek Message until the peer device check answers', () => {
+    wallet.accountId = 'alice.testnet';
+    wallet.isConnected = true;
+    reach.value = 'unknown';
+    render(
+      <PersonPeekGestures
+        pageAccountId={BOB}
+        profileName="Bob"
+        relationship={relationship}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Message Bob' })).toBeTruthy();
+  });
+
+  it('mutes peek Message and toasts when the peer has no live device', () => {
+    wallet.accountId = 'alice.testnet';
+    wallet.isConnected = true;
+    reach.value = 'unreachable';
+    render(
+      <PersonPeekGestures
+        pageAccountId={BOB}
+        profileName="Bob"
+        relationship={relationship}
+      />
+    );
+    const message = screen.getByRole('button', {
+      name: "Message Bob. They haven't set up Messages yet.",
+    });
+    expect(message.classList.contains('is-muted')).toBe(true);
+    fireEvent.click(message);
+    expect(startMessage).not.toHaveBeenCalled();
+    expect(setTxResult).toHaveBeenCalledWith({
+      type: 'info',
+      msg: "They haven't set up Messages yet.",
+    });
+  });
+
   it('starts the profile Message dock from a connected offer Message', () => {
     wallet.accountId = 'alice.testnet';
     wallet.isConnected = true;
@@ -291,20 +358,31 @@ describe('Message entry points keep the peer', () => {
     expect(screen.queryByText(`Message ${BOB}`)).toBeNull();
   });
 
-  it('hides offer Message after the indexer reports no live peer device', () => {
+  it('mutes offer Message and toasts when the peer has no live device', () => {
     wallet.accountId = 'alice.testnet';
     wallet.isConnected = true;
     reach.value = 'unreachable';
+    const onClose = vi.fn();
     render(
       <PortfolioOffersSheet
         open
-        onClose={vi.fn()}
+        onClose={onClose}
         offers={[offer]}
         profileName="Bob"
         pageAccountId={BOB}
       />
     );
-    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+    const message = screen.getByRole('button', {
+      name: "Message. They haven't set up Messages yet.",
+    });
+    expect((message as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(message);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(startMessage).not.toHaveBeenCalled();
+    expect(setTxResult).toHaveBeenCalledWith({
+      type: 'info',
+      msg: "They haven't set up Messages yet.",
+    });
     expect(screen.getByRole('dialog', { name: 'Design help' })).toBeTruthy();
   });
 
@@ -366,12 +444,7 @@ describe('Message entry points keep the peer', () => {
     expect(startMessage).not.toHaveBeenCalled();
   });
 
-  it('Connects on a logged-out offer, then starts the Message dock', async () => {
-    connect.mockImplementation(async () => {
-      wallet.accountId = 'alice.testnet';
-      wallet.isConnected = true;
-      window.localStorage.setItem(APP_WALLET_ACCOUNT_KEY, 'alice.testnet');
-    });
+  it('omits Message on a logged-out offer', () => {
     render(
       <PortfolioOffersSheet
         open
@@ -381,29 +454,9 @@ describe('Message entry points keep the peer', () => {
         pageAccountId={BOB}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Message' }));
-    expect(connect).toHaveBeenCalled();
-    await waitFor(() => {
-      expect(startMessage).toHaveBeenCalledWith({ peer: BOB, name: 'Bob' });
-    });
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it('leaves a logged-out offer open when Connect is cancelled', async () => {
-    render(
-      <PortfolioOffersSheet
-        open
-        onClose={vi.fn()}
-        offers={[offer]}
-        profileName="Bob"
-        pageAccountId={BOB}
-      />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Message' }));
-    await waitFor(() => {
-      expect(connect).toHaveBeenCalled();
-    });
-    expect(screen.getByRole('button', { name: 'Message' })).toBeTruthy();
-    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Design help' })).toBeTruthy();
+    expect(connect).not.toHaveBeenCalled();
+    expect(startMessage).not.toHaveBeenCalled();
   });
 });

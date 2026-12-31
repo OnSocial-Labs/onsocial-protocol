@@ -60,5 +60,7 @@ describe('discover catalog search people and the shared profile entity', () => {
     });
     const results = await loadDiscoverCatalog('me');
     expect(results.people[0]?.name).toBe('New');
+    expect(results.people[0]?.standingCount).toBe(0);
+    expect(results.people[0]?.moodId).toBe('protocol');
   });
 });

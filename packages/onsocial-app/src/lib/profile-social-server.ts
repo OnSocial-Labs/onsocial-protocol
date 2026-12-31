@@ -24,11 +24,11 @@ export interface StandingAccountSummary {
   kind: ProfileKind | null;
   standingSince: number | null;
   standingBlockTimestamp: string | number | null;
-  standingCount: number;
-  standingWithCount: number;
-  mutualStandingCount: number;
-  endorsementsReceivedCount: number;
-  endorsementsGivenCount: number;
+  standingCount?: number;
+  standingWithCount?: number;
+  mutualStandingCount?: number;
+  endorsementsReceivedCount?: number;
+  endorsementsGivenCount?: number;
   viewerStanding: boolean;
   theyStandWithViewer: boolean;
   targetEndorsedViewer: boolean;
@@ -121,11 +121,11 @@ function mapStandingRowsToSummaries(
       kind: profile?.kind ?? null,
       standingSince: row.since,
       standingBlockTimestamp: row.blockTimestamp,
-      standingCount: stats?.standingCount ?? 0,
-      standingWithCount: stats?.standingWithCount ?? 0,
-      mutualStandingCount: stats?.mutualStandingCount ?? 0,
-      endorsementsReceivedCount: stats?.endorsementsReceivedCount ?? 0,
-      endorsementsGivenCount: stats?.endorsementsGivenCount ?? 0,
+      standingCount: stats?.standingCount,
+      standingWithCount: stats?.standingWithCount,
+      mutualStandingCount: stats?.mutualStandingCount,
+      endorsementsReceivedCount: stats?.endorsementsReceivedCount,
+      endorsementsGivenCount: stats?.endorsementsGivenCount,
       reputation: stats?.reputation,
       viewerStanding: viewerOutgoingSet.has(id),
       theyStandWithViewer: viewerIncomingSet.has(id),

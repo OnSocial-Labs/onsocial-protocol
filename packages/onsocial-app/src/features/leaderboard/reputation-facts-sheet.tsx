@@ -9,9 +9,9 @@ import type { ProfileReputation } from '@/lib/profile-signals';
 import { SHEET_Z } from '@/lib/sheet-z';
 
 function reputationFactsCopy(reputation: ProfileReputation | null): string {
-  if (!reputation) return 'Not indexed yet';
+  if (!reputation) return 'No reputation yet.';
   if (reputation.rank > 0) return `Rank #${reputation.rank}`;
-  return 'Protocol reputation';
+  return 'Reputation';
 }
 
 /**

@@ -59,6 +59,12 @@ describe('GlassSheet', () => {
     expect(source).toContain('useKeyboardDrawerFrame(');
     expect(source).toContain("open && lockScroll && sizing !== 'band'");
   });
+
+  it('holds the portal until after hydration so an SSR-open sheet matches', () => {
+    const source = readFileSync(join(here, 'glass-sheet.tsx'), 'utf8');
+    expect(source).toContain('if (!body) {');
+    expect(source).toContain('setBody(document.body)');
+  });
 });
 
 describe('sheet presence close', () => {

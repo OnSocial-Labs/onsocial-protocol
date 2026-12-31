@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { cookies } from 'next/headers';
 import { ONSOCIAL_BRAND_TAGLINE } from '@onsocial/ui';
 import {
   caveat,
@@ -11,6 +12,11 @@ import {
 } from '@/fonts';
 import { AppProviders } from '@/components/providers/app-providers';
 import { ThemeInitScript } from '@/components/theme-init-script';
+import { loadRallyRegistryServer } from '@/lib/load-rally-registry-server';
+import {
+  APP_WALLET_ACCOUNT_HINT_COOKIE,
+  walletAccountHintFromCookie,
+} from '@/lib/wallet-account-hint';
 import { appleStartupImages } from '@/lib/apple-startup-images';
 import { THEME_BAR_DARK, THEME_BAR_LIGHT } from '@/lib/theme-init';
 import './globals.css';
@@ -60,11 +66,15 @@ export const viewport: Viewport = {
   colorScheme: 'dark light',
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const initialRallyRegistry = await loadRallyRegistryServer();
+  const initialWalletHintAccountId = walletAccountHintFromCookie(
+    (await cookies()).get(APP_WALLET_ACCOUNT_HINT_COOKIE)?.value
+  );
   return (
     <html
       lang="en"
@@ -74,7 +84,12 @@ export default function RootLayout({
     >
       <body className={publicSans.className} suppressHydrationWarning>
         <ThemeInitScript />
-        <AppProviders>{children}</AppProviders>
+        <AppProviders
+          initialRallyRegistry={initialRallyRegistry}
+          initialWalletHintAccountId={initialWalletHintAccountId}
+        >
+          {children}
+        </AppProviders>
       </body>
     </html>
   );

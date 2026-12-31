@@ -34,7 +34,7 @@ export function ReputationBreakdownFacts({
   if (!reputation) {
     return (
       <p className="portfolio-support-collect-info-empty">
-        No reputation indexed for @{accountId} yet.
+        No reputation for @{accountId} yet.
       </p>
     );
   }

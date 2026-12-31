@@ -1,14 +1,21 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { ProfilePlaceFace } from '@/components/portfolio/profile-place-face';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { markPortfolioOwner } from '@/lib/portfolio-owner-mark';
 import { preloadOwnerPayoutMarks } from '@/lib/owner-payout-marks-cache';
+import { fetchRallyRegistry } from '@/lib/rally-season';
 import {
   closeProfilePlace,
+  profileFaceAccountId,
   profilePlaceClickShouldOpen,
   profilePlaceLeftOpen,
   profilePlaceServerFaceReady,
@@ -57,7 +64,10 @@ export function ProfilePlaceHost() {
   );
 
   useEffect(() => {
-    if (knownAccount) preloadOwnerPayoutMarks(knownAccount);
+    if (knownAccount) {
+      preloadOwnerPayoutMarks(knownAccount);
+      void fetchRallyRegistry();
+    }
   }, [knownAccount]);
 
   useEffect(() => {
@@ -94,9 +104,21 @@ export function ProfilePlaceHost() {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-profile-place-settled', 'data-account-not-found'],
+      attributeFilter: [
+        'data-account-not-found',
+        'data-hero-layout',
+        'data-avatar-mode',
+        'data-has-banner',
+        'data-mood',
+        'data-face-media',
+        'class',
+      ],
     });
-    return () => observer.disconnect();
+    document.addEventListener('load', maybeClose, true);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('load', maybeClose, true);
+    };
   }, [place]);
 
   useLayoutEffect(() => {
@@ -106,7 +128,15 @@ export function ProfilePlaceHost() {
 
   useEffect(() => {
     if (!place) return;
-    const onPop = () => closeProfilePlace();
+    const onPop = () => {
+      const nextId = profileFaceAccountId(window.location.pathname);
+      if (nextId && nextId !== place.accountId) {
+        requestProfilePlaceOpen(`/@${nextId}`);
+        return;
+      }
+      if (nextId === place.accountId) return;
+      closeProfilePlace();
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [place]);
@@ -141,7 +171,7 @@ export function ProfilePlaceHost() {
       aria-label="Profile"
       style={{ zIndex: SHEET_Z.overlayHost }}
     >
-      <ProfilePlaceFace seed={place.seed} />
+      <ProfilePlaceFace key={place.accountId} seed={place.seed} />
     </div>
   );
 }

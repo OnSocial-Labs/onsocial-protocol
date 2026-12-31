@@ -14,7 +14,10 @@ import {
   type SetStateAction,
 } from 'react';
 import { useAppWallet } from '@/contexts/app-wallet-context';
-import { usePortfolioProfileSeed } from '@/contexts/portfolio-profile-seed-context';
+import {
+  completePortfolioStandingCounts,
+  usePortfolioProfileSeed,
+} from '@/contexts/portfolio-profile-seed-context';
 import { useInfiniteScrollSentinel } from '@/hooks/use-infinite-scroll-sentinel';
 import { useViewerRelationship } from '@/hooks/use-viewer-relationship';
 import { useViewerStanding } from '@/hooks/use-viewer-standing';
@@ -75,7 +78,7 @@ export interface StandingPanelProviderProps {
   /** Face kind for the subject avatar. Separate from standing tab `kind`. */
   profileKind?: ProfileKind | null;
   kind: StanceDetailKind;
-  initialCounts: {
+  initialCounts?: {
     incoming: number;
     outgoing: number;
     mutual: number;
@@ -153,19 +156,35 @@ function accountLabel(account: StandingAccountSummary): string {
   return displayName(account.accountId, account.name ?? undefined);
 }
 
-function hasStandingCounts(counts: {
-  incoming: number;
-  outgoing: number;
-  mutual: number;
-}): boolean {
-  return counts.incoming > 0 || counts.outgoing > 0 || counts.mutual > 0;
+function hasStandingCounts(
+  counts:
+    | {
+        incoming?: number;
+        outgoing?: number;
+        mutual?: number;
+      }
+    | null
+    | undefined
+): boolean {
+  return (
+    (counts?.incoming ?? 0) > 0 ||
+    (counts?.outgoing ?? 0) > 0 ||
+    (counts?.mutual ?? 0) > 0
+  );
 }
 
 function hasSsrProfileMeta(
   accountId: string,
   profileDisplayName: string,
   profileAvatarUrl: string | null | undefined,
-  counts: { incoming: number; outgoing: number; mutual: number }
+  counts:
+    | {
+        incoming?: number;
+        outgoing?: number;
+        mutual?: number;
+      }
+    | null
+    | undefined
 ): boolean {
   return (
     profileDisplayName !== accountId ||
@@ -250,8 +269,9 @@ export function StandingPanelProvider({
   );
   const [countsHydrated, setCountsHydrated] = useState(
     () =>
-      Boolean(portfolioSeed) ||
+      Boolean(completePortfolioStandingCounts(portfolioSeed?.counts)) ||
       profileMetaFromServer ||
+      Boolean(completePortfolioStandingCounts(initialCounts)) ||
       hasStandingCounts(initialCounts)
   );
   const [query, setQuery] = useState(initialQuery);
@@ -271,7 +291,13 @@ export function StandingPanelProvider({
     [accountId, activeKind]
   );
   const [counts, setCounts] = useState(
-    () => portfolioSeed?.counts ?? initialCounts
+    () =>
+      completePortfolioStandingCounts(portfolioSeed?.counts) ??
+      completePortfolioStandingCounts(initialCounts) ?? {
+        incoming: 0,
+        outgoing: 0,
+        mutual: 0,
+      }
   );
   const [accounts, setAccounts] = useState<StandingAccountSummary[]>(
     () => initialList?.accounts ?? []
@@ -318,8 +344,12 @@ export function StandingPanelProvider({
     }
     setProfileDisplayName(portfolioSeed.displayName);
     setProfileAvatarUrl(portfolioSeed.avatarUrl);
-    setCounts(portfolioSeed.counts);
     setMetaLoaded(true);
+    const nextCounts = completePortfolioStandingCounts(portfolioSeed.counts);
+    if (!nextCounts) {
+      return;
+    }
+    setCounts(nextCounts);
     setCountsHydrated(true);
   }, [portfolioSeed]);
 

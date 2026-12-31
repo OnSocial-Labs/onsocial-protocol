@@ -1,0 +1,57 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+function read(rel: string): string {
+  return readFileSync(join(root, rel), 'utf8');
+}
+
+describe('profile cover stays compatible with the shared page-enter animation', () => {
+  it('keeps the cover-to-live swap in place with no entrance motion', () => {
+    const css = read('app/globals.css');
+    const host = read('components/portfolio/profile-place-host.tsx');
+    const face = read('components/portfolio/profile-place-face.tsx');
+    const live = read('components/portfolio/portfolio-account-face.tsx');
+    const identity = read('components/portfolio/portfolio-identity.tsx');
+
+    expect(css).toMatch(
+      /\.profile-place-layer \{[^}]*animation:\s*none;[^}]*transition:\s*none;/
+    );
+    expect(host).toContain('if (!place) return null;');
+    expect(host).toContain('className="profile-place-layer"');
+    expect(host).toContain('data-profile-place="true"');
+    expect(host).toContain('key={place.accountId}');
+    expect(host).not.toMatch(
+      /OsRouteSettle|startViewTransition|view-transition/
+    );
+    expect(face).not.toMatch(
+      /OsRouteSettle|startViewTransition|view-transition/
+    );
+    expect(face).toContain('<PortfolioIdentity');
+    expect(face).toContain('aboutKnown={aboutKnown}');
+    expect(face).toContain('peekOwnerPayoutMarks(liveSeed.accountId)');
+    expect(face).not.toContain('() => null');
+    expect(live).toContain('<PortfolioIdentity');
+    expect(identity).toContain("'portfolio-avatar'");
+    expect(identity).toContain('size="face"');
+    expect(identity).toContain('portfolioHandleForMood');
+    expect(identity).not.toContain('data-handle-unknown');
+    expect(identity).not.toContain("'\\u00a0'");
+    expect(css).toMatch(
+      /\.portfolio-handle-row \{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*max-content\)\s*minmax\(0,\s*1fr\);[^}]*width:\s*100%;/
+    );
+    expect(css).toContain(
+      ".portfolio-frame[data-hero-layout='unknown'] .portfolio-identity"
+    );
+    expect(css).toContain(
+      ".portfolio-frame[data-face-media='waiting'] .portfolio-avatar img"
+    );
+    expect(css).toMatch(
+      /\.portfolio-frame\[data-face-media='late'\][\s\S]*?\.portfolio-profile-banner/
+    );
+    expect(host).toContain("'data-face-media'");
+  });
+});

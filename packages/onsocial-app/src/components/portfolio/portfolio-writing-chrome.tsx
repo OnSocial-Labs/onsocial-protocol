@@ -51,9 +51,13 @@ export function WritingIdentityToolbar({
   accountId: string;
   titleLabel: string;
   avatarUrl?: string | null;
-  articleCount?: number;
+  /** `null` keeps the count seat empty until the shelf is known. */
+  articleCount?: number | null;
 }) {
-  const countLabel = formatWritingArticleCountLabel(articleCount);
+  const countKnown = articleCount != null;
+  const countLabel = countKnown
+    ? formatWritingArticleCountLabel(articleCount)
+    : '\u00a0';
 
   return (
     <div className="portfolio-writing-chrome-identity">
@@ -73,7 +77,12 @@ export function WritingIdentityToolbar({
           unstyled
         />
       </Link>
-      <p className="portfolio-writing-chrome-kicker">{countLabel}</p>
+      <p
+        className="portfolio-writing-chrome-kicker"
+        aria-hidden={countKnown ? undefined : true}
+      >
+        {countLabel}
+      </p>
     </div>
   );
 }

@@ -32,6 +32,7 @@ import { OsAppScreen } from '@/components/app/os-app-screen';
 import { feedColumnSession } from '@/components/providers/feed-column-session';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { useAppWallet } from '@/contexts/app-wallet-context';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import { HomeFeedChipBar } from '@/features/home/home-feed-chip-bar';
 import { HomeFeedNewPostsChip } from '@/features/home/home-feed-new-posts-chip';
 import { HomeFeedPullIndicator } from '@/features/home/home-feed-pull-indicator';
@@ -213,7 +214,9 @@ import {
   subscribeViewerStandConfirmed,
 } from '@/lib/viewer-standing-global';
 import {
+  applyListScrollRestore,
   createListScrollMemory,
+  listScrollRestoreLanded,
   scrollLineOnLeave,
   scrollTopToPersist,
 } from '@/lib/list-scroll-restore';
@@ -292,6 +295,7 @@ export const HomePagePanel = memo(function HomePagePanel({
   const beginPop = useOsInAppBeginPop();
   const previousInAppHref = useOsPreviousInAppHref();
   const { accountId, isConnected, isLoading: walletLoading } = useAppWallet();
+  const knownWalletAccount = useKnownWalletAccount();
   const { openPostThread } = usePostThreadLayer();
   // Place depth lives on the screen shell. Subscribing here re-renders every
   // feed row on the tap that opens a post.
@@ -312,6 +316,9 @@ export const HomePagePanel = memo(function HomePagePanel({
   const scrollMemoryRef = useRef(
     createListScrollMemory(restoredSession?.scrollTop ?? 0)
   );
+  const [feedWindowReady, setFeedWindowReady] = useState(
+    () => (restoredSession?.scrollTop ?? 0) <= 2
+  );
   // Row heights measured by the feed window — persisted with the session so
   // a restore lands on the same content, not on estimate placeholders.
   const feedWindowCacheRef = useRef<FeedWindowSizeCache | null>(null);
@@ -327,6 +334,11 @@ export const HomePagePanel = memo(function HomePagePanel({
   const isLoadingMoreRef = useRef(false);
   const reRankAnchorRef = useRef<FeedScrollAnchor | null>(null);
   const reRankAnchorMissRef = useRef(0);
+  /** Frames the session pin stays after windowing turns on. */
+  const sessionPinSettleFramesRef = useRef(0);
+  const [sessionPinSettleEpoch, setSessionPinSettleEpoch] = useState(0);
+  /** Last painted row while Home was on screen. Unmount persist may run after the scroller is gone. */
+  const lastFeedAnchorRef = useRef<FeedScrollAnchor | null>(null);
   const includeForeignRepliesRef = useRef(false);
   const stoodWithAccountIdsRef = useRef<Set<string> | undefined>(undefined);
   const serverPainted = initialPage != null;
@@ -572,6 +584,7 @@ export const HomePagePanel = memo(function HomePagePanel({
   const sessionRestoreCheckedRef = useRef(restoredSession != null);
   const persistFeedSession = useCallback((options?: { storage?: boolean }) => {
     if (!sessionRestoreCheckedRef.current) return;
+    if (scrollMemoryRef.current.pending != null) return;
     const painted = paintedViewerAccountIdRef.current;
     const connected = connectedViewerRef.current;
     if (
@@ -587,8 +600,11 @@ export const HomePagePanel = memo(function HomePagePanel({
     const line = memory.userAdjusted
       ? memory.landed
       : scrollLineOnLeave(Math.max(live, lenisTop), memory.landed);
+    const liveAnchor =
+      node && node.isConnected ? captureVisibleFeedAnchor(node) : null;
+    if (liveAnchor) lastFeedAnchorRef.current = liveAnchor;
     const scrollAnchor =
-      reRankAnchorRef.current ?? captureVisibleFeedAnchor(node);
+      reRankAnchorRef.current ?? liveAnchor ?? lastFeedAnchorRef.current;
     writeHomeFeedSession({
       sessionKey: feedSessionKeyRef.current,
       posts: postsRef.current,
@@ -664,6 +680,7 @@ export const HomePagePanel = memo(function HomePagePanel({
     paintedViewerAccountIdRef.current =
       snap.viewerAccountId ?? connectedViewerRef.current;
     scrollMemoryRef.current = createListScrollMemory(snap.scrollTop);
+    if (snap.scrollTop > 2) setFeedWindowReady(false);
     ssrBootstrapDoneRef.current = true;
     isLoadingRef.current = false;
     if (
@@ -711,13 +728,45 @@ export const HomePagePanel = memo(function HomePagePanel({
   // back at its viewport offset before paint so the merge is invisible.
   // Keep for a few frames if the pin has not mounted yet; clear when the
   // key left the working set so idle trim is not stuck forever.
+  // Session back-nav seeds this same pin. Land the saved line first —
+  // pinning from the top expands the window around that row and the later
+  // scroll restore then undoes the pin.
   useLayoutEffect(() => {
     if (!reRankAnchor) {
       reRankAnchorMissRef.current = 0;
+      sessionPinSettleFramesRef.current = 0;
       return;
     }
-    if (restoreFeedAnchor(scrollRootRef.current, reRankAnchor)) {
+    const node = scrollRootRef.current;
+    const memory = scrollMemoryRef.current;
+    if (node && memory && !memory.userAdjusted && memory.pending != null) {
+      if (!applyListScrollRestore(node, memory.pending)) {
+        return;
+      }
+      memory.pending = null;
+      memory.landed = node.scrollTop;
+    }
+    if (restoreFeedAnchor(node, reRankAnchor)) {
       reRankAnchorMissRef.current = 0;
+      if (node && memory) {
+        memory.landed = node.scrollTop;
+      }
+      // Keep the session pin until the window is on. Clearing it here lets
+      // the spacer pass move the row before heights settle.
+      if (!feedWindowReady) return;
+      if (sessionPinSettleFramesRef.current < 12) {
+        sessionPinSettleFramesRef.current += 1;
+        const epoch = sessionPinSettleFramesRef.current;
+        requestAnimationFrame(() => {
+          if (sessionPinSettleFramesRef.current !== epoch) return;
+          const live = scrollRootRef.current;
+          const anchor = reRankAnchorRef.current;
+          if (live && anchor) restoreFeedAnchor(live, anchor);
+          setSessionPinSettleEpoch(epoch);
+        });
+        return;
+      }
+      if (memory) memory.pending = null;
       setReRankAnchor(null);
       return;
     }
@@ -729,7 +778,7 @@ export const HomePagePanel = memo(function HomePagePanel({
       reRankAnchorMissRef.current = 0;
       setReRankAnchor(null);
     }
-  }, [posts, reRankAnchor]);
+  }, [feedWindowReady, posts, reRankAnchor, sessionPinSettleEpoch]);
 
   // Sort replace lands after the window pins the previously visible row.
   // Jump once the new sort is the painted list so that pin cannot keep
@@ -848,6 +897,33 @@ export const HomePagePanel = memo(function HomePagePanel({
   }, [feedOnScreen, isConnected]);
 
   useListScrollRestore(scrollRootRef, scrollMemoryRef, visiblePosts.length);
+
+  useLayoutEffect(() => {
+    if (feedWindowReady) return;
+    let raf = 0;
+    let frames = 0;
+    const check = () => {
+      const node = scrollRootRef.current;
+      const pending = scrollMemoryRef.current.pending;
+      if (
+        !(node instanceof HTMLElement) ||
+        pending == null ||
+        listScrollRestoreLanded(node, pending)
+      ) {
+        setFeedWindowReady(true);
+        return;
+      }
+      if (frames++ < 90) {
+        raf = requestAnimationFrame(check);
+        return;
+      }
+      setFeedWindowReady(true);
+    };
+    check();
+    return () => {
+      if (raf !== 0) cancelAnimationFrame(raf);
+    };
+  }, [feedWindowReady]);
 
   useEffect(() => {
     nextOffsetRef.current = nextOffset;
@@ -1728,6 +1804,8 @@ export const HomePagePanel = memo(function HomePagePanel({
     // and schedule idle trim. Catch-up / re-rank guards live inside trim.
     const onScroll = () => {
       noteHomeFeedSessionScroll(node.scrollTop);
+      const anchor = captureVisibleFeedAnchor(node);
+      if (anchor) lastFeedAnchorRef.current = anchor;
       scheduleMemoryTrim();
     };
     node.addEventListener('scroll', onScroll, { passive: true });
@@ -1895,10 +1973,10 @@ export const HomePagePanel = memo(function HomePagePanel({
     };
   }, [lensReady, probeNewPosts, walletLoading]);
 
-  const destinationLabel = useMemo(
-    () => (accountId ? `@${accountId} · Public` : 'Public'),
-    [accountId]
-  );
+  const destinationLabel = useMemo(() => {
+    const dest = accountId ?? knownWalletAccount;
+    return dest ? `@${dest} · Public` : 'Public';
+  }, [accountId, knownWalletAccount]);
 
   const sendingReplyKeyRef = useRef<string | null>(null);
   const onReplySending = useCallback(
@@ -2171,6 +2249,7 @@ export const HomePagePanel = memo(function HomePagePanel({
                   daoMemberships={daoSeed}
                   windowSizeCache={feedWindowCacheRef.current}
                   pinnedFeedKey={reRankAnchor?.key ?? null}
+                  windowingEnabled={feedWindowReady}
                   onBlockKeyState={onBlockKeyState}
                   onReply={replyHandler}
                   onExpandReply={openFullReply}
@@ -2190,7 +2269,7 @@ export const HomePagePanel = memo(function HomePagePanel({
 
           <HomeFeedComposerHost
             apiRef={composerApiRef}
-            registerPen={Boolean(isConnected && accountId)}
+            registerPen={Boolean(knownWalletAccount)}
             destinationLabel={destinationLabel}
             onConfirmed={onConfirmed}
             onReplySending={onReplySending}

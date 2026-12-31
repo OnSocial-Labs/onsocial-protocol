@@ -10,19 +10,39 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { seedPublicProfileFace } from '@/lib/public-profile-face-seed';
+import {
+  seedPublicProfileFace,
+  type PublicProfileFaceSeedInput,
+} from '@/lib/public-profile-face-seed';
 
 export interface PortfolioProfileSeedData {
   accountId: string;
   displayName: string;
   avatarUrl: string | null;
   counts: {
-    incoming: number;
-    outgoing: number;
-    mutual: number;
+    incoming?: number;
+    outgoing?: number;
+    mutual?: number;
   };
   postCount: number;
   activated: boolean;
+}
+
+export function completePortfolioStandingCounts(
+  counts: PortfolioProfileSeedData['counts'] | null | undefined
+): { incoming: number; outgoing: number; mutual: number } | null {
+  if (
+    typeof counts?.incoming === 'number' &&
+    typeof counts?.outgoing === 'number' &&
+    typeof counts?.mutual === 'number'
+  ) {
+    return {
+      incoming: counts.incoming,
+      outgoing: counts.outgoing,
+      mutual: counts.mutual,
+    };
+  }
+  return null;
 }
 
 interface PortfolioProfileSeedContextValue {
@@ -100,7 +120,8 @@ export function PortfolioProfileSeed({
   counts,
   postCount,
   activated,
-}: PortfolioProfileSeedData) {
+  face,
+}: PortfolioProfileSeedData & { face?: PublicProfileFaceSeedInput }) {
   const context = useContext(PortfolioProfileSeedContext);
   const writeSeed = context?.writeSeed;
   const commitSeed = context?.commitSeed;
@@ -125,10 +146,17 @@ export function PortfolioProfileSeed({
     accountId,
     displayName,
     avatarUrl,
-    standingCount: counts.incoming,
-    standingWithCount: counts.outgoing,
-    mutualStandingCount: counts.mutual,
+    ...(typeof counts.incoming === 'number'
+      ? { standingCount: counts.incoming }
+      : {}),
+    ...(typeof counts.outgoing === 'number'
+      ? { standingWithCount: counts.outgoing }
+      : {}),
+    ...(typeof counts.mutual === 'number'
+      ? { mutualStandingCount: counts.mutual }
+      : {}),
     postCount,
+    ...face,
   });
 
   useLayoutEffect(() => {
@@ -181,7 +209,7 @@ export function usePortfolioProfileSeedPatch() {
         accountId,
         displayName: patch.displayName,
         avatarUrl: patch.avatarUrl,
-        counts: { incoming: 0, outgoing: 0, mutual: 0 },
+        counts: {},
         postCount: 0,
         activated: false,
       };

@@ -146,12 +146,11 @@ describe('profile network stale-while-revalidate', () => {
 
     vi.advanceTimersByTime(46_000);
     const onRevalidate = vi.fn();
-    await expect(fetchNetworkOrbit(options, { onRevalidate })).resolves.toBe(
-      first
-    );
-    await expect(fetchNetworkOrbit(options, { onRevalidate })).resolves.toBe(
-      first
-    );
+    // Start both stale reads before the background refresh can replace the cache.
+    const stalePaint = fetchNetworkOrbit(options, { onRevalidate });
+    const staleAgain = fetchNetworkOrbit(options, { onRevalidate });
+    await expect(stalePaint).resolves.toBe(first);
+    await expect(staleAgain).resolves.toBe(first);
     await vi.runAllTimersAsync();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(onRevalidate).toHaveBeenCalledTimes(2);

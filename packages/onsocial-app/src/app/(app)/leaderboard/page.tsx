@@ -8,7 +8,7 @@ import type { LeaderboardTrack } from '@/lib/leaderboard';
 
 export const metadata: Metadata = {
   title: 'Leaderboard • OnSocial',
-  description: 'Protocol reputation, influence, and earners.',
+  description: 'Reputation, influence, and earners.',
 };
 
 type LeaderboardPageProps = {

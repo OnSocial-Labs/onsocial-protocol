@@ -472,7 +472,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'portfolio-writing',
     route: '/[accountId]/writing',
     family: 'glass-list',
-    cold: 'Hard load paints complete shelf; soft-nav keeps previous route; overlay uses PortfolioWritingOverlayLoading',
+    cold: 'Hard load paints complete shelf; in-app tap paints Writing on that commit from the warm shelf or pending chrome',
     refreshing: 'Keep visible articles',
     appending:
       'Footer PulsingDots (OsLoadMore / silent edge); cold skeletons only',
@@ -491,7 +491,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'portfolio-about',
     route: '/[accountId]/about',
     family: 'immersive-detail',
-    cold: 'Hard load paints complete spread; soft-nav keeps previous route; overlay uses PortfolioAboutOverlayLoading',
+    cold: 'Hard load paints complete spread; in-app tap paints About on that commit from the public face seed or pending chrome',
     refreshing: 'Keep visible spread',
     appending: 'n/a',
     empty: 'portfolio-about craft prompt or quiet essay',
@@ -509,7 +509,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'portfolio',
     route: '/[accountId]',
     family: 'immersive-detail',
-    cold: 'Hard load paints complete face once (no pending stub / CLS); in-app tap paints the seeded face immediately, then swaps in the server face without a layout jump',
+    cold: 'Hard load paints the complete reserved face once (hero and avatar stay seated until decode, own-page amounts and the dock pill on the first frame, Play and book on the first frame when the pin and hold are known, no pending stub / CLS); visible profile links warm the pin first; in-app tap paints the seeded face immediately at full width, then swaps in the server face only after layout matches and media decode',
     refreshing:
       'Keep visible face; Customize / mood / layout preview bars only (no sheet skeleton)',
     appending:
@@ -527,6 +527,8 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
       'components/portfolio/profile-place-face.tsx',
       'lib/public-profile-face-seed.ts',
       'lib/profile-place-open.ts',
+      'lib/profile-place-prefetch.ts',
+      'lib/profile-face-decode.ts',
       'components/portfolio/portfolio-customize.tsx',
       'components/portfolio/portfolio-mood-preview-bar.tsx',
       'components/portfolio/portfolio-face-preview-bar.tsx',

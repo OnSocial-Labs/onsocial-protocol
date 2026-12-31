@@ -149,7 +149,7 @@ export function ProtocolGuardianRoleMark({
     <ProtocolIdentityMarkButton
       tone="guardian"
       label={label}
-      hint="Votes on protocol proposals."
+      hint="Votes on Governance."
       actionHref={portfolioPath(GOVERNANCE_DAO_ACCOUNT)}
       actionLabel="View Governance"
       icon={<ShieldCheckIcon className="protocol-identity-mark-icon" />}
@@ -167,7 +167,7 @@ export function ProtocolGovernanceMemberMark({
     <ProtocolIdentityMarkButton
       tone="governance"
       label={`Governance · ${roleLabel}`}
-      hint="Votes on protocol proposals."
+      hint="Votes on Governance."
       actionHref={portfolioPath(GOVERNANCE_DAO_ACCOUNT)}
       actionLabel="View Governance"
       icon={<ShieldCheckIcon className="protocol-identity-mark-icon" />}
@@ -185,7 +185,7 @@ export function ProtocolTreasuryMemberMark({
     <ProtocolIdentityMarkButton
       tone="treasury"
       label={`Treasury · ${roleLabel}`}
-      hint="Helps steward protocol funds."
+      hint="Helps steward the common funds."
       actionHref={portfolioPath(TREASURY_DAO_ACCOUNT)}
       actionLabel="View Treasury"
       icon={<SecurityShieldIcon className="protocol-identity-mark-icon" />}

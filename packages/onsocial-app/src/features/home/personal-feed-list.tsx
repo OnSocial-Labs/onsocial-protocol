@@ -88,6 +88,8 @@ interface PersonalFeedListProps {
   windowSizeCache?: FeedWindowSizeCache;
   /** Row that must stay mounted this pass (re-rank scroll anchor). */
   pinnedFeedKey?: string | null;
+  /** Off while a saved line is still landing so the list is tall enough. */
+  windowingEnabled?: boolean;
   /** Mounted block range, for the home feed memory trim. */
   onWindowRangeChange?: (range: FeedWindowRangeChange) => void;
   /**
@@ -117,6 +119,7 @@ export function PersonalFeedList({
   daoMemberships = null,
   windowSizeCache,
   pinnedFeedKey = null,
+  windowingEnabled = true,
   onWindowRangeChange,
   onBlockKeyState,
 }: PersonalFeedListProps) {
@@ -202,6 +205,7 @@ export function PersonalFeedList({
     pinnedKey: pinnedFeedKey,
     onRangeChange: onWindowRangeChange,
     estimate: rowEstimates,
+    enabled: windowingEnabled,
   });
   const { windowed, start, end, topSpacer, bottomSpacer, registerRow } =
     feedWindow;

@@ -13,7 +13,8 @@ import {
   EMPTY_PROTOCOL_DAO_PROPOSER_FLAGS,
   type ProtocolDaoProposerFlags,
 } from '@/lib/protocol-dao-memberships';
-import { getActiveServerNearRpc } from '@/server/near-rpc-bff';
+import { createAppCache } from '@/lib/app-cache';
+import { viewNearContract } from '@/lib/app-near-rpc';
 
 const GOVERNANCE_DAO_ACCOUNT =
   ACTIVE_NEAR_NETWORK === 'mainnet'
@@ -72,20 +73,7 @@ async function viewContractJson<T>(
   method: string
 ): Promise<T | null> {
   try {
-    const rpc = getActiveServerNearRpc();
-    const res = await rpc.call<{ result?: number[] }>('query', {
-      request_type: 'call_function',
-      finality: 'final',
-      account_id: contractId,
-      method_name: method,
-      args_base64: Buffer.from('{}').toString('base64'),
-    });
-    const bytes = res.result?.result;
-    if (!bytes?.length) {
-      return null;
-    }
-    const decoded = new TextDecoder().decode(new Uint8Array(bytes));
-    return JSON.parse(decoded) as T;
+    return await viewNearContract<T>(contractId, method, {});
   } catch {
     return null;
   }
@@ -93,29 +81,26 @@ async function viewContractJson<T>(
 
 /** DAO policies change rarely — reuse across sheet opens / concurrent lookups. */
 const DAO_POLICY_TTL_MS = 5 * 60 * 1000;
-let daoPolicyCache: {
-  at: number;
+const daoPolicyCache = createAppCache<{
   governance: DaoPolicy | null;
   treasury: DaoPolicy | null;
-} | null = null;
+}>({
+  name: 'dao-policy',
+  max: 1,
+  ttlMs: DAO_POLICY_TTL_MS,
+});
 
 async function loadDaoPolicies(): Promise<{
   governance: DaoPolicy | null;
   treasury: DaoPolicy | null;
 }> {
-  const now = Date.now();
-  if (daoPolicyCache && now - daoPolicyCache.at < DAO_POLICY_TTL_MS) {
-    return {
-      governance: daoPolicyCache.governance,
-      treasury: daoPolicyCache.treasury,
-    };
-  }
-  const [governance, treasury] = await Promise.all([
-    viewContractJson<DaoPolicy>(GOVERNANCE_DAO_ACCOUNT, 'get_policy'),
-    viewContractJson<DaoPolicy>(TREASURY_DAO_ACCOUNT, 'get_policy'),
-  ]);
-  daoPolicyCache = { at: now, governance, treasury };
-  return { governance, treasury };
+  return daoPolicyCache.load('policies', async () => {
+    const [governance, treasury] = await Promise.all([
+      viewContractJson<DaoPolicy>(GOVERNANCE_DAO_ACCOUNT, 'get_policy'),
+      viewContractJson<DaoPolicy>(TREASURY_DAO_ACCOUNT, 'get_policy'),
+    ]);
+    return { governance, treasury };
+  });
 }
 
 /** DAO policy roles — client soft-fill only; never block portfolio SSR. */

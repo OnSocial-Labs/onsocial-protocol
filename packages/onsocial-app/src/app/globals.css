@@ -5483,11 +5483,16 @@ a.os-surface-row,
     inset: 0;
     display: flex;
     justify-content: center;
+    align-items: stretch;
     background: var(--bg);
+    animation: none;
+    transition: none;
   }
 
+  .profile-place-layer .profile-place-face,
   .profile-place-layer .portfolio-frame {
     width: 100%;
+    align-self: stretch;
   }
 
   .portfolio-signals[data-signals-seat='reserved'] {
@@ -5495,6 +5500,115 @@ a.os-surface-row,
       var(--signals-value-size, 0.92rem) +
         var(--signals-caption-size, 0.62rem) + 0.4rem
     );
+  }
+
+  .portfolio-links-scroll[data-links-seat='reserved'] {
+    min-height: 2.75rem;
+  }
+
+  .portfolio-depth-links[data-depth-seat='reserved'] {
+    display: flex;
+    min-height: calc(var(--os-control-label-compact-size, 0.8125rem) * 1.3);
+  }
+
+  .portfolio-offers-line[data-offers-seat='reserved'],
+  .portfolio-location[data-offers-seat='reserved'],
+  .portfolio-org-meta-offers[data-offers-seat='reserved'] {
+    min-height: 1.15rem;
+    min-width: 3.25rem;
+  }
+
+  .portfolio-shelf-seat .profile-avatar__shimmer {
+    position: absolute;
+    inset: 0;
+  }
+
+  .portfolio-hero-wash,
+  .portfolio-banner-region .ipfs-blur-preview {
+    position: absolute;
+    inset: 0;
+    background: var(--mood-bg, var(--bg));
+  }
+
+  .portfolio-shelf-seat {
+    position: relative;
+    min-height: var(--portfolio-face-slot-size);
+  }
+
+  .portfolio-frame[data-hero-layout='unknown'] {
+    /* Match the settled Card / banner / mood-only seat so a thin open
+       does not jump when layout becomes known. */
+    --portfolio-avatar-size: 5.5rem;
+    --portfolio-hero-height: min(34svh, 17rem);
+    --portfolio-card-content-lift: 2.25rem;
+    --portfolio-content-start: calc(
+      var(--portfolio-hero-height) + var(--portfolio-face-name-gap) -
+        var(--portfolio-card-content-lift)
+    );
+  }
+
+  .portfolio-banner-region .portfolio-profile-banner:not(.is-decoded),
+  .portfolio-banner-region .portfolio-avatar-cover:not(.is-decoded),
+  .portfolio-banner-region .portfolio-hero-video:not(.is-decoded) {
+    opacity: 0;
+  }
+
+  .portfolio-banner-region .portfolio-profile-banner.is-decoded,
+  .portfolio-banner-region .portfolio-avatar-cover.is-decoded,
+  .portfolio-banner-region .portfolio-hero-video.is-decoded {
+    opacity: 1;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
+  }
+
+  .portfolio-banner-region [data-banner-cached='true'] {
+    opacity: 1;
+    transition: none;
+  }
+
+  /* Hold the face photo with the banner until both decode, or 300ms. */
+  .portfolio-frame[data-face-media='waiting'] .portfolio-avatar img {
+    opacity: 0;
+  }
+
+  .portfolio-frame[data-face-media='ready'] .portfolio-avatar img,
+  .portfolio-frame[data-face-media='late'] .portfolio-avatar img {
+    opacity: 1;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
+  }
+
+  .portfolio-frame[data-face-media='late']
+    .portfolio-banner-region
+    .portfolio-profile-banner,
+  .portfolio-frame[data-face-media='late']
+    .portfolio-banner-region
+    .portfolio-avatar-cover,
+  .portfolio-frame[data-face-media='late']
+    .portfolio-banner-region
+    .portfolio-hero-video {
+    opacity: 1;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .portfolio-banner-region .portfolio-profile-banner.is-decoded,
+    .portfolio-banner-region .portfolio-avatar-cover.is-decoded,
+    .portfolio-banner-region .portfolio-hero-video.is-decoded,
+    .portfolio-frame[data-face-media='ready'] .portfolio-avatar img,
+    .portfolio-frame[data-face-media='late'] .portfolio-avatar img,
+    .portfolio-frame[data-face-media='late']
+      .portfolio-banner-region
+      .portfolio-profile-banner,
+    .portfolio-frame[data-face-media='late']
+      .portfolio-banner-region
+      .portfolio-avatar-cover,
+    .portfolio-frame[data-face-media='late']
+      .portfolio-banner-region
+      .portfolio-hero-video {
+      transition: none;
+    }
   }
 
   .portfolio-frame {
@@ -5601,6 +5715,11 @@ a.os-surface-row,
       --portfolio-hero-height: min(46svh, 27rem);
       --portfolio-cover-content-lift: 2.15rem;
     }
+
+    .portfolio-frame[data-hero-layout='unknown'] {
+      --portfolio-avatar-size: 6.5rem;
+      --portfolio-hero-height: min(32svh, 18rem);
+    }
   }
 
   @media (max-height: 42rem) {
@@ -5612,6 +5731,10 @@ a.os-surface-row,
     .portfolio-frame[data-avatar-cover='true'] {
       --portfolio-hero-height: min(40svh, 20rem);
       --portfolio-cover-content-lift: 1.25rem;
+    }
+
+    .portfolio-frame[data-hero-layout='unknown'] {
+      --portfolio-hero-height: min(30svh, 15rem);
     }
   }
 
@@ -5677,9 +5800,7 @@ a.os-surface-row,
     height: var(--portfolio-hero-height);
     overflow: hidden;
     pointer-events: none;
-    background: transparent;
-    transition: height var(--mood-transition-duration)
-      var(--mood-transition-ease);
+    background: var(--mood-bg, var(--bg));
   }
 
   .portfolio-profile-banner,
@@ -8241,12 +8362,10 @@ a.os-surface-row,
     .portfolio-frame[data-mood] .portfolio-signals-caption,
     .portfolio-frame[data-mood] .portfolio-signals-rank,
     .portfolio-frame[data-mood] .signal-metric,
-    .portfolio-frame[data-mood] .portfolio-banner-region,
     .portfolio-frame[data-mood-only='true'] .portfolio-page::after,
     .portfolio-frame[data-mood] .portfolio-profile-banner,
     .portfolio-frame[data-mood] .portfolio-avatar-cover,
     .portfolio-frame[data-mood] .portfolio-hero,
-    .portfolio-frame[data-mood] .portfolio-identity,
     .portfolio-frame.app-surface[data-mood] {
       transition-duration: 0.01ms;
     }
@@ -8302,8 +8421,6 @@ a.os-surface-row,
     min-height: var(--portfolio-hero-min);
     max-height: var(--portfolio-content-start);
     margin-bottom: calc(var(--portfolio-hero-gap) * -1);
-    transition: flex-basis var(--mood-transition-duration)
-      var(--mood-transition-ease);
   }
 
   .portfolio-hero-stack > :not(.portfolio-hero-band) {
@@ -8361,8 +8478,6 @@ a.os-surface-row,
     margin-top: calc(
       -1 * (var(--portfolio-avatar-size) + var(--portfolio-identity-avatar-gap))
     );
-    transition: margin-top var(--mood-transition-duration)
-      var(--mood-transition-ease);
   }
 
   /* Cover — avatar is the hero; circle hidden, name below the dissolve band. */
@@ -8420,6 +8535,7 @@ a.os-surface-row,
     align-items: center;
     gap: 0.22rem;
     margin-top: 0.4rem;
+    min-height: var(--gestures-row-height);
   }
 
   /* Owner marks paint after the wallet hint. Hold that row so the face
@@ -8533,6 +8649,13 @@ a.os-surface-row,
   .portfolio-identity-gesture:focus-visible:not(:disabled) {
     background: rgb(var(--fg-rgb) / 0.05);
     color: rgb(var(--fg-rgb) / 0.92);
+  }
+
+  .portfolio-identity-gesture.portfolio-identity-gesture--message.is-muted,
+  .portfolio-identity-gesture.portfolio-identity-gesture--message.is-muted:hover,
+  .portfolio-identity-gesture.portfolio-identity-gesture--message.is-muted:focus-visible {
+    color: rgb(var(--fg-rgb) / 0.26);
+    cursor: default;
   }
 
   .portfolio-identity-gesture:focus-visible:not(:disabled) {
@@ -10035,7 +10158,8 @@ a.os-surface-row,
    */
   .portfolio-frame[data-has-banner='true']:not([data-avatar-cover='true'])
     .portfolio-identity,
-  .portfolio-frame[data-mood-only='true'] .portfolio-identity {
+  .portfolio-frame[data-mood-only='true'] .portfolio-identity,
+  .portfolio-frame[data-hero-layout='unknown'] .portfolio-identity {
     margin-top: calc(
       -1 *
         (
@@ -10145,6 +10269,11 @@ a.os-surface-row,
   }
 
   .protocol-identity-mark-cluster.is-pending {
+    min-width: 1em;
+    min-height: 1em;
+  }
+
+  .portfolio-handle-marks .protocol-identity-mark-cluster.is-pending {
     min-width: 1em;
     min-height: 1em;
   }
@@ -10277,21 +10406,23 @@ a.os-surface-row,
   }
 
   .portfolio-handle-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, 1fr);
     align-items: center;
-    justify-content: center;
-    flex-wrap: nowrap;
-    gap: 0.32em;
+    column-gap: 0.32em;
     margin: 0;
+    width: 100%;
     max-width: 100%;
     min-width: 0;
+    min-height: 1.25em;
     font-size: var(--os-identity-meta-size, 0.875rem);
     letter-spacing: 0.02em;
     line-height: 1.25;
   }
 
   .portfolio-handle-row .portfolio-handle {
-    flex: 0 1 auto;
+    grid-column: 2;
+    justify-self: center;
     min-width: 0;
     max-width: 100%;
     overflow: visible;
@@ -10471,8 +10602,10 @@ a.os-surface-row,
 
   .portfolio-handle-marks {
     display: inline-flex;
-    flex: 0 0 auto;
+    grid-column: 3;
+    justify-self: start;
     align-items: center;
+    min-width: 0;
     line-height: 0;
   }
 
@@ -11256,10 +11389,10 @@ a.os-surface-row,
 
   .portfolio-depth-links[data-articles='false']:not(
       :has(> .portfolio-about-link)
-    ),
+    ):not([data-depth-seat='reserved']),
   .portfolio-depth-links[data-articles='unknown']:not(
       :has(> .portfolio-about-link)
-    ) {
+    ):not([data-depth-seat='reserved']) {
     display: none;
   }
 
@@ -16509,6 +16642,13 @@ a.os-surface-row,
     pointer-events: none;
   }
 
+  .portfolio-dock-mark-seat {
+    width: var(--os-dock-height, 3.25rem);
+    min-width: var(--os-dock-height, 3.25rem);
+    height: var(--os-dock-height, 3.25rem);
+    flex-shrink: 0;
+  }
+
   .portfolio-dock-mark.os-dock-pill {
     display: inline-flex;
     align-items: center;
@@ -16780,6 +16920,11 @@ a.os-surface-row,
     .portfolio-summon[data-os-chrome~='summon-back'] .portfolio-summon-activity,
     .portfolio-summon[data-os-chrome~='summon-back']
       .portfolio-summon-activity
+      + .portfolio-summon-divider,
+    .portfolio-summon[data-os-chrome~='summon-back']
+      .portfolio-summon-activity-seat,
+    .portfolio-summon[data-os-chrome~='summon-back']
+      .portfolio-summon-activity-seat
       + .portfolio-summon-divider {
       display: none;
     }
@@ -16790,6 +16935,44 @@ a.os-surface-row,
     align-self: stretch;
     margin-block: 0.45rem;
     opacity: 0.9;
+  }
+
+  /* Own page knows the owner before the wallet hint. Hold Activity so the
+     dock does not widen when the bell arrives. */
+  .portfolio-summon-activity-seat,
+  .portfolio-summon-activity-seat + .portfolio-summon-divider {
+    display: none;
+  }
+
+  html[data-portfolio-owner='1']
+    .portfolio-summon-dock
+    .os-dock-pill.portfolio-summon:not(.is-writing)
+    .portfolio-summon-activity-seat {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-self: stretch;
+    min-width: var(--os-dock-height, 3.25rem);
+    padding: 0 0.7rem;
+  }
+
+  html[data-portfolio-owner='1']
+    .portfolio-summon-dock
+    .os-dock-pill.portfolio-summon:not(.is-writing)
+    .portfolio-summon-activity-seat
+    + .portfolio-summon-divider {
+    display: revert;
+  }
+
+  @media (max-width: 380px) {
+    html[data-portfolio-owner='1']
+      .portfolio-summon[data-os-chrome~='summon-back']
+      .portfolio-summon-activity-seat,
+    html[data-portfolio-owner='1']
+      .portfolio-summon[data-os-chrome~='summon-back']
+      .portfolio-summon-activity-seat
+      + .portfolio-summon-divider {
+      display: none;
+    }
   }
 
   /* Dock activity — twin of compose (icon brighten only). */
@@ -49921,6 +50104,13 @@ button.os-account-field-leading:focus-visible > .mage-stroke-icon,
   .person-peek-gesture:focus-visible:not(:disabled) {
     background: rgb(var(--fg-rgb) / 0.05);
     color: rgb(var(--fg-rgb) / 0.92);
+  }
+
+  .person-peek-gesture.person-peek-gesture--message.is-muted,
+  .person-peek-gesture.person-peek-gesture--message.is-muted:hover,
+  .person-peek-gesture.person-peek-gesture--message.is-muted:focus-visible {
+    color: rgb(var(--fg-rgb) / 0.26);
+    cursor: default;
   }
 
   .person-peek-gesture:focus-visible:not(:disabled) {

@@ -7,6 +7,7 @@ import {
   clearHomeFeedSession,
   HOME_FEED_COLD_PROBE_DELAY_MS,
   HOME_FEED_SESSION_HINT_COOKIE,
+  HOME_FEED_SESSION_MEMORY_POSTS,
   HOME_FEED_SESSION_PERSISTED_POSTS,
   HOME_FEED_SESSION_PROBE_DELAY_MS,
   HOME_FEED_SESSION_TTL_MS,
@@ -546,6 +547,26 @@ describe('home feed session storage mirror', () => {
     expect(parsed.snapshot.nextBeforeEventKey).toBe('a.near/post/59');
   });
 
+  it('keeps the working set in memory when a deep line must restore', () => {
+    const posts = Array.from({ length: 90 }, (_, index) =>
+      row('a.near', String(index))
+    );
+    writeHomeFeedSession({
+      sessionKey: HOME_FEED_SSR_SESSION_KEY,
+      posts,
+      nextOffset: undefined,
+      nextBeforeBlockHeight: 100,
+      standingNetworkIds: null,
+      offsetShiftApplied: 0,
+      scrollTop: 2400,
+      storage: false,
+    });
+    expect(peekHomeFeedSession()?.posts).toHaveLength(90);
+    expect(HOME_FEED_SESSION_MEMORY_POSTS).toBeGreaterThan(
+      HOME_FEED_SESSION_PERSISTED_POSTS
+    );
+  });
+
   it('keeps a parent past the persisted head and snaps the keyset to that head', () => {
     stubSessionStorage();
     const posts = Array.from({ length: 80 }, (_, index) => ({
@@ -960,7 +981,7 @@ describe('home feed session wiring', () => {
     expect(pageSrc).not.toContain('localStorage');
     expect(hostSrc).toContain('<HomePagePanel />');
     expect(hostSrc).toContain('let feedTree = page');
-    expect(hostSrc).toContain('retainFeed ? openedFeed');
+    expect(hostSrc).toContain('retainFeed || keepFeed ? openedFeed');
     expect(hostSrc).not.toContain('loadHomeFeedPage');
     const routeSrc = readFileSync(
       join(libDir, '../features/home/home-feed-route.tsx'),

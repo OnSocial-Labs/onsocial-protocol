@@ -45,8 +45,8 @@ export function isFeedSessionPath(pathname: string | null): boolean {
 
 /**
  * Writing hop keeps the open reader on the feed until Writing covers it,
- * and until that shelf closes. Every other leave unmounts the feed once
- * the next screen exists.
+ * and until that shelf closes. A profile cover keeps the live Home tree
+ * until the next screen exists, then Back remounts from the saved session.
  */
 const SHELF_FEED_STYLE: CSSProperties = {
   position: 'fixed',
@@ -64,8 +64,8 @@ const FRONT_READY_SELECTOR =
 
 /**
  * Home mounts while you are on it. The route paints the server seed. Leaving
- * keeps a feed on screen from the saved list until the next screen exists,
- * then drops it. Coming back paints that same list.
+ * keeps that same feed on screen until the next screen exists, then drops it.
+ * Coming back paints the saved list.
  *
  * Soft-nav Writing is special: Next layout `children` is a live slot, so the
  * open article is parked and remounted here under `data-feed-session`.
@@ -115,7 +115,10 @@ export const FeedSessionHost = memo(function FeedSessionHost({
   const frontRef = useRef<HTMLDivElement>(null);
   let feedTree = page;
   if (!onFeed) {
-    feedTree = retainFeed ? openedFeed : <HomePagePanel />;
+    // Keep the live Home tree while the underlay is still on screen.
+    // A fresh HomePagePanel remounts, restores, and moves the line
+    // before persist runs.
+    feedTree = retainFeed || keepFeed ? openedFeed : <HomePagePanel />;
   }
 
   if (onFeed && !keepFeed) {

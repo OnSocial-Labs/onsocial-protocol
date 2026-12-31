@@ -1,13 +1,13 @@
 import 'server-only';
 
 import {
-  createConfiguredNearRpc,
   rpcEndpointLabel,
   type NearRpc,
   type NearRpcResponse,
 } from '@onsocial/rpc';
 
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
+import { getAppNearRpc } from '@/lib/app-near-rpc-transport';
 
 /**
  * Short gateway budget for this one read. Matches the gateway chain probe
@@ -15,16 +15,6 @@ import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
  * fails over before a feed card sits on it.
  */
 export const SCARCES_TOKEN_GATEWAY_TIMEOUT_MS = 3_000;
-
-/** Same chain-read budget as the server RPC client in `near-rpc-bff`. */
-export const SCARCES_TOKEN_RPC_TIMEOUT_MS = 8_000;
-
-/**
- * The gateway attempt already failed, so each chain provider is tried once.
- * `@onsocial/rpc` still walks the configured provider list.
- */
-export const SCARCES_TOKEN_RPC_MAX_RETRIES = 0;
-export const SCARCES_TOKEN_RPC_BASE_DELAY_MS = 0;
 
 /**
  * Same trip threshold and window as `@onsocial/rpc`'s circuit breaker
@@ -73,9 +63,6 @@ export type ScarcesTokenFallbackResult =
 let consecutiveGatewayFailures = 0;
 let coolOffUntil = 0;
 let nowOverride: (() => number) | null = null;
-let rpcClient: NearRpc | null = null;
-let rpcCacheKey = '';
-
 function now(): number {
   return nowOverride ? nowOverride() : Date.now();
 }
@@ -156,29 +143,13 @@ export function noteScarcesTokenGatewayFailure(at = now()): void {
   }
 }
 
-function getScarcesTokenRpc(): { client: NearRpc; keyed: boolean } {
+async function getScarcesTokenRpc(): Promise<{
+  client: NearRpc;
+  keyed: boolean;
+}> {
   const settings = serverRpcSettings();
-  const cacheKey = [
-    settings.keyed ? '1' : '0',
-    settings.fastnearApiKey ?? '',
-    settings.lavaApiKey ?? '',
-    settings.nearRpcUrl ?? '',
-    ACTIVE_NEAR_NETWORK,
-  ].join('\n');
-  if (!rpcClient || rpcCacheKey !== cacheKey) {
-    rpcClient = createConfiguredNearRpc({
-      network: ACTIVE_NEAR_NETWORK,
-      publicOnly: !settings.keyed,
-      primaryUrl: settings.keyed ? settings.nearRpcUrl : undefined,
-      fastnearApiKey: settings.keyed ? settings.fastnearApiKey : undefined,
-      lavaApiKey: settings.keyed ? settings.lavaApiKey : undefined,
-      timeoutMs: SCARCES_TOKEN_RPC_TIMEOUT_MS,
-      maxRetries: SCARCES_TOKEN_RPC_MAX_RETRIES,
-      baseDelayMs: SCARCES_TOKEN_RPC_BASE_DELAY_MS,
-    });
-    rpcCacheKey = cacheKey;
-  }
-  return { client: rpcClient, keyed: settings.keyed };
+  const keyed = Boolean(process.env.ONSOCIAL_API_KEY?.trim() || settings.keyed);
+  return { client: await getAppNearRpc(), keyed };
 }
 
 function decodeViewBytes(result: number[] | string | undefined): Uint8Array {
@@ -343,7 +314,7 @@ export async function readScarcesTokenFallback(input: {
   reason: ScarcesTokenFallbackReason;
   upstream?: ScarcesTokenUpstreamSnapshot;
 }): Promise<ScarcesTokenFallbackResult> {
-  const { client, keyed } = getScarcesTokenRpc();
+  const { client, keyed } = await getScarcesTokenRpc();
   let outcome: ScarcesTokenReadOutcome = 'failed';
   let failure: ChainReadFailure | undefined = 'rpc_error';
   let detail: string | undefined;
@@ -430,8 +401,6 @@ export function __scarcesTokenFallbackTestHooks() {
       consecutiveGatewayFailures = 0;
       coolOffUntil = 0;
       nowOverride = null;
-      rpcClient = null;
-      rpcCacheKey = '';
     },
   };
 }

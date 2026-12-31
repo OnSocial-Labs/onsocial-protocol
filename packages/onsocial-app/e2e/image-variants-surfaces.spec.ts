@@ -228,15 +228,11 @@ test.describe('image variants on discover + banner surfaces (phase 3)', () => {
 
     const banner = page.locator('.portfolio-profile-banner').first();
     await expect(banner).toBeVisible({ timeout: 20_000 });
-    await expect(banner).toHaveAttribute('src', `${CDN}/ipfs/${CID_BANNER}`);
     await expect(banner).toHaveAttribute(
-      'srcset',
-      new RegExp(`/img/1080/ipfs/${CID_BANNER} 1080w`)
+      'src',
+      `${CDN}/img/1080/ipfs/${CID_BANNER}`
     );
-    await expect(banner).toHaveAttribute(
-      'srcset',
-      new RegExp(`/img/1920/ipfs/${CID_BANNER} 1920w`)
-    );
+    await expect(banner).not.toHaveAttribute('srcset', /.+/);
 
     await expect
       .poll(() => banner.evaluate((el: HTMLImageElement) => el.currentSrc), {

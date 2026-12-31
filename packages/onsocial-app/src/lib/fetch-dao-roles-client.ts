@@ -184,6 +184,15 @@ export async function fetchDaoRolesPage(
   return read;
 }
 
+/** Warm memberships without starting a read. Safe during render. */
+export function peekDaoMembershipsClient(
+  accountId: string
+): ProtocolDaoMemberships | undefined {
+  const key = cacheKey(accountId);
+  if (!normalizeAccountId(accountId)) return undefined;
+  return pageMemberships.peek(key) ?? cache.peek(key)?.memberships;
+}
+
 /** Face-mark memberships: joins a page batch before asking per account. */
 export async function fetchDaoMembershipsClient(
   accountId: string,

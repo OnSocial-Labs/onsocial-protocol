@@ -20,6 +20,7 @@ import {
 } from '@/hooks/use-post-author-profiles';
 import { isDaoStandingTarget } from '@/lib/dao-standing-account';
 import { personPeekTargetFromListAccount } from '@/lib/person-peek-target';
+import { seedProfileEntityRows } from '@/lib/profile-row-entity';
 import {
   isDiscoverCatalogQuery,
   visibleCatalogSectionIds,
@@ -34,6 +35,7 @@ import {
   loadDiscoverCatalog,
   type DiscoverCatalogArticle,
   type DiscoverCatalogDrop,
+  type DiscoverCatalogPerson,
   type DiscoverCatalogResults,
 } from '@/features/discover/discover-catalog-search';
 import { DISCOVER_SEARCH_DEBOUNCE_MS } from '@/features/discover/discover-omni-search';
@@ -126,11 +128,7 @@ function CatalogRow({
   href: string;
   title: string;
   meta?: string;
-  face?: {
-    accountId: string;
-    name?: string;
-    avatarUrl?: string | null;
-  };
+  face?: DiscoverCatalogPerson;
   facePriority?: ProfileAvatarPriority;
   coverUrl?: string | null;
   saleSeed?: {
@@ -148,18 +146,39 @@ function CatalogRow({
   }`;
   const drop = parseInAppDropLayerHref(href);
   const personPeek = Boolean(face && !drop);
+  const seedPerson = () => {
+    if (!personPeek || !face) return;
+    seedProfileEntityRows([
+      {
+        accountId: face.accountId,
+        name: face.name?.trim() || title,
+        avatarUrl: face.avatarUrl ?? null,
+        bio: face.bio,
+        kind: face.kind,
+        industry: face.industry,
+        moodId: face.moodId,
+        standingCount: face.standingCount,
+        standingWithCount: face.standingWithCount,
+        mutualStandingCount: face.mutualStandingCount,
+        endorsementsReceivedCount: face.endorsementsReceivedCount,
+        endorsementsGivenCount: face.endorsementsGivenCount,
+        reputation: face.reputation,
+      },
+    ]);
+  };
   const peekPress = usePersonPeekPress(
     personPeek && face
       ? personPeekTargetFromListAccount({
           accountId: face.accountId,
           name: face.name?.trim() || title,
           avatarUrl: face.avatarUrl ?? null,
-          bio: peekPostAuthorBio(face.accountId) ?? null,
-          kind: peekPostAuthorKind(face.accountId) ?? null,
-          industry: peekPostAuthorIndustry(face.accountId) ?? null,
+          bio: face.bio ?? peekPostAuthorBio(face.accountId) ?? null,
+          kind: face.kind ?? peekPostAuthorKind(face.accountId) ?? null,
+          industry:
+            face.industry ?? peekPostAuthorIndustry(face.accountId) ?? null,
           isDao: isDaoStandingTarget(
             face.accountId,
-            peekPostAuthorKind(face.accountId) === 'dao'
+            (face.kind ?? peekPostAuthorKind(face.accountId)) === 'dao'
           ),
         })
       : null,
@@ -224,7 +243,10 @@ function CatalogRow({
         href={href}
         scroll={false}
         className={className}
-        onPointerDown={peekPress.onPointerDown}
+        onPointerDown={(event) => {
+          seedPerson();
+          peekPress.onPointerDown(event);
+        }}
         onPointerMove={peekPress.onPointerMove}
         onPointerUp={peekPress.onPointerUp}
         onPointerCancel={peekPress.onPointerCancel}
@@ -426,11 +448,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
                             ? undefined
                             : person.accountId
                         }
-                        face={{
-                          accountId: person.accountId,
-                          name: person.name,
-                          avatarUrl: person.avatarUrl,
-                        }}
+                        face={person}
                         facePriority={profileAvatarPriorityForIndex(index)}
                       />
                     ))

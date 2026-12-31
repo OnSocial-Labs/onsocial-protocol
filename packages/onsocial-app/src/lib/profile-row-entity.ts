@@ -28,6 +28,13 @@ export interface ProfileRow extends ProfileFaceRow {
   kind?: ProfileKind | null;
   industry?: string | null;
   moodId?: PageMoodId;
+  standingCount?: number;
+  standingWithCount?: number;
+  mutualStandingCount?: number;
+  endorsementsReceivedCount?: number;
+  endorsementsGivenCount?: number;
+  reputation?: number | null;
+  postCount?: number;
 }
 
 /** Name and avatar only. Use for rows whose `kind` is not a profile kind. */
@@ -70,6 +77,14 @@ export function seedProfileEntityRows(rows: readonly ProfileRow[]): void {
       bio: row.bio,
       kind: row.kind,
       moodId: row.moodId ?? null,
+      industry: row.industry,
+      standingCount: row.standingCount,
+      standingWithCount: row.standingWithCount,
+      mutualStandingCount: row.mutualStandingCount,
+      endorsementsReceivedCount: row.endorsementsReceivedCount,
+      endorsementsGivenCount: row.endorsementsGivenCount,
+      reputation: row.reputation,
+      postCount: row.postCount,
     })),
     { notify: true }
   );

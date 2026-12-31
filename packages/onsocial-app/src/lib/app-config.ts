@@ -59,6 +59,14 @@ export const BOOST_CONTRACT =
     ? 'boost.onsocial.near'
     : 'boost.onsocial.testnet';
 
+export const APP_REWARDS_CONTRACT =
+  ACTIVE_NEAR_NETWORK === 'mainnet'
+    ? 'rewards.onsocial.near'
+    : 'rewards.onsocial.testnet';
+
+/** Same on-chain app_id as portal platform credits. */
+export const APP_REWARDS_CONTRACT_APP_ID = 'onsocial_portal';
+
 /** Outer signer for session-relayed (NEP-366) transactions. */
 export const RELAYER_ACCOUNT =
   ACTIVE_NEAR_NETWORK === 'mainnet'

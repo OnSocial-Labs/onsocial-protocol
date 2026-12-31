@@ -1,3 +1,4 @@
+import { createDecodedUrlCache } from './decoded-url-cache.js';
 import { ipfsImgOriginalUrl, ipfsImgVariantUrl } from './ipfs-img-variants.js';
 
 /** List, row, nav, and chip faces. Covers a 40px slot at 3x. */
@@ -19,22 +20,7 @@ export const PROFILE_AVATAR_EAGER_ROWS = 8;
  */
 export const PROFILE_AVATAR_CACHE_MAX = 400;
 
-const loadedUrls = new Map<string, true>();
-const listeners = new Set<() => void>();
-
-function emit(): void {
-  for (const listener of listeners) listener();
-}
-
-function rememberLoadedUrl(key: string): boolean {
-  const known = loadedUrls.has(key);
-  if (known) loadedUrls.delete(key);
-  loadedUrls.set(key, true);
-  if (loadedUrls.size <= PROFILE_AVATAR_CACHE_MAX) return !known;
-  const oldest = loadedUrls.keys().next().value;
-  if (oldest !== undefined) loadedUrls.delete(oldest);
-  return !known;
-}
+const cache = createDecodedUrlCache(PROFILE_AVATAR_CACHE_MAX);
 
 function rungWidthFromUrl(src: string): 128 | 384 | null {
   const widthMatch = /\/img\/(128|384)(?:\/(?:avif|webp))?\/ipfs\//.exec(src);
@@ -66,9 +52,9 @@ export function markProfileAvatarSrcLoaded(
   if (!trimmed) return;
   let changed = false;
   for (const key of exactLoadedKeys(trimmed)) {
-    if (rememberLoadedUrl(key)) changed = true;
+    if (cache.remember(key)) changed = true;
   }
-  if (changed) emit();
+  if (changed) cache.emit();
 }
 
 /** True only when this exact URL, or its same-width rung, has loaded. */
@@ -77,7 +63,7 @@ export function profileAvatarUrlIsLoaded(
 ): boolean {
   const trimmed = url?.trim() ?? '';
   if (!trimmed) return false;
-  return exactLoadedKeys(trimmed).some((key) => loadedUrls.has(key));
+  return exactLoadedKeys(trimmed).some((key) => cache.has(key));
 }
 
 export function profileAvatarRequestIsLoaded(
@@ -100,10 +86,7 @@ export function profileAvatarListSrcIsLoaded(
 }
 
 export function subscribeProfileAvatarCache(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return cache.subscribe(listener);
 }
 
 /** Server and the hydrating client both start empty so the HTML matches. */
@@ -136,10 +119,9 @@ export function profileAvatarPriorityForOrbitRing(
 }
 
 export function profileAvatarCacheSizeForTests(): number {
-  return loadedUrls.size;
+  return cache.size();
 }
 
 export function clearProfileAvatarCacheForTests(): void {
-  loadedUrls.clear();
-  emit();
+  cache.clear();
 }

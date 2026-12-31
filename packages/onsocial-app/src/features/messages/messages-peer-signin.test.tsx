@@ -53,6 +53,7 @@ vi.mock('@/contexts/app-wallet-context', () => ({
 
 vi.mock('@/components/providers/os-face-leave-provider', () => ({
   useOsInAppPop: () => () => false,
+  useOsPreviousInAppHref: () => () => null,
 }));
 
 vi.mock('@/components/app/os-app-screen', () => ({

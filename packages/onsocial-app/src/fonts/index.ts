@@ -1,8 +1,7 @@
 import localFont from 'next/font/local';
 import './public-sans-ext.css';
 
-// swap is the next/font default: a late file still replaces the fallback on this visit.
-// Only the body face is preloaded. The others swap in on the visit that uses them.
+// Mood faces preload so a profile handle does not swap font after the first frame.
 
 const publicSans = localFont({
   src: './public-sans-latin.woff2',
@@ -25,7 +24,7 @@ const ibmPlexSans = localFont({
   weight: '400 700',
   style: 'normal',
   variable: '--font-ibm-plex-sans',
-  preload: false,
+  preload: true,
   adjustFontFallback: 'Arial',
   declarations: [
     { prop: 'font-stretch', value: '100%' },
@@ -42,7 +41,7 @@ const spaceGrotesk = localFont({
   weight: '300 700',
   style: 'normal',
   variable: '--font-space-grotesk',
-  preload: false,
+  preload: true,
   adjustFontFallback: 'Arial',
   declarations: [
     {
@@ -58,7 +57,7 @@ const jetbrainsMono = localFont({
   weight: '100 800',
   style: 'normal',
   variable: '--font-jetbrains-mono',
-  preload: false,
+  preload: true,
   adjustFontFallback: 'Arial',
   declarations: [
     {
@@ -74,7 +73,7 @@ const newsreader = localFont({
   weight: '400 600',
   style: 'normal',
   variable: '--font-newsreader',
-  preload: false,
+  preload: true,
   adjustFontFallback: 'Times New Roman',
   declarations: [
     {
@@ -90,7 +89,7 @@ const caveat = localFont({
   weight: '400 700',
   style: 'normal',
   variable: '--font-caveat',
-  preload: false,
+  preload: true,
   adjustFontFallback: 'Arial',
   declarations: [
     {
@@ -115,7 +114,7 @@ const ericaType = localFont({
     },
   ],
   variable: '--font-erica-type',
-  preload: false,
+  preload: true,
   // A metric fallback would sit in --font-erica-type with no unicode-range
   // and paint emoji before the system face.
   adjustFontFallback: false,

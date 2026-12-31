@@ -39,12 +39,17 @@ vi.mock('@/features/boost/boost-sheet-host', () => ({
   useBoostSheet: () => ({ openBoostSheet: () => {} }),
 }));
 
+const boostPosition = vi.hoisted(() => ({
+  loaded: true,
+  lockedYocto: 0n,
+}));
+
 vi.mock('@/features/boost/use-boost-position', () => ({
   useBoostPosition: () => ({
-    loaded: true,
-    status: 'ready',
-    hasPosition: false,
-    lockedYocto: '0',
+    loaded: boostPosition.loaded,
+    status: boostPosition.loaded ? 'ready' : 'loading',
+    hasPosition: boostPosition.lockedYocto > 0n,
+    lockedYocto: boostPosition.lockedYocto,
     canUnlock: false,
     claimableYocto: 0n,
   }),
@@ -111,6 +116,20 @@ vi.mock('@/components/portfolio/portfolio-scarce-earnings-sheet', () => ({
   },
 }));
 
+vi.mock('@/components/portfolio/portfolio-listing-actions-sheet', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/components/portfolio/portfolio-listing-actions-sheet')
+  >('@/components/portfolio/portfolio-listing-actions-sheet');
+  return {
+    ...actual,
+    PortfolioListingActionsSheet: () => null,
+  };
+});
+
+vi.mock('@/components/portfolio/portfolio-support-collect-info-sheet', () => ({
+  PortfolioSupportCollectInfoSheet: () => null,
+}));
+
 const ALICE = 'alice.testnet';
 
 beforeEach(() => {
@@ -124,6 +143,8 @@ beforeEach(() => {
     royaltiesYocto: '0',
   });
   sheetSeed.fetchedAt = -1;
+  boostPosition.loaded = true;
+  boostPosition.lockedYocto = 0n;
 });
 
 afterEach(() => {
@@ -151,6 +172,80 @@ describe('owner portfolio Messages badge', () => {
       messages.querySelector('.portfolio-payout-mark-amount--unread')
         ?.textContent
     ).toBe('9+');
+  });
+
+  it('paints gift, sales, and listings from the first seed', () => {
+    supportBalance.next = new Promise<bigint>(() => {});
+    earnings.totals = new Promise(() => {});
+    render(
+      <PortfolioOwnerPayoutMarks
+        accountId={ALICE}
+        initialMarks={{
+          accountId: ALICE,
+          claimableYocto: '8310000000000000000',
+          salesYocto: '101000000000000000000000000',
+          salesKindSalesYocto: '101000000000000000000000000',
+          salesKindRoyaltiesYocto: '0',
+          salesItems: [],
+          salesHasMore: false,
+          salesFetchedAt: 1,
+          listingActions: [
+            {
+              id: 'listing-1',
+              kind: 'delist',
+              title: 'Print',
+              sellerId: ALICE,
+              priceNear: '1',
+              bidCount: 0,
+              expiresAtNs: null,
+              ended: false,
+            },
+          ],
+          listingsFetchedAt: 1,
+          listingsLoaded: true,
+          listingsFailed: false,
+          boostLockedYocto: '0',
+        }}
+      />
+    );
+    expect(
+      screen.getByRole('button', { name: '8.31 SOCIAL ready to collect' })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: '101.00 NEAR from scarce sales' })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: '1 listing needs attention — open' })
+    ).toBeTruthy();
+  });
+
+  it('paints a seeded Boost amount before the live Boost read settles', () => {
+    boostPosition.loaded = false;
+    render(
+      <PortfolioOwnerPayoutMarks
+        accountId={ALICE}
+        initialMarks={{
+          accountId: ALICE,
+          claimableYocto: '0',
+          salesYocto: '0',
+          salesKindSalesYocto: '0',
+          salesKindRoyaltiesYocto: '0',
+          salesItems: [],
+          salesHasMore: false,
+          salesFetchedAt: 0,
+          listingActions: [],
+          listingsFetchedAt: 0,
+          listingsLoaded: true,
+          listingsFailed: false,
+          boostLockedYocto: '100000000000000000000',
+        }}
+      />
+    );
+    expect(
+      screen.getByRole('button', {
+        name: '100.00 SOCIAL boosting — manage',
+      })
+    ).toBeTruthy();
   });
 
   it('shows Boost and Messages before payout amounts resolve', () => {

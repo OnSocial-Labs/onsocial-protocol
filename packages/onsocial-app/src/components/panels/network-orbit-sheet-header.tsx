@@ -120,6 +120,11 @@ export function useOpenNetworkStandingList() {
       openProfilePlace(router, portfolioPath(subjectId), {
         replace: true,
         scroll: false,
+        seed: {
+          accountId: subjectId,
+          displayName,
+          avatarUrl,
+        },
       });
     },
     [avatarUrl, displayName, isSelf, listHref, pathname, router, subjectId]

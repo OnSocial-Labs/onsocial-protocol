@@ -39,7 +39,9 @@ export function PortfolioPersonalComposer({
   const canProposeCall = Boolean(eligibility?.canProposeCall);
   const isOwner =
     Boolean(knownAccount) && accountIdsEqual(knownAccount!, pageAccountId);
-  const canCompose = Boolean(isOwner || canProposeCall);
+  const canComposeOnPage = Boolean(isOwner || canProposeCall);
+  const registerPen =
+    dockPen === 'article' ? canComposeOnPage : Boolean(knownAccount);
   const faceDaoAccountId = canProposeCall ? pageAccountId : null;
   const faceDaoLabel = useMemo(
     () =>
@@ -49,9 +51,12 @@ export function PortfolioPersonalComposer({
     [faceDaoAccountId]
   );
 
+  const destinationAccountId = canComposeOnPage
+    ? pageAccountId
+    : (knownAccount ?? pageAccountId);
   const destinationLabel = useMemo(
-    () => `@${pageAccountId} · Public`,
-    [pageAccountId]
+    () => `@${destinationAccountId} · Public`,
+    [destinationAccountId]
   );
 
   const onConfirmed = useCallback(
@@ -65,7 +70,7 @@ export function PortfolioPersonalComposer({
   );
 
   const { sheet, openPost } = usePersonalComposer({
-    registerPen: canCompose,
+    registerPen,
     dockPen,
     destinationLabel,
     faceDaoAccountId,
@@ -73,8 +78,8 @@ export function PortfolioPersonalComposer({
     onConfirmed,
   });
 
-  useRegisterWritingCompose(canCompose ? openPost : null);
+  useRegisterWritingCompose(canComposeOnPage ? openPost : null);
 
-  if (!canCompose) return null;
+  if (!registerPen) return null;
   return sheet;
 }

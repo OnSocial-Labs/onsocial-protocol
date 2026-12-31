@@ -5,14 +5,32 @@ import {
   createElement,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
   type PropsWithChildren,
 } from 'react';
-import { fetchDaoMembershipsClient } from '@/lib/fetch-dao-roles-client';
+import {
+  fetchDaoMembershipsClient,
+  peekDaoMembershipsClient,
+} from '@/lib/fetch-dao-roles-client';
+import { peekPublicProfileFace } from '@/lib/public-profile-face-seed';
 import {
   EMPTY_PROTOCOL_DAO_MEMBERSHIPS,
   type ProtocolDaoMemberships,
 } from '@/lib/protocol-dao-memberships';
+
+function peekKnownMemberships(
+  accountId: string
+): ProtocolDaoMemberships | undefined {
+  return (
+    peekDaoMembershipsClient(accountId) ??
+    peekPublicProfileFace(accountId)?.memberships ??
+    undefined
+  );
+}
+
+const useClientLayoutEffect =
+  typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 function isAbortError(error: unknown): boolean {
   return (
@@ -61,6 +79,15 @@ export function useProtocolDaoMemberships(
   const [resolvedKey, setResolvedKey] = useState<string | null>(
     seeded !== undefined ? normalized : null
   );
+
+  useClientLayoutEffect(() => {
+    if (seeded !== undefined) return;
+    if (!enabled || !normalized) return;
+    const cached = peekKnownMemberships(accountId);
+    if (!cached) return;
+    setMemberships(cached);
+    setResolvedKey(normalized);
+  }, [accountId, enabled, normalized, seeded]);
 
   useEffect(() => {
     if (seeded !== undefined) return;

@@ -24,6 +24,8 @@ import {
 } from '@/components/panels/network-standing-handoff';
 import { StandingSheetOpening } from '@/components/panels/standing-sheet-opening';
 import { writingShelfAlreadyCovered } from '@/lib/portfolio-shelf-hop';
+import { PortfolioAboutOverlayLoading } from '@/components/portfolio/portfolio-about-route-loading';
+import { PortfolioWritingOverlayLoading } from '@/components/portfolio/portfolio-writing-route-loading';
 import {
   getBrowserPath,
   getBrowserPathServerSnapshot,
@@ -69,6 +71,20 @@ function FacePeekOverlayCover({
     return (
       <OverlayInterceptRoot>
         <StandingSheetOpening accountId={accountId} />
+      </OverlayInterceptRoot>
+    );
+  }
+  if (panelKey === 'about') {
+    return (
+      <OverlayInterceptRoot>
+        <PortfolioAboutOverlayLoading accountId={accountId} />
+      </OverlayInterceptRoot>
+    );
+  }
+  if (panelKey === 'writing') {
+    return (
+      <OverlayInterceptRoot>
+        <PortfolioWritingOverlayLoading accountId={accountId} />
       </OverlayInterceptRoot>
     );
   }
@@ -197,6 +213,9 @@ function PortfolioGlassSheetFrame({
       ariaLabelledBy="overlay-title"
       backdropLabel="Close panel"
       bodyRef={scrollBodyRef}
+      // Overlay URLs already own Back. A dummy seat would leave /about
+      // under the face after Close.
+      history={false}
       keepDock={panelKey === 'about' || panelKey === 'writing'}
       panelClassName={
         panelKey === 'about'
@@ -251,7 +270,10 @@ export function PortfolioGlassHost({
   const facePeekCover =
     overlayPresent &&
     panelKey != null &&
-    (panelKey === 'endorsements' || panelKey.startsWith('standing:')) &&
+    (panelKey === 'endorsements' ||
+      panelKey.startsWith('standing:') ||
+      panelKey === 'about' ||
+      panelKey === 'writing') &&
     !isOverlayInterceptSlot(overlay);
   const [hostMounted, setHostMounted] = useState(false);
   const [presentation, setPresentation] = useState<'appear' | 'swap'>(() =>

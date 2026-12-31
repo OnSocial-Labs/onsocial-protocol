@@ -66,6 +66,11 @@ interface PortfolioIdentityProps {
   pairActiveAccountId?: string | null;
   /** Cookie wallet hint for first HTML — not auth. */
   walletHintAccountId?: string | null;
+  /** About seat stays until those fields are known, and while the doors are absent. */
+  aboutKnown?: boolean;
+  ownerPayoutMarks?:
+    | import('@/lib/owner-payout-marks-cache').OwnerPayoutMarksSnapshot
+    | null;
 }
 
 export function PortfolioIdentity({
@@ -84,13 +89,15 @@ export function PortfolioIdentity({
   isDao = false,
   profileKind = null,
   kindLabel = null,
-  incomingStandingCount = 0,
+  incomingStandingCount,
   openJobs = [],
   initialOffers = [],
   offersKnown = false,
   articlePresence = null,
   pairActiveAccountId = null,
   walletHintAccountId = null,
+  aboutKnown = true,
+  ownerPayoutMarks = null,
 }: PortfolioIdentityProps) {
   const ssrFace = useMemo(
     () => ({
@@ -139,6 +146,8 @@ export function PortfolioIdentity({
     photoCount: face.photoCount ?? photoCount,
     tagCount,
   });
+  // Account id is known from the route. Unknown mood keeps the default @
+  // prefix; Terminal / Signature may update the prefix after mood lands.
   const handleLabel = portfolioHandleForMood(accountId, mood.id);
 
   useEffect(() => {
@@ -185,11 +194,11 @@ export function PortfolioIdentity({
         </div>
         <p className="portfolio-handle-row">
           <span className="portfolio-handle">{handleLabel}</span>
-          {!isDao ? (
-            <span className="portfolio-handle-marks">
+          <span className="portfolio-handle-marks">
+            {!isDao ? (
               <ProtocolNameTrailing accountId={accountId} isDao={false} />
-            </span>
-          ) : null}
+            ) : null}
+          </span>
         </p>
         {displayKind === 'org' ? (
           <PortfolioOrgMetaLine
@@ -234,6 +243,7 @@ export function PortfolioIdentity({
           accountId={accountId}
           showAbout={showAbout}
           articlePresence={articlePresence}
+          aboutKnown={aboutKnown}
         />
         <PortfolioIdentityGestures
           pageAccountId={accountId}
@@ -244,6 +254,7 @@ export function PortfolioIdentity({
           isDao={isDao}
           incomingStandingCount={incomingStandingCount}
           walletHintAccountId={walletHintAccountId}
+          ownerPayoutMarks={ownerPayoutMarks}
         />
       </div>
     </section>

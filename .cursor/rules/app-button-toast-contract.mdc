@@ -1,5 +1,5 @@
 ---
-description: App OS button + transaction toast contract — button pulses, toast is green/red only
+description: App OS button + transaction toast contract — button pulses, toast is success, error, or info
 globs: packages/onsocial-app/**/*.{ts,tsx}
 alwaysApply: false
 ---
@@ -18,7 +18,7 @@ One language for every commit control. Do not invent a second toast or spinner s
 | Fail | Global toast | Red one-liner |
 | Social gesture | Control itself | Stand / endorse flip; toast **errors only** |
 
-**No blue / pending toast in the app.** The toast is success or error only.
+**No blue / pending toast in the app.** The toast is success, error, or a quiet info line. Info is capability guidance, not a failed transaction.
 
 A new private message uses the top arrival card (`DmArrivalBanner`). It does not use this toast. The card shows the person and one preview line, opens that thread, and stays off while that thread is on screen.
 
@@ -176,7 +176,7 @@ Prefer `OsSheetAction` / `OsSheetPrimaryAction`:
 - Readable overlay fill (`--glass-surface-solid` / `--surface-solid`, blur 32, `--os-chrome-elev-shadow`) — mood-neutral, not `--os-dock-fill`; **stable fill** (never retint on success/error)
 - Soft chip radius (`~1.15rem`), not a capsule (capsule = controls)
 - Color on the status icon + dismiss hairline (green/red); glass fill stays stable
-- One-line body; **green/red icon only** — no pending/blue state. Wallet setup may use the pending dots.
+- One-line body; **green/red icon**, or the quiet info mark for capability guidance — no pending/blue state. Wallet setup may use the pending dots.
 - A reply that lands on screen is the confirmation. The success toast stays for a result the person cannot see, and for failures.
 - **View on chain** lives on the post menu, under Copy link, for every post that has a receipt or a write this browser remembers. The toast keeps **View transaction** for failures and for money or ownership.
 - Copy from `@/lib/transaction-toast-copy`

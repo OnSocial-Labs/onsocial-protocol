@@ -9,7 +9,7 @@ import {
   SOCIAL_TOKEN_CONTRACT,
   TREASURY_DAO_ACCOUNT,
 } from '@/lib/app-config';
-import { APP_REWARDS_CONTRACT } from '@/lib/app-rewards-chain';
+import { APP_REWARDS_CONTRACT } from '@/lib/app-config';
 import { yoctoToSocial } from '@/lib/format-social-balance';
 import type { ProtocolProposalPayload } from '@/features/protocol/protocol-create';
 
@@ -347,8 +347,7 @@ export function buildProtocolSeasonConfigPayload(
   return {
     proposal: {
       description:
-        opts.description?.trim() ||
-        `Start ${input.season_id} rally season.`,
+        opts.description?.trim() || `Start ${input.season_id} rally season.`,
       kind: {
         FunctionCall: {
           receiver_id: SOCIAL_SPEND_CONTRACT,

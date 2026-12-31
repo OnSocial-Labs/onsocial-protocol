@@ -44,15 +44,19 @@ export type E2eGraphWriting = 'shelf' | 'reader' | 'empty';
 export type E2eGraphArticles = 'list' | 'window';
 /** Discover Topics / Tickers / Moving rows so e2e can assert the lists without a live indexer. */
 export type E2eGraphDiscover = 'lists';
-/** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. `book` pins Chapter One on that banner face. `signature` seeds Signature mood and its unlock. */
+/** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. `book` pins Chapter One on that banner face. `signature` seeds Signature mood and its unlock. `cover` is avatar-as-banner cover mode. `minimal` is heroSource none. `video` is a banner video with a poster. `org` is an organization with an industry line. */
 export type E2eGraphProfile =
   | 'banner'
   | 'links'
   | 'book'
+  | 'song'
   | 'dao-standing'
   | 'signature'
   | 'pin'
-  | 'cover';
+  | 'cover'
+  | 'minimal'
+  | 'video'
+  | 'org';
 export type E2eDropCollectionId =
   | 'night-drive'
   | 'chapter-one'
@@ -181,10 +185,14 @@ export function parseE2eGraphCookie(
     profile === 'banner' ||
     profile === 'links' ||
     profile === 'book' ||
+    profile === 'song' ||
     profile === 'dao-standing' ||
     profile === 'signature' ||
     profile === 'pin' ||
-    profile === 'cover'
+    profile === 'cover' ||
+    profile === 'minimal' ||
+    profile === 'video' ||
+    profile === 'org'
   ) {
     parsed.profile = profile;
   }
@@ -878,6 +886,22 @@ export function e2eProfileCoverRows(accountId: string) {
   ];
 }
 
+/** Banner face with `page/main.face.songId` so the dock Play mark can open. */
+export function e2eProfileSongRows(accountId: string) {
+  const row = (field: string, value: string) => ({
+    accountId,
+    field,
+    value,
+    blockHeight: 1,
+    blockTimestamp: 1,
+    operation: 'add' as const,
+  });
+  return [
+    row('name', 'Song Face'),
+    row('banner', `ipfs://${E2E_PROFILE_BANNER_CID}`),
+  ];
+}
+
 /** Banner face with `page/main.face.bookId` so the dock book mark can open. */
 export function e2eProfileBookRows(accountId: string) {
   const row = (field: string, value: string) => ({
@@ -934,6 +958,48 @@ export function e2eProfilePinPostRows(accountId: string) {
     amplifyHeat: 1,
   });
   return [row('newer', 20), row('older', 10)];
+}
+
+function e2eProfileFaceRow(accountId: string, field: string, value: string) {
+  return {
+    accountId,
+    field,
+    value,
+    blockHeight: 1,
+    blockTimestamp: 1,
+    operation: 'add' as const,
+  };
+}
+
+export function e2eProfileMinimalRows(accountId = E2E_PROFILE_ACCOUNT) {
+  return [
+    e2eProfileFaceRow(accountId, 'name', 'Minimal Face'),
+    e2eProfileFaceRow(accountId, 'avatar', `ipfs://${E2E_PROFILE_BANNER_CID}`),
+  ];
+}
+
+export function e2eProfileVideoRows(accountId = E2E_PROFILE_ACCOUNT) {
+  return [
+    e2eProfileFaceRow(accountId, 'name', 'Video Face'),
+    e2eProfileFaceRow(
+      accountId,
+      'banner',
+      JSON.stringify({
+        cid: E2E_PROFILE_BANNER_CID,
+        mime: 'video/mp4',
+        poster: `ipfs://${E2E_PROFILE_BANNER_CID}`,
+      })
+    ),
+  ];
+}
+
+export function e2eProfileOrgRows(accountId = E2E_PROFILE_ACCOUNT) {
+  return [
+    e2eProfileFaceRow(accountId, 'name', 'Org Face'),
+    e2eProfileFaceRow(accountId, 'kind', 'org'),
+    e2eProfileFaceRow(accountId, 'industry', 'Design'),
+    e2eProfileFaceRow(accountId, 'avatar', `ipfs://${E2E_PROFILE_BANNER_CID}`),
+  ];
 }
 
 export function e2eProfileBannerRows() {
@@ -1937,6 +2003,145 @@ export function resolveE2eGraphStub(opts: {
   if (parsed.profile === 'banner' && isProfileGetQuery(opts.query)) {
     return { data: { profilesCurrent: e2eProfileBannerRows() } };
   }
+  if (
+    parsed.profile === 'banner' &&
+    opts.query.includes('query StandingCounts(')
+  ) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        standingCounts: [
+          {
+            accountId: id,
+            standingWithCount: 6,
+            lastStandingBlock: 1,
+          },
+        ],
+        standingOutCounts: [],
+      },
+    };
+  }
+  if (
+    parsed.profile === 'banner' &&
+    opts.query.includes('query ProfileLookup(')
+  ) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        profileSearch: [
+          {
+            accountId: id,
+            name: 'Banner E2E',
+            bio: null,
+            avatar: null,
+            banner: `ipfs://${E2E_PROFILE_BANNER_CID}`,
+            standingCount: 6,
+            standingWithCount: 0,
+            mutualStandingCount: 0,
+            endorsementsReceivedCount: 0,
+            endorsementsGivenCount: 0,
+            firstProfileTimestamp: 1_700_000_000_000,
+            lastProfileBlock: 1,
+            lastProfileTimestamp: 1_700_000_000_000,
+            lastActivityBlock: 1,
+          },
+        ],
+        profileKinds: [],
+      },
+    };
+  }
+  if (
+    parsed.profile === 'banner' &&
+    opts.query.includes('query ProfileMutualCount(')
+  ) {
+    return {
+      data: {
+        profileSearch: [{ mutualStandingCount: 0 }],
+      },
+    };
+  }
+  if (parsed.profile === 'cover' && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return { data: { profilesCurrent: e2eProfileCoverRows(id) } };
+  }
+  if (parsed.profile === 'cover' && opts.query.includes('query PageConfig(')) {
+    const id =
+      typeof variables.accountId === 'string' && variables.accountId.trim()
+        ? variables.accountId
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        pagesCurrent: [
+          {
+            accountId: id,
+            dataId: 'main',
+            value: JSON.stringify({
+              template: 'creator',
+              face: { avatarMode: 'cover', heroSource: 'avatar' },
+            }),
+            blockHeight: 1,
+            blockTimestamp: 1,
+            operation: 'set',
+          },
+        ],
+      },
+    };
+  }
+  if (parsed.profile === 'minimal' && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return { data: { profilesCurrent: e2eProfileMinimalRows(id) } };
+  }
+  if (
+    parsed.profile === 'minimal' &&
+    opts.query.includes('query PageConfig(')
+  ) {
+    const id =
+      typeof variables.accountId === 'string' && variables.accountId.trim()
+        ? variables.accountId
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        pagesCurrent: [
+          {
+            accountId: id,
+            dataId: 'main',
+            value: JSON.stringify({
+              face: { heroSource: 'none' },
+            }),
+            blockHeight: 1,
+            blockTimestamp: 1,
+            operation: 'set',
+          },
+        ],
+      },
+    };
+  }
+  if (parsed.profile === 'video' && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return { data: { profilesCurrent: e2eProfileVideoRows(id) } };
+  }
+  if (parsed.profile === 'org' && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return { data: { profilesCurrent: e2eProfileOrgRows(id) } };
+  }
   if (parsed.profile === 'pin' && isProfileGetQuery(opts.query)) {
     const id =
       typeof variables.id === 'string' && variables.id.trim()
@@ -2014,27 +2219,14 @@ export function resolveE2eGraphStub(opts: {
       },
     };
   }
-  if (parsed.profile === 'links' && isPostsFeedQuery(opts.query)) {
-    return { data: { postsFeed: [] } };
-  }
-  if (parsed.profile === 'links' && isProfileGetQuery(opts.query)) {
+  if (parsed.profile === 'song' && isProfileGetQuery(opts.query)) {
     const id =
       typeof variables.id === 'string' && variables.id.trim()
         ? variables.id
         : E2E_PROFILE_ACCOUNT;
-    return { data: { profilesCurrent: e2eProfileLinkRows(id) } };
+    return { data: { profilesCurrent: e2eProfileSongRows(id) } };
   }
-  if (parsed.profile === 'links' && opts.query.includes('query PageConfig(')) {
-    return { data: { pagesCurrent: [] } };
-  }
-  if (parsed.profile === 'cover' && isProfileGetQuery(opts.query)) {
-    const id =
-      typeof variables.id === 'string' && variables.id.trim()
-        ? variables.id
-        : E2E_PROFILE_ACCOUNT;
-    return { data: { profilesCurrent: e2eProfileCoverRows(id) } };
-  }
-  if (parsed.profile === 'cover' && opts.query.includes('query PageConfig(')) {
+  if (parsed.profile === 'song' && opts.query.includes('query PageConfig(')) {
     const id =
       typeof variables.accountId === 'string' && variables.accountId.trim()
         ? variables.accountId
@@ -2047,7 +2239,7 @@ export function resolveE2eGraphStub(opts: {
             dataId: 'main',
             value: JSON.stringify({
               template: 'creator',
-              face: { avatarMode: 'cover', heroSource: 'avatar' },
+              face: { songId: 'night-drive', heroSource: 'banner' },
             }),
             blockHeight: 1,
             blockTimestamp: 1,
@@ -2056,6 +2248,36 @@ export function resolveE2eGraphStub(opts: {
         ],
       },
     };
+  }
+  if (parsed.profile === 'song' && isCollectionCurrentQuery(opts.query)) {
+    const collectionId =
+      typeof variables.collectionId === 'string' ? variables.collectionId : '';
+    if (collectionId !== 'night-drive') {
+      return { data: { scarcesCollectionsCurrent: [] } };
+    }
+    return {
+      data: {
+        scarcesCollectionsCurrent: [
+          {
+            ...e2eDropCollectionRow('night-drive'),
+            creatorId: E2E_PROFILE_ACCOUNT,
+          },
+        ],
+      },
+    };
+  }
+  if (parsed.profile === 'links' && isPostsFeedQuery(opts.query)) {
+    return { data: { postsFeed: [] } };
+  }
+  if (parsed.profile === 'links' && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return { data: { profilesCurrent: e2eProfileLinkRows(id) } };
+  }
+  if (parsed.profile === 'links' && opts.query.includes('query PageConfig(')) {
+    return { data: { pagesCurrent: [] } };
   }
   if (
     parsed.profile === 'signature' &&
@@ -2078,6 +2300,33 @@ export function resolveE2eGraphStub(opts: {
             blockHeight: 1,
             blockTimestamp: 1,
             operation: 'set',
+          },
+        ],
+      },
+    };
+  }
+  if (
+    parsed.profile === 'links' &&
+    opts.query.includes('query StandingCounts(')
+  ) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        standingCounts: [
+          {
+            accountId: id,
+            standingWithCount: 12,
+            lastStandingBlock: 1,
+          },
+        ],
+        standingOutCounts: [
+          {
+            accountId: id,
+            standingWithOthersCount: 4,
+            lastStandingBlock: 1,
           },
         ],
       },

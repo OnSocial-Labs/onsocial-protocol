@@ -7,6 +7,10 @@ import {
   type ScarceCreatorEarningRow,
 } from '@/lib/scarce-creator-earnings';
 import { fetchProfileSupportBalanceYocto } from '@/lib/social-spend-profile';
+import {
+  fetchBoostAccount,
+  parseYoctoOrZero,
+} from '@/features/boost/boost-position';
 
 export type OwnerPayoutMarksSnapshot = {
   accountId: string;
@@ -21,6 +25,8 @@ export type OwnerPayoutMarksSnapshot = {
   listingsFetchedAt: number;
   listingsLoaded: boolean;
   listingsFailed: boolean;
+  /** Locked SOCIAL for the Boost mark. Null until that read is known. */
+  boostLockedYocto: string | null;
 };
 
 const marks = createAppCache<OwnerPayoutMarksSnapshot>({
@@ -38,6 +44,30 @@ export function peekOwnerPayoutMarks(
   accountId: string
 ): OwnerPayoutMarksSnapshot | undefined {
   return marks.peek(marksKey(accountId));
+}
+
+export function ownerPayoutMarksFresh(accountId: string): boolean {
+  const key = marksKey(accountId);
+  return Boolean(key) && marks.has(key) && !marks.stale(key);
+}
+
+export function ownerPayoutMarksSeedComplete(
+  snapshot: OwnerPayoutMarksSnapshot | null | undefined
+): boolean {
+  return Boolean(
+    snapshot &&
+      snapshot.claimableYocto != null &&
+      snapshot.salesYocto != null &&
+      snapshot.listingsLoaded &&
+      snapshot.boostLockedYocto != null
+  );
+}
+
+export function subscribeOwnerPayoutMarks(
+  accountId: string,
+  listener: () => void
+): () => void {
+  return marks.subscribeKeys([marksKey(accountId)], listener);
 }
 
 export function writeOwnerPayoutMarks(
@@ -66,6 +96,7 @@ export function emptyOwnerPayoutMarks(
     listingsFetchedAt: 0,
     listingsLoaded: false,
     listingsFailed: false,
+    boostLockedYocto: null,
   };
 }
 
@@ -76,37 +107,57 @@ export function preloadOwnerPayoutMarks(accountId: string): void {
   if (marks.has(key) && !marks.stale(key)) return;
   void marks.load(key, async () => {
     const current = marks.peek(key) ?? emptyOwnerPayoutMarks(key);
-    const [support, salesPage, salesTotal, listings] = await Promise.allSettled(
-      [
+    const [support, salesPage, salesTotal, listings, boost] =
+      await Promise.allSettled([
         fetchProfileSupportBalanceYocto(key),
         fetchScarceCreatorEarnings(key, { limit: 40 }),
         fetchScarceCreatorEarningsTotal(key),
         fetchListingActions(key),
-      ]
-    );
+        fetchBoostAccount(key),
+      ]);
     return {
       ...current,
       accountId: key,
       claimableYocto:
-        support.status === 'fulfilled' ? support.value.toString() : '0',
+        support.status === 'fulfilled'
+          ? support.value.toString()
+          : (current.claimableYocto ?? '0'),
       salesYocto:
-        salesTotal.status === 'fulfilled' ? salesTotal.value.totalYocto : '0',
+        salesTotal.status === 'fulfilled'
+          ? salesTotal.value.totalYocto
+          : (current.salesYocto ?? '0'),
       salesKindSalesYocto:
-        salesTotal.status === 'fulfilled' ? salesTotal.value.salesYocto : '0',
+        salesTotal.status === 'fulfilled'
+          ? salesTotal.value.salesYocto
+          : current.salesKindSalesYocto || '0',
       salesKindRoyaltiesYocto:
         salesTotal.status === 'fulfilled'
           ? salesTotal.value.royaltiesYocto
-          : '0',
-      salesItems: salesPage.status === 'fulfilled' ? salesPage.value.items : [],
+          : current.salesKindRoyaltiesYocto || '0',
+      salesItems:
+        salesPage.status === 'fulfilled'
+          ? salesPage.value.items
+          : current.salesItems,
       salesHasMore:
-        salesPage.status === 'fulfilled' ? salesPage.value.hasMore : false,
-      salesFetchedAt: salesPage.status === 'fulfilled' ? Date.now() : 0,
+        salesPage.status === 'fulfilled'
+          ? salesPage.value.hasMore
+          : current.salesHasMore,
+      salesFetchedAt:
+        salesPage.status === 'fulfilled' ? Date.now() : current.salesFetchedAt,
       listingActions:
-        listings.status === 'fulfilled' ? listings.value.items : [],
+        listings.status === 'fulfilled'
+          ? listings.value.items
+          : current.listingActions,
       listingsFetchedAt: Date.now(),
       listingsLoaded: true,
       listingsFailed:
-        listings.status !== 'fulfilled' || Boolean(listings.value.failed),
+        listings.status !== 'fulfilled'
+          ? current.listingActions.length === 0
+          : Boolean(listings.value.failed),
+      boostLockedYocto:
+        boost.status === 'fulfilled'
+          ? parseYoctoOrZero(boost.value.locked_amount).toString()
+          : current.boostLockedYocto,
     };
   });
 }

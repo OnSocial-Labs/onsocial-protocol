@@ -1,4 +1,4 @@
-import type { ScarcesEventRow } from '@onsocial/sdk';
+import type { OnSocial, ScarcesEventRow } from '@onsocial/sdk';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { viewNearContract, yoctoToNear } from '@/lib/app-near-rpc';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
@@ -523,17 +523,23 @@ export function formatEarningKindLine(
 }
 
 export async function fetchScarceCreatorEarningsTotal(
-  creatorId: string
+  creatorId: string,
+  client: OnSocial = createReadOnlyOnSocialClient()
 ): Promise<ScarceCreatorEarningsTotal> {
-  const client = createReadOnlyOnSocialClient();
   return client.query.scarces.creatorEarningsTotal(creatorId);
 }
 
 export async function fetchScarceCreatorEarnings(
   creatorId: string,
-  opts: { limit?: number; offset?: number } = {}
+  opts: {
+    limit?: number;
+    offset?: number;
+    client?: OnSocial;
+    /** SSR first paint uses indexer titles. Sheet open still enriches. */
+    enrich?: boolean;
+  } = {}
 ): Promise<ScarceCreatorEarnings> {
-  const client = createReadOnlyOnSocialClient();
+  const client = opts.client ?? createReadOnlyOnSocialClient();
   const limit = opts.limit ?? 40;
   const rows = await client.query.scarces.creatorEarnings(creatorId, {
     limit,
@@ -579,6 +585,7 @@ export async function fetchScarceCreatorEarnings(
     });
   }
 
-  const enriched = await enrichEarningRows(items);
-  return { items: enriched, hasMore: rows.length >= limit };
+  const itemsOut =
+    opts.enrich === false ? items : await enrichEarningRows(items);
+  return { items: itemsOut, hasMore: rows.length >= limit };
 }

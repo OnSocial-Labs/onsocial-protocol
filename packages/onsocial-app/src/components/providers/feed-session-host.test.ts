@@ -29,7 +29,7 @@ describe('feed session host wiring', () => {
     expect(host).toContain('<HomePagePanel />');
     expect(host).toContain('memo(function FeedSessionHost');
     expect(host).toContain('let feedTree = page');
-    expect(host).toContain('retainFeed ? openedFeed');
+    expect(host).toContain('retainFeed || keepFeed ? openedFeed');
     expect(host).toContain('shouldRetainOpenedFeed');
     expect(host).toContain('WritingShelfOpening');
     expect(host).toContain('FeedArticleReadScreen');
@@ -40,7 +40,7 @@ describe('feed session host wiring', () => {
     expect(host).not.toContain("display: 'none'");
     expect(host).not.toContain('loadHomeFeedPage');
     expect(host).toContain('data-feed-session');
-    expect(host).toContain("data-feed-session={feedSession}");
+    expect(host).toContain('data-feed-session={feedSession}');
     expect(host).toContain("'covered'");
     expect(providers).toContain('FeedSessionHost');
     expect(providers).toContain('page={children}');

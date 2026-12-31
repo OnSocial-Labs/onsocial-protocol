@@ -57,6 +57,12 @@ import {
   usePostAuthorProfiles,
   type PostAuthorProfile,
 } from '@/hooks/use-post-author-profiles';
+import { seedPublicProfileFaces } from '@/lib/public-profile-face-seed';
+import {
+  seedProfileEntityFaces,
+  seedProfileEntityRows,
+  type ProfileRow,
+} from '@/lib/profile-row-entity';
 import {
   appendLeaderboardPage,
   computeLeaderboardRankPresentation,
@@ -122,6 +128,7 @@ function BoardRow({
   pct,
   track,
   profile,
+  seedRow,
   onNavigate,
   onOpenFacts,
   isViewer = false,
@@ -137,6 +144,7 @@ function BoardRow({
   pct: number;
   track: LeaderboardTrack;
   profile?: PostAuthorProfile;
+  seedRow?: ProfileRow;
   onNavigate?: () => void;
   /** Reputation track: score opens the factor peek; the name still goes to profile. */
   onOpenFacts?: () => void;
@@ -148,6 +156,26 @@ function BoardRow({
   const positionHint = rankTied ? `, position ${denseIndex}` : '';
   const primaryUnit = leaderboardPrimaryUnit(track);
   const label = `${who} · rank ${rankLabel}${positionHint} · ${primary} ${primaryUnit}`;
+
+  const seedOpen = () => {
+    seedProfileEntityRows([
+      {
+        accountId,
+        name: profile?.displayName ?? seedRow?.name ?? null,
+        avatarUrl: profile?.avatarUrl ?? seedRow?.avatarUrl ?? null,
+        bio: profile?.bio ?? seedRow?.bio,
+        kind: profile?.kind ?? seedRow?.kind,
+        industry: profile?.industry ?? seedRow?.industry,
+        standingCount: seedRow?.standingCount,
+        standingWithCount: seedRow?.standingWithCount,
+        mutualStandingCount: seedRow?.mutualStandingCount,
+        endorsementsReceivedCount: seedRow?.endorsementsReceivedCount,
+        endorsementsGivenCount: seedRow?.endorsementsGivenCount,
+        postCount: seedRow?.postCount,
+        reputation: seedRow?.reputation,
+      },
+    ]);
+  };
 
   const scoreColumn = (
     <span className="leaderboard-row-value">
@@ -193,7 +221,11 @@ function BoardRow({
         className="standing-row-main"
         scroll={false}
         aria-label={label}
-        onClick={onNavigate}
+        onPointerDown={seedOpen}
+        onClick={() => {
+          seedOpen();
+          onNavigate?.();
+        }}
       >
         {main}
       </Link>
@@ -212,7 +244,11 @@ function BoardRow({
           className="standing-row-aside leaderboard-row-aside"
           scroll={false}
           aria-label={label}
-          onClick={onNavigate}
+          onPointerDown={seedOpen}
+          onClick={() => {
+            seedOpen();
+            onNavigate?.();
+          }}
         >
           {scoreColumn}
         </Link>
@@ -287,6 +323,15 @@ function InfluenceRows({
 }) {
   const leader = rows[0]?.effectiveBoost ?? '1';
   const presented = useMemo(() => rowsWithRankPresentation(rows), [rows]);
+  useEffect(() => {
+    seedProfileEntityFaces(
+      rows.map((entry) => ({
+        accountId: entry.accountId,
+        name: profiles[entry.accountId]?.displayName ?? null,
+        avatarUrl: profiles[entry.accountId]?.avatarUrl ?? null,
+      }))
+    );
+  }, [profiles, rows]);
   return (
     <BoardWindowedList
       rows={presented}
@@ -331,6 +376,35 @@ function ReputationRows({
 }) {
   const leader = rows[0]?.reputation ?? '1';
   const presented = useMemo(() => rowsWithRankPresentation(rows), [rows]);
+  useEffect(() => {
+    seedProfileEntityRows(
+      rows.map((entry) => {
+        const profile = profiles[entry.accountId];
+        const reputation = Number.parseFloat(String(entry.reputation));
+        return {
+          accountId: entry.accountId,
+          name: profile?.displayName ?? null,
+          avatarUrl: profile?.avatarUrl ?? null,
+          bio: profile?.bio,
+          kind: profile?.kind,
+          industry: profile?.industry,
+          standingCount: entry.standingWith,
+          standingWithCount: entry.standingOut,
+          mutualStandingCount: entry.mutualStanding,
+          endorsementsReceivedCount: entry.endorsementsReceived,
+          postCount: entry.totalPosts,
+          reputation: Number.isFinite(reputation) ? reputation : undefined,
+        };
+      })
+    );
+    seedPublicProfileFaces(
+      rows.map((entry) => ({
+        accountId: entry.accountId,
+        reputationRank: entry.rank,
+      })),
+      { notify: true }
+    );
+  }, [profiles, rows]);
   return (
     <BoardWindowedList
       rows={presented}
@@ -347,6 +421,24 @@ function ReputationRows({
             pct={pctOfLeader(entry.reputation, leader)}
             track="reputation"
             profile={profiles[entry.accountId]}
+            seedRow={{
+              accountId: entry.accountId,
+              name: profiles[entry.accountId]?.displayName ?? null,
+              avatarUrl: profiles[entry.accountId]?.avatarUrl ?? null,
+              bio: profiles[entry.accountId]?.bio,
+              kind: profiles[entry.accountId]?.kind,
+              industry: profiles[entry.accountId]?.industry,
+              standingCount: entry.standingWith,
+              standingWithCount: entry.standingOut,
+              mutualStandingCount: entry.mutualStanding,
+              endorsementsReceivedCount: entry.endorsementsReceived,
+              postCount: entry.totalPosts,
+              reputation: Number.isFinite(
+                Number.parseFloat(String(entry.reputation))
+              )
+                ? Number.parseFloat(String(entry.reputation))
+                : undefined,
+            }}
             onNavigate={onNavigate}
             onOpenFacts={() => onOpenFacts(entry)}
             isViewer={isViewer}
@@ -374,6 +466,15 @@ function EarnerRows({
 }) {
   const leader = rows[0]?.totalEarned ?? '1';
   const presented = useMemo(() => rowsWithRankPresentation(rows), [rows]);
+  useEffect(() => {
+    seedProfileEntityFaces(
+      rows.map((entry) => ({
+        accountId: entry.accountId,
+        name: profiles[entry.accountId]?.displayName ?? null,
+        avatarUrl: profiles[entry.accountId]?.avatarUrl ?? null,
+      }))
+    );
+  }, [profiles, rows]);
   return (
     <BoardWindowedList
       rows={presented}
@@ -480,6 +581,24 @@ function ViewerFooter({
           pct={pctOfLeader(row.reputation, leaderValue)}
           track="reputation"
           profile={profile}
+          seedRow={{
+            accountId: row.accountId,
+            name: profile?.displayName ?? null,
+            avatarUrl: profile?.avatarUrl ?? null,
+            bio: profile?.bio,
+            kind: profile?.kind,
+            industry: profile?.industry,
+            standingCount: row.standingWith,
+            standingWithCount: row.standingOut,
+            mutualStandingCount: row.mutualStanding,
+            endorsementsReceivedCount: row.endorsementsReceived,
+            postCount: row.totalPosts,
+            reputation: Number.isFinite(
+              Number.parseFloat(String(row.reputation))
+            )
+              ? Number.parseFloat(String(row.reputation))
+              : undefined,
+          }}
           onNavigate={onNavigate}
           onOpenFacts={onOpenFacts ? () => onOpenFacts(row) : undefined}
           isViewer
@@ -787,9 +906,7 @@ function LeaderboardTrackPage({
             <ProfileSocialListSkeleton count={6} rowVariant="leaderboard" />
           ) : empty ? (
             <OsPageBodyAppear>
-              <p className="leaderboard-sheet-empty">
-                No rankings yet. Activity will appear once indexed.
-              </p>
+              <p className="leaderboard-sheet-empty">No rankings yet.</p>
             </OsPageBodyAppear>
           ) : (
             <>

@@ -1,4 +1,15 @@
-import { IpfsImg, ipfsImgSrcSet, ipfsImgVariantUrl } from '@onsocial/ui';
+'use client';
+
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  IpfsBlurPreview,
+  IpfsImg,
+  markProfileBannerSrcLoaded,
+  profileBannerCacheServerSnapshot,
+  profileBannerRequestIsLoaded,
+  profileBannerRequestUrl,
+  subscribeProfileBannerCache,
+} from '@onsocial/ui';
 import type { ResolvedPageHero } from '@/lib/page-data';
 
 interface PortfolioHeroTopProps {
@@ -6,44 +17,95 @@ interface PortfolioHeroTopProps {
   layout: 'cover' | 'banner';
 }
 
-/** Full-bleed hero band — app column caps at 36rem on sm+, 100vw below. */
-const HERO_IMG_SIZES = '(max-width: 640px) 100vw, 576px';
-
 export function PortfolioHeroTop({ hero, layout }: PortfolioHeroTopProps) {
   const className =
     layout === 'cover' ? 'portfolio-avatar-cover' : 'portfolio-profile-banner';
+  const mediaUrl = hero.kind === 'video' ? hero.poster?.trim() || '' : hero.url;
+  const heroSrc = profileBannerRequestUrl(mediaUrl, 'hero') ?? mediaUrl;
+  const cached = useSyncExternalStore(
+    subscribeProfileBannerCache,
+    () => profileBannerRequestIsLoaded(mediaUrl, 'hero'),
+    profileBannerCacheServerSnapshot
+  );
+  const [ready, setReady] = useState(false);
+  const mediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
+  const decoded = cached || ready;
+
+  useEffect(() => {
+    const node = mediaRef.current;
+    if (!node) return;
+    if (node instanceof HTMLVideoElement) {
+      if (node.readyState >= 1) {
+        markProfileBannerSrcLoaded(heroSrc);
+        setReady(true);
+      }
+      return;
+    }
+    if (node.complete && node.naturalWidth > 0) {
+      markProfileBannerSrcLoaded(node.currentSrc || heroSrc);
+      setReady(true);
+    }
+  }, [heroSrc, hero.kind]);
+
+  const wash =
+    mediaUrl && !decoded ? (
+      <IpfsBlurPreview src={mediaUrl} />
+    ) : null;
 
   if (hero.kind === 'video') {
+    const poster = heroSrc || undefined;
     return (
-      <video
-        className={`portfolio-hero-video ${className}`}
-        src={hero.url}
-        poster={
-          hero.poster
-            ? (ipfsImgVariantUrl(hero.poster, 1080) ?? hero.poster)
-            : undefined
-        }
-        muted
-        loop
-        playsInline
-        autoPlay
-        aria-hidden
-      />
+      <>
+        {wash}
+        <video
+          ref={(node) => {
+            mediaRef.current = node;
+          }}
+          className={`portfolio-hero-video ${className}${
+            decoded ? ' is-decoded' : ''
+          }`}
+          data-banner-cached={cached ? 'true' : undefined}
+          src={hero.url}
+          poster={poster}
+          muted
+          loop
+          playsInline
+          autoPlay
+          aria-hidden
+          onLoadedData={() => {
+            markProfileBannerSrcLoaded(heroSrc);
+            setReady(true);
+          }}
+          onError={() => {
+            setReady(true);
+          }}
+        />
+      </>
     );
   }
 
-  /* No MIME on profile media — gif/svg banners stay correct because the CDN
-   * passes them through byte-identical (IMGPROXY_SKIP_PROCESSING_FORMATS). */
-  const srcSet = ipfsImgSrcSet(hero.url, [1080, 1920]);
   return (
-    <IpfsImg
-      className={className}
-      src={hero.url}
-      srcSet={srcSet}
-      sizes={srcSet ? HERO_IMG_SIZES : undefined}
-      alt=""
-      aria-hidden="true"
-      decoding="async"
-    />
+    <>
+      {wash}
+      <IpfsImg
+        ref={(node) => {
+          mediaRef.current = node;
+        }}
+        className={`${className}${decoded ? ' is-decoded' : ''}`}
+        data-banner-cached={cached ? 'true' : undefined}
+        src={heroSrc || hero.url}
+        alt=""
+        aria-hidden="true"
+        decoding="async"
+        fetchPriority="high"
+        onLoad={(event) => {
+          markProfileBannerSrcLoaded(event.currentTarget.currentSrc || heroSrc);
+          setReady(true);
+        }}
+        onError={() => {
+          setReady(true);
+        }}
+      />
+    </>
   );
 }

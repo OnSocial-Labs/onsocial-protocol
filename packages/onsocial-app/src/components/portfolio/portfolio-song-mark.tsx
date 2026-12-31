@@ -14,8 +14,11 @@ import {
   type CollectionView,
 } from '@/features/scarces/collections-data';
 import { isAudioMediumKind } from '@/features/market/market-medium';
-import { accountIdsEqual } from '@/lib/account-match';
-import { accountHoldsCollection } from '@/lib/pinned-song-catalog';
+import {
+  readCollectionView,
+  rememberCollectionView,
+} from '@/features/scarces/collection-view-cache';
+import { usePinnedDropHold } from '@/lib/portfolio-pin-hold';
 import {
   portfolioSongMarkVisible,
   portfolioSongPinEligible,
@@ -25,108 +28,132 @@ const PortfolioSongMarkContext = createContext<{
   collectionId: string | null;
   pageAccountId: string;
   songStart: number | null;
-}>({ collectionId: null, pageAccountId: '', songStart: null });
+  initialView: CollectionView | null;
+  initialHoldsCopy: boolean | null;
+}>({
+  collectionId: null,
+  pageAccountId: '',
+  songStart: null,
+  initialView: null,
+  initialHoldsCopy: null,
+});
 
 export function PortfolioSongMarkProvider({
   collectionId,
   pageAccountId,
   songStart = null,
+  initialView = null,
+  initialHoldsCopy = null,
   children,
 }: {
   collectionId: string | null;
   pageAccountId: string;
   songStart?: number | null;
+  initialView?: CollectionView | null;
+  initialHoldsCopy?: boolean | null;
   children: ReactNode;
 }) {
   return (
     <PortfolioSongMarkContext.Provider
-      value={{ collectionId, pageAccountId, songStart }}
+      value={{
+        collectionId,
+        pageAccountId,
+        songStart,
+        initialView,
+        initialHoldsCopy,
+      }}
     >
       {children}
     </PortfolioSongMarkContext.Provider>
   );
 }
 
+export type PortfolioSongMarkState =
+  | { status: 'reserved' }
+  | { status: 'ready'; title: string; play: () => void };
+
 /** Play control beside the launcher, or null while the dock owns the song. */
-export function usePortfolioSongMark(): {
-  title: string;
-  play: () => void;
-} | null {
-  const { collectionId, pageAccountId, songStart } = useContext(
-    PortfolioSongMarkContext
-  );
+export function usePortfolioSongMark(): PortfolioSongMarkState | null {
+  const {
+    collectionId,
+    pageAccountId,
+    songStart,
+    initialView,
+    initialHoldsCopy,
+  } = useContext(PortfolioSongMarkContext);
   const nowPlaying = useCollectiblesNowPlayingOptional();
-  const [view, setView] = useState<CollectionView | null>(null);
-  const [hold, setHold] = useState<{
-    collectionId: string;
-    holds: boolean;
-  } | null>(null);
+  const cachedView =
+    (initialView?.collectionId === collectionId ? initialView : null) ??
+    (collectionId ? readCollectionView(collectionId) : null);
+  const [view, setView] = useState<CollectionView | null>(() => cachedView);
+  const paintedView = view?.collectionId === collectionId ? view : cachedView;
+  const holdsCopy = usePinnedDropHold({
+    pageAccountId,
+    collectionId,
+    creatorId: paintedView?.creatorId ?? null,
+    initialHoldsCopy,
+  });
+
+  useEffect(() => {
+    rememberCollectionView(initialView);
+  }, [initialView]);
 
   useEffect(() => {
     if (!collectionId) return;
     let cancelled = false;
     void fetchCollectionPreferIndexer(collectionId)
       .then((next) => {
-        if (!cancelled) setView(next);
+        if (!cancelled && next) setView(next);
       })
       .catch(() => {
-        if (!cancelled) setView(null);
+        // Keep a painted Play mark. A failed refresh is not a missing pin.
       });
     return () => {
       cancelled = true;
     };
   }, [collectionId]);
 
-  useEffect(() => {
-    if (!collectionId || !pageAccountId) return;
-    if (!view || view.collectionId !== collectionId) return;
-    if (accountIdsEqual(pageAccountId, view.creatorId)) return;
-    let cancelled = false;
-    void accountHoldsCollection(pageAccountId, collectionId)
-      .then((holds) => {
-        if (!cancelled) setHold({ collectionId, holds });
-      })
-      .catch(() => {
-        if (!cancelled) setHold({ collectionId, holds: false });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [collectionId, pageAccountId, view]);
-
-  if (!collectionId || !view || view.collectionId !== collectionId) return null;
-  if (!isAudioMediumKind(view.kind) || view.playables.length === 0) return null;
-  const releasedHere = accountIdsEqual(pageAccountId, view.creatorId);
-  const heldHere = hold?.collectionId === view.collectionId ? hold.holds : null;
+  if (!collectionId) return null;
+  if (!paintedView || paintedView.collectionId !== collectionId) {
+    return { status: 'reserved' };
+  }
+  if (
+    !isAudioMediumKind(paintedView.kind) ||
+    paintedView.playables.length === 0
+  ) {
+    return null;
+  }
+  if (holdsCopy == null) return { status: 'reserved' };
   if (
     !portfolioSongPinEligible({
       pageAccountId,
-      creatorId: view.creatorId,
-      holdsCopy: releasedHere || heldHere === true,
+      creatorId: paintedView.creatorId,
+      holdsCopy,
     })
   ) {
     return null;
   }
   if (
     !portfolioSongMarkVisible({
-      pinnedId: view.collectionId,
+      pinnedId: paintedView.collectionId,
       sessionId: nowPlaying?.session?.collectionId ?? null,
     })
   ) {
     return null;
   }
-  if (!nowPlaying) return null;
+  if (!nowPlaying) return { status: 'reserved' };
 
   const session = {
-    collectionId: view.collectionId,
-    title: view.title,
-    poster: view.mediaUrl,
-    tracks: view.playables,
+    collectionId: paintedView.collectionId,
+    title: paintedView.title,
+    poster: paintedView.mediaUrl,
+    tracks: paintedView.playables,
     ...(songStart != null && songStart > 0 ? { startIndex: songStart } : {}),
   };
 
   return {
-    title: view.title,
+    status: 'ready',
+    title: paintedView.title,
     play: () => {
       nowPlaying.playSession(session);
     },

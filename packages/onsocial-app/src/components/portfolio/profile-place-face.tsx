@@ -1,114 +1,44 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { PortfolioIdentity } from '@/components/portfolio/portfolio-identity';
 import { PortfolioLinks } from '@/components/portfolio/portfolio-links';
 import { PortfolioShellRoot } from '@/components/portfolio/portfolio-shell-root';
 import { PortfolioSignalsShell } from '@/components/portfolio/portfolio-signals-shell';
 import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import type { PageDrawerMeta } from '@/lib/page-drawer-meta';
-import type { PublicPageConfig, PublicPageStats } from '@/lib/page-data';
-import { readPageHeroSourceExplicit } from '@/lib/page-face';
-import { fetchPageConfigFromBrowserProxy } from '@/lib/read-page-config';
+import type { PublicPageStats } from '@/lib/page-data';
 import {
   peekPublicProfileFace,
   profileSignalsFromFaceSeed,
   publicProfileFaceCache,
-  seedPublicProfileFace,
+  publicProfileFaceAboutKnown,
+  publicProfileFaceLayoutKnown,
   type PublicProfileFaceSeed,
 } from '@/lib/public-profile-face-seed';
+import { prefetchProfilePlace } from '@/lib/profile-place-prefetch';
 import { resolvePortfolioMood } from '@/lib/moods/resolve';
 import { displayName } from '@/lib/profile-display';
-import type { ProfileSignals } from '@/lib/profile-signals';
-
-type FaceFill = {
-  config: PublicPageConfig;
-  signals: ProfileSignals | null;
-  settled: boolean;
-};
-
-async function fillProfilePlaceFace(accountId: string): Promise<{
-  config: PublicPageConfig;
-  signals: ProfileSignals | null;
-}> {
-  const [shellResponse, config] = await Promise.all([
-    fetch(
-      `/api/profile/shell?accountId=${encodeURIComponent(accountId)}&face=1`,
-      { cache: 'no-store' }
-    ),
-    fetchPageConfigFromBrowserProxy(accountId).catch(() => ({})),
-  ]);
-  const shell = shellResponse.ok
-    ? ((await shellResponse.json().catch(() => null)) as {
-        displayName?: string;
-        avatarUrl?: string | null;
-        bio?: string | null;
-        kind?: PublicProfileFaceSeed['kind'];
-        bannerUrl?: string | null;
-        bannerMedia?: PublicProfileFaceSeed['bannerMedia'];
-        avatarMedia?: PublicProfileFaceSeed['avatarMedia'];
-        links?: unknown;
-        signals?: ProfileSignals | null;
-      } | null)
-    : null;
-  const pageConfig = (config ?? {}) as PublicPageConfig;
-  if (shell) {
-    seedPublicProfileFace({
-      accountId,
-      displayName: shell.displayName,
-      avatarUrl: shell.avatarUrl,
-      bio: shell.bio,
-      kind: shell.kind,
-      bannerUrl: shell.bannerUrl,
-      bannerMedia: shell.bannerMedia ?? null,
-      avatarMedia: shell.avatarMedia ?? null,
-      links: shell.links,
-      linkNotes: pageConfig.linkNotes ?? null,
-      linkLines: pageConfig.linkLines ?? null,
-      linkImages: pageConfig.linkImages ?? null,
-      moodId: pageConfig.mood?.id as PublicProfileFaceSeed['moodId'],
-      heroSource: readPageHeroSourceExplicit(pageConfig),
-      standingCount: shell.signals?.standingCount,
-      standingWithCount: shell.signals?.standingWithCount,
-      mutualStandingCount: shell.signals?.mutualStandingCount,
-      endorsementsReceivedCount: shell.signals?.endorsementsReceivedCount,
-      endorsementsGivenCount: shell.signals?.endorsementsGivenCount,
-      postCount: shell.signals?.postCount,
-      reputation: shell.signals?.reputation?.reputation ?? null,
-    });
-  }
-  return {
-    config: pageConfig,
-    signals: shell?.signals ?? null,
-  };
-}
+import { FeedDaoMembershipsProvider } from '@/hooks/use-protocol-dao-memberships';
+import {
+  peekOwnerPayoutMarks,
+  subscribeOwnerPayoutMarks,
+} from '@/lib/owner-payout-marks-cache';
+import { accountIdsEqual } from '@/lib/account-match';
+import { readCollectionView } from '@/features/scarces/collection-view-cache';
 
 export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
   useAppCacheKeys(publicProfileFaceCache(), seed.accountId);
   const liveSeed = peekPublicProfileFace(seed.accountId) ?? seed;
-  const [fill, setFill] = useState<FaceFill>({
-    config: {},
-    signals: liveSeed.countsKnown
-      ? profileSignalsFromFaceSeed(liveSeed)
-      : null,
-    settled: false,
-  });
+  const walletHintAccountId = useKnownWalletAccount();
+  const [fillFailed, setFillFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    void fillProfilePlaceFace(seed.accountId)
-      .then((next) => {
-        if (cancelled) return;
-        setFill({
-          config: next.config,
-          signals: next.signals,
-          settled: true,
-        });
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setFill((current) => ({ ...current, settled: true }));
-      });
+    void prefetchProfilePlace(seed.accountId).catch(() => {
+      if (!cancelled) setFillFailed(true);
+    });
     return () => {
       cancelled = true;
     };
@@ -118,14 +48,15 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
     liveSeed.accountId,
     liveSeed.displayName || undefined
   );
+  const layoutKnown = publicProfileFaceLayoutKnown(liveSeed);
+  const moodKnown = liveSeed.moodId != null;
+  const aboutKnown = publicProfileFaceAboutKnown(liveSeed);
   const mood = resolvePortfolioMood(
-    liveSeed.moodId
-      ? { ...fill.config, mood: { id: liveSeed.moodId } }
-      : fill.config
+    moodKnown ? { mood: { id: liveSeed.moodId! } } : {}
   );
   const stats: PublicPageStats = {
-    standingCount: liveSeed.standingCount,
-    postCount: liveSeed.postCount,
+    standingCount: liveSeed.standingCount ?? 0,
+    postCount: liveSeed.postCount ?? 0,
     badgeCount: 0,
     groupCount: 0,
   };
@@ -134,65 +65,137 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
     joinedAt: null,
     updatedAt: null,
     updatedFields: [],
-    postCount: liveSeed.postCount,
+    postCount: liveSeed.postCount ?? 0,
     guildCount: 0,
     scarceMintCount: 0,
     daoRoleLabels: [],
-    tags: [],
+    tags: liveSeed.tags ?? [],
   };
-  const signals =
-    fill.signals ??
-    (liveSeed.countsKnown ? profileSignalsFromFaceSeed(liveSeed) : null);
-  const heroSource =
-    liveSeed.heroSource ??
-    (Object.keys(fill.config).length > 0
-      ? readPageHeroSourceExplicit(fill.config)
-      : liveSeed.bannerMedia
-        ? 'banner'
-        : 'none');
+  const signals = profileSignalsFromFaceSeed(liveSeed);
+  const avatarMode = liveSeed.avatarMode;
+  const heroSource = liveSeed.heroSource;
+  const ownPage =
+    Boolean(walletHintAccountId) &&
+    accountIdsEqual(walletHintAccountId!, liveSeed.accountId);
+  const subscribeOwnMarks = useCallback(
+    (listener: () => void) =>
+      ownPage
+        ? subscribeOwnerPayoutMarks(liveSeed.accountId, listener)
+        : () => {},
+    [liveSeed.accountId, ownPage]
+  );
+  const peekedOwnerPayoutMarks = useSyncExternalStore(
+    subscribeOwnMarks,
+    () => (ownPage ? (peekOwnerPayoutMarks(liveSeed.accountId) ?? null) : null),
+    () => (ownPage ? (peekOwnerPayoutMarks(liveSeed.accountId) ?? null) : null)
+  );
+  const ownerPayoutMarks = ownPage ? peekedOwnerPayoutMarks : null;
+  const layoutFace =
+    layoutKnown && avatarMode && heroSource ? { avatarMode, heroSource } : null;
+  const pinFace = liveSeed.pinsKnown
+    ? {
+        ...(liveSeed.songId ? { songId: liveSeed.songId } : {}),
+        ...(liveSeed.songStart != null && liveSeed.songStart > 0
+          ? { songStart: liveSeed.songStart }
+          : {}),
+        ...(liveSeed.bookId ? { bookId: liveSeed.bookId } : {}),
+      }
+    : null;
+  const config = {
+    ...(moodKnown ? { mood: { id: liveSeed.moodId! } } : {}),
+    ...(layoutFace || pinFace
+      ? { face: { ...(layoutFace ?? {}), ...(pinFace ?? {}) } }
+      : {}),
+    linkNotes: liveSeed.linkNotes ?? undefined,
+    linkLines: liveSeed.linkLines ?? undefined,
+    linkImages: liveSeed.linkImages ?? undefined,
+  };
 
   return (
-    <div data-profile-place-settled={fill.settled ? 'true' : 'false'}>
-      <PortfolioShellRoot
-        mood={mood}
-        pageAccountId={liveSeed.accountId}
-        isDao={liveSeed.isDao}
-        profileKind={liveSeed.kind}
-        avatarMedia={liveSeed.avatarMedia}
-        bannerMedia={liveSeed.bannerMedia}
-        committedAvatarMode="standard"
-        committedHeroSource={heroSource}
-        initialAvatarMode="standard"
-        config={fill.config}
-        stats={stats}
-        profileName={liveSeed.displayName || null}
-        drawerMeta={drawerMeta}
+    <div
+      className="profile-place-face"
+      data-profile-place-face="true"
+      data-profile-place-fill-failed={fillFailed ? 'true' : undefined}
+    >
+      <FeedDaoMembershipsProvider
+        memberships={
+          liveSeed.memberships
+            ? {
+                [liveSeed.accountId.trim().toLowerCase()]: liveSeed.memberships,
+              }
+            : null
+        }
       >
-        <PortfolioIdentity
-          accountId={liveSeed.accountId}
-          profileName={liveSeed.displayName || null}
-          bio={liveSeed.bio}
-          avatarUrl={liveSeed.avatarUrl}
+        <PortfolioShellRoot
           mood={mood}
+          pageAccountId={liveSeed.accountId}
           isDao={liveSeed.isDao}
           profileKind={liveSeed.kind}
-          incomingStandingCount={liveSeed.standingCount}
-        />
-        {liveSeed.isDao ? null : signals ? (
-          <PortfolioSignalsShell
+          avatarMedia={liveSeed.avatarMedia}
+          bannerMedia={liveSeed.bannerMedia}
+          committedAvatarMode={avatarMode ?? 'standard'}
+          committedHeroSource={heroSource ?? 'banner'}
+          initialAvatarMode={avatarMode ?? 'standard'}
+          layoutKnown={layoutKnown}
+          moodKnown={moodKnown}
+          skipConfigSoftFill
+          reserveShelf
+          config={config}
+          stats={stats}
+          profileName={liveSeed.displayName || null}
+          drawerMeta={drawerMeta}
+          initialSongView={
+            liveSeed.songId ? readCollectionView(liveSeed.songId) : null
+          }
+          initialBookView={
+            liveSeed.bookId ? readCollectionView(liveSeed.bookId) : null
+          }
+          initialSongHoldsCopy={liveSeed.songHoldsCopy}
+          initialBookHoldsCopy={liveSeed.bookHoldsCopy}
+        >
+          <PortfolioIdentity
             accountId={liveSeed.accountId}
-            signals={signals}
+            profileName={liveSeed.displayName || null}
+            location={liveSeed.location}
+            industry={liveSeed.industry}
+            bio={liveSeed.bio}
+            aboutBio={liveSeed.about}
+            lead={liveSeed.lead}
+            tags={liveSeed.tags}
+            photoCount={liveSeed.photoCount ?? 0}
+            aboutKnown={aboutKnown}
+            avatarUrl={liveSeed.avatarUrl}
+            mood={mood}
+            isDao={liveSeed.isDao}
+            profileKind={liveSeed.kind}
+            incomingStandingCount={
+              liveSeed.countsKnown
+                ? (liveSeed.standingCount ?? undefined)
+                : undefined
+            }
+            initialOffers={liveSeed.offers ?? []}
+            offersKnown={liveSeed.offersKnown}
+            articlePresence={liveSeed.articlePresence}
+            walletHintAccountId={walletHintAccountId}
+            ownerPayoutMarks={ownerPayoutMarks}
           />
-        ) : (
-          <div className="portfolio-signals" data-signals-seat="reserved" />
-        )}
-        <PortfolioLinks
-          links={liveSeed.links}
-          notes={liveSeed.linkNotes ?? fill.config.linkNotes}
-          lines={liveSeed.linkLines ?? fill.config.linkLines}
-          images={liveSeed.linkImages ?? fill.config.linkImages}
-        />
-      </PortfolioShellRoot>
+          {liveSeed.isDao ? null : signals ? (
+            <PortfolioSignalsShell
+              accountId={liveSeed.accountId}
+              signals={signals}
+            />
+          ) : (
+            <div className="portfolio-signals" data-signals-seat="reserved" />
+          )}
+          <PortfolioLinks
+            links={liveSeed.links}
+            notes={liveSeed.linkNotes}
+            lines={liveSeed.linkLines}
+            images={liveSeed.linkImages}
+            known={liveSeed.linksKnown}
+          />
+        </PortfolioShellRoot>
+      </FeedDaoMembershipsProvider>
     </div>
   );
 }

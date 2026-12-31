@@ -20,6 +20,10 @@ import { useBoostNetworkPulse } from '@/features/boost/use-boost-network';
 import { DaoBoostSheet } from '@/features/protocol/dao-boost-sheet';
 import { LeaderboardSheet } from '@/features/leaderboard/leaderboard-sheet';
 import { PortfolioOwnerPayoutMarks } from '@/components/portfolio/portfolio-owner-payout-marks';
+import {
+  clearOwnerPayoutMarksCacheForTests,
+  peekOwnerPayoutMarks,
+} from '@/lib/owner-payout-marks-cache';
 
 vi.mock('@/contexts/app-wallet-context', () => ({
   useAppWallet: () => ({
@@ -260,6 +264,7 @@ function installFetch() {
 }
 
 beforeEach(() => {
+  clearOwnerPayoutMarksCacheForTests();
   positionMode = { kind: 'lock' };
   statsMode = 'ok';
   snapshotClaimableYocto = '0';
@@ -541,11 +546,16 @@ describe('boost read status', () => {
     render(
       createElement(PortfolioOwnerPayoutMarks, { accountId: 'alice.testnet' })
     );
-    expect(await screen.findByRole('button', { name: 'Boost' })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: /^Boost$/ })
+    ).toBeTruthy();
     expect(
       screen.queryByRole('button', {
         name: 'Boost — lock SOCIAL to grow influence',
       })
+    ).toBeNull();
+    expect(
+      peekOwnerPayoutMarks('alice.testnet')?.boostLockedYocto ?? null
     ).toBeNull();
   });
 

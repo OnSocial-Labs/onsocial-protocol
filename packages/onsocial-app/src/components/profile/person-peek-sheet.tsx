@@ -236,6 +236,8 @@ export function PersonPeekSheet({
                   bio: rawBio || null,
                   kind: avatarKind,
                   isDao,
+                  industry:
+                    target?.industry ?? warmedProfile?.industry ?? null,
                 });
                 navigateThenDeferClose(visitHref, (href) => {
                   openProfilePlace(router, href, { scroll: false });

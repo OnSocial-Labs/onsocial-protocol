@@ -350,4 +350,24 @@ describe('fetchScarceCreatorEarnings', () => {
     expect(page.items[0]?.title).toBe("What's up #OnSocial");
     expect(page.items[0]?.postHref).toBeUndefined();
   });
+
+  it('keeps indexer titles when enrich is off', async () => {
+    graph.creatorEarnings.mockResolvedValue([
+      event({
+        id: 'lazy-s338',
+        eventType: 'LAZY_LISTING_UPDATE',
+        operation: 'purchased',
+        tokenId: 's:338',
+        listingId: 'll:337',
+        extraData:
+          '{"listing_id":"ll:337","token_id":"s:338","token_ids":["s:338"]}',
+        paymentYocto: '98500000000000000000000',
+      }),
+    ]);
+    const page = await fetchScarceCreatorEarnings('creator.near', {
+      enrich: false,
+    });
+    expect(page.items).toHaveLength(1);
+    expect(chain.viewNearContract).not.toHaveBeenCalled();
+  });
 });
