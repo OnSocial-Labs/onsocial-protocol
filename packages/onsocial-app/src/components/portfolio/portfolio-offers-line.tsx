@@ -47,11 +47,9 @@ export function PortfolioOffersLine({
     isConnected && Boolean(viewerId) && accountIdsEqual(viewerId!, accountId);
   const [offers, setOffers] = useState<OfferRecord[]>(initialOffers);
   const [offersAccount, setOffersAccount] = useState(accountId);
-  const [offersSettled, setOffersSettled] = useState(offersKnown);
   if (offersAccount !== accountId) {
     setOffersAccount(accountId);
     setOffers(initialOffers);
-    setOffersSettled(offersKnown);
   }
   const [open, setOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -66,11 +64,8 @@ export function PortfolioOffersLine({
       .then((next) => {
         if (controller.signal.aborted) return;
         setOffers(next);
-        setOffersSettled(true);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setOffersSettled(true);
-      });
+      .catch(() => {});
     return () => controller.abort();
   }, [accountId, offersKnown]);
 
@@ -118,15 +113,6 @@ export function PortfolioOffersLine({
       )}
     </>
   );
-
-  if (!offersKnown && !offersSettled && offers.length === 0) {
-    return (
-      <p
-        className="portfolio-location portfolio-offers-line"
-        data-offers-seat="reserved"
-      />
-    );
-  }
 
   if (offers.length === 0) {
     if (variant === 'inline' || !place) return null;
