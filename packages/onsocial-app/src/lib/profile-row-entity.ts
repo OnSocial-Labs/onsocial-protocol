@@ -5,6 +5,7 @@ import {
   seedPostAuthorProfiles,
 } from '@/hooks/use-post-author-profiles';
 import { peekViewerCommittedMoodId } from '@/hooks/use-viewer-wallet-mood-vars';
+import { seedPublicProfileFaces } from '@/lib/public-profile-face-seed';
 
 /*
  * List rows keep their own copy of a person's name and avatar. The shared
@@ -39,6 +40,14 @@ export function seedProfileEntityFaces(rows: readonly ProfileFaceRow[]): void {
     })),
     { notify: true }
   );
+  seedPublicProfileFaces(
+    rows.map((row) => ({
+      accountId: row.accountId,
+      displayName: row.name,
+      avatarUrl: row.avatarUrl,
+    })),
+    { notify: true }
+  );
 }
 
 export function seedProfileEntityRows(rows: readonly ProfileRow[]): void {
@@ -50,6 +59,17 @@ export function seedProfileEntityRows(rows: readonly ProfileRow[]): void {
       kind: row.kind ?? null,
       bio: row.bio ?? null,
       industry: row.industry ?? null,
+    })),
+    { notify: true }
+  );
+  seedPublicProfileFaces(
+    rows.map((row) => ({
+      accountId: row.accountId,
+      displayName: row.name,
+      avatarUrl: row.avatarUrl,
+      bio: row.bio,
+      kind: row.kind,
+      moodId: row.moodId ?? null,
     })),
     { notify: true }
   );

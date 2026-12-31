@@ -221,8 +221,16 @@ export async function PortfolioAccountFace({
           />
         ) : null}
 
-        {signals && !daoEntity.isDao ? (
-          <PortfolioSignalsShell accountId={accountId} signals={signals} />
+        {!daoEntity.isDao ? (
+          signals ? (
+            <PortfolioSignalsShell accountId={accountId} signals={signals} />
+          ) : (
+            <div
+              className="portfolio-signals"
+              data-signals-seat="reserved"
+              aria-hidden
+            />
+          )
         ) : null}
         <PortfolioLinks
           links={shell?.links}

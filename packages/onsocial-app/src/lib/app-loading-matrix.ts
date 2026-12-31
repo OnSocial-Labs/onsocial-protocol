@@ -509,7 +509,7 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'portfolio',
     route: '/[accountId]',
     family: 'immersive-detail',
-    cold: 'Hard load paints complete face once (no pending stub / CLS); soft-nav keeps previous route until ready',
+    cold: 'Hard load paints complete face once (no pending stub / CLS); in-app tap paints the seeded face immediately, then swaps in the server face without a layout jump',
     refreshing:
       'Keep visible face; Customize / mood / layout preview bars only (no sheet skeleton)',
     appending:
@@ -523,6 +523,10 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
       'components/portfolio/portfolio-shell.tsx',
       'components/portfolio/portfolio-shell-root.tsx',
       'components/portfolio/portfolio-account-face.tsx',
+      'components/portfolio/profile-place-host.tsx',
+      'components/portfolio/profile-place-face.tsx',
+      'lib/public-profile-face-seed.ts',
+      'lib/profile-place-open.ts',
       'components/portfolio/portfolio-customize.tsx',
       'components/portfolio/portfolio-mood-preview-bar.tsx',
       'components/portfolio/portfolio-face-preview-bar.tsx',

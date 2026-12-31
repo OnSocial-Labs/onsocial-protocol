@@ -13,6 +13,7 @@ import {
 } from '@/lib/overlay-routes';
 import { osAppOpensWithWallet, type OsAppLink } from '@/lib/os-apps';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
+import { requestProfilePlaceOpen } from '@/lib/profile-place-open';
 
 export function useOsAppNavigate(pageAccountId?: string) {
   const router = useRouter();
@@ -27,9 +28,11 @@ export function useOsAppNavigate(pageAccountId?: string) {
     setOpeningPage(true);
     try {
       const { accountId } = await getSigningWallet();
+      requestProfilePlaceOpen(portfolioPath(accountId));
       router.push(portfolioPath(accountId));
     } catch (error) {
       if (error instanceof WalletConnectedReviewError) {
+        requestProfilePlaceOpen(portfolioPath(error.accountId));
         router.push(portfolioPath(error.accountId));
         return;
       }

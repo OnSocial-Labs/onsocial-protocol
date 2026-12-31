@@ -164,6 +164,7 @@ const NOT_SET_CACHES: Record<string, string> = {
   'lib/viewer-standing-global.ts:listeners': 'listeners',
   'lib/viewer-standing-global.ts:standConfirmedListeners': 'listeners',
   'lib/writing-shelf-warm.ts:listeners': 'listeners',
+  'lib/profile-place-open.ts:placeListeners': 'listeners',
   'server/near-rpc-bff.ts:ONSOCIAL_RPC_METHODS': 'constant',
   'server/ref-swap.ts:appSwapDirectPoolIds': 'constant',
 };

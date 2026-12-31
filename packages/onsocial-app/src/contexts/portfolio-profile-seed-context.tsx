@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { seedPublicProfileFace } from '@/lib/public-profile-face-seed';
 
 export interface PortfolioProfileSeedData {
   accountId: string;
@@ -114,19 +115,21 @@ export function PortfolioProfileSeed({
       postCount,
       activated,
     }),
-    [
-      accountId,
-      activated,
-      avatarUrl,
-      counts,
-      displayName,
-      postCount,
-    ]
+    [accountId, activated, avatarUrl, counts, displayName, postCount]
   );
 
   if (writeSeed) {
     writeSeed(data);
   }
+  seedPublicProfileFace({
+    accountId,
+    displayName,
+    avatarUrl,
+    standingCount: counts.incoming,
+    standingWithCount: counts.outgoing,
+    mutualStandingCount: counts.mutual,
+    postCount,
+  });
 
   useLayoutEffect(() => {
     commitSeed?.(data);
@@ -193,10 +196,7 @@ export function usePortfolioProfileSeedCountsPatch() {
   const context = useContext(PortfolioProfileSeedContext);
 
   return useCallback(
-    (
-      accountId: string,
-      counts: PortfolioProfileSeedData['counts']
-    ) => {
+    (accountId: string, counts: PortfolioProfileSeedData['counts']) => {
       if (!context) {
         return;
       }

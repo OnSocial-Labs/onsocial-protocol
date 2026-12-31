@@ -12,6 +12,17 @@ export function portfolioSwipeOpensPage(
   return /^\/@[^/]+$/.test(path);
 }
 
+/** Overlay face while the profile RSC is still in flight. */
+export function livePortfolioPathname(
+  pathname: string | null | undefined
+): string {
+  if (typeof document !== 'undefined') {
+    const id = document.documentElement.dataset.profilePlaceOpen?.trim();
+    if (id) return `/@${id}`;
+  }
+  return pathname ?? '';
+}
+
 /** Same-page “open the feed” signal (drawer link, `/feed` soft intercept). */
 export const PORTFOLIO_FEED_REVEAL_EVENT = 'onsocial:portfolio-feed-reveal';
 
@@ -65,8 +76,7 @@ export function shouldRevealPortfolioFeed({
   const maxScroll = Math.max(0, scrollHeight - clientHeight);
   const atScrollTail =
     scrollTop + clientHeight >= scrollHeight - PORTFOLIO_FEED_REVEAL_LEAD_PX;
-  const scrollIntentDown =
-    scrollIntentDelta != null && scrollIntentDelta > 0;
+  const scrollIntentDown = scrollIntentDelta != null && scrollIntentDelta > 0;
 
   // Locked face — accept downward wheel / touch only (no scroll events).
   if (maxScroll <= PORTFOLIO_FEED_LOCKED_MAX_SCROLL_PX) {

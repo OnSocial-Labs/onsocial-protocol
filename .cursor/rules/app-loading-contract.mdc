@@ -37,9 +37,13 @@ up to date when adding or changing a page.
 - **Known SSR pages** (portfolio face, create form with server `searchParams`,
   seeded home): paint the complete real shell once. No route `loading.tsx` and
   no page Suspense that paints a full pending stub (avoids CLS and leftover
-  Flight twins). Soft-nav without a destination `loading.tsx` keeps the
-  previous route until the new RSC is ready — that is intentional, not a freeze
-  to paper over with a wrong skeleton.
+  Flight twins). Hard loads (direct URL / refresh) still paint that complete
+  shell once.
+- **In-app tap:** open the next screen right away from data the app already
+  has (seed, session, list row, feed author). Do not hold the old screen while
+  the destination RSC fetch runs. One history entry. Swap in the server face
+  when it is ready, without a layout jump. A tap that waits on the fetch
+  before painting the destination is a finding.
 - **True-cold only:** route `loading.tsx` is for unknown structure (catalog,
   collection, thread cold opens). Never stack a second full-shell Suspense
   on the same URL (page fallback must not mirror `loading.tsx`).

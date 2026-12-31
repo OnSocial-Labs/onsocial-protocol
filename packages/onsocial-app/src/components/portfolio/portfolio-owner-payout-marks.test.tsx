@@ -7,6 +7,7 @@ import {
   publishDmPeerTimes,
   resetDmReadCursorStore,
 } from '@/features/messages/dm-read-cursor';
+import { clearOwnerPayoutMarksCacheForTests } from '@/lib/owner-payout-marks-cache';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -113,6 +114,7 @@ vi.mock('@/components/portfolio/portfolio-scarce-earnings-sheet', () => ({
 const ALICE = 'alice.testnet';
 
 beforeEach(() => {
+  clearOwnerPayoutMarksCacheForTests();
   resetDmReadCursorStore();
   supportBalance.next = Promise.resolve(0n);
   earnings.page = Promise.resolve({ items: [] });
@@ -127,6 +129,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetDmReadCursorStore();
+  clearOwnerPayoutMarksCacheForTests();
 });
 
 describe('owner portfolio Messages badge', () => {

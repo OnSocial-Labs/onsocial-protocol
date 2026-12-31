@@ -26,6 +26,7 @@ import { isProfileListAccountDisplayReady } from '@/lib/profile-list-display';
 import { standingTimeMeta } from '@/lib/standing-list-meta';
 import { formatFaceReputation } from '@/lib/profile-display';
 import { formatProfileCount } from '@/lib/profile-social-standings';
+import { seedPublicProfileFaceFromListAccount } from '@/lib/public-profile-face-seed';
 
 export type ProfileStandingTimeMode = 'always' | 'viewer-only' | 'never';
 
@@ -363,6 +364,8 @@ export function ProfileSocialListRow({
       />
     );
   }
+
+  seedPublicProfileFaceFromListAccount(account, viewerAccountId);
 
   const bio = account.bio?.trim();
   const hiringHint =

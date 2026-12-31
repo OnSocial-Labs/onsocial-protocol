@@ -112,7 +112,12 @@ export function PortfolioIdentityGestures({
 
   if (isSelf) {
     // Marks render their own .portfolio-identity-gestures wrapper.
-    return <PortfolioOwnerPayoutMarks accountId={pageAccountId} />;
+    return (
+      <PortfolioOwnerPayoutMarks
+        key={pageAccountId}
+        accountId={pageAccountId}
+      />
+    );
   }
 
   return (

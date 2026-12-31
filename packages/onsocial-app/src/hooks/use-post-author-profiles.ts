@@ -6,6 +6,7 @@ import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
 import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
+import { seedPublicProfileFaces } from '@/lib/public-profile-face-seed';
 
 export interface PostAuthorProfile {
   accountId: string;
@@ -236,6 +237,16 @@ export function seedPostAuthorProfiles(
     if (merged) writes[profile.accountId] = merged;
   }
   profileCache.setMany(writes, { notify: options?.notify === true });
+  seedPublicProfileFaces(
+    Object.values(writes).map((profile) => ({
+      accountId: profile.accountId,
+      displayName: profile.displayName,
+      avatarUrl: profile.avatarUrl,
+      bio: profile.bio,
+      kind: profile.kind,
+    })),
+    { notify: options?.notify === true }
+  );
 }
 
 type FeedAuthorSeed = {

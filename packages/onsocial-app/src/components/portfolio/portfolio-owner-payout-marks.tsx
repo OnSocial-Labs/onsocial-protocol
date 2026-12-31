@@ -43,6 +43,12 @@ import {
   type ScarceCreatorEarningRow,
 } from '@/lib/scarce-creator-earnings';
 import { fetchProfileSupportBalanceYocto } from '@/lib/social-spend-profile';
+import {
+  emptyOwnerPayoutMarks,
+  peekOwnerPayoutMarks,
+  preloadOwnerPayoutMarks,
+  writeOwnerPayoutMarks,
+} from '@/lib/owner-payout-marks-cache';
 import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
@@ -61,18 +67,45 @@ export function PortfolioOwnerPayoutMarks({
   const { getClient } = useAppOnSocialClient();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const { openBoostSheet } = useBoostSheet();
-  const [claimableYocto, setClaimableYocto] = useState<bigint | null>(null);
-  const [salesYocto, setSalesYocto] = useState<string | null>(null);
-  const [salesKindSalesYocto, setSalesKindSalesYocto] = useState('0');
-  const [salesKindRoyaltiesYocto, setSalesKindRoyaltiesYocto] = useState('0');
-  const [salesItems, setSalesItems] = useState<ScarceCreatorEarningRow[]>([]);
-  const [salesHasMore, setSalesHasMore] = useState(false);
-  const [salesFetchedAt, setSalesFetchedAt] = useState(0);
-  const [listingActions, setListingActions] = useState<ListingActionItem[]>([]);
-  const [listingsFetchedAt, setListingsFetchedAt] = useState(0);
-  const [listingsLoaded, setListingsLoaded] = useState(false);
-  const [listingsFailed, setListingsFailed] = useState(false);
-  const listingActionsRef = useRef<ListingActionItem[]>([]);
+  const cachedMarks = peekOwnerPayoutMarks(accountId);
+  const [claimableYocto, setClaimableYocto] = useState<bigint | null>(() =>
+    cachedMarks?.claimableYocto != null
+      ? BigInt(cachedMarks.claimableYocto)
+      : null
+  );
+  const [salesYocto, setSalesYocto] = useState<string | null>(
+    () => cachedMarks?.salesYocto ?? null
+  );
+  const [salesKindSalesYocto, setSalesKindSalesYocto] = useState(
+    () => cachedMarks?.salesKindSalesYocto ?? '0'
+  );
+  const [salesKindRoyaltiesYocto, setSalesKindRoyaltiesYocto] = useState(
+    () => cachedMarks?.salesKindRoyaltiesYocto ?? '0'
+  );
+  const [salesItems, setSalesItems] = useState<ScarceCreatorEarningRow[]>(
+    () => cachedMarks?.salesItems ?? []
+  );
+  const [salesHasMore, setSalesHasMore] = useState(
+    () => cachedMarks?.salesHasMore ?? false
+  );
+  const [salesFetchedAt, setSalesFetchedAt] = useState(
+    () => cachedMarks?.salesFetchedAt ?? 0
+  );
+  const [listingActions, setListingActions] = useState<ListingActionItem[]>(
+    () => cachedMarks?.listingActions ?? []
+  );
+  const [listingsFetchedAt, setListingsFetchedAt] = useState(
+    () => cachedMarks?.listingsFetchedAt ?? 0
+  );
+  const [listingsLoaded, setListingsLoaded] = useState(
+    () => cachedMarks?.listingsLoaded ?? false
+  );
+  const [listingsFailed, setListingsFailed] = useState(
+    () => cachedMarks?.listingsFailed ?? false
+  );
+  const listingActionsRef = useRef<ListingActionItem[]>(
+    cachedMarks?.listingActions ?? []
+  );
   const [collectPending, setCollectPending] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [salesOpen, setSalesOpen] = useState(false);
@@ -88,6 +121,13 @@ export function PortfolioOwnerPayoutMarks({
       try {
         const next = await fetchProfileSupportBalanceYocto(accountId, options);
         setClaimableYocto(next);
+        const previous =
+          peekOwnerPayoutMarks(accountId) ?? emptyOwnerPayoutMarks(accountId);
+        writeOwnerPayoutMarks({
+          ...previous,
+          accountId,
+          claimableYocto: next.toString(),
+        });
       } catch {
         // Treat errors as loaded-empty so the row can still settle.
         setClaimableYocto(0n);
@@ -121,6 +161,29 @@ export function PortfolioOwnerPayoutMarks({
       setSalesHasMore(false);
       setSalesFetchedAt(0);
     }
+    const previous =
+      peekOwnerPayoutMarks(accountId) ?? emptyOwnerPayoutMarks(accountId);
+    writeOwnerPayoutMarks({
+      ...previous,
+      accountId,
+      salesYocto:
+        totalsResult.status === 'fulfilled'
+          ? totalsResult.value.totalYocto
+          : '0',
+      salesKindSalesYocto:
+        totalsResult.status === 'fulfilled'
+          ? totalsResult.value.salesYocto
+          : '0',
+      salesKindRoyaltiesYocto:
+        totalsResult.status === 'fulfilled'
+          ? totalsResult.value.royaltiesYocto
+          : '0',
+      salesItems:
+        pageResult.status === 'fulfilled' ? pageResult.value.items : [],
+      salesHasMore:
+        pageResult.status === 'fulfilled' ? pageResult.value.hasMore : false,
+      salesFetchedAt: pageResult.status === 'fulfilled' ? Date.now() : 0,
+    });
   }, [accountId]);
 
   const refreshListingActions = useCallback(async () => {
@@ -141,25 +204,27 @@ export function PortfolioOwnerPayoutMarks({
       setListingsFetchedAt(Date.now());
     } finally {
       setListingsLoaded(true);
+      const previous =
+        peekOwnerPayoutMarks(accountId) ?? emptyOwnerPayoutMarks(accountId);
+      writeOwnerPayoutMarks({
+        ...previous,
+        accountId,
+        listingActions: listingActionsRef.current,
+        listingsFetchedAt: Date.now(),
+        listingsLoaded: true,
+        listingsFailed: previous.listingsFailed,
+      });
     }
   }, [accountId]);
 
   useEffect(() => {
-    setClaimableYocto(null);
-    setSalesYocto(null);
-    setSalesKindSalesYocto('0');
-    setSalesKindRoyaltiesYocto('0');
-    setSalesItems([]);
-    setSalesFetchedAt(0);
-    setListingActions([]);
-    setListingsFetchedAt(0);
-    setListingsLoaded(false);
-    setListingsFailed(false);
-    listingActionsRef.current = [];
-    void refreshSupport({ fresh: true });
-    void refreshSales();
-    void refreshListingActions();
-  }, [refreshSupport, refreshSales, refreshListingActions]);
+    preloadOwnerPayoutMarks(accountId);
+    queueMicrotask(() => {
+      void refreshSupport({ fresh: true });
+      void refreshSales();
+      void refreshListingActions();
+    });
+  }, [accountId, refreshSupport, refreshSales, refreshListingActions]);
 
   async function handleCollect() {
     if (collectPending || !claimableYocto || claimableYocto <= 0n) return;
