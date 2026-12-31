@@ -5544,29 +5544,13 @@ a.os-surface-row,
   .portfolio-banner-region .portfolio-avatar-cover.is-decoded,
   .portfolio-banner-region .portfolio-hero-video.is-decoded {
     opacity: 1;
-    transition: opacity 280ms ease;
+    transition: opacity var(--profile-media-reveal-duration)
+      var(--profile-media-reveal-ease);
   }
 
   .portfolio-banner-region [data-banner-cached='true'] {
     opacity: 1;
     transition: none;
-  }
-
-  .portfolio-frame[data-face-media='waiting'] .portfolio-avatar img {
-    opacity: 0;
-  }
-
-  .portfolio-frame[data-face-media='ready'] .portfolio-avatar img,
-  .portfolio-frame[data-face-media='late'] .portfolio-avatar img {
-    opacity: 1;
-    transition: opacity 280ms ease;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .portfolio-frame[data-face-media='ready'] .portfolio-avatar img,
-    .portfolio-frame[data-face-media='late'] .portfolio-avatar img {
-      transition: none;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {

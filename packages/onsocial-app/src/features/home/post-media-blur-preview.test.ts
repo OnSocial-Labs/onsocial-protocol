@@ -110,7 +110,17 @@ describe('blurred image preview', () => {
       /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.post-media-element[^}]*transition:\s*none;/
     );
     expect(avatarCss).toMatch(
-      /\.profile-avatar__img \{[^}]*opacity:\s*0;[^}]*transition:\s*opacity 180ms ease;/
+      /--profile-media-reveal-duration:\s*180ms;/
+    );
+    expect(avatarCss).toMatch(/--profile-media-reveal-ease:\s*ease;/);
+    expect(avatarCss).toMatch(
+      /\.profile-avatar__img \{[^}]*opacity:\s*0;[^}]*transition:\s*opacity var\(--profile-media-reveal-duration\)\s*var\(--profile-media-reveal-ease\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-banner-region \.portfolio-profile-banner\.is-decoded[\s\S]*?transition:\s*opacity var\(--profile-media-reveal-duration\)\s*var\(--profile-media-reveal-ease\);/
+    );
+    expect(globalsCss).not.toMatch(
+      /\.portfolio-banner-region[\s\S]{0,400}opacity 280ms/
     );
     expect(avatarCss).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*\.profile-avatar__img \{[^}]*transition:\s*none;/
