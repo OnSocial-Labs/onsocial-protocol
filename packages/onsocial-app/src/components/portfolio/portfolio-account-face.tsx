@@ -17,11 +17,16 @@ import {
   loadPortfolioFaceOffers,
 } from '@/lib/portfolio-face-facts';
 import { fetchAuthorArticlePresence } from '@/lib/load-portfolio-writing';
-import { resolveDaoMembershipsForAccounts } from '@/lib/fetch-page-drawer-meta';
 import { loadOwnerPayoutMarksServer } from '@/lib/load-owner-payout-marks-server';
+import { fetchCollectionCached } from '@/lib/load-collection-page';
+import { loadPinnedDropHoldServer } from '@/lib/load-pinned-drop-hold-server';
+import {
+  readPinnedBookId,
+  readPinnedSongId,
+  readPinnedSongStart,
+} from '@/lib/page-face';
 import { FeedDaoMembershipsProvider } from '@/hooks/use-protocol-dao-memberships';
 import { accountIdsEqual } from '@/lib/account-match';
-import type { ProtocolDaoMemberships } from '@/lib/protocol-dao-memberships';
 import { PortfolioEssayLeave } from '@/components/portfolio/portfolio-essay-leave';
 import { PortfolioDaoOrgChrome } from '@/components/portfolio/portfolio-dao-org-chrome';
 import { PortfolioDeferredShelf } from '@/components/portfolio/portfolio-deferred-shelf';
@@ -31,10 +36,7 @@ import { PortfolioLinks } from '@/components/portfolio/portfolio-links';
 import { PortfolioShellRoot } from '@/components/portfolio/portfolio-shell-root';
 import { PortfolioProfileSeed } from '@/components/portfolio/portfolio-profile-seed';
 import { PortfolioSignalsShell } from '@/components/portfolio/portfolio-signals-shell';
-import {
-  seedPublicProfileFace,
-  type PublicProfileFaceSeed,
-} from '@/lib/public-profile-face-seed';
+import type { PublicProfileFaceSeedInput } from '@/lib/public-profile-face-seed';
 import { ProtocolFacePairFallback } from '@/components/portfolio/protocol-face-pair';
 import {
   APP_WALLET_ACCOUNT_HINT_COOKIE,
@@ -79,23 +81,15 @@ export async function PortfolioAccountFace({
     return { daoContext, openJobs };
   });
   daoPromise.catch(() => undefined);
-  const [
-    data,
-    shell,
-    signals,
-    offersResult,
-    profileRow,
-    articlePresence,
-    membershipsByAccount,
-  ] = await Promise.all([
-    fetchPublicPageData(accountId),
-    shellPromise,
-    fetchProfileSignals(accountId),
-    loadPortfolioFaceOffers(accountId),
-    loadProfileSearchRow(accountId),
-    fetchAuthorArticlePresence(accountId),
-    resolveDaoMembershipsForAccounts([accountId]).catch(() => ({})),
-  ]);
+  const [data, shell, signals, offersResult, profileRow, articlePresence] =
+    await Promise.all([
+      fetchPublicPageData(accountId),
+      shellPromise,
+      fetchProfileSignals(accountId),
+      loadPortfolioFaceOffers(accountId),
+      loadProfileSearchRow(accountId),
+      fetchAuthorArticlePresence(accountId),
+    ]);
   if (!data) {
     if (strict) notFound();
     return <ProtocolFacePairFallback />;
@@ -138,25 +132,32 @@ export async function PortfolioAccountFace({
     tags: identityTopics,
   };
   const daoIncomingStanding = daoEntity.isDao
-    ? (signals?.standingCount ?? data.stats.standingCount ?? 0)
-    : 0;
+    ? signals?.standingCount
+    : undefined;
   const seedCounts = {
-    incoming: signals?.standingCount ?? 0,
-    outgoing: signals?.standingWithCount ?? 0,
-    mutual: signals?.mutualStandingCount ?? 0,
+    incoming: signals?.standingCount,
+    outgoing: signals?.standingWithCount,
+    mutual: signals?.mutualStandingCount,
   };
   const jar = await cookies();
   const walletHintAccountId = walletAccountHintFromCookie(
     jar.get(APP_WALLET_ACCOUNT_HINT_COOKIE)?.value
   );
-  const memberships =
-    (membershipsByAccount as Record<string, ProtocolDaoMemberships>)[
-      accountId.trim().toLowerCase()
-    ] ?? null;
   const ownerPayoutMarks =
     walletHintAccountId && accountIdsEqual(walletHintAccountId, accountId)
       ? await loadOwnerPayoutMarksServer(accountId).catch(() => null)
       : null;
+  const songId = readPinnedSongId(data.config);
+  const bookId = readPinnedBookId(data.config);
+  const [songView, bookView] = await Promise.all([
+    songId ? fetchCollectionCached(songId).catch(() => null) : null,
+    bookId ? fetchCollectionCached(bookId).catch(() => null) : null,
+  ]);
+  const [songHoldsCopy, bookHoldsCopy] = await Promise.all([
+    loadPinnedDropHoldServer(accountId, songView),
+    loadPinnedDropHoldServer(accountId, bookView),
+  ]);
+  const memberships = null;
 
   return (
     <>
@@ -168,49 +169,63 @@ export async function PortfolioAccountFace({
         counts={seedCounts}
         postCount={postCount}
         activated={Boolean(data.activated)}
+        face={
+          {
+            accountId,
+            displayName: name,
+            avatarUrl,
+            bio: portfolioBio,
+            kind: shell?.kind ?? null,
+            isDao: daoEntity.isDao,
+            moodId: mood.id as PublicProfileFaceSeedInput['moodId'],
+            bannerUrl: shell?.bannerUrl ?? null,
+            bannerMedia:
+              shell?.bannerMedia ?? daoPage?.branding.bannerMedia ?? null,
+            avatarMedia:
+              shell?.avatarMedia ?? daoPage?.branding.avatarMedia ?? null,
+            links: shell?.links ?? null,
+            linkNotes: data.config.linkNotes ?? null,
+            linkLines: data.config.linkLines ?? null,
+            linkImages: data.config.linkImages ?? null,
+            heroSource: committedHeroSource,
+            avatarMode: committedAvatarMode,
+            location: shell?.location ?? null,
+            industry: shell?.industry ?? daoPage?.branding.industry ?? null,
+            about: daoEntity.isDao
+              ? (daoPage?.branding.about ?? null)
+              : (shell?.about ?? null),
+            lead: shell?.lead ?? daoPage?.branding.lead ?? null,
+            aboutAlign:
+              shell?.aboutAlign ?? daoPage?.branding.aboutAlign ?? null,
+            tags: identityTopics,
+            photos: daoEntity.isDao
+              ? (daoPage?.branding.photos ?? shell?.photos ?? [])
+              : (shell?.photos ?? []),
+            photoCount: daoEntity.isDao
+              ? (daoPage?.branding.photos.length ?? shell?.photos.length ?? 0)
+              : (shell?.photos.length ?? 0),
+            offers: offersResult.offers,
+            offersKnown: offersResult.known,
+            articlePresence,
+            aboutKnown: true,
+            memberships,
+            songId,
+            songStart: readPinnedSongStart(data.config),
+            bookId,
+            pinsKnown: true,
+            songHoldsCopy,
+            bookHoldsCopy,
+            standingCount: signals?.standingCount,
+            standingWithCount: signals?.standingWithCount,
+            mutualStandingCount: signals?.mutualStandingCount,
+            endorsementsReceivedCount: signals?.endorsementsReceivedCount,
+            endorsementsGivenCount: signals?.endorsementsGivenCount,
+            postCount,
+            reputation: signals?.reputation?.reputation ?? null,
+            reputationRank: signals?.reputation?.rank ?? null,
+          } satisfies PublicProfileFaceSeedInput
+        }
       />
-      {seedPublicProfileFace({
-        accountId,
-        displayName: name,
-        avatarUrl,
-        bio: portfolioBio,
-        kind: shell?.kind ?? null,
-        isDao: daoEntity.isDao,
-        moodId: mood.id as PublicProfileFaceSeed['moodId'],
-        bannerUrl: shell?.bannerUrl ?? null,
-        bannerMedia:
-          shell?.bannerMedia ?? daoPage?.branding.bannerMedia ?? null,
-        avatarMedia:
-          shell?.avatarMedia ?? daoPage?.branding.avatarMedia ?? null,
-        links: shell?.links ?? null,
-        linkNotes: data.config.linkNotes ?? null,
-        linkLines: data.config.linkLines ?? null,
-        linkImages: data.config.linkImages ?? null,
-        heroSource: committedHeroSource,
-        avatarMode: committedAvatarMode,
-        location: shell?.location ?? null,
-        industry: shell?.industry ?? daoPage?.branding.industry ?? null,
-        about: daoEntity.isDao
-          ? (daoPage?.branding.about ?? null)
-          : (shell?.about ?? null),
-        lead: shell?.lead ?? daoPage?.branding.lead ?? null,
-        tags: identityTopics,
-        photoCount: daoEntity.isDao
-          ? (daoPage?.branding.photos.length ?? shell?.photos.length ?? 0)
-          : (shell?.photos.length ?? 0),
-        offers: offersResult.offers,
-        offersKnown: offersResult.known,
-        articlePresence,
-        memberships,
-        standingCount: signals?.standingCount,
-        standingWithCount: signals?.standingWithCount,
-        mutualStandingCount: signals?.mutualStandingCount,
-        endorsementsReceivedCount: signals?.endorsementsReceivedCount,
-        endorsementsGivenCount: signals?.endorsementsGivenCount,
-        postCount,
-        reputation: signals?.reputation?.reputation ?? null,
-        reputationRank: signals?.reputation?.rank ?? null,
-      })}
       <FeedDaoMembershipsProvider
         memberships={
           memberships ? { [accountId.trim().toLowerCase()]: memberships } : null
@@ -219,6 +234,10 @@ export async function PortfolioAccountFace({
         <PortfolioShellRoot
           mood={mood}
           pageAccountId={accountId}
+          initialSongView={songView}
+          initialBookView={bookView}
+          initialSongHoldsCopy={songHoldsCopy}
+          initialBookHoldsCopy={bookHoldsCopy}
           isDao={daoEntity.isDao}
           profileKind={shell?.kind ?? null}
           avatarMedia={

@@ -93,6 +93,14 @@ interface PortfolioShellRootProps {
   /** Streamed below-fold peeks (Suspense). */
   deferredShelf?: ReactNode;
   reserveShelf?: boolean;
+  initialSongView?:
+    | import('@/features/scarces/collections-data').CollectionView
+    | null;
+  initialBookView?:
+    | import('@/features/scarces/collections-data').CollectionView
+    | null;
+  initialSongHoldsCopy?: boolean | null;
+  initialBookHoldsCopy?: boolean | null;
   children: ReactNode;
 }
 
@@ -109,6 +117,10 @@ function PortfolioShellPreviewBridge({
   reserveShelf = false,
   layoutKnown = true,
   moodKnown = true,
+  initialSongView = null,
+  initialBookView = null,
+  initialSongHoldsCopy = null,
+  initialBookHoldsCopy = null,
   children,
 }: Omit<
   PortfolioShellRootProps,
@@ -151,8 +163,8 @@ function PortfolioShellPreviewBridge({
     bannerMedia: liveBannerMedia ?? null,
   });
   const hasBanner = Boolean(hero);
-  const songId = hero ? readPinnedSongId(previewConfig) : null;
-  const bookId = hero ? readPinnedBookId(previewConfig) : null;
+  const songId = readPinnedSongId(previewConfig);
+  const bookId = readPinnedBookId(previewConfig);
 
   return (
     <PortfolioPostPeeksProvider initialPostPeeks={[]}>
@@ -162,10 +174,20 @@ function PortfolioShellPreviewBridge({
             collectionId={songId}
             pageAccountId={pageAccountId}
             songStart={readPinnedSongStart(previewConfig)}
+            initialView={
+              initialSongView?.collectionId === songId ? initialSongView : null
+            }
+            initialHoldsCopy={songId ? initialSongHoldsCopy : null}
           >
             <PortfolioBookMarkProvider
               collectionId={bookId}
               pageAccountId={pageAccountId}
+              initialView={
+                initialBookView?.collectionId === bookId
+                  ? initialBookView
+                  : null
+              }
+              initialHoldsCopy={bookId ? initialBookHoldsCopy : null}
             >
               <>
                 <PortfolioShell

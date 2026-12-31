@@ -760,4 +760,19 @@ describe('mood chrome map', () => {
       /:is\(\s*\.portfolio-topics-link,[\s\S]*?\.portfolio-about-link,/
     );
   });
+
+  it('snaps portfolio geometry on resize and keeps mood ease on color', () => {
+    expect(globalsCss).not.toMatch(
+      /\.portfolio-banner-region \{[^}]*transition:\s*height/
+    );
+    expect(globalsCss).not.toMatch(
+      /\.portfolio-hero-band \{[^}]*transition:\s*flex-basis/
+    );
+    expect(globalsCss).not.toMatch(
+      /\.portfolio-identity \{[^}]*transition:\s*margin-top/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-mood\] \.portfolio-name,[\s\S]*?color var\(--mood-transition-duration\)/
+    );
+  });
 });

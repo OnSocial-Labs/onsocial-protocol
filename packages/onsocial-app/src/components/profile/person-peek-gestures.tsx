@@ -18,6 +18,7 @@ import { usePersonPeek } from '@/components/profile/person-peek-host';
 import { useStartDmProfileMessage } from '@/features/messages/dm-profile-message';
 import { rememberDaoStandingTarget } from '@/lib/dao-standing-account';
 import { displayName } from '@/lib/profile-display';
+import { txToastInfo } from '@/lib/transaction-toast-copy';
 import {
   isBlockEitherWay,
   isViewerMuting,
@@ -68,7 +69,8 @@ export function PersonPeekGestures({
     pageAccountId,
     Boolean(knownAccount) && !isDao
   );
-  const showMessage = !isDao && peerReach !== 'unreachable';
+  const showMessage = !isDao;
+  const messageUnavailable = peerReach === 'unreachable';
 
   const pending = isStandingPendingForTarget(pageAccountId);
   const endorsePending = isEndorsePendingForTarget(pageAccountId);
@@ -213,10 +215,19 @@ export function PersonPeekGestures({
             </span>
             <button
               type="button"
-              className="person-peek-gesture person-peek-gesture--message group"
+              className={`person-peek-gesture person-peek-gesture--message group${
+                messageUnavailable ? ' is-muted' : ''
+              }`}
               disabled={messagingBlocked}
               onClick={() => {
                 if (messagingBlocked) return;
+                if (messageUnavailable) {
+                  setTxResult({
+                    type: 'info',
+                    msg: txToastInfo.peerNeedsMessages,
+                  });
+                  return;
+                }
                 closePersonPeek();
                 startMessage({ peer: pageAccountId, name: label });
               }}
@@ -225,7 +236,9 @@ export function PersonPeekGestures({
                   ? `Unmute to message ${label}`
                   : blockEitherWay
                     ? `Messaging unavailable for ${label}`
-                    : `Message ${label}`
+                    : messageUnavailable
+                      ? `Message ${label}. ${txToastInfo.peerNeedsMessages}`
+                      : `Message ${label}`
               }
             >
               Message

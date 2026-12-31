@@ -1,16 +1,6 @@
-import {
-  ACTIVE_NEAR_NETWORK,
-  RELAYER_ACCOUNT,
-  SOCIAL_TOKEN_CONTRACT,
-} from '@/lib/app-config';
-import { withInflightQueryDedupe } from '@/lib/near-query-dedupe';
-import {
-  createBffNearRpcClient,
-  createConfiguredNearRpc,
-  resolveNearRpcBffEndpoint,
-  type NearRpc,
-  type NearRpcResponse,
-} from '@onsocial/rpc';
+import { RELAYER_ACCOUNT, SOCIAL_TOKEN_CONTRACT } from '@/lib/app-config';
+import { getAppNearRpc } from '@/lib/app-near-rpc-transport';
+import type { NearRpcResponse } from '@onsocial/rpc';
 
 const NEAR_DECIMALS = 24;
 const NEAR_STORAGE_BYTE_COST = 10_000_000_000_000_000_000n;
@@ -35,31 +25,8 @@ export interface NearTransactionConfirmationResult {
   errorMessage?: string;
 }
 
-let _rpc: NearRpc | null = null;
-
-function getRpc(): NearRpc {
-  if (!_rpc) {
-    if (typeof window !== 'undefined') {
-      _rpc = withInflightQueryDedupe(
-        createBffNearRpcClient({
-          endpoint: resolveNearRpcBffEndpoint({ path: '/api/near/rpc' }),
-          network: ACTIVE_NEAR_NETWORK,
-        })
-      );
-    } else {
-      _rpc = createConfiguredNearRpc({
-        network: ACTIVE_NEAR_NETWORK,
-        publicOnly: false,
-        timeoutMs: 8_000,
-        maxRetries: 1,
-      });
-    }
-  }
-  return _rpc;
-}
-
 async function nearRpcCall<T>(method: string, params: unknown): Promise<T> {
-  const response = await getRpc().call<T>(method, params);
+  const response = await (await getAppNearRpc()).call<T>(method, params);
   if (response.error?.message) {
     throw new Error(response.error.message);
   }
@@ -177,7 +144,9 @@ export function getSpendableNearBalance(
 export async function viewAccount(
   accountId: string
 ): Promise<NearAccountView | null> {
-  const response = await getRpc().call<NearAccountView>('query', {
+  const response = await (
+    await getAppNearRpc()
+  ).call<NearAccountView>('query', {
     request_type: 'view_account',
     finality: 'final',
     account_id: accountId,

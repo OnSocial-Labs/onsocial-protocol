@@ -84,8 +84,10 @@ export function profileFaceLayoutsMatch(
 ): boolean {
   if (!cover || !server) return false;
   if (server.getAttribute('data-hero-layout') === 'unknown') return false;
-  // A thin cover has not learned layout yet. The decoded server face is the
-  // complete screen; holding for a match that cannot happen leaves two faces.
-  if (cover.getAttribute('data-hero-layout') === 'unknown') return true;
-  return profileFaceLayoutSignature(cover) === profileFaceLayoutSignature(server);
+  // Hold the reserved cover until it has learned the same layout as the
+  // decoded server face. Swapping from unknown to a banner jumps the name.
+  if (cover.getAttribute('data-hero-layout') === 'unknown') return false;
+  return (
+    profileFaceLayoutSignature(cover) === profileFaceLayoutSignature(server)
+  );
 }

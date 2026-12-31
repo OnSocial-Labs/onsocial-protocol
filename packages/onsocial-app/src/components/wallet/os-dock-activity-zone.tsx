@@ -27,25 +27,10 @@ export function OsDockActivityZone() {
   const viewer =
     !isLoading && isConnected && accountId ? accountId : knownAccount;
 
-  // Keep the Activity seat while the wallet is still settling so the dock
-  // does not widen after first paint. A signed-out settle drops the seat.
+  // A known wallet paints Activity on the first frame. No hint means signed
+  // out: drop the seat now so Connect is the first HTML, not a reserved bell.
   if (!viewer) {
-    if (!isLoading) return null;
-    return (
-      <>
-        <span className="portfolio-summon-activity" aria-hidden>
-          <NotificationBellFillIcon
-            className="portfolio-summon-compose-icon"
-            aria-hidden
-          />
-        </span>
-        <Divider
-          orientation="vertical"
-          variant="detail"
-          className="portfolio-summon-divider"
-        />
-      </>
-    );
+    return null;
   }
 
   const hasUnread = unread > 0;

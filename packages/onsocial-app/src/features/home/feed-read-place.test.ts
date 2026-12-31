@@ -62,6 +62,7 @@ describe('feed read place', () => {
       'export const HomePagePanel = memo(function HomePagePanel'
     );
     expect(home).toContain('function HomeFeedComposerHost');
+    expect(home).toContain('registerPen={Boolean(knownWalletAccount)}');
     expect(home).toContain('replyDockEnabled: pathname === APP_HOME_PATH');
     const homePanel = home.slice(
       home.indexOf('export const HomePagePanel = memo(function HomePagePanel'),

@@ -42,7 +42,6 @@ const NOT_CACHES: Record<string, string> = {
   'lib/os-write-dock-draft.ts:storedTexts': 'drafts',
   'lib/post-engagement-global.ts:globalRows': 'viewer state',
   'lib/public-read-fetch-dedupe.ts:inflight': 'in-flight dedupe',
-  'lib/profile-place-prefetch.ts:inflight': 'in-flight dedupe',
   'features/messages/dm-deleted-ids.ts:caches':
     'deleted-id walk for the signed-in mailbox',
   'lib/link-preview-guard.ts:hits': 'preview rate-limit window',

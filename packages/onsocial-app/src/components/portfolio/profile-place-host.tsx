@@ -12,6 +12,7 @@ import { ProfilePlaceFace } from '@/components/portfolio/profile-place-face';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { markPortfolioOwner } from '@/lib/portfolio-owner-mark';
 import { preloadOwnerPayoutMarks } from '@/lib/owner-payout-marks-cache';
+import { fetchRallyRegistry } from '@/lib/rally-season';
 import {
   closeProfilePlace,
   profileFaceAccountId,
@@ -63,7 +64,10 @@ export function ProfilePlaceHost() {
   );
 
   useEffect(() => {
-    if (knownAccount) preloadOwnerPayoutMarks(knownAccount);
+    if (knownAccount) {
+      preloadOwnerPayoutMarks(knownAccount);
+      void fetchRallyRegistry();
+    }
   }, [knownAccount]);
 
   useEffect(() => {

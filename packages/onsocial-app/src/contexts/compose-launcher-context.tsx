@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import {
@@ -103,7 +104,9 @@ interface ComposeLauncherContextValue {
   /** True once the write dock has draft text or media — drives back-under-avatar morph. */
   writeDockHasDraft: boolean;
   writeDockTighten: WriteDockTightenSeat;
-  upsertCompose: (item: ComposeStackItem) => void;
+  subscribeCompose: (listener: () => void) => () => void;
+  getComposeSurface: () => ComposeLauncherSurface | null;
+  upsertCompose: (item: ComposeStackItem, notify?: boolean) => void;
   claimCompose: (item: ComposeStackItem) => void;
   popCompose: (id: string) => void;
   focusWriteDock: () => void;
@@ -117,8 +120,33 @@ interface ComposeLauncherContextValue {
 const ComposeLauncherContext =
   createContext<ComposeLauncherContextValue | null>(null);
 
+function composeSurfaceFromStack(
+  stack: ComposeStackItem[]
+): ComposeLauncherSurface | null {
+  const top = topComposeStack(stack);
+  if (!top || top.type === 'blank') return null;
+  return top.type === 'write'
+    ? { type: 'write', entry: top.entry }
+    : { type: 'action', entry: top.entry };
+}
+
+const EMPTY_COMPOSE_SUBSCRIBE = () => () => undefined;
+const EMPTY_COMPOSE_SURFACE = () => null;
+
 export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
-  const [stack, setStack] = useState<ComposeStackItem[]>([]);
+  const storeRef = useRef<{
+    stack: ComposeStackItem[];
+    surface: ComposeLauncherSurface | null;
+    listeners: Set<() => void>;
+  } | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = {
+      stack: [],
+      surface: null,
+      listeners: new Set(),
+    };
+  }
+  const store = storeRef.current;
   const [writePinned, setWritePinned] = useState(false);
   const [writeDockMorph, setWriteDockMorph] = useState<WriteDockMorph>('idle');
   const [writeDockHasDraft, setWriteDockHasDraft] = useState(false);
@@ -128,38 +156,82 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
   /** Focus asked before the dock mounted (lazy reply) — fire on register. */
   const pendingWriteFocusRef = useRef(false);
 
-  const upsertCompose = useCallback((item: ComposeStackItem) => {
-    setStack((current) => upsertComposeStack(current, item));
-  }, []);
+  const emitCompose = useCallback(() => {
+    for (const listener of store.listeners) listener();
+  }, [store]);
 
-  const claimCompose = useCallback((item: ComposeStackItem) => {
-    setStack((current) => {
+  const replaceStack = useCallback(
+    (next: ComposeStackItem[], notify = true) => {
+      if (next === store.stack) return;
+      store.stack = next;
+      store.surface = composeSurfaceFromStack(next);
+      if (notify) emitCompose();
+    },
+    [emitCompose, store]
+  );
+
+  const subscribeCompose = useCallback(
+    (listener: () => void) => {
+      store.listeners.add(listener);
+      return () => {
+        store.listeners.delete(listener);
+      };
+    },
+    [store]
+  );
+
+  const getComposeSurface = useCallback(() => store.surface, [store]);
+
+  const upsertCompose = useCallback(
+    (item: ComposeStackItem, notify = true) => {
+      const existing = store.stack.find((row) => row.id === item.id);
+      if (
+        existing &&
+        existing.type === 'action' &&
+        item.type === 'action' &&
+        existing.entry.kind === item.entry.kind
+      ) {
+        // Stable wrapper — callers hold the latest action in a ref.
+        if (notify) emitCompose();
+        return;
+      }
+      replaceStack(upsertComposeStack(store.stack, item), notify);
+    },
+    [emitCompose, replaceStack, store]
+  );
+
+  const claimCompose = useCallback(
+    (item: ComposeStackItem) => {
+      const current = store.stack;
       const last = current.length - 1;
       const top = current[last];
       if (top?.id === item.id) {
-        if (item.type === 'blank' && top.type === 'blank') return current;
+        if (item.type === 'blank' && top.type === 'blank') return;
         if (
           item.type === 'action' &&
           top.type === 'action' &&
           top.entry.kind === item.entry.kind
         ) {
           // Stable wrapper — callers hold the latest action in a ref.
-          return current;
+          return;
         }
         const next = current.slice();
         next[last] = item;
-        return next;
+        replaceStack(next);
+        return;
       }
-      return claimComposeStackTop(current, item);
-    });
-  }, []);
+      replaceStack(claimComposeStackTop(current, item));
+    },
+    [replaceStack, store]
+  );
 
-  const popCompose = useCallback((id: string) => {
-    setStack((current) => {
-      if (!current.some((row) => row.id === id)) return current;
-      return popComposeStack(current, id);
-    });
-  }, []);
+  const popCompose = useCallback(
+    (id: string) => {
+      if (!store.stack.some((row) => row.id === id)) return;
+      replaceStack(popComposeStack(store.stack, id));
+    },
+    [replaceStack, store]
+  );
 
   const registerWriteFocus = useCallback((fn: () => void) => {
     writeFocusRef.current = fn;
@@ -180,13 +252,11 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
     pendingWriteFocusRef.current = true;
   }, []);
 
-  const surface = useMemo<ComposeLauncherSurface | null>(() => {
-    const top = topComposeStack(stack);
-    if (!top || top.type === 'blank') return null;
-    return top.type === 'write'
-      ? { type: 'write', entry: top.entry }
-      : { type: 'action', entry: top.entry };
-  }, [stack]);
+  const surface = useSyncExternalStore(
+    subscribeCompose,
+    getComposeSurface,
+    getComposeSurface
+  );
 
   const writing = surface?.type === 'write';
 
@@ -197,6 +267,8 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
       writeDockMorph: writing ? writeDockMorph : 'idle',
       writeDockHasDraft: writing && writeDockHasDraft,
       writeDockTighten: writing ? writeDockTighten : null,
+      subscribeCompose,
+      getComposeSurface,
       upsertCompose,
       claimCompose,
       popCompose,
@@ -210,8 +282,10 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
     [
       claimCompose,
       focusWriteDock,
+      getComposeSurface,
       popCompose,
       registerWriteFocus,
+      subscribeCompose,
       surface,
       upsertCompose,
       writeDockHasDraft,
@@ -230,7 +304,12 @@ export function ComposeLauncherProvider({ children }: { children: ReactNode }) {
 }
 
 export function useComposeLauncher(): ComposeLauncherSurface | null {
-  return useContext(ComposeLauncherContext)?.surface ?? null;
+  const context = useContext(ComposeLauncherContext);
+  return useSyncExternalStore(
+    context?.subscribeCompose ?? EMPTY_COMPOSE_SUBSCRIBE,
+    context?.getComposeSurface ?? EMPTY_COMPOSE_SURFACE,
+    context?.getComposeSurface ?? EMPTY_COMPOSE_SURFACE
+  );
 }
 
 export function useWriteDockPinned(): boolean {
@@ -286,10 +365,27 @@ export function useRegisterComposeAction(
   }, [action]);
   const enabled = action != null;
 
-  /* Identity of `action` changes every render on some surfaces. Popping on
-     that change appends the pen back on top of an open reply dock. */
-  useEffect(() => {
-    if (!upsertCompose || !popCompose || !enabled) return;
+  /* Register during render so first HTML already has the pen. Identity of
+     `action` changes every render on some surfaces. Popping on that change
+     appends the pen back on top of an open reply dock. */
+  if (upsertCompose && enabled) {
+    upsertCompose(
+      {
+        id,
+        type: 'action',
+        entry: {
+          action: () => {
+            actionRef.current?.();
+          },
+          kind,
+        },
+      },
+      false
+    );
+  }
+
+  useLayoutEffect(() => {
+    if (!upsertCompose || !enabled) return;
     upsertCompose({
       id,
       type: 'action',
@@ -300,8 +396,16 @@ export function useRegisterComposeAction(
         kind,
       },
     });
+  }, [enabled, id, kind, upsertCompose]);
+
+  useEffect(() => {
+    if (!popCompose) return;
+    if (!enabled) {
+      popCompose(id);
+      return;
+    }
     return () => popCompose(id);
-  }, [enabled, id, kind, popCompose, upsertCompose]);
+  }, [enabled, id, popCompose]);
 }
 
 /** Morph the dock action into the compact write bar. */

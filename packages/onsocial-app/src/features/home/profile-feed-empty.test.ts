@@ -23,15 +23,16 @@ describe('profile feed empty state contract', () => {
     expect(source).toContain('onClick={() => openPost()}');
   });
 
-  it('drops the passive pen hint and keeps visitor copy unchanged', () => {
+  it('drops the stacked visitor hint under the empty title', () => {
     const source = readFileSync(
       join(homeSrc, 'profile-feed-client.tsx'),
       'utf8'
     );
 
+    expect(source).toContain("posts: 'No posts yet.'");
     expect(source).not.toContain('Use the pen to post.');
     expect(source).not.toContain('Public posts from');
-    expect(source).toContain('nothingHereYet');
+    expect(source).not.toContain('nothingHereYet');
   });
 
   it('keeps the per-tab owner hints on replies, reposts, and media', () => {

@@ -1,3 +1,4 @@
+import { createAppCache } from '@/lib/app-cache';
 import { SOCIAL_SPEND_CONTRACT } from '@/lib/app-config';
 import { viewNearContract } from '@/lib/app-near-rpc';
 import {
@@ -651,14 +652,38 @@ export function resolveRallySheetView(input: {
   };
 }
 
+const rallyRegistryCache = createAppCache<RallyRegistrySnapshot>({
+  name: 'rally-registry',
+  max: 1,
+  idleMs: null,
+  staleMs: 60_000,
+});
+
+const RALLY_REGISTRY_KEY = 'registry';
+
+export function peekRallyRegistry(): RallyRegistrySnapshot | undefined {
+  return rallyRegistryCache.peek(RALLY_REGISTRY_KEY);
+}
+
+export function rememberRallyRegistry(
+  snapshot: RallyRegistrySnapshot | null | undefined
+): void {
+  if (!snapshot || !Array.isArray(snapshot.seasons)) return;
+  rallyRegistryCache.set(RALLY_REGISTRY_KEY, snapshot);
+}
+
+export function clearRallyRegistryCacheForTests(): void {
+  rallyRegistryCache.clear();
+}
+
 export async function fetchRallyRegistry(): Promise<RallyRegistrySnapshot | null> {
   const response = await fetch('/api/seasons/registry', { cache: 'no-store' });
-  if (!response.ok) return null;
+  if (!response.ok) return peekRallyRegistry() ?? null;
   const data = (await response.json()) as RallyRegistrySnapshot & {
     success?: boolean;
   };
-  if (!Array.isArray(data.seasons)) return null;
-  return {
+  if (!Array.isArray(data.seasons)) return peekRallyRegistry() ?? null;
+  const snapshot = {
     live: data.live ?? null,
     upcoming: data.upcoming ?? null,
     claim: data.claim ?? null,
@@ -666,6 +691,8 @@ export async function fetchRallyRegistry(): Promise<RallyRegistrySnapshot | null
     resolvedActiveSeasonId:
       data.resolvedActiveSeasonId ?? data.live?.seasonId ?? null,
   };
+  rememberRallyRegistry(snapshot);
+  return snapshot;
 }
 
 export async function fetchRallyStatus(seasonId: string): Promise<{

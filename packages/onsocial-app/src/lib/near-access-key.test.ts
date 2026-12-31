@@ -7,10 +7,8 @@ import {
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 
-vi.mock('@onsocial/rpc', () => ({
-  createBffNearRpcClient: () => ({ call }),
-  createConfiguredNearRpc: () => ({ call }),
-  resolveNearRpcBffEndpoint: () => '/api/near/rpc',
+vi.mock('@/lib/app-near-rpc-transport', () => ({
+  getAppNearRpc: async () => ({ call }),
 }));
 
 import {

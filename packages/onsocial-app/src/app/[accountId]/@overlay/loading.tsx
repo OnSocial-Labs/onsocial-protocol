@@ -41,10 +41,9 @@ function isDiscoverOverlay(pathname: string): boolean {
  * Paint cold shells for overlays we can identify from the path. Other slots
  * stay empty so a shared fallback cannot flash over an unrelated profile.
  *
- * Face peeks (standing / endorsements) wrap in OverlayInterceptRoot so the
- * glass host stays up while children briefly match the peek segment.
- * Writing / about / discover loading stay unmarked — they are not face peeks,
- * and writing must not force intercept glass around the solid article reader.
+ * Face peeks and About / Writing shelves wrap in OverlayInterceptRoot so the
+ * glass host stays up while children briefly match that segment. Discover
+ * loading stays unmarked. Article readers stay solid pages, not this shelf.
  */
 export default function OverlayLoading() {
   const routerPath = usePathname() ?? '';
@@ -87,12 +86,20 @@ export default function OverlayLoading() {
     ) {
       return null;
     }
-    return <PortfolioWritingOverlayLoading accountId={accountId} />;
+    return (
+      <OverlayInterceptRoot>
+        <PortfolioWritingOverlayLoading accountId={accountId} />
+      </OverlayInterceptRoot>
+    );
   }
   if (isAboutOverlay(pathname)) {
     const accountId = accountIdFromPath(pathname);
     if (!accountId) return null;
-    return <PortfolioAboutOverlayLoading accountId={accountId} />;
+    return (
+      <OverlayInterceptRoot>
+        <PortfolioAboutOverlayLoading accountId={accountId} />
+      </OverlayInterceptRoot>
+    );
   }
   return null;
 }

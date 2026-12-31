@@ -63,9 +63,7 @@ function useTabParamState<T extends string>(
 ): [T, (tab: T) => void] {
   const searchParams = useSearchParams();
   const fromUrl = normalizePortfolioRailTab(searchParams.get(FEED_TAB_PARAM));
-  const [tab, setTab] = useState<T>(
-    validate(fromUrl) ? fromUrl : defaultTab
-  );
+  const [tab, setTab] = useState<T>(validate(fromUrl) ? fromUrl : defaultTab);
 
   // Next's search params can lag the address bar by a frame on Back.
   // Read the bar before paint so Collectibles does not open as Posts.
@@ -97,7 +95,7 @@ function useTabParamState<T extends string>(
       const hash = window.location.hash;
       const base = window.location.pathname;
       window.history.replaceState(
-        null,
+        window.history.state,
         '',
         qs ? `${base}?${qs}${hash}` : `${base}${hash}`
       );
@@ -145,7 +143,7 @@ export function normalizeLegacyPortfolioRailUrl(): void {
   const hash = window.location.hash;
   const base = window.location.pathname;
   window.history.replaceState(
-    null,
+    window.history.state,
     '',
     qs ? `${base}?${qs}${hash}` : `${base}${hash}`
   );
@@ -162,7 +160,7 @@ export function clearPortfolioRailTabParam(): void {
   const base = window.location.pathname;
   const hash = window.location.hash;
   window.history.replaceState(
-    null,
+    window.history.state,
     '',
     qs ? `${base}?${qs}${hash}` : `${base}${hash}`
   );

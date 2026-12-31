@@ -4,6 +4,7 @@ import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { indexerTimestampMs } from '@onsocial/sdk';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { PulsingDots } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useFeedWindow } from '@/features/home/use-feed-window';
@@ -13,7 +14,10 @@ import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { PageDrawerSectionEmpty } from '@/components/portfolio/page-drawer-section-empty';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { ListLoadError } from '@/components/panels/list-load-error';
-import { OsLoadMore } from '@/lib/os-load-more';
+import {
+  INFINITE_SCROLL_LEAD_MARGIN,
+  useInfiniteScrollSentinel,
+} from '@/hooks/use-infinite-scroll-sentinel';
 import { MarketListSkeleton } from '@/features/market/market-list-skeleton';
 import { MarketListingRow } from '@/features/market/market-listing-row';
 import {
@@ -285,6 +289,14 @@ export function PageDrawerStoreList({
   );
   const dropKeys = useMemo(() => drops.map((drop) => drop.key), [drops]);
   const listingsListRef = useRef<HTMLDivElement | null>(null);
+  const listingsSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [listingsScrollRoot, setListingsScrollRoot] = useState<Element | null>(
+    null
+  );
+  const setListingsListNode = useCallback((node: HTMLDivElement | null) => {
+    listingsListRef.current = node;
+    setListingsScrollRoot(node?.closest('.page-drawer-body') ?? null);
+  }, []);
   const dropsListRef = useRef<HTMLDivElement | null>(null);
   const listingsWindow = useFeedWindow({
     keys: listingKeys,
@@ -520,6 +532,21 @@ export function PageDrawerStoreList({
   const isEmpty =
     !loading && !showListings && !showDrops && !listingsState.hasMore;
 
+  useInfiniteScrollSentinel({
+    root: listingsScrollRoot,
+    sentinelRef: listingsSentinelRef,
+    enabled:
+      showListings &&
+      listingsState.hasMore &&
+      listingsState.status !== 'error' &&
+      !loadingMore &&
+      !loadMoreFailed,
+    onIntersect: () => {
+      void loadMore();
+    },
+    rootMargin: INFINITE_SCROLL_LEAD_MARGIN,
+  });
+
   return (
     <div className="portfolio-store">
       {loading && !showListings ? <MarketListSkeleton rows={3} /> : null}
@@ -533,7 +560,7 @@ export function PageDrawerStoreList({
             For sale
           </h3>
           <div
-            ref={listingsListRef}
+            ref={setListingsListNode}
             className="market-listing-list"
             role="list"
           >
@@ -589,13 +616,18 @@ export function PageDrawerStoreList({
           {listingsState.hasMore &&
           listingsState.status !== 'error' &&
           !loadMoreFailed ? (
-            <OsLoadMore
-              onClick={() => void loadMore()}
-              pending={loadingMore}
-              disabled={loadingMore}
-            >
-              {loadingMore ? 'Loading…' : 'Show more'}
-            </OsLoadMore>
+            <>
+              {loadingMore ? (
+                <div className="list-append-pending">
+                  <PulsingDots size="sm" label="Loading more" />
+                </div>
+              ) : null}
+              <div
+                ref={listingsSentinelRef}
+                className="market-listing-sentinel"
+                aria-hidden
+              />
+            </>
           ) : null}
         </section>
       ) : null}

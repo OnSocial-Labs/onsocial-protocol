@@ -72,6 +72,7 @@ vi.mock('@/lib/read-page-config', () => ({
 
 vi.mock('@/components/providers/os-face-leave-provider', () => ({
   useOsInAppPop: () => () => false,
+  useOsPreviousInAppHref: () => () => null,
 }));
 
 vi.mock('@/components/app/os-app-screen', () => ({

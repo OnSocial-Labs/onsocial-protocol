@@ -24,7 +24,10 @@ import {
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsHeaderBack } from '@/components/app/os-header-back';
-import { useOsInAppPop } from '@/components/providers/os-face-leave-provider';
+import {
+  useOsInAppPop,
+  useOsPreviousInAppHref,
+} from '@/components/providers/os-face-leave-provider';
 import { OsChromeSubject } from '@/components/profile/os-chrome-subject';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -109,6 +112,7 @@ import {
 } from '@/lib/peer-messaging-reach';
 import { takeMessagesPanelViewerDrop } from '@/features/messages/messages-panel-viewer';
 import { APP_HOME_PATH, APP_MESSAGES_PATH } from '@/lib/app-routes';
+import { profileFaceAccountId } from '@/lib/profile-place-open';
 import {
   pageContentDrawerPanelStyle,
   supportSheetPanelStyle,
@@ -222,6 +226,13 @@ function peerThreadMoodProps(mood: ResolvedMood | null): {
 
 type PeerReach = 'pending' | 'ready' | 'unreachable';
 
+function messagesInboxLeaveHref(previous: string | null): string {
+  if (previous && profileFaceAccountId(previous)) {
+    return previous.split(/[?#]/)[0] || APP_HOME_PATH;
+  }
+  return APP_HOME_PATH;
+}
+
 export function MessagesPanel({
   initialThreadId = null,
   initialPeerId = null,
@@ -243,6 +254,8 @@ export function MessagesPanel({
   const knownAccountId = useKnownWalletAccount(walletHintAccountId);
   const viewerAccountId = accountId ?? knownAccountId;
   const popInApp = useOsInAppPop();
+  const previousInAppHref = useOsPreviousInAppHref();
+  const messagesBackHref = messagesInboxLeaveHref(previousInAppHref());
   const scrollRootRef = useRef<HTMLElement | null>(null);
   const inboxScrollMemoryRef = useRef(createListScrollMemory(0));
   const inboxScrollTopRef = useRef(0);
@@ -1831,7 +1844,7 @@ export function MessagesPanel({
         compactChrome
         glassChrome
         dockBack
-        backFallbackHref={APP_HOME_PATH}
+        backFallbackHref={messagesBackHref}
         leading={null}
         heading={<p className="os-app-screen-title">Messages</p>}
       >
@@ -2011,7 +2024,7 @@ export function MessagesPanel({
       glassChrome
       dockBack
       scrollRootRef={scrollRootRef}
-      backFallbackHref={APP_HOME_PATH}
+      backFallbackHref={messagesBackHref}
       leading={null}
       heading={
         blocked == null || blocked === 'loading' ? (

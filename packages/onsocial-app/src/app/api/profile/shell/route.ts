@@ -47,8 +47,10 @@ export async function GET(request: NextRequest) {
             industry: shell?.industry ?? null,
             about: shell?.about ?? null,
             lead: shell?.lead ?? null,
+            aboutAlign: shell?.aboutAlign ?? null,
             tags: shell?.tags ?? null,
             photoCount: shell?.photos.length ?? 0,
+            photos: shell?.photos ?? [],
             signals,
           }
         : {}),

@@ -1,9 +1,36 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import {
+  createContext,
+  createElement,
+  useContext,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
 import { WALLET_ACCOUNT_EVENT } from '@/lib/wallet-account-hint';
+
+const WalletAccountHintContext = createContext<string | null>(null);
+
+/** Cookie wallet id for first HTML. Not auth. */
+export function WalletAccountHintProvider({
+  accountId,
+  children,
+}: {
+  accountId: string | null;
+  children: ReactNode;
+}) {
+  return createElement(
+    WalletAccountHintContext.Provider,
+    { value: accountId },
+    children
+  );
+}
+
+export function useWalletAccountHint(): string | null {
+  return useContext(WalletAccountHintContext);
+}
 
 export type WalletStorageHint = {
   accountId: string | null;
@@ -63,8 +90,9 @@ export function useKnownWalletAccount(
 ): string | null {
   const { accountId, isLoading } = useAppWallet();
   const storageHint = useWalletStorageHint();
+  const layoutHint = useWalletAccountHint();
   const hintedAccount = storageHint.settled
     ? storageHint.accountId
-    : walletHintAccountId;
+    : (walletHintAccountId ?? layoutHint);
   return !isLoading ? accountId : (accountId ?? hintedAccount);
 }

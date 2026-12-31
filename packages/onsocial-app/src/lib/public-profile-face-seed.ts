@@ -1,4 +1,9 @@
-import type { OfferRecord, PageMoodId, ProfileKind } from '@onsocial/sdk';
+import type {
+  OfferRecord,
+  PageMoodId,
+  ProfileAboutAlign,
+  ProfileKind,
+} from '@onsocial/sdk';
 import { createAppCache } from '@/lib/app-cache';
 import { isHeuristicDaoAccountId } from '@/lib/enrich-standing-with-dao';
 import type {
@@ -6,6 +11,7 @@ import type {
   PageHeroSource,
   ResolvedPageHero,
 } from '@/lib/page-data';
+import type { ProfileAboutPhoto } from '@/lib/profile-about-photos';
 import type { ProfileListAccount } from '@/lib/profile-list-account';
 import type { ProfileSignals } from '@/lib/profile-signals';
 import type { ProtocolDaoMemberships } from '@/lib/protocol-dao-memberships';
@@ -47,12 +53,21 @@ export type PublicProfileFaceSeed = {
   industry: string | null;
   about: string | null;
   lead: string | null;
+  aboutAlign: ProfileAboutAlign | null;
   tags: string[] | null;
   photoCount: number | null;
+  photos: ProfileAboutPhoto[] | null;
   offers: OfferRecord[] | null;
   offersKnown: boolean;
   articlePresence: boolean | null;
+  aboutKnown: boolean;
   memberships: ProtocolDaoMemberships | null;
+  songId: string | null;
+  songStart: number | null;
+  bookId: string | null;
+  pinsKnown: boolean;
+  songHoldsCopy: boolean | null;
+  bookHoldsCopy: boolean | null;
 };
 
 export type PublicProfileFaceSeedInput = {
@@ -84,12 +99,21 @@ export type PublicProfileFaceSeedInput = {
   industry?: string | null;
   about?: string | null;
   lead?: string | null;
+  aboutAlign?: ProfileAboutAlign | null;
   tags?: string[] | null;
   photoCount?: number | null;
+  photos?: ProfileAboutPhoto[] | null;
   offers?: OfferRecord[] | null;
   offersKnown?: boolean;
   articlePresence?: boolean | null;
+  aboutKnown?: boolean;
   memberships?: ProtocolDaoMemberships | null;
+  songId?: string | null;
+  songStart?: number | null;
+  bookId?: string | null;
+  pinsKnown?: boolean;
+  songHoldsCopy?: boolean | null;
+  bookHoldsCopy?: boolean | null;
 };
 
 const faces = createAppCache<PublicProfileFaceSeed>({
@@ -209,12 +233,19 @@ function mergeFace(
     current?.endorsementsGivenCount
   );
   const postCount = mergeCount(input.postCount, current?.postCount);
-  const linksKnown =
-    current?.linksKnown === true || input.links !== undefined;
+  const linksKnown = current?.linksKnown === true || input.links !== undefined;
   const offersKnown =
     input.offersKnown === true ||
     current?.offersKnown === true ||
     input.offers !== undefined;
+  const aboutKnown =
+    input.aboutKnown === true ||
+    current?.aboutKnown === true ||
+    input.about !== undefined ||
+    input.lead !== undefined ||
+    input.tags !== undefined ||
+    input.photoCount !== undefined ||
+    input.photos !== undefined;
   return {
     accountId,
     displayName,
@@ -258,19 +289,61 @@ function mergeFace(
     industry: mergeOptionalText(input.industry, current?.industry),
     about: mergeOptionalText(input.about, current?.about),
     lead: mergeOptionalText(input.lead, current?.lead),
+    aboutAlign: input.aboutAlign ?? current?.aboutAlign ?? null,
     tags: input.tags ?? current?.tags ?? null,
+    photos:
+      input.photos !== undefined ? input.photos : (current?.photos ?? null),
     photoCount:
-      input.photoCount !== undefined
-        ? input.photoCount
-        : (current?.photoCount ?? null),
+      input.photos != null
+        ? input.photos.length
+        : input.photoCount !== undefined
+          ? input.photoCount
+          : (current?.photoCount ?? null),
     offers: input.offers ?? current?.offers ?? null,
     offersKnown,
     articlePresence:
       input.articlePresence !== undefined
         ? input.articlePresence
         : (current?.articlePresence ?? null),
+    aboutKnown,
     memberships: input.memberships ?? current?.memberships ?? null,
+    songId:
+      input.songId !== undefined ? input.songId : (current?.songId ?? null),
+    songStart:
+      input.songStart !== undefined
+        ? input.songStart
+        : (current?.songStart ?? null),
+    bookId:
+      input.bookId !== undefined ? input.bookId : (current?.bookId ?? null),
+    pinsKnown:
+      input.pinsKnown === true ||
+      current?.pinsKnown === true ||
+      input.songId !== undefined ||
+      input.bookId !== undefined,
+    songHoldsCopy: mergePinHold(
+      input.songId,
+      current?.songId,
+      input.songHoldsCopy,
+      current?.songHoldsCopy
+    ),
+    bookHoldsCopy: mergePinHold(
+      input.bookId,
+      current?.bookId,
+      input.bookHoldsCopy,
+      current?.bookHoldsCopy
+    ),
   };
+}
+
+function mergePinHold(
+  nextId: string | null | undefined,
+  currentId: string | null | undefined,
+  incoming: boolean | null | undefined,
+  current: boolean | null | undefined
+): boolean | null {
+  if (incoming !== undefined) return incoming;
+  if (nextId !== undefined && nextId !== (currentId ?? null)) return null;
+  return current ?? null;
 }
 
 export function seedPublicProfileFace(
@@ -327,6 +400,12 @@ export function publicProfileFaceLayoutKnown(
   seed: PublicProfileFaceSeed
 ): boolean {
   return seed.avatarMode != null && seed.heroSource != null;
+}
+
+export function publicProfileFaceAboutKnown(
+  seed: PublicProfileFaceSeed
+): boolean {
+  return seed.aboutKnown === true;
 }
 
 export function profileSignalsFromFaceSeed(
@@ -447,11 +526,20 @@ export function emptyPublicProfileFace(
     industry: null,
     about: null,
     lead: null,
+    aboutAlign: null,
     tags: null,
     photoCount: null,
+    photos: null,
     offers: null,
     offersKnown: false,
     articlePresence: null,
+    aboutKnown: false,
     memberships: null,
+    songId: null,
+    songStart: null,
+    bookId: null,
+    pinsKnown: false,
+    songHoldsCopy: null,
+    bookHoldsCopy: null,
   };
 }

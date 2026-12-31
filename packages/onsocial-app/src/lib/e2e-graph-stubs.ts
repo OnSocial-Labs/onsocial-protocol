@@ -49,6 +49,7 @@ export type E2eGraphProfile =
   | 'banner'
   | 'links'
   | 'book'
+  | 'song'
   | 'dao-standing'
   | 'signature'
   | 'pin'
@@ -184,6 +185,7 @@ export function parseE2eGraphCookie(
     profile === 'banner' ||
     profile === 'links' ||
     profile === 'book' ||
+    profile === 'song' ||
     profile === 'dao-standing' ||
     profile === 'signature' ||
     profile === 'pin' ||
@@ -881,6 +883,22 @@ export function e2eProfileCoverRows(accountId: string) {
   return [
     row('name', 'Cover Face'),
     row('avatar', `ipfs://${E2E_PROFILE_BANNER_CID}`),
+  ];
+}
+
+/** Banner face with `page/main.face.songId` so the dock Play mark can open. */
+export function e2eProfileSongRows(accountId: string) {
+  const row = (field: string, value: string) => ({
+    accountId,
+    field,
+    value,
+    blockHeight: 1,
+    blockTimestamp: 1,
+    operation: 'add' as const,
+  });
+  return [
+    row('name', 'Song Face'),
+    row('banner', `ipfs://${E2E_PROFILE_BANNER_CID}`),
   ];
 }
 
@@ -2195,6 +2213,53 @@ export function resolveE2eGraphStub(opts: {
         scarcesCollectionsCurrent: [
           {
             ...e2eDropCollectionRow('chapter-one'),
+            creatorId: E2E_PROFILE_ACCOUNT,
+          },
+        ],
+      },
+    };
+  }
+  if (parsed.profile === 'song' && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return { data: { profilesCurrent: e2eProfileSongRows(id) } };
+  }
+  if (parsed.profile === 'song' && opts.query.includes('query PageConfig(')) {
+    const id =
+      typeof variables.accountId === 'string' && variables.accountId.trim()
+        ? variables.accountId
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        pagesCurrent: [
+          {
+            accountId: id,
+            dataId: 'main',
+            value: JSON.stringify({
+              template: 'creator',
+              face: { songId: 'night-drive', heroSource: 'banner' },
+            }),
+            blockHeight: 1,
+            blockTimestamp: 1,
+            operation: 'set',
+          },
+        ],
+      },
+    };
+  }
+  if (parsed.profile === 'song' && isCollectionCurrentQuery(opts.query)) {
+    const collectionId =
+      typeof variables.collectionId === 'string' ? variables.collectionId : '';
+    if (collectionId !== 'night-drive') {
+      return { data: { scarcesCollectionsCurrent: [] } };
+    }
+    return {
+      data: {
+        scarcesCollectionsCurrent: [
+          {
+            ...e2eDropCollectionRow('night-drive'),
             creatorId: E2E_PROFILE_ACCOUNT,
           },
         ],

@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SOCIAL_SPEND_CONTRACT } from '@/lib/app-config';
-import {
-  normalizeFtBalanceYocto,
-  viewNearContract,
-} from '@/lib/app-near-rpc';
+import { normalizeFtBalanceYocto, viewNearContract } from '@/lib/app-near-rpc';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -23,6 +20,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    // `fresh=1` is accepted. Every read is already a chain view with no-store.
     const raw = await viewNearContract<unknown>(
       SOCIAL_SPEND_CONTRACT,
       'get_target_balance',

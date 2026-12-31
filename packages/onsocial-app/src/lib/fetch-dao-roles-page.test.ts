@@ -5,6 +5,7 @@ import {
   clearDaoRolesClientCacheForTests,
   fetchDaoMembershipsClient,
   fetchDaoRolesPage,
+  peekDaoMembershipsClient,
 } from '@/lib/fetch-dao-roles-client';
 import {
   FeedDaoMembershipsProvider,
@@ -59,6 +60,7 @@ describe('fetchDaoRolesPage', () => {
     expect(url).toContain('accountIds=bob.near');
     expect(roles['alice.near']?.governance).toBe('council');
     expect(roles['bob.near']?.governance).toBeNull();
+    expect(peekDaoMembershipsClient('alice.near')?.governance).toBe('council');
   });
 
   it('lets a face mark join the page read instead of asking again', async () => {

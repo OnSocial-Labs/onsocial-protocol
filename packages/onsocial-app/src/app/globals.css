@@ -5511,8 +5511,10 @@ a.os-surface-row,
   }
 
   .portfolio-offers-line[data-offers-seat='reserved'],
-  .portfolio-location[data-offers-seat='reserved'] {
+  .portfolio-location[data-offers-seat='reserved'],
+  .portfolio-org-meta-offers[data-offers-seat='reserved'] {
     min-height: 1.15rem;
+    min-width: 3.25rem;
   }
 
   .portfolio-shelf-seat .profile-avatar__shimmer {
@@ -5798,19 +5800,6 @@ a.os-surface-row,
     overflow: hidden;
     pointer-events: none;
     background: var(--mood-bg, var(--bg));
-    transition: height var(--mood-transition-duration)
-      var(--mood-transition-ease);
-  }
-
-  .portfolio-frame[data-hero-layout='unknown'] .portfolio-banner-region,
-  .portfolio-frame[data-face-preview='true'] .portfolio-banner-region {
-    transition: none;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .portfolio-banner-region {
-      transition: none;
-    }
   }
 
   .portfolio-profile-banner,
@@ -8372,12 +8361,10 @@ a.os-surface-row,
     .portfolio-frame[data-mood] .portfolio-signals-caption,
     .portfolio-frame[data-mood] .portfolio-signals-rank,
     .portfolio-frame[data-mood] .signal-metric,
-    .portfolio-frame[data-mood] .portfolio-banner-region,
     .portfolio-frame[data-mood-only='true'] .portfolio-page::after,
     .portfolio-frame[data-mood] .portfolio-profile-banner,
     .portfolio-frame[data-mood] .portfolio-avatar-cover,
     .portfolio-frame[data-mood] .portfolio-hero,
-    .portfolio-frame[data-mood] .portfolio-identity,
     .portfolio-frame.app-surface[data-mood] {
       transition-duration: 0.01ms;
     }
@@ -8433,8 +8420,6 @@ a.os-surface-row,
     min-height: var(--portfolio-hero-min);
     max-height: var(--portfolio-content-start);
     margin-bottom: calc(var(--portfolio-hero-gap) * -1);
-    transition: flex-basis var(--mood-transition-duration)
-      var(--mood-transition-ease);
   }
 
   .portfolio-hero-stack > :not(.portfolio-hero-band) {
@@ -8492,8 +8477,6 @@ a.os-surface-row,
     margin-top: calc(
       -1 * (var(--portfolio-avatar-size) + var(--portfolio-identity-avatar-gap))
     );
-    transition: margin-top var(--mood-transition-duration)
-      var(--mood-transition-ease);
   }
 
   /* Cover — avatar is the hero; circle hidden, name below the dissolve band. */
@@ -8585,11 +8568,6 @@ a.os-surface-row,
     }
   }
 
-  .portfolio-identity-gesture--message[data-message-seat='held'] {
-    visibility: hidden;
-    pointer-events: none;
-  }
-
   .portfolio-identity-gesture-row {
     display: flex;
     flex-wrap: wrap;
@@ -8670,6 +8648,13 @@ a.os-surface-row,
   .portfolio-identity-gesture:focus-visible:not(:disabled) {
     background: rgb(var(--fg-rgb) / 0.05);
     color: rgb(var(--fg-rgb) / 0.92);
+  }
+
+  .portfolio-identity-gesture.portfolio-identity-gesture--message.is-muted,
+  .portfolio-identity-gesture.portfolio-identity-gesture--message.is-muted:hover,
+  .portfolio-identity-gesture.portfolio-identity-gesture--message.is-muted:focus-visible {
+    color: rgb(var(--fg-rgb) / 0.26);
+    cursor: default;
   }
 
   .portfolio-identity-gesture:focus-visible:not(:disabled) {
@@ -10288,10 +10273,8 @@ a.os-surface-row,
   }
 
   .portfolio-handle-marks .protocol-identity-mark-cluster.is-pending {
-    width: 0;
-    min-width: 0;
-    min-height: 0;
-    overflow: hidden;
+    min-width: 1em;
+    min-height: 1em;
   }
 
   .protocol-identity-mark {
@@ -10422,21 +10405,23 @@ a.os-surface-row,
   }
 
   .portfolio-handle-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, 1fr);
     align-items: center;
-    justify-content: center;
-    flex-wrap: nowrap;
-    gap: 0.32em;
+    column-gap: 0.32em;
     margin: 0;
+    width: 100%;
     max-width: 100%;
     min-width: 0;
+    min-height: 1.25em;
     font-size: var(--os-identity-meta-size, 0.875rem);
     letter-spacing: 0.02em;
     line-height: 1.25;
   }
 
   .portfolio-handle-row .portfolio-handle {
-    flex: 0 1 auto;
+    grid-column: 2;
+    justify-self: center;
     min-width: 0;
     max-width: 100%;
     overflow: visible;
@@ -10616,8 +10601,10 @@ a.os-surface-row,
 
   .portfolio-handle-marks {
     display: inline-flex;
-    flex: 0 0 auto;
+    grid-column: 3;
+    justify-self: start;
     align-items: center;
+    min-width: 0;
     line-height: 0;
   }
 
@@ -16652,6 +16639,13 @@ a.os-surface-row,
     align-items: center;
     gap: 0.45rem;
     pointer-events: none;
+  }
+
+  .portfolio-dock-mark-seat {
+    width: var(--os-dock-height, 3.25rem);
+    min-width: var(--os-dock-height, 3.25rem);
+    height: var(--os-dock-height, 3.25rem);
+    flex-shrink: 0;
   }
 
   .portfolio-dock-mark.os-dock-pill {
@@ -50066,6 +50060,13 @@ button.os-account-field-leading:focus-visible > .mage-stroke-icon,
   .person-peek-gesture:focus-visible:not(:disabled) {
     background: rgb(var(--fg-rgb) / 0.05);
     color: rgb(var(--fg-rgb) / 0.92);
+  }
+
+  .person-peek-gesture.person-peek-gesture--message.is-muted,
+  .person-peek-gesture.person-peek-gesture--message.is-muted:hover,
+  .person-peek-gesture.person-peek-gesture--message.is-muted:focus-visible {
+    color: rgb(var(--fg-rgb) / 0.26);
+    cursor: default;
   }
 
   .person-peek-gesture:focus-visible:not(:disabled) {

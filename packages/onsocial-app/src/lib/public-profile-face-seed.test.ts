@@ -155,6 +155,81 @@ describe('public profile face seed', () => {
     expect(publicProfileFaceLayoutKnown(seed)).toBe(false);
   });
 
+  it('keeps About photos when a later row only has a name', () => {
+    seedPublicProfileFace({
+      accountId: 'alice.testnet',
+      displayName: 'Alice',
+      about: 'More about Alice',
+      lead: 'Hello',
+      aboutAlign: 'left',
+      photos: [{ ref: 'p1', url: 'https://cdn.test/p1.png' }],
+      aboutKnown: true,
+    });
+    seedPublicProfileFace({
+      accountId: 'alice.testnet',
+      displayName: 'Alice A.',
+    });
+    expect(peekPublicProfileFace('alice.testnet')).toMatchObject({
+      about: 'More about Alice',
+      lead: 'Hello',
+      photos: [{ ref: 'p1', url: 'https://cdn.test/p1.png' }],
+      photoCount: 1,
+      aboutKnown: true,
+    });
+  });
+
+  it('keeps song and book pins unknown until a writer stores them', () => {
+    seedPublicProfileFace({
+      accountId: 'alice.testnet',
+      displayName: 'Alice',
+    });
+    const thin = peekPublicProfileFace('alice.testnet')!;
+    expect(thin.pinsKnown).toBe(false);
+    expect(thin.songId).toBeNull();
+    seedPublicProfileFace({
+      accountId: 'alice.testnet',
+      songId: 'midnight-ep',
+      bookId: 'field-notes',
+      pinsKnown: true,
+    });
+    expect(peekPublicProfileFace('alice.testnet')).toMatchObject({
+      songId: 'midnight-ep',
+      bookId: 'field-notes',
+      pinsKnown: true,
+    });
+    seedPublicProfileFace({
+      accountId: 'alice.testnet',
+      displayName: 'Alice A.',
+    });
+    expect(peekPublicProfileFace('alice.testnet')).toMatchObject({
+      songId: 'midnight-ep',
+      bookId: 'field-notes',
+      pinsKnown: true,
+    });
+    seedPublicProfileFace({
+      accountId: 'alice.testnet',
+      songHoldsCopy: true,
+      bookHoldsCopy: false,
+    });
+    seedPublicProfileFace({
+      accountId: 'alice.testnet',
+      displayName: 'Alice B.',
+    });
+    expect(peekPublicProfileFace('alice.testnet')).toMatchObject({
+      songHoldsCopy: true,
+      bookHoldsCopy: false,
+    });
+    seedPublicProfileFace({
+      accountId: 'alice.testnet',
+      songId: 'other-ep',
+    });
+    expect(peekPublicProfileFace('alice.testnet')).toMatchObject({
+      songId: 'other-ep',
+      songHoldsCopy: null,
+      bookHoldsCopy: false,
+    });
+  });
+
   it('writes avatarMode and rank from a settled visit', () => {
     seedPublicProfileFace({
       accountId: 'alice.testnet',
@@ -179,7 +254,7 @@ describe('one face seed writer', () => {
     const files = [
       'lib/profile-row-entity.ts',
       'hooks/use-post-author-profiles.ts',
-      'components/portfolio/portfolio-account-face.tsx',
+      'contexts/portfolio-profile-seed-context.tsx',
       'components/profile/person-peek-sheet.tsx',
       'features/messages/messages-panel.tsx',
     ];

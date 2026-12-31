@@ -10,6 +10,7 @@ import {
   fetchRallyRegistry,
   fetchRallyStandings,
   fetchRallyStatus,
+  peekRallyRegistry,
   formatJoinRallyMinLabel,
   formatRallyMarkCaption,
   formatRallyPrizeLine,
@@ -118,8 +119,13 @@ export function useRallySeason(
   } = useSeasonParticipation();
 
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [occasionLoaded, setOccasionLoaded] = useState(false);
-  const [registry, setRegistry] = useState<RallyRegistrySnapshot | null>(null);
+  const cachedRegistry = peekRallyRegistry() ?? null;
+  const [occasionLoaded, setOccasionLoaded] = useState(
+    () => cachedRegistry != null
+  );
+  const [registry, setRegistry] = useState<RallyRegistrySnapshot | null>(
+    () => cachedRegistry
+  );
   const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
   const [standing, setStanding] = useState<RallyStanding | null>(null);
   const [apiClaim, setApiClaim] = useState<RallyClaimRecord | null>(null);

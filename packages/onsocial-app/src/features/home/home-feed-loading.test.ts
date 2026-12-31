@@ -109,6 +109,38 @@ describe('home feed loading contract', () => {
     expect(source).toContain('reRankAnchorMissRef');
   });
 
+  it('lands the saved Home line before pinning the session row', () => {
+    const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
+    const pin = source.indexOf('if (!reRankAnchor)');
+    const block = source.slice(pin, pin + 900);
+    expect(block).toContain('applyListScrollRestore(node, memory.pending)');
+    expect(block.indexOf('applyListScrollRestore')).toBeLessThan(
+      block.indexOf('restoreFeedAnchor')
+    );
+    expect(block).toContain('memory.pending = null');
+    expect(source).toContain('sessionPinSettleFramesRef');
+    expect(source).toContain('sessionPinSettleEpoch');
+  });
+
+  it('keeps the last visible Home row when leave persist runs after the scroller unmounts', () => {
+    const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
+    expect(source).toContain('lastFeedAnchorRef');
+    expect(source).toContain(
+      'node.isConnected ? captureVisibleFeedAnchor(node)'
+    );
+    expect(source).toContain(
+      'reRankAnchorRef.current ?? liveAnchor ?? lastFeedAnchorRef.current'
+    );
+  });
+
+  it('holds Home windowing until the saved line has landed', () => {
+    const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
+    const list = readFileSync(join(homeSrc, 'personal-feed-list.tsx'), 'utf8');
+    expect(source).toContain('windowingEnabled={feedWindowReady}');
+    expect(source).toContain('listScrollRestoreLanded');
+    expect(list).toContain('enabled: windowingEnabled');
+  });
+
   it('soft-fills scarce embeds once per page (soft refresh + append)', () => {
     const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
     expect(source).toContain('hydrateScarceEmbedsForPosts');
@@ -178,8 +210,11 @@ describe('home feed loading contract', () => {
   it('reads the saved tab list before saving the server seed', () => {
     const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
     const persist = source.indexOf('const persistFeedSession = useCallback');
-    expect(source.slice(persist, persist + 200)).toContain(
+    expect(source.slice(persist, persist + 280)).toContain(
       'if (!sessionRestoreCheckedRef.current) return;'
+    );
+    expect(source.slice(persist, persist + 280)).toContain(
+      'if (scrollMemoryRef.current.pending != null) return;'
     );
     expect(source).toContain('sessionRestoreCheckedRef.current = true;');
   });

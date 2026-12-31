@@ -28,6 +28,11 @@ const HOME_FEED_SESSION_STORAGE_VERSION = 2;
  * may trim the far-below tail to `HOME_FEED_WORKING_SET_POSTS`.
  */
 export const HOME_FEED_SESSION_PERSISTED_POSTS = 60;
+/**
+ * In-tab Back remounts from memory. A deep line needs the rows under it,
+ * not only the newest 60. Hard refresh still reads the shorter storage copy.
+ */
+export const HOME_FEED_SESSION_MEMORY_POSTS = 120;
 /** Same defensive cap as the window cache — heights are tiny but bounded. */
 const HOME_FEED_SESSION_PERSISTED_HEIGHTS = 400;
 
@@ -315,12 +320,40 @@ function readStorage(): HomeFeedSessionSnapshot | null {
 function writeStorage(next: HomeFeedSessionSnapshot): void {
   try {
     if (typeof sessionStorage === 'undefined') return;
+    const head = next.posts.slice(0, HOME_FEED_SESSION_PERSISTED_POSTS);
+    const posts = homeFeedPostsForSessionPersist(
+      next.posts,
+      HOME_FEED_SESSION_PERSISTED_POSTS
+    );
+    const truncated = next.posts.length > head.length;
+    const edgeRow = truncated
+      ? (head[head.length - 1] ?? posts[posts.length - 1])
+      : (posts[posts.length - 1] ?? head[head.length - 1]);
+    const edge = edgeRow?.blockHeight;
+    const edgeHeat = edgeRow?.amplifyHeat;
+    const pagination = clampHomeFeedSessionPagination({
+      postCount: posts.length,
+      nextOffset: next.nextOffset,
+      nextBeforeBlockHeight: next.nextBeforeBlockHeight,
+      nextBeforeHeat: next.nextBeforeHeat,
+      nextBeforeEventKey: next.nextBeforeEventKey,
+      edgeBlockHeight: typeof edge === 'number' ? edge : undefined,
+      edgeEventKey: edgeRow ? postContentPath(edgeRow) : undefined,
+      edgeHeat:
+        typeof edgeHeat === 'number' && Number.isFinite(edgeHeat)
+          ? edgeHeat
+          : undefined,
+      offsetShiftApplied: next.offsetShiftApplied,
+      truncated,
+    });
     const persisted: HomeFeedSessionSnapshot = {
       ...next,
-      posts: homeFeedPostsForSessionPersist(
-        next.posts,
-        HOME_FEED_SESSION_PERSISTED_POSTS
-      ),
+      posts,
+      nextOffset: pagination.nextOffset,
+      nextBeforeBlockHeight: pagination.nextBeforeBlockHeight,
+      nextBeforeHeat: pagination.nextBeforeHeat,
+      nextBeforeEventKey: pagination.nextBeforeEventKey,
+      offsetShiftApplied: pagination.offsetShiftApplied,
     };
     sessionStorage.setItem(
       HOME_FEED_SESSION_STORAGE_KEY,
@@ -541,12 +574,18 @@ export function writeHomeFeedSession(input: {
   if (!sessionKey || input.posts.length === 0) return;
   // Live lists keep the newest posts at index 0. Persist that head, plus
   // any parent a kept reply still needs — never a mid-list slice.
-  const head = input.posts.slice(0, HOME_FEED_SESSION_PERSISTED_POSTS);
-  const posts = homeFeedPostsForSessionPersist(
-    input.posts,
-    HOME_FEED_SESSION_PERSISTED_POSTS
-  );
-  const edgeRow = head[head.length - 1];
+  // A saved line below the fold keeps the working set in memory so Back
+  // can land on the same rows. Storage still writes the shorter head.
+  const memoryLimit =
+    input.scrollTop > 0
+      ? HOME_FEED_SESSION_MEMORY_POSTS
+      : HOME_FEED_SESSION_PERSISTED_POSTS;
+  const head = input.posts.slice(0, memoryLimit);
+  const posts = homeFeedPostsForSessionPersist(input.posts, memoryLimit);
+  const truncated = input.posts.length > head.length;
+  const edgeRow = truncated
+    ? (head[head.length - 1] ?? posts[posts.length - 1])
+    : (posts[posts.length - 1] ?? head[head.length - 1]);
   const edge = edgeRow?.blockHeight;
   const edgeHeat = edgeRow?.amplifyHeat;
   const pagination = clampHomeFeedSessionPagination({
@@ -562,7 +601,7 @@ export function writeHomeFeedSession(input: {
         ? edgeHeat
         : undefined,
     offsetShiftApplied: input.offsetShiftApplied,
-    truncated: input.posts.length > head.length,
+    truncated,
   });
   const current = readSessionSnapshot();
   const previous = current?.sessionKey === sessionKey ? current : null;

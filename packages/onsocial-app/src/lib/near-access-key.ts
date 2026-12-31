@@ -1,12 +1,5 @@
-import {
-  createBffNearRpcClient,
-  createConfiguredNearRpc,
-  resolveNearRpcBffEndpoint,
-  type NearRpc,
-} from '@onsocial/rpc';
 import { nearAccessKeysMatch } from '@onsocial/sdk/advanced';
-import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
-import { withInflightQueryDedupe } from '@/lib/near-query-dedupe';
+import { getAppNearRpc } from '@/lib/app-near-rpc-transport';
 
 /**
  * Browser NEAR RPC for session key checks — same BFF path as `app-near-rpc.ts`.
@@ -22,29 +15,6 @@ type ViewAccessKeyPermission =
       };
     }
   | 'FullAccess';
-
-let _rpc: NearRpc | null = null;
-
-function getRpc(): NearRpc {
-  if (!_rpc) {
-    if (typeof window !== 'undefined') {
-      _rpc = withInflightQueryDedupe(
-        createBffNearRpcClient({
-          endpoint: resolveNearRpcBffEndpoint({ path: '/api/near/rpc' }),
-          network: ACTIVE_NEAR_NETWORK,
-        })
-      );
-    } else {
-      _rpc = createConfiguredNearRpc({
-        network: ACTIVE_NEAR_NETWORK,
-        publicOnly: false,
-        timeoutMs: 8_000,
-        maxRetries: 1,
-      });
-    }
-  }
-  return _rpc;
-}
 
 function isUnknownAccessKeyError(error: unknown): boolean {
   if (!error) return false;
@@ -72,7 +42,7 @@ export async function accountOwnsPublicKey(
   const key = publicKey.trim();
   if (!owner || !key) return false;
 
-  const rpc = getRpc();
+  const rpc = await getAppNearRpc();
   try {
     const res = await rpc.call<{
       keys?: Array<{ public_key?: string }>;
@@ -130,7 +100,9 @@ export async function listAccessKeyPublicKeys(
   const owner = accountId.trim();
   if (!owner) return null;
   try {
-    const res = await getRpc().call<{
+    const res = await (
+      await getAppNearRpc()
+    ).call<{
       keys?: Array<{
         public_key?: string;
         permission?: unknown;
@@ -166,7 +138,7 @@ export async function viewFunctionCallAccessKey(
   methodNames: string[];
   allowanceYocto: string | null;
 } | null> {
-  const rpc = getRpc();
+  const rpc = await getAppNearRpc();
   let permission: ViewAccessKeyPermission | undefined;
 
   try {

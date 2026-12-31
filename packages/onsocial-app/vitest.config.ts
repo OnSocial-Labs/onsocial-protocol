@@ -12,5 +12,6 @@ export default defineConfig({
     globals: false,
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    setupFiles: ['./src/test/bind-app-server-near-rpc.ts'],
   },
 });

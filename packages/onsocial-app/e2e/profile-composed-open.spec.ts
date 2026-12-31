@@ -130,6 +130,7 @@ async function openHardLoad(
   await expect(page.locator('.portfolio-identity').first()).toBeVisible({
     timeout: E2E_CHROME_TIMEOUT_MS,
   });
+  await expect(page.locator('.portfolio-handle').first()).toHaveText(/[@~]/);
   return readFaceBox(page);
 }
 
@@ -144,6 +145,16 @@ test.describe('composed profile open', () => {
     await settleHardLoad(page, first);
   });
 
+  test('resize snaps the face with the window', async ({ page }) => {
+    await openHardLoad(page, '/@alice.testnet');
+    await waitForPortfolioClientReady(page);
+    await dismissNextDevOverlay(page);
+    await page.setViewportSize({ width: 412, height: 640 });
+    const snapped = await readFaceBox(page);
+    await page.waitForTimeout(500);
+    await expectStableFace(page, snapped);
+  });
+
   test('hard load keeps the custom mood face top still', async ({ page }) => {
     const first = await openHardLoad(
       page,
@@ -156,6 +167,28 @@ test.describe('composed profile open', () => {
   test('hard load keeps the cover face top still', async ({ page }) => {
     const first = await openHardLoad(page, `/@${E2E_PROFILE_ACCOUNT}`, 'cover');
     await settleHardLoad(page, first);
+  });
+
+  test('hard load paints the book mark on the first frame', async ({
+    page,
+  }) => {
+    await setE2eGraphProfile(page, 'book');
+    await gotoApp(page, `/@${E2E_PROFILE_ACCOUNT}`);
+    const first = page.locator('.portfolio-book-mark');
+    await expect(first).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await waitForPortfolioClientReady(page);
+    await expect(page.locator('.portfolio-book-mark')).toHaveCount(1);
+    await expect(page.locator('.portfolio-dock-mark-seat')).toHaveCount(0);
+  });
+
+  test('hard load paints Play on the first frame', async ({ page }) => {
+    await setE2eGraphProfile(page, 'song');
+    await gotoApp(page, `/@${E2E_PROFILE_ACCOUNT}`);
+    const first = page.locator('.portfolio-song-mark');
+    await expect(first).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await waitForPortfolioClientReady(page);
+    await expect(page.locator('.portfolio-song-mark')).toHaveCount(1);
+    await expect(page.locator('.portfolio-dock-mark-seat')).toHaveCount(0);
   });
 
   test('hard load keeps the Card banner face top still', async ({ page }) => {
@@ -175,6 +208,10 @@ test.describe('composed profile open', () => {
     });
     const first = await openHardLoad(page, '/@alice.testnet');
     await settleHardLoad(page, first);
+    await expect(page.getByRole('button', { name: 'Connect' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Compose a post' })
+    ).toHaveCount(0);
   });
 
   test('a second open paints a cached banner decoded on the first frame', async ({
@@ -523,5 +560,8 @@ test.describe('composed profile open', () => {
         '.portfolio-frame .portfolio-identity .portfolio-avatar.profile-avatar--face'
       )
     ).toHaveCount(1);
+    await expect(
+      page.getByRole('button', { name: 'Compose a post' })
+    ).toBeVisible();
   });
 });

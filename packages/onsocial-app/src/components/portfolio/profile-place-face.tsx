@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { PortfolioIdentity } from '@/components/portfolio/portfolio-identity';
 import { PortfolioLinks } from '@/components/portfolio/portfolio-links';
 import { PortfolioShellRoot } from '@/components/portfolio/portfolio-shell-root';
@@ -13,6 +13,7 @@ import {
   peekPublicProfileFace,
   profileSignalsFromFaceSeed,
   publicProfileFaceCache,
+  publicProfileFaceAboutKnown,
   publicProfileFaceLayoutKnown,
   type PublicProfileFaceSeed,
 } from '@/lib/public-profile-face-seed';
@@ -20,6 +21,12 @@ import { prefetchProfilePlace } from '@/lib/profile-place-prefetch';
 import { resolvePortfolioMood } from '@/lib/moods/resolve';
 import { displayName } from '@/lib/profile-display';
 import { FeedDaoMembershipsProvider } from '@/hooks/use-protocol-dao-memberships';
+import {
+  peekOwnerPayoutMarks,
+  subscribeOwnerPayoutMarks,
+} from '@/lib/owner-payout-marks-cache';
+import { accountIdsEqual } from '@/lib/account-match';
+import { readCollectionView } from '@/features/scarces/collection-view-cache';
 
 export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
   useAppCacheKeys(publicProfileFaceCache(), seed.accountId);
@@ -43,6 +50,7 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
   );
   const layoutKnown = publicProfileFaceLayoutKnown(liveSeed);
   const moodKnown = liveSeed.moodId != null;
+  const aboutKnown = publicProfileFaceAboutKnown(liveSeed);
   const mood = resolvePortfolioMood(
     moodKnown ? { mood: { id: liveSeed.moodId! } } : {}
   );
@@ -64,11 +72,40 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
     tags: liveSeed.tags ?? [],
   };
   const signals = profileSignalsFromFaceSeed(liveSeed);
-  const avatarMode = liveSeed.avatarMode ?? 'standard';
-  const heroSource = liveSeed.heroSource ?? 'banner';
+  const avatarMode = liveSeed.avatarMode;
+  const heroSource = liveSeed.heroSource;
+  const ownPage =
+    Boolean(walletHintAccountId) &&
+    accountIdsEqual(walletHintAccountId!, liveSeed.accountId);
+  const subscribeOwnMarks = useCallback(
+    (listener: () => void) =>
+      ownPage
+        ? subscribeOwnerPayoutMarks(liveSeed.accountId, listener)
+        : () => {},
+    [liveSeed.accountId, ownPage]
+  );
+  const peekedOwnerPayoutMarks = useSyncExternalStore(
+    subscribeOwnMarks,
+    () => (ownPage ? (peekOwnerPayoutMarks(liveSeed.accountId) ?? null) : null),
+    () => (ownPage ? (peekOwnerPayoutMarks(liveSeed.accountId) ?? null) : null)
+  );
+  const ownerPayoutMarks = ownPage ? peekedOwnerPayoutMarks : null;
+  const layoutFace =
+    layoutKnown && avatarMode && heroSource ? { avatarMode, heroSource } : null;
+  const pinFace = liveSeed.pinsKnown
+    ? {
+        ...(liveSeed.songId ? { songId: liveSeed.songId } : {}),
+        ...(liveSeed.songStart != null && liveSeed.songStart > 0
+          ? { songStart: liveSeed.songStart }
+          : {}),
+        ...(liveSeed.bookId ? { bookId: liveSeed.bookId } : {}),
+      }
+    : null;
   const config = {
     ...(moodKnown ? { mood: { id: liveSeed.moodId! } } : {}),
-    ...(layoutKnown ? { face: { avatarMode, heroSource } } : {}),
+    ...(layoutFace || pinFace
+      ? { face: { ...(layoutFace ?? {}), ...(pinFace ?? {}) } }
+      : {}),
     linkNotes: liveSeed.linkNotes ?? undefined,
     linkLines: liveSeed.linkLines ?? undefined,
     linkImages: liveSeed.linkImages ?? undefined,
@@ -96,9 +133,9 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
           profileKind={liveSeed.kind}
           avatarMedia={liveSeed.avatarMedia}
           bannerMedia={liveSeed.bannerMedia}
-          committedAvatarMode={avatarMode}
-          committedHeroSource={heroSource}
-          initialAvatarMode={avatarMode}
+          committedAvatarMode={avatarMode ?? 'standard'}
+          committedHeroSource={heroSource ?? 'banner'}
+          initialAvatarMode={avatarMode ?? 'standard'}
           layoutKnown={layoutKnown}
           moodKnown={moodKnown}
           skipConfigSoftFill
@@ -107,6 +144,14 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
           stats={stats}
           profileName={liveSeed.displayName || null}
           drawerMeta={drawerMeta}
+          initialSongView={
+            liveSeed.songId ? readCollectionView(liveSeed.songId) : null
+          }
+          initialBookView={
+            liveSeed.bookId ? readCollectionView(liveSeed.bookId) : null
+          }
+          initialSongHoldsCopy={liveSeed.songHoldsCopy}
+          initialBookHoldsCopy={liveSeed.bookHoldsCopy}
         >
           <PortfolioIdentity
             accountId={liveSeed.accountId}
@@ -118,19 +163,21 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
             lead={liveSeed.lead}
             tags={liveSeed.tags}
             photoCount={liveSeed.photoCount ?? 0}
-            aboutKnown
-            moodKnown={moodKnown}
+            aboutKnown={aboutKnown}
             avatarUrl={liveSeed.avatarUrl}
             mood={mood}
             isDao={liveSeed.isDao}
             profileKind={liveSeed.kind}
             incomingStandingCount={
-              liveSeed.countsKnown ? (liveSeed.standingCount ?? 0) : 0
+              liveSeed.countsKnown
+                ? (liveSeed.standingCount ?? undefined)
+                : undefined
             }
             initialOffers={liveSeed.offers ?? []}
             offersKnown={liveSeed.offersKnown}
             articlePresence={liveSeed.articlePresence}
             walletHintAccountId={walletHintAccountId}
+            ownerPayoutMarks={ownerPayoutMarks}
           />
           {liveSeed.isDao ? null : signals ? (
             <PortfolioSignalsShell

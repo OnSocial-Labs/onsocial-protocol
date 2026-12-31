@@ -15,9 +15,12 @@ import {
   type CollectionView,
 } from '@/features/scarces/collections-data';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
-import { accountIdsEqual } from '@/lib/account-match';
 import { pinnedBookMarkFormat } from '@/lib/pinned-book-choices';
-import { accountHoldsCollection } from '@/lib/pinned-song-catalog';
+import {
+  readCollectionView,
+  rememberCollectionView,
+} from '@/features/scarces/collection-view-cache';
+import { usePinnedDropHold } from '@/lib/portfolio-pin-hold';
 import { portfolioSongPinEligible } from '@/lib/portfolio-song-mark';
 import {
   PortfolioBookSheet,
@@ -27,89 +30,105 @@ import {
 const PortfolioBookMarkContext = createContext<{
   collectionId: string | null;
   pageAccountId: string;
-}>({ collectionId: null, pageAccountId: '' });
+  initialView: CollectionView | null;
+  initialHoldsCopy: boolean | null;
+}>({
+  collectionId: null,
+  pageAccountId: '',
+  initialView: null,
+  initialHoldsCopy: null,
+});
 
 export function PortfolioBookMarkProvider({
   collectionId,
   pageAccountId,
+  initialView = null,
+  initialHoldsCopy = null,
   children,
 }: {
   collectionId: string | null;
   pageAccountId: string;
+  initialView?: CollectionView | null;
+  initialHoldsCopy?: boolean | null;
   children: ReactNode;
 }) {
   return (
-    <PortfolioBookMarkContext.Provider value={{ collectionId, pageAccountId }}>
+    <PortfolioBookMarkContext.Provider
+      value={{ collectionId, pageAccountId, initialView, initialHoldsCopy }}
+    >
       {children}
     </PortfolioBookMarkContext.Provider>
   );
 }
 
+export type PortfolioBookMarkState =
+  | { status: 'reserved' }
+  | { status: 'ready'; book: PortfolioBookMarkModel };
+
 /** Book or issue beside the launcher. Independent of the song dock. */
-export function usePortfolioBookMark(): PortfolioBookMarkModel | null {
-  const { collectionId, pageAccountId } = useContext(PortfolioBookMarkContext);
-  const [view, setView] = useState<CollectionView | null>(null);
-  const [hold, setHold] = useState<{
-    collectionId: string;
-    holds: boolean;
-  } | null>(null);
+export function usePortfolioBookMark(): PortfolioBookMarkState | null {
+  const { collectionId, pageAccountId, initialView, initialHoldsCopy } =
+    useContext(PortfolioBookMarkContext);
+  const cachedView =
+    (initialView?.collectionId === collectionId ? initialView : null) ??
+    (collectionId ? readCollectionView(collectionId) : null);
+  const [view, setView] = useState<CollectionView | null>(() => cachedView);
+  const paintedView = view?.collectionId === collectionId ? view : cachedView;
+  const holdsCopy = usePinnedDropHold({
+    pageAccountId,
+    collectionId,
+    creatorId: paintedView?.creatorId ?? null,
+    initialHoldsCopy,
+  });
+
+  useEffect(() => {
+    rememberCollectionView(initialView);
+  }, [initialView]);
 
   useEffect(() => {
     if (!collectionId) return;
     let cancelled = false;
     void fetchCollectionPreferIndexer(collectionId)
       .then((next) => {
-        if (!cancelled) setView(next);
+        if (!cancelled && next) setView(next);
       })
       .catch(() => {
-        if (!cancelled) setView(null);
+        // Keep a painted book mark. A failed refresh is not a missing pin.
       });
     return () => {
       cancelled = true;
     };
   }, [collectionId]);
 
-  useEffect(() => {
-    if (!collectionId || !pageAccountId) return;
-    if (!view || view.collectionId !== collectionId) return;
-    if (accountIdsEqual(pageAccountId, view.creatorId)) return;
-    let cancelled = false;
-    void accountHoldsCollection(pageAccountId, collectionId)
-      .then((holds) => {
-        if (!cancelled) setHold({ collectionId, holds });
-      })
-      .catch(() => {
-        if (!cancelled) setHold({ collectionId, holds: false });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [collectionId, pageAccountId, view]);
-
-  if (!collectionId || !view || view.collectionId !== collectionId) return null;
-  if (!pinnedBookMarkFormat(view)) return null;
-  const releasedHere = accountIdsEqual(pageAccountId, view.creatorId);
-  const heldHere = hold?.collectionId === view.collectionId ? hold.holds : null;
+  if (!collectionId) return null;
+  if (!paintedView || paintedView.collectionId !== collectionId) {
+    return { status: 'reserved' };
+  }
+  if (!pinnedBookMarkFormat(paintedView)) return null;
+  if (holdsCopy == null) return { status: 'reserved' };
   if (
     !portfolioSongPinEligible({
       pageAccountId,
-      creatorId: view.creatorId,
-      holdsCopy: releasedHere || heldHere === true,
+      creatorId: paintedView.creatorId,
+      holdsCopy,
     })
   ) {
     return null;
   }
 
   return {
-    collectionId: view.collectionId,
-    title: view.title,
-    cover: view.mediaUrl,
-    creatorId: view.creatorId,
-    readables: view.readables,
-    bookPdf: view.bookPdf,
-    writingFormat: view.writingFormat,
-    textAlign: view.textAlign ?? null,
-    createdAtMs: view.createdAtMs,
+    status: 'ready',
+    book: {
+      collectionId: paintedView.collectionId,
+      title: paintedView.title,
+      cover: paintedView.mediaUrl,
+      creatorId: paintedView.creatorId,
+      readables: paintedView.readables,
+      bookPdf: paintedView.bookPdf,
+      writingFormat: paintedView.writingFormat,
+      textAlign: paintedView.textAlign ?? null,
+      createdAtMs: paintedView.createdAtMs,
+    },
   };
 }
 

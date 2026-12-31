@@ -375,6 +375,7 @@ export const txToastInfo = {
   guildJoinToEngage: 'Join this guild to reply, quote, or repost.',
   guildCannotReplyInRoom: 'You cannot reply in this room.',
   guildLoadFailed: 'Could not load this guild.',
+  peerNeedsMessages: "They haven't set up Messages yet.",
 } as const;
 
 export const txToastError = {

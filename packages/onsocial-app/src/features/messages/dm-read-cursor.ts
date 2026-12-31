@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { createAppCache } from '@/lib/app-cache';
 
 const STORAGE_PREFIX = 'onsocial.dm.read-cursor.v1:';
@@ -252,13 +252,7 @@ export function useDmReadCursor(accountId: string | null): DmReadCursorRecord {
 }
 
 export function useDmUnreadCount(accountId: string | null): number {
-  const unread = totalDmUnread(useDmReadCursor(accountId));
-  // Match the server paint (0), then show the device cursor after mount.
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    setShown(unread);
-  }, [unread]);
-  return shown;
+  return totalDmUnread(useDmReadCursor(accountId));
 }
 
 /** Test isolation. Drops the in-memory snapshot and this origin's cursors. */

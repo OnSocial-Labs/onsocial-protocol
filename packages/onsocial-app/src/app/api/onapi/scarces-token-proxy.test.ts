@@ -216,10 +216,12 @@ describe('OnAPI proxy data/scarces-token', () => {
       RequestInit,
     ];
     const rpc = new URL(rpcUrl);
-    expect(rpc.host).toBe('rpc.testnet.fastnear.com');
-    expect(rpcUrl).not.toContain('test-fastnear-key');
-    expect(new Headers(rpcInit.headers).get('authorization')).toBe(
-      'Bearer test-fastnear-key'
+    expect(rpc.origin + rpc.pathname).toBe(
+      `${ACTIVE_API_URL.replace(/\/$/, '')}/v1/rpc`
+    );
+    expect(rpcUrl).not.toContain('test-scarces-key');
+    expect(new Headers(rpcInit.headers).get('x-api-key')).toBe(
+      'test-scarces-key'
     );
     const body = JSON.parse(String(rpcInit.body)) as {
       method: string;
@@ -246,11 +248,14 @@ describe('OnAPI proxy data/scarces-token', () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it('falls back to public rpc and logs that the read ran unkeyed', async () => {
+  it('falls back to public rpc when the OnSocial RPC is down', async () => {
     process.env.ONSOCIAL_API_KEY = 'test-scarces-key';
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).includes('/data/scarces-token')) {
         return new Response('bad gateway', { status: 503 });
+      }
+      if (String(url).includes('/v1/rpc')) {
+        throw new TypeError('fetch failed');
       }
       expect(new Headers(init?.headers).get('authorization')).toBeNull();
       return rpcOk(TOKEN);
@@ -264,13 +269,13 @@ describe('OnAPI proxy data/scarces-token', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(TOKEN);
-    const [rpcUrl] = fetchMock.mock.calls[1] as unknown as [string];
-    expect(new URL(rpcUrl).host).toBe('test.rpc.fastnear.com');
+    const [publicUrl] = fetchMock.mock.calls[2] as unknown as [string];
+    expect(new URL(publicUrl).host).toBe('test.rpc.fastnear.com');
     expect(fallbackLines()).toHaveLength(1);
     const line = fallbackLines()[0]!;
-    expect(line).toContain('"keyed":false');
-    expect(line).toContain('"unkeyedPublicRpc":true');
-    expect(line).toContain('public rpc without a server rpc key');
+    expect(line).toContain('"keyed":true');
+    expect(line).toContain('"unkeyedPublicRpc":false');
+    expect(line).toContain('"outcome":"served"');
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
@@ -296,7 +301,10 @@ describe('OnAPI proxy data/scarces-token', () => {
     });
     expect(fallbackLines()).toHaveLength(1);
     expect(fallbackLines()[0]).toContain('"outcome":"failed"');
-    expect(errorSpy).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(String(errorSpy.mock.calls[0]?.[0])).toContain(
+      'NEAR_RPC_BFF_UPSTREAM_FAILURE'
+    );
   });
 
   it('does not fall back on token not found', async () => {

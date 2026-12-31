@@ -75,5 +75,8 @@ describe('title sheet header', () => {
       expect(source).toContain('variant="title"');
       expect(source).not.toContain('portfolio-support-collect-info-header');
     }
+    expect(readApp('src/features/boost/portfolio-boost-sheet.tsx')).toContain(
+      'data-sheet-initial-focus-skip=""'
+    );
   });
 });

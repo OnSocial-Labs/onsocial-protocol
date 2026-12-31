@@ -9,9 +9,11 @@ const src = readFileSync(
 );
 
 describe('dock Activity seat', () => {
-  it('holds the Activity seat while the wallet hint is still settling', () => {
+  it('paints Activity from the known wallet and drops the seat when signed out', () => {
     expect(src).toContain('useKnownWalletAccount');
-    expect(src).toContain('if (!isLoading) return null');
+    expect(src).toContain('if (!viewer)');
+    expect(src).toContain('return null');
+    expect(src).not.toContain('if (!isLoading) return null');
     expect(src).toContain('portfolio-summon-activity');
     expect(src).toContain('NotificationBellFillIcon');
   });

@@ -1,14 +1,75 @@
 'use client';
 
-import { OsAppScreen } from '@/components/app/os-app-screen';
+import { useEffect, useSyncExternalStore } from 'react';
+import { useRouter } from 'next/navigation';
 import { OverlayPanelChrome } from '@/components/overlay/overlay-panel-chrome';
+import { OsAppScreen } from '@/components/app/os-app-screen';
+import { useOverlayDismiss } from '@/contexts/overlay-dismiss-context';
+import {
+  PortfolioWritingList,
+  PortfolioWritingPending,
+} from '@/components/portfolio/portfolio-writing-list';
 import {
   WritingIdentityToolbar,
   WritingSearchHeading,
 } from '@/components/portfolio/portfolio-writing-chrome';
-import { PortfolioWritingPending } from '@/components/portfolio/portfolio-writing-list';
+import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
+import { rememberEssayReopen } from '@/lib/essay-return';
 import { displayName } from '@/lib/profile-display';
-import { portfolioPath } from '@/lib/overlay-routes';
+import { portfolioPath, writingArticlePath } from '@/lib/overlay-routes';
+import {
+  peekPublicProfileFace,
+  publicProfileFaceCache,
+} from '@/lib/public-profile-face-seed';
+import {
+  getWritingShelfWarmServerSnapshot,
+  getWritingShelfWarmSnapshot,
+  startWritingShelfWarm,
+  subscribeWritingShelfWarm,
+} from '@/lib/writing-shelf-warm';
+
+function WritingOpeningBody({ accountId }: { accountId: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    if (accountId) startWritingShelfWarm(accountId);
+  }, [accountId]);
+  const warm = useSyncExternalStore(
+    subscribeWritingShelfWarm,
+    getWritingShelfWarmSnapshot,
+    getWritingShelfWarmServerSnapshot
+  );
+  const stamp = useAppCacheKeys(publicProfileFaceCache(), accountId);
+  const seed = stamp && accountId ? peekPublicProfileFace(accountId) : null;
+  const articles =
+    accountId && warm.accountId === accountId ? warm.articles : null;
+  const titleLabel = seed?.displayName?.trim() || displayName(accountId);
+
+  if (articles) {
+    return (
+      <PortfolioWritingList
+        accountId={accountId}
+        titleLabel={titleLabel}
+        avatarUrl={seed?.avatarUrl ?? null}
+        articles={articles}
+        query=""
+        showSearch={false}
+        onOpenArticle={(post) => {
+          rememberEssayReopen({
+            accountId: post.accountId,
+            postId: post.postId,
+          });
+          router.push(writingArticlePath(post.accountId, post.postId));
+        }}
+      />
+    );
+  }
+  return (
+    <>
+      <p className="sr-only">Loading writing…</p>
+      <PortfolioWritingPending />
+    </>
+  );
+}
 
 /** Shared Writing chrome for overlay soft-open. */
 export function PortfolioWritingColdShell({
@@ -20,7 +81,19 @@ export function PortfolioWritingColdShell({
   embedded?: boolean;
   onDockBack?: () => void;
 }) {
-  const titleLabel = accountId ? displayName(accountId) : '';
+  const stamp = useAppCacheKeys(publicProfileFaceCache(), accountId);
+  const seed = stamp && accountId ? peekPublicProfileFace(accountId) : null;
+  const warm = useSyncExternalStore(
+    subscribeWritingShelfWarm,
+    getWritingShelfWarmSnapshot,
+    getWritingShelfWarmServerSnapshot
+  );
+  const titleLabel =
+    seed?.displayName?.trim() || (accountId ? displayName(accountId) : '');
+  const articleCount =
+    accountId && warm.accountId === accountId && warm.articles
+      ? warm.articles.length
+      : null;
 
   return (
     <OsAppScreen
@@ -39,14 +112,13 @@ export function PortfolioWritingColdShell({
           <WritingIdentityToolbar
             accountId={accountId}
             titleLabel={titleLabel}
-            avatarUrl={null}
-            articleCount={0}
+            avatarUrl={seed?.avatarUrl ?? null}
+            articleCount={articleCount}
           />
         ) : null
       }
     >
-      <p className="sr-only">Loading writing…</p>
-      <PortfolioWritingPending />
+      <WritingOpeningBody accountId={accountId} />
     </OsAppScreen>
   );
 }
@@ -57,10 +129,15 @@ export function PortfolioWritingOverlayLoading({
 }: {
   accountId: string;
 }) {
+  const dismiss = useOverlayDismiss();
   return (
     <>
       <OverlayPanelChrome ariaTitle="Writing" hideTitle />
-      <PortfolioWritingColdShell accountId={accountId} embedded />
+      <PortfolioWritingColdShell
+        accountId={accountId}
+        embedded
+        onDockBack={dismiss}
+      />
     </>
   );
 }

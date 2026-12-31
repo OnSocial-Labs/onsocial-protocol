@@ -31,11 +31,17 @@ describe('profile cover stays compatible with the shared page-enter animation', 
       /OsRouteSettle|startViewTransition|view-transition/
     );
     expect(face).toContain('<PortfolioIdentity');
+    expect(face).toContain('peekOwnerPayoutMarks(liveSeed.accountId)');
+    expect(face).not.toContain('() => null');
     expect(live).toContain('<PortfolioIdentity');
     expect(identity).toContain("'portfolio-avatar'");
     expect(identity).toContain('size="face"');
     expect(identity).toContain('portfolioHandleForMood');
+    expect(identity).not.toContain('data-handle-unknown');
     expect(identity).not.toContain("'\\u00a0'");
+    expect(css).toMatch(
+      /\.portfolio-handle-row \{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*max-content\)\s*minmax\(0,\s*1fr\);[^}]*width:\s*100%;/
+    );
     expect(css).toContain(
       ".portfolio-frame[data-hero-layout='unknown'] .portfolio-identity"
     );

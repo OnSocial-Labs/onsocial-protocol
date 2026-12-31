@@ -68,8 +68,6 @@ interface PortfolioIdentityProps {
   walletHintAccountId?: string | null;
   /** Cover keeps the About seat until those fields are known. */
   aboutKnown?: boolean;
-  /** Cover holds the handle until the mood prefix is known. */
-  moodKnown?: boolean;
   ownerPayoutMarks?:
     | import('@/lib/owner-payout-marks-cache').OwnerPayoutMarksSnapshot
     | null;
@@ -91,7 +89,7 @@ export function PortfolioIdentity({
   isDao = false,
   profileKind = null,
   kindLabel = null,
-  incomingStandingCount = 0,
+  incomingStandingCount,
   openJobs = [],
   initialOffers = [],
   offersKnown = false,
@@ -99,7 +97,6 @@ export function PortfolioIdentity({
   pairActiveAccountId = null,
   walletHintAccountId = null,
   aboutKnown = true,
-  moodKnown = true,
   ownerPayoutMarks = null,
 }: PortfolioIdentityProps) {
   const ssrFace = useMemo(
@@ -149,10 +146,9 @@ export function PortfolioIdentity({
     photoCount: face.photoCount ?? photoCount,
     tagCount,
   });
-  const handleLabel = portfolioHandleForMood(
-    accountId,
-    moodKnown ? mood.id : null
-  );
+  // Account id is known from the route. Unknown mood keeps the default @
+  // prefix; Terminal / Signature may update the prefix after mood lands.
+  const handleLabel = portfolioHandleForMood(accountId, mood.id);
 
   useEffect(() => {
     if (!isDao) return;
@@ -198,11 +194,11 @@ export function PortfolioIdentity({
         </div>
         <p className="portfolio-handle-row">
           <span className="portfolio-handle">{handleLabel}</span>
-          {!isDao ? (
-            <span className="portfolio-handle-marks">
+          <span className="portfolio-handle-marks">
+            {!isDao ? (
               <ProtocolNameTrailing accountId={accountId} isDao={false} />
-            </span>
-          ) : null}
+            ) : null}
+          </span>
         </p>
         {displayKind === 'org' ? (
           <PortfolioOrgMetaLine

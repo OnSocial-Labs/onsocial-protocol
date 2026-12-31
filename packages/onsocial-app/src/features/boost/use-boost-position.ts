@@ -102,18 +102,41 @@ export interface BoostPosition {
  */
 export function useBoostPosition(
   accountId: string,
-  options: { live?: boolean } = {}
+  options: {
+    live?: boolean;
+    /** SSR / owner-marks lock. First paint can skip the mount chain read. */
+    seedLockedYocto?: string | null;
+    skipMountRefresh?: boolean;
+  } = {}
 ): BoostPosition {
   const live = options.live ?? false;
-  const [account, setAccount] = useState<BoostAccountView | null>(null);
+  const seedLockedYocto = options.seedLockedYocto ?? null;
+  const skipMountRefresh = Boolean(
+    options.skipMountRefresh && seedLockedYocto != null
+  );
+  const [account, setAccount] = useState<BoostAccountView | null>(() =>
+    seedLockedYocto != null
+      ? {
+          locked_amount: seedLockedYocto,
+          unlock_at: 0,
+          lock_months: 0,
+          effective_boost: seedLockedYocto,
+          claimable_rewards: '0',
+          boost_seconds: '0',
+          rewards_claimed: '0',
+        }
+      : null
+  );
   const [lockStatus, setLockStatus] = useState<BoostLockStatus | null>(null);
   const [snapshot, setSnapshot] = useState<BoostRewardsLiveSnapshot | null>(
     null
   );
-  const [status, setStatus] = useState<BoostReadStatus>('loading');
+  const [status, setStatus] = useState<BoostReadStatus>(
+    skipMountRefresh ? 'ready' : 'loading'
+  );
   /** `kept` means the displayed read survived a later failure. */
   const [readKind, setReadKind] = useState<'fresh' | 'kept'>('fresh');
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(skipMountRefresh);
   const [claimableYocto, setClaimableYocto] = useState(0n);
   const [ratePerSecondYocto, setRatePerSecondYocto] = useState(0n);
 
@@ -337,6 +360,11 @@ export function useBoostPosition(
   }
 
   useEffect(() => {
+    if (skipMountRefresh) {
+      setLoaded(true);
+      setStatus('ready');
+      return;
+    }
     setAccount(null);
     setLockStatus(null);
     setSnapshot(null);
@@ -354,7 +382,7 @@ export function useBoostPosition(
     postClaimHoldRef.current = false;
     tabHiddenAtRef.current = null;
     void refresh();
-  }, [refresh, setClaimableYoctoValue]);
+  }, [refresh, setClaimableYoctoValue, skipMountRefresh]);
 
   const wasLiveRef = useRef(live);
   useEffect(() => {

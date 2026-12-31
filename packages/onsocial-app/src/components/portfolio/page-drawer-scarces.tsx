@@ -53,7 +53,7 @@ export function useScarcesSegmentParam(): [
     const hash = window.location.hash;
     const base = window.location.pathname;
     window.history.replaceState(
-      null,
+      window.history.state,
       '',
       qs ? `${base}?${qs}${hash}` : `${base}${hash}`
     );

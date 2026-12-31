@@ -28,8 +28,7 @@ describe('profile face decode gate', () => {
         if (selector === '.portfolio-avatar') {
           return {
             classList: { contains: () => false },
-            querySelector: (inner: string) =>
-              inner === 'img' ? {} : null,
+            querySelector: (inner: string) => (inner === 'img' ? {} : null),
           };
         }
         if (selector.includes('portfolio-profile-banner')) {
@@ -41,7 +40,7 @@ describe('profile face decode gate', () => {
     expect(profileFaceMediaDecoded(frame)).toBe(false);
   });
 
-  it('lets a decoded server face replace a cover that still has unknown layout', () => {
+  it('holds a cover that still has unknown layout', () => {
     const cover = {
       getAttribute: (name: string) =>
         name === 'data-hero-layout' ? 'unknown' : null,
@@ -50,7 +49,7 @@ describe('profile face decode gate', () => {
       getAttribute: (name: string) =>
         name === 'data-hero-layout' ? 'known' : 'standard',
     } as unknown as Element;
-    expect(profileFaceLayoutsMatch(cover, server)).toBe(true);
+    expect(profileFaceLayoutsMatch(cover, server)).toBe(false);
   });
 
   it('refuses a layout swap when a known cover does not match the server', () => {

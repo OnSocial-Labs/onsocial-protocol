@@ -17,7 +17,6 @@ describe('os load more', () => {
 
   it('wires catalog and feed load-more to OsLoadMore', () => {
     const wiring = [
-      'components/portfolio/page-drawer-store.tsx',
       // Personal/guild thread retries via shared reply footer.
       'features/home/thread-reply-load-more-footer.tsx',
       'features/home/post-quotes-panel.tsx',
@@ -33,6 +32,7 @@ describe('os load more', () => {
       'features/drops/drops-page-panel.tsx',
       'features/collectibles/collectibles-page-panel.tsx',
       'features/market/market-page-panel.tsx',
+      'components/portfolio/page-drawer-store.tsx',
     ]) {
       const source = readFileSync(join(appSrc, file), 'utf8');
       expect(source).toContain('useInfiniteScrollSentinel');
@@ -61,6 +61,12 @@ describe('os load more', () => {
     );
     expect(drops).toContain('ttlMs: CATALOG_CACHE_TTL_MS');
     expect(drops).not.toContain('Looking for secondary listings?');
+    const store = readFileSync(
+      join(appSrc, 'components/portfolio/page-drawer-store.tsx'),
+      'utf8'
+    );
+    expect(store).not.toContain('OsLoadMore');
+    expect(store).toContain('listingsSentinelRef');
   });
 
   it('pages DAO proposals by scroll without a Load more button', () => {

@@ -828,11 +828,13 @@ export function PortfolioBoostSheet({
           variant="title"
           actionsClassName="standing-sheet-actions--payout"
           actions={
-            <LeaderboardChartAction
-              track="influence"
-              ariaLabel="Open influence leaderboard"
-              zIndex={zIndex + 2}
-            />
+            <span data-sheet-initial-focus-skip="">
+              <LeaderboardChartAction
+                track="influence"
+                ariaLabel="Open influence leaderboard"
+                zIndex={zIndex + 2}
+              />
+            </span>
           }
           onClose={requestClose}
           closeAriaLabel="Close boost"

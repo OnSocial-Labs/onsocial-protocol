@@ -246,6 +246,17 @@ export function profilePlaceServerFaceReady(
     '[data-profile-place="true"] .portfolio-frame'
   );
   if (cover && !profileFaceLayoutsMatch(cover, server)) return false;
+  if (
+    cover &&
+    !cover.querySelector(
+      '.portfolio-handle-marks .protocol-identity-mark-cluster.is-pending'
+    ) &&
+    server.querySelector(
+      '.portfolio-handle-marks .protocol-identity-mark-cluster.is-pending'
+    )
+  ) {
+    return false;
+  }
   return true;
 }
 

@@ -237,6 +237,67 @@ describe('profile place open and close', () => {
     } as unknown as ParentNode;
     expect(profilePlaceServerFaceReady('alice.testnet', root)).toBe(true);
   });
+
+  it('keeps the cover until the live face has the painted membership marks', () => {
+    const decodedAvatar = {
+      classList: { contains: (token: string) => token === 'is-loaded' },
+      querySelector: () => null,
+    };
+    const livePending = {
+      closest: () => null,
+      getAttribute: (name: string) => {
+        if (name === 'data-hero-layout') return 'known';
+        if (name === 'data-avatar-mode') return 'standard';
+        return null;
+      },
+      querySelector: (selector: string) => {
+        if (selector === '.portfolio-identity') return {};
+        if (selector === '.portfolio-avatar') return decodedAvatar;
+        if (selector.includes('is-pending')) return {};
+        return null;
+      },
+    };
+    const coverResolved = {
+      getAttribute: (name: string) => {
+        if (name === 'data-hero-layout') return 'known';
+        if (name === 'data-avatar-mode') return 'standard';
+        return null;
+      },
+      querySelector: (selector: string) =>
+        selector.includes('is-pending') ? null : {},
+    };
+    const waiting = {
+      querySelector(selector: string) {
+        if (selector === '[data-account-not-found="true"]') return null;
+        if (selector.includes('data-profile-place')) return coverResolved;
+        return null;
+      },
+      querySelectorAll() {
+        return [livePending];
+      },
+    } as unknown as ParentNode;
+    expect(profilePlaceServerFaceReady('alice.testnet', waiting)).toBe(false);
+
+    const liveResolved = {
+      ...livePending,
+      querySelector: (selector: string) => {
+        if (selector === '.portfolio-identity') return {};
+        if (selector === '.portfolio-avatar') return decodedAvatar;
+        return null;
+      },
+    };
+    const ready = {
+      querySelector(selector: string) {
+        if (selector === '[data-account-not-found="true"]') return null;
+        if (selector.includes('data-profile-place')) return coverResolved;
+        return null;
+      },
+      querySelectorAll() {
+        return [liveResolved];
+      },
+    } as unknown as ParentNode;
+    expect(profilePlaceServerFaceReady('alice.testnet', ready)).toBe(true);
+  });
 });
 
 describe('viewer caches on account switch', () => {

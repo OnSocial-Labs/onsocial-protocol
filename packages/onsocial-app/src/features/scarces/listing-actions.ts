@@ -14,7 +14,11 @@ import { createAppScarcesWalletClient } from '@/features/scarces/scarces-wallet-
 import { accountIdsEqual } from '@/lib/account-match';
 import { yoctoToNear } from '@/lib/app-near-rpc';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
-import type { ScarcesActiveListingRow, ScarcesEventRow } from '@onsocial/sdk';
+import type {
+  OnSocial,
+  ScarcesActiveListingRow,
+  ScarcesEventRow,
+} from '@onsocial/sdk';
 import {
   txToastConfirming,
   txToastError,
@@ -282,12 +286,12 @@ function usdFromRow(row: ScarcesActiveListingRow): string | null {
  */
 export async function fetchListingActions(
   accountId: string,
-  opts: { nowMs?: number } = {}
+  opts: { nowMs?: number; client?: OnSocial } = {}
 ): Promise<ListingActionsPage> {
   const viewer = accountId.trim();
   if (!viewer) return { items: [] };
   const nowMs = opts.nowMs ?? Date.now();
-  const client = createReadOnlyOnSocialClient();
+  const client = opts.client ?? createReadOnlyOnSocialClient();
   let failed = false;
 
   const [sellerPage, bidPage] = await Promise.all([

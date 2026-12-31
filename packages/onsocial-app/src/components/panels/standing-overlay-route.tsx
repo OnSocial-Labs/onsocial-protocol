@@ -1,6 +1,9 @@
 'use client';
 
-import { usePortfolioProfileSeed } from '@/contexts/portfolio-profile-seed-context';
+import {
+  completePortfolioStandingCounts,
+  usePortfolioProfileSeed,
+} from '@/contexts/portfolio-profile-seed-context';
 import { displayName as resolveDisplayName } from '@/lib/profile-display';
 import type { ProfileKind } from '@onsocial/sdk';
 import type { StandingInitialList } from '@/lib/load-standing-list-page';
@@ -45,7 +48,8 @@ export function StandingOverlayRoute({
       profileKind={serverProfileKind}
       initialCounts={
         serverCounts ??
-        seed?.counts ?? { incoming: 0, outgoing: 0, mutual: 0 }
+        completePortfolioStandingCounts(seed?.counts) ??
+        undefined
       }
       initialList={initialList}
       profileMetaFromServer

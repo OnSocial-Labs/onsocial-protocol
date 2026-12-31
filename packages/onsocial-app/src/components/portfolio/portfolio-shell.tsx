@@ -153,7 +153,6 @@ export function PortfolioShell({
         suppressHydrationWarning
         data-profile-kind={resolveDisplayProfileKind(profileKind, isDao)}
         data-mood={moodKnown ? mood.id : undefined}
-        data-mood-unknown={moodKnown ? undefined : 'true'}
         data-mood-preview={isPreviewingMood ? 'true' : undefined}
         data-has-banner={hasBanner ? 'true' : undefined}
         data-mood-only={isMoodOnly ? 'true' : undefined}
@@ -179,9 +178,7 @@ export function PortfolioShell({
             }
             aria-hidden="true"
           >
-            {!layoutKnown ? (
-              <span className="portfolio-hero-wash" />
-            ) : null}
+            {!layoutKnown ? <span className="portfolio-hero-wash" /> : null}
             {hero && isCoverLayout ? (
               <PortfolioHeroTop hero={hero} layout="cover" />
             ) : null}

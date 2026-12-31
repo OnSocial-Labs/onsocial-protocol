@@ -53,6 +53,7 @@ describe('portfolio hero path', () => {
     expect(faceSrc).toContain('loadPortfolioFaceOffers');
     expect(faceSrc).toContain('loadPortfolioFaceJobs');
     expect(faceSrc).not.toContain('PortfolioDeferredSignals');
+    expect(faceSrc).not.toContain('resolveDaoMembershipsForAccounts');
     expect(faceSrc).not.toContain('jobs.openForAccount');
     expect(pageSrc).not.toContain('jobs.openForAccount');
     expect(aboutSrc).toContain('loadPortfolioHeroDaoContext');

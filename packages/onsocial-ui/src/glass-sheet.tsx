@@ -1352,6 +1352,12 @@ function useGlassSheetPortalTarget(
     return null;
   }
 
+  // Server markup has no document host. The first client render must match
+  // that, or an SSR-open sheet (Leaderboard) hydrates against a portal.
+  if (!body) {
+    return null;
+  }
+
   const yieldRegistered = portal.container
     ? portalHostShouldYield(portal.container)
     : false;

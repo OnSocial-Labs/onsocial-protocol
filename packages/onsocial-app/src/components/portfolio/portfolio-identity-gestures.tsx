@@ -20,6 +20,7 @@ import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import { accountIdsEqual } from '@/lib/account-match';
 import { useStartDmProfileMessage } from '@/features/messages/dm-profile-message';
 import { displayName } from '@/lib/profile-display';
+import { txToastInfo } from '@/lib/transaction-toast-copy';
 import type { ResolvedMood } from '@/lib/moods/types';
 import {
   isBlockEitherWay,
@@ -65,7 +66,7 @@ export function PortfolioIdentityGestures({
   avatarUrl,
   mood = null,
   isDao = false,
-  incomingStandingCount = 0,
+  incomingStandingCount,
   walletHintAccountId = null,
   ownerPayoutMarks = null,
 }: PortfolioIdentityGesturesProps) {
@@ -77,7 +78,7 @@ export function PortfolioIdentityGestures({
     Boolean(knownAccount) && accountIdsEqual(knownAccount!, pageAccountId);
 
   if (!knownAccount) {
-    if (isDao && incomingStandingCount > 0) {
+    if (isDao && incomingStandingCount != null && incomingStandingCount > 0) {
       return (
         <div className="portfolio-identity-gestures">
           <PortfolioDaoGestureStandingCount
@@ -142,7 +143,7 @@ function PortfolioIdentityGesturesVisitor({
   avatarUrl,
   mood = null,
   isDao = false,
-  incomingStandingCount = 0,
+  incomingStandingCount,
 }: PortfolioIdentityGesturesProps) {
   const startMessage = useStartDmProfileMessage();
   const { setTxResult } = useAppTransactionFeedback();
@@ -156,7 +157,7 @@ function PortfolioIdentityGesturesVisitor({
   const [endorseOpen, setEndorseOpen] = useState(false);
   const peerReach = usePeerMessagingReach(pageAccountId, !isDao);
   const showMessage = !isDao;
-  const messageHidden = peerReach === 'unreachable';
+  const messageUnavailable = peerReach === 'unreachable';
 
   const pending = isStandingPendingForTarget(pageAccountId);
   const endorsePending = isEndorsePendingForTarget(pageAccountId);
@@ -228,7 +229,7 @@ function PortfolioIdentityGesturesVisitor({
           />
         </button>
 
-        {isDao ? (
+        {isDao && incomingStandingCount != null ? (
           <PortfolioDaoGestureStandingCount
             accountId={pageAccountId}
             baseCount={incomingStandingCount}
@@ -292,12 +293,19 @@ function PortfolioIdentityGesturesVisitor({
 
             <button
               type="button"
-              className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--message group"
-              disabled={messagingBlocked || messageHidden}
-              aria-hidden={messageHidden || undefined}
-              data-message-seat={messageHidden ? 'held' : undefined}
+              className={`portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--message group${
+                messageUnavailable ? ' is-muted' : ''
+              }`}
+              disabled={messagingBlocked}
               onClick={() => {
-                if (messagingBlocked || messageHidden) return;
+                if (messagingBlocked) return;
+                if (messageUnavailable) {
+                  setTxResult({
+                    type: 'info',
+                    msg: txToastInfo.peerNeedsMessages,
+                  });
+                  return;
+                }
                 startMessage({ peer: pageAccountId, name: label });
               }}
               aria-label={
@@ -305,7 +313,9 @@ function PortfolioIdentityGesturesVisitor({
                   ? `Unmute to message ${label}`
                   : blockEitherWay
                     ? `Messaging unavailable for ${label}`
-                    : `Message ${label}`
+                    : messageUnavailable
+                      ? `Message ${label}. ${txToastInfo.peerNeedsMessages}`
+                      : `Message ${label}`
               }
             >
               Message

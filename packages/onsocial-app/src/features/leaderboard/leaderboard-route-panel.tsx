@@ -53,7 +53,7 @@ export function LeaderboardRoutePanel({
         backFallbackHref={APP_HOME_PATH}
       >
         <p className="leaderboard-route-underlay">
-          Protocol reputation, influence, and earners.
+          Reputation, influence, and earners.
         </p>
       </OsAppScreen>
       <LeaderboardSheet

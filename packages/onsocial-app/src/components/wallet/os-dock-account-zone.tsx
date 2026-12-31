@@ -6,6 +6,7 @@ import { DOCK_CONNECT_CTA } from '@/components/wallet/dock-connect-voice';
 import { useAppAccountSheet } from '@/contexts/app-account-sheet-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useViewerProfileShellContext } from '@/contexts/viewer-profile-shell-context';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import { fallbackLabel } from '@/lib/profile-display';
 
 interface OsDockAccountZoneProps {
@@ -16,26 +17,23 @@ interface OsDockAccountZoneProps {
 export function OsDockAccountZone({ pageAccountId }: OsDockAccountZoneProps) {
   const { accountId, isConnected, isLoading, isConnecting, connect } =
     useAppWallet();
+  const knownAccount = useKnownWalletAccount();
+  const paintedAccountId =
+    isConnected && accountId
+      ? accountId
+      : isLoading
+        ? (accountId ?? knownAccount)
+        : null;
   const { open, openAccountSheet } = useAppAccountSheet();
   const viewerShell = useViewerProfileShellContext();
   const avatarUrl = viewerShell?.avatarUrl ?? null;
   const shellLoading =
     Boolean(isLoading || viewerShell?.isLoading) && !avatarUrl;
 
-  if (!isConnected || !accountId) {
-    if (isLoading) {
-      return (
-        <span className="portfolio-summon-account" aria-hidden>
-          <AccountAvatar
-            className="os-nav-face"
-            size="sm"
-            shellLoading
-            priority="eager"
-          />
-        </span>
-      );
-    }
-
+  if (!paintedAccountId) {
+    // No wallet hint: first HTML is signed out. Connect stays on the dock
+    // while the connector is still settling, so the seat does not shimmer
+    // and then swap.
     return (
       <button
         type="button"
@@ -56,7 +54,7 @@ export function OsDockAccountZone({ pageAccountId }: OsDockAccountZoneProps) {
     );
   }
 
-  const label = fallbackLabel(accountId);
+  const label = fallbackLabel(paintedAccountId);
 
   return (
     <button
@@ -71,7 +69,7 @@ export function OsDockAccountZone({ pageAccountId }: OsDockAccountZoneProps) {
       }}
     >
       <AccountAvatar
-        accountId={accountId}
+        accountId={paintedAccountId}
         kind={viewerShell?.kind}
         src={avatarUrl}
         fallbackInitial={label}

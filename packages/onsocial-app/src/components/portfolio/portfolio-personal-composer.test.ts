@@ -17,7 +17,8 @@ describe('DAO article / post compose on portfolio', () => {
     expect(composer).toContain('canProposeCall');
     expect(composer).toContain('useKnownWalletAccount');
     expect(composer).toContain('faceDaoAccountId');
-    expect(composer).toContain('canCompose ? openPost : null');
+    expect(composer).toContain('canComposeOnPage ? openPost : null');
+    expect(composer).toContain('Boolean(knownAccount)');
     expect(composer).not.toMatch(/if \(!isOwner\) return null/);
   });
 

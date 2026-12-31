@@ -1,7 +1,13 @@
 'use client';
 
 import { plainCaughtFailure } from '@/lib/plain-caught-failure';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import {
   FireFillIcon,
@@ -45,18 +51,20 @@ import {
 import { fetchProfileSupportBalanceYocto } from '@/lib/social-spend-profile';
 import {
   emptyOwnerPayoutMarks,
+  ownerPayoutMarksFresh,
+  ownerPayoutMarksSeedComplete,
   peekOwnerPayoutMarks,
   preloadOwnerPayoutMarks,
+  subscribeOwnerPayoutMarks,
   writeOwnerPayoutMarks,
+  type OwnerPayoutMarksSnapshot,
 } from '@/lib/owner-payout-marks-cache';
 import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
 interface PortfolioOwnerPayoutMarksProps {
   accountId: string;
-  initialMarks?:
-    | import('@/lib/owner-payout-marks-cache').OwnerPayoutMarksSnapshot
-    | null;
+  initialMarks?: OwnerPayoutMarksSnapshot | null;
 }
 
 /**
@@ -71,53 +79,64 @@ export function PortfolioOwnerPayoutMarks({
   const { getClient } = useAppOnSocialClient();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const { openBoostSheet } = useBoostSheet();
-  const [cachedMarks] = useState(() => {
-    if (initialMarks) writeOwnerPayoutMarks(initialMarks);
-    return initialMarks ?? peekOwnerPayoutMarks(accountId);
-  });
+  const subscribeMarks = useCallback(
+    (listener: () => void) => subscribeOwnerPayoutMarks(accountId, listener),
+    [accountId]
+  );
+  const cachedMarks = useSyncExternalStore(
+    subscribeMarks,
+    () => peekOwnerPayoutMarks(accountId) ?? initialMarks,
+    () => initialMarks ?? peekOwnerPayoutMarks(accountId) ?? null
+  );
+  const seedMarks = cachedMarks ?? initialMarks;
   const [claimableYocto, setClaimableYocto] = useState<bigint | null>(() =>
-    cachedMarks?.claimableYocto != null
-      ? BigInt(cachedMarks.claimableYocto)
-      : null
+    seedMarks?.claimableYocto != null ? BigInt(seedMarks.claimableYocto) : null
   );
   const [salesYocto, setSalesYocto] = useState<string | null>(
-    () => cachedMarks?.salesYocto ?? null
+    () => seedMarks?.salesYocto ?? null
   );
   const [salesKindSalesYocto, setSalesKindSalesYocto] = useState(
-    () => cachedMarks?.salesKindSalesYocto ?? '0'
+    () => seedMarks?.salesKindSalesYocto ?? '0'
   );
   const [salesKindRoyaltiesYocto, setSalesKindRoyaltiesYocto] = useState(
-    () => cachedMarks?.salesKindRoyaltiesYocto ?? '0'
+    () => seedMarks?.salesKindRoyaltiesYocto ?? '0'
   );
   const [salesItems, setSalesItems] = useState<ScarceCreatorEarningRow[]>(
-    () => cachedMarks?.salesItems ?? []
+    () => seedMarks?.salesItems ?? []
   );
   const [salesHasMore, setSalesHasMore] = useState(
-    () => cachedMarks?.salesHasMore ?? false
+    () => seedMarks?.salesHasMore ?? false
   );
   const [salesFetchedAt, setSalesFetchedAt] = useState(
-    () => cachedMarks?.salesFetchedAt ?? 0
+    () => seedMarks?.salesFetchedAt ?? 0
   );
   const [listingActions, setListingActions] = useState<ListingActionItem[]>(
-    () => cachedMarks?.listingActions ?? []
+    () => seedMarks?.listingActions ?? []
   );
   const [listingsFetchedAt, setListingsFetchedAt] = useState(
-    () => cachedMarks?.listingsFetchedAt ?? 0
+    () => seedMarks?.listingsFetchedAt ?? 0
   );
   const [listingsLoaded, setListingsLoaded] = useState(
-    () => cachedMarks?.listingsLoaded ?? false
+    () => seedMarks?.listingsLoaded ?? false
   );
   const [listingsFailed, setListingsFailed] = useState(
-    () => cachedMarks?.listingsFailed ?? false
+    () => seedMarks?.listingsFailed ?? false
   );
   const listingActionsRef = useRef<ListingActionItem[]>(
-    cachedMarks?.listingActions ?? []
+    seedMarks?.listingActions ?? []
   );
   const [collectPending, setCollectPending] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [salesOpen, setSalesOpen] = useState(false);
   const [listingsOpen, setListingsOpen] = useState(false);
-  const boost = useBoostPosition(accountId);
+  const boost = useBoostPosition(accountId, {
+    seedLockedYocto: seedMarks?.boostLockedYocto,
+    skipMountRefresh: Boolean(
+      seedMarks?.boostLockedYocto != null &&
+        (ownerPayoutMarksSeedComplete(seedMarks) ||
+          ownerPayoutMarksFresh(accountId))
+    ),
+  });
   const rally = useRallySheet();
   const unreadCount = useDmUnreadCount(accountId);
   const unreadBadge =
@@ -136,8 +155,8 @@ export function PortfolioOwnerPayoutMarks({
           claimableYocto: next.toString(),
         });
       } catch {
-        // Treat errors as loaded-empty so the row can still settle.
-        setClaimableYocto(0n);
+        // Keep a painted gift. A failed refresh is not a zero balance.
+        setClaimableYocto((current) => current ?? 0n);
       }
     },
     [accountId]
@@ -155,18 +174,14 @@ export function PortfolioOwnerPayoutMarks({
       setSalesKindSalesYocto(totalsResult.value.salesYocto);
       setSalesKindRoyaltiesYocto(totalsResult.value.royaltiesYocto);
     } else {
-      setSalesYocto('0');
-      setSalesKindSalesYocto('0');
-      setSalesKindRoyaltiesYocto('0');
+      setSalesYocto((current) => current ?? '0');
+      setSalesKindSalesYocto((current) => current || '0');
+      setSalesKindRoyaltiesYocto((current) => current || '0');
     }
     if (pageResult.status === 'fulfilled') {
       setSalesItems(pageResult.value.items);
       setSalesHasMore(pageResult.value.hasMore);
       setSalesFetchedAt(Date.now());
-    } else {
-      setSalesItems([]);
-      setSalesHasMore(false);
-      setSalesFetchedAt(0);
     }
     const previous =
       peekOwnerPayoutMarks(accountId) ?? emptyOwnerPayoutMarks(accountId);
@@ -176,20 +191,27 @@ export function PortfolioOwnerPayoutMarks({
       salesYocto:
         totalsResult.status === 'fulfilled'
           ? totalsResult.value.totalYocto
-          : '0',
+          : (previous.salesYocto ?? '0'),
       salesKindSalesYocto:
         totalsResult.status === 'fulfilled'
           ? totalsResult.value.salesYocto
-          : '0',
+          : previous.salesKindSalesYocto || '0',
       salesKindRoyaltiesYocto:
         totalsResult.status === 'fulfilled'
           ? totalsResult.value.royaltiesYocto
-          : '0',
+          : previous.salesKindRoyaltiesYocto || '0',
       salesItems:
-        pageResult.status === 'fulfilled' ? pageResult.value.items : [],
+        pageResult.status === 'fulfilled'
+          ? pageResult.value.items
+          : previous.salesItems,
       salesHasMore:
-        pageResult.status === 'fulfilled' ? pageResult.value.hasMore : false,
-      salesFetchedAt: pageResult.status === 'fulfilled' ? Date.now() : 0,
+        pageResult.status === 'fulfilled'
+          ? pageResult.value.hasMore
+          : previous.salesHasMore,
+      salesFetchedAt:
+        pageResult.status === 'fulfilled'
+          ? Date.now()
+          : previous.salesFetchedAt,
     });
   }, [accountId]);
 
@@ -210,7 +232,9 @@ export function PortfolioOwnerPayoutMarks({
       setListingsFetchedAt(Date.now());
     } catch {
       listingsFailed = true;
-      setListingsFailed(true);
+      if (listingActionsRef.current.length === 0) {
+        setListingsFailed(true);
+      }
       setListingsFetchedAt(Date.now());
     } finally {
       setListingsLoaded(true);
@@ -228,13 +252,67 @@ export function PortfolioOwnerPayoutMarks({
   }, [accountId]);
 
   useEffect(() => {
+    if (initialMarks) writeOwnerPayoutMarks(initialMarks);
+  }, [initialMarks]);
+
+  useEffect(() => {
+    if (!seedMarks) return;
+    if (claimableYocto == null && seedMarks.claimableYocto != null) {
+      setClaimableYocto(BigInt(seedMarks.claimableYocto));
+    }
+    if (salesYocto == null && seedMarks.salesYocto != null) {
+      setSalesYocto(seedMarks.salesYocto);
+      setSalesKindSalesYocto(seedMarks.salesKindSalesYocto);
+      setSalesKindRoyaltiesYocto(seedMarks.salesKindRoyaltiesYocto);
+      setSalesItems(seedMarks.salesItems);
+      setSalesHasMore(seedMarks.salesHasMore);
+      setSalesFetchedAt(seedMarks.salesFetchedAt);
+    }
+    if (!listingsLoaded && seedMarks.listingsLoaded) {
+      listingActionsRef.current = seedMarks.listingActions;
+      setListingActions(seedMarks.listingActions);
+      setListingsFetchedAt(seedMarks.listingsFetchedAt);
+      setListingsLoaded(true);
+      setListingsFailed(seedMarks.listingsFailed);
+    }
+  }, [claimableYocto, listingsLoaded, salesYocto, seedMarks]);
+
+  useEffect(() => {
+    const seeded = initialMarks ?? peekOwnerPayoutMarks(accountId);
+    if (
+      ownerPayoutMarksSeedComplete(seeded) &&
+      (initialMarks != null || ownerPayoutMarksFresh(accountId))
+    ) {
+      return;
+    }
     preloadOwnerPayoutMarks(accountId);
     queueMicrotask(() => {
-      void refreshSupport({ fresh: true });
+      void refreshSupport();
       void refreshSales();
       void refreshListingActions();
     });
-  }, [accountId, refreshSupport, refreshSales, refreshListingActions]);
+  }, [
+    accountId,
+    initialMarks,
+    refreshSupport,
+    refreshSales,
+    refreshListingActions,
+  ]);
+
+  useEffect(() => {
+    // A failed read is not a zero lock. Caching 0 would mark Boost ready
+    // and skip the next mount read.
+    if (!boost.loaded || boost.status !== 'ready') return;
+    const previous =
+      peekOwnerPayoutMarks(accountId) ?? emptyOwnerPayoutMarks(accountId);
+    const next = boost.lockedYocto.toString();
+    if (previous.boostLockedYocto === next) return;
+    writeOwnerPayoutMarks({
+      ...previous,
+      accountId,
+      boostLockedYocto: next,
+    });
+  }, [accountId, boost.loaded, boost.lockedYocto, boost.status]);
 
   async function handleCollect() {
     if (collectPending || !claimableYocto || claimableYocto <= 0n) return;
@@ -293,12 +371,20 @@ export function PortfolioOwnerPayoutMarks({
     ? formatSocialCompact(claimableYocto!.toString())
     : '';
   const salesLabel = showSales ? formatEarningsNearCompact(salesYocto!) : '';
-  const boostLabel = boost.hasPosition
-    ? formatSocialCompact(boost.lockedYocto)
+  const seededBoostYocto =
+    cachedMarks?.boostLockedYocto != null
+      ? BigInt(cachedMarks.boostLockedYocto)
+      : null;
+  const boostLockedYocto = boost.loaded
+    ? boost.lockedYocto
+    : (seededBoostYocto ?? 0n);
+  const boostHasPosition = boostLockedYocto > 0n;
+  const boostLabel = boostHasPosition
+    ? formatSocialCompact(boostLockedYocto)
     : '';
   /** Fire nudges when rewards are collectable or the lock can be released. */
   const boostActionable =
-    boost.hasPosition &&
+    boostHasPosition &&
     (boost.canUnlock || boost.claimableYocto >= BOOST_CLAIM_DUST_YOCTO);
 
   return (
@@ -377,9 +463,9 @@ export function PortfolioOwnerPayoutMarks({
             className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--payout group"
             onClick={() => openBoostSheet()}
             aria-label={
-              boost.status === 'error'
+              boost.status === 'error' && !boostHasPosition
                 ? 'Boost'
-                : boost.hasPosition
+                : boostHasPosition
                   ? `${boostLabel} SOCIAL boosting — manage`
                   : 'Boost — lock SOCIAL to grow influence'
             }

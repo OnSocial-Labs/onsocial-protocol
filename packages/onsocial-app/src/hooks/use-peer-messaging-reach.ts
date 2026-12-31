@@ -3,6 +3,10 @@
 import { useEffect, useState } from 'react';
 import { createAppOnSocialClient } from '@/lib/create-app-onsocial-client';
 import {
+  peekPeerMessagingReach,
+  writePeerMessagingReach,
+} from '@/lib/peer-messaging-reach-cache';
+import {
   DM_DEVICE_INDEX_LIMIT,
   DM_DEVICE_INDEX_TYPE,
   indexedDmDeviceReadIsComplete,
@@ -17,9 +21,9 @@ type SettledReach = {
 };
 
 /**
- * After the face has painted, ask the indexer whether this person has a
- * live messaging device. First paint stays on `unknown` and keeps Message.
- * A failed or incomplete read also keeps Message.
+ * Ask the indexer whether this person has a live messaging device.
+ * A cached ready/unreachable answer paints on the first frame. Unknown
+ * leaves Message in its normal seat until the read settles.
  */
 export function usePeerMessagingReach(
   pageAccountId: string,
@@ -44,10 +48,11 @@ export function usePeerMessagingReach(
           setSettled({ accountId: pageAccountId, reach: 'unknown' });
           return;
         }
-        setSettled({
-          accountId: pageAccountId,
-          reach: indexedPeerHasMessagingDevice(rows) ? 'ready' : 'unreachable',
-        });
+        const next = indexedPeerHasMessagingDevice(rows)
+          ? 'ready'
+          : 'unreachable';
+        writePeerMessagingReach(pageAccountId, next);
+        setSettled({ accountId: pageAccountId, reach: next });
       })
       .catch(() => {
         if (!cancelled) {
@@ -61,6 +66,6 @@ export function usePeerMessagingReach(
   }, [enabled, pageAccountId]);
 
   if (!enabled || !pageAccountId) return 'unknown';
-  if (settled?.accountId !== pageAccountId) return 'unknown';
-  return settled.reach;
+  if (settled?.accountId === pageAccountId) return settled.reach;
+  return peekPeerMessagingReach(pageAccountId) ?? 'unknown';
 }

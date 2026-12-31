@@ -6,7 +6,7 @@ import {
   SOCIAL_SPEND_CONTRACT,
   SOCIAL_TOKEN_CONTRACT,
 } from '@/lib/app-config';
-import { APP_REWARDS_CONTRACT } from '@/lib/app-rewards-chain';
+import { APP_REWARDS_CONTRACT } from '@/lib/app-config';
 import { viewNearContract } from '@/lib/app-near-rpc';
 
 export interface ProtocolDaoManagedContract {

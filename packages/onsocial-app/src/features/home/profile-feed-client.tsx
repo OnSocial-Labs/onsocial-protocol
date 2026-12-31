@@ -175,7 +175,7 @@ function isProfileTextTab(
 }
 
 const FEED_TAB_EMPTY: Record<ProfileFeedTab, string> = {
-  posts: 'No posts yet',
+  posts: 'No posts yet.',
   replies: 'No replies yet',
   reposts: 'No reposts yet',
   media: 'No media yet',
@@ -1132,7 +1132,7 @@ export function ProfileFeedClient({
       ? tab
         ? FEED_TAB_OWNER_HINT[tab]
         : null
-      : emptyCopy.nothingHereYet;
+      : null;
 
   if (visiblePosts.length === 0) {
     // Don't claim "No replies yet" while the section fetch is in flight.

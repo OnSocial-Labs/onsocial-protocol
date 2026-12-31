@@ -150,6 +150,39 @@ describe('post author profile seeding', () => {
     unsubscribe();
   });
 
+  it('keeps cached bio, kind, and industry on a feed author seed', () => {
+    seedPostAuthorProfile({
+      accountId: 'seed-two.testnet',
+      displayName: 'Old',
+      avatarUrl: null,
+      bio: 'Cached bio',
+      kind: 'person',
+      industry: 'Music',
+    });
+
+    seedPostAuthorProfilesFromFeed(
+      [
+        {
+          accountId: 'seed-two.testnet',
+          authorName: 'Two',
+          authorAvatar: null,
+        },
+      ],
+      { notify: true }
+    );
+
+    expect(
+      selectPostAuthorProfiles(['seed-two.testnet'], true)['seed-two.testnet']
+    ).toEqual(
+      expect.objectContaining({
+        displayName: 'Two',
+        bio: 'Cached bio',
+        kind: 'person',
+        industry: 'Music',
+      })
+    );
+  });
+
   it('stores a resolved CDN avatar when the seed still has an ipfs ref', () => {
     seedPostAuthorProfile({
       accountId: 'ipfs-author.testnet',

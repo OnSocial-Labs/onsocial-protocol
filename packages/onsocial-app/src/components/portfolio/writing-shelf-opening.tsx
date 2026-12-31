@@ -100,7 +100,7 @@ export function WritingShelfOpening() {
                     accountId={face.accountId}
                     titleLabel={titleLabel}
                     avatarUrl={face.avatarUrl}
-                    articleCount={articles?.length ?? 0}
+                    articleCount={articles ? articles.length : null}
                   />
                 }
               >

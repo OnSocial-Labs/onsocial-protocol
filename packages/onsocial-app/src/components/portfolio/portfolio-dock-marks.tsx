@@ -9,6 +9,10 @@ import {
   usePortfolioSongMark,
 } from '@/components/portfolio/portfolio-song-mark';
 
+function DockMarkSeat() {
+  return <span className="portfolio-dock-mark-seat" aria-hidden />;
+}
+
 /** Play and book, on the launcher line, to the right of the pill. */
 export function PortfolioDockMarks() {
   const song = usePortfolioSongMark();
@@ -17,10 +21,16 @@ export function PortfolioDockMarks() {
 
   return (
     <div className="portfolio-dock-marks">
-      {song ? (
+      {song?.status === 'ready' ? (
         <PortfolioSongMarkButton title={song.title} onPlay={song.play} />
+      ) : song?.status === 'reserved' ? (
+        <DockMarkSeat />
       ) : null}
-      {book ? <PortfolioBookMark book={book} /> : null}
+      {book?.status === 'ready' ? (
+        <PortfolioBookMark book={book.book} />
+      ) : book?.status === 'reserved' ? (
+        <DockMarkSeat />
+      ) : null}
     </div>
   );
 }

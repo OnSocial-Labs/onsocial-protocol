@@ -24,7 +24,11 @@ import {
   parsePortfolioSheetParam,
   parseRallySeasonParam,
 } from '@/lib/overlay-routes';
-import type { RallyRegistryEntry } from '@/lib/rally-season';
+import {
+  rememberRallyRegistry,
+  type RallyRegistryEntry,
+  type RallyRegistrySnapshot,
+} from '@/lib/rally-season';
 import { buildPathWithQuery } from '@/lib/sync-browser-url-query';
 
 type RallySheetContextValue = {
@@ -63,7 +67,14 @@ function rallyUrlOwnsBack(): boolean {
   );
 }
 
-export function RallySheetProvider({ children }: { children: ReactNode }) {
+export function RallySheetProvider({
+  children,
+  initialRegistry = null,
+}: {
+  children: ReactNode;
+  initialRegistry?: RallyRegistrySnapshot | null;
+}) {
+  if (initialRegistry) rememberRallyRegistry(initialRegistry);
   const { accountId } = useAppWallet();
   const [open, setOpen] = useState(false);
   const season = useRallySeason(accountId, open);
