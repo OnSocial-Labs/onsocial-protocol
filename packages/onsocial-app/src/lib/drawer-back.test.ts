@@ -69,7 +69,7 @@ describe('drawer back', () => {
     expect(onPop).not.toHaveBeenCalled();
   });
 
-  it('closes the post when Back peels a dummy no sheet still owns', async () => {
+  it('keeps the post when a closed drawer drops its dummy entry', async () => {
     const guard = getPlaceHistoryGuard();
     const onPop = vi.fn();
     guard.onPop = onPop;
@@ -96,8 +96,9 @@ describe('drawer back', () => {
       })
     ).toBe(true);
     window.history.back();
-    await vi.waitFor(() => expect(onPop).toHaveBeenCalledTimes(1));
-    expect(window.location.pathname).toBe('/home');
+    await vi.waitFor(() => expect(historyHasPlaceLayer()).toBe(true));
+    expect(onPop).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/@alice.near/posts/1');
   });
 
   it('keeps the post when the sheet itself drops its dummy entry', async () => {
@@ -144,7 +145,7 @@ describe('drawer back', () => {
     ).toBe(false);
   });
 
-  it('closes the drop when Back peels a mint dummy no sheet still owns', async () => {
+  it('keeps the drop when a mint dummy lands without place keys', async () => {
     const guard = getPlaceHistoryGuard();
     const onPop = vi.fn();
     guard.onPop = onPop;
@@ -157,7 +158,10 @@ describe('drawer back', () => {
     );
     nativeHistoryPushState({ __NA: true, osBackStack: true }, '/home');
     window.history.back();
-    await vi.waitFor(() => expect(onPop).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(window.history.state?.osBackStack).not.toBe(true)
+    );
+    expect(onPop).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe('/home');
   });
 

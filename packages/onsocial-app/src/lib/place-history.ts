@@ -417,13 +417,6 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
             event.stopPropagation();
             return;
           }
-          // The overlay already closed and its dummy was still the top seat.
-          // This Back belongs to the place underneath, so pop that seat too.
-          if (backStackLayerCount() === 0 && guard!.depth > 0) {
-            event.stopImmediatePropagation();
-            event.stopPropagation();
-            window.history.back();
-          }
           return;
         }
         // Mint and other hug sheets copy the place seat. If that copy lost
@@ -439,11 +432,6 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
             event.stopImmediatePropagation();
             event.stopPropagation();
             return;
-          }
-          if (backStackLayerCount() === 0) {
-            event.stopImmediatePropagation();
-            event.stopPropagation();
-            window.history.back();
           }
           return;
         }
