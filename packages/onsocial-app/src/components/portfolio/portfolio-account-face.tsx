@@ -17,6 +17,11 @@ import {
   loadPortfolioFaceOffers,
 } from '@/lib/portfolio-face-facts';
 import { fetchAuthorArticlePresence } from '@/lib/load-portfolio-writing';
+import { resolveDaoMembershipsForAccounts } from '@/lib/fetch-page-drawer-meta';
+import { loadOwnerPayoutMarksServer } from '@/lib/load-owner-payout-marks-server';
+import { FeedDaoMembershipsProvider } from '@/hooks/use-protocol-dao-memberships';
+import { accountIdsEqual } from '@/lib/account-match';
+import type { ProtocolDaoMemberships } from '@/lib/protocol-dao-memberships';
 import { PortfolioEssayLeave } from '@/components/portfolio/portfolio-essay-leave';
 import { PortfolioDaoOrgChrome } from '@/components/portfolio/portfolio-dao-org-chrome';
 import { PortfolioDeferredShelf } from '@/components/portfolio/portfolio-deferred-shelf';
@@ -74,15 +79,23 @@ export async function PortfolioAccountFace({
     return { daoContext, openJobs };
   });
   daoPromise.catch(() => undefined);
-  const [data, shell, signals, offersResult, profileRow, articlePresence] =
-    await Promise.all([
-      fetchPublicPageData(accountId),
-      shellPromise,
-      fetchProfileSignals(accountId),
-      loadPortfolioFaceOffers(accountId),
-      loadProfileSearchRow(accountId),
-      fetchAuthorArticlePresence(accountId),
-    ]);
+  const [
+    data,
+    shell,
+    signals,
+    offersResult,
+    profileRow,
+    articlePresence,
+    membershipsByAccount,
+  ] = await Promise.all([
+    fetchPublicPageData(accountId),
+    shellPromise,
+    fetchProfileSignals(accountId),
+    loadPortfolioFaceOffers(accountId),
+    loadProfileSearchRow(accountId),
+    fetchAuthorArticlePresence(accountId),
+    resolveDaoMembershipsForAccounts([accountId]).catch(() => ({})),
+  ]);
   if (!data) {
     if (strict) notFound();
     return <ProtocolFacePairFallback />;
@@ -136,6 +149,14 @@ export async function PortfolioAccountFace({
   const walletHintAccountId = walletAccountHintFromCookie(
     jar.get(APP_WALLET_ACCOUNT_HINT_COOKIE)?.value
   );
+  const memberships =
+    (membershipsByAccount as Record<string, ProtocolDaoMemberships>)[
+      accountId.trim().toLowerCase()
+    ] ?? null;
+  const ownerPayoutMarks =
+    walletHintAccountId && accountIdsEqual(walletHintAccountId, accountId)
+      ? await loadOwnerPayoutMarksServer(accountId).catch(() => null)
+      : null;
 
   return (
     <>
@@ -169,19 +190,18 @@ export async function PortfolioAccountFace({
         avatarMode: committedAvatarMode,
         location: shell?.location ?? null,
         industry: shell?.industry ?? daoPage?.branding.industry ?? null,
-        about:
-          daoEntity.isDao
-            ? (daoPage?.branding.about ?? null)
-            : (shell?.about ?? null),
+        about: daoEntity.isDao
+          ? (daoPage?.branding.about ?? null)
+          : (shell?.about ?? null),
         lead: shell?.lead ?? daoPage?.branding.lead ?? null,
         tags: identityTopics,
-        photoCount:
-          daoEntity.isDao
-            ? (daoPage?.branding.photos.length ?? shell?.photos.length ?? 0)
-            : (shell?.photos.length ?? 0),
+        photoCount: daoEntity.isDao
+          ? (daoPage?.branding.photos.length ?? shell?.photos.length ?? 0)
+          : (shell?.photos.length ?? 0),
         offers: offersResult.offers,
         offersKnown: offersResult.known,
         articlePresence,
+        memberships,
         standingCount: signals?.standingCount,
         standingWithCount: signals?.standingWithCount,
         mutualStandingCount: signals?.mutualStandingCount,
@@ -191,98 +211,107 @@ export async function PortfolioAccountFace({
         reputation: signals?.reputation?.reputation ?? null,
         reputationRank: signals?.reputation?.rank ?? null,
       })}
-      <PortfolioShellRoot
-        mood={mood}
-        pageAccountId={accountId}
-        isDao={daoEntity.isDao}
-        profileKind={shell?.kind ?? null}
-        avatarMedia={
-          shell?.avatarMedia ?? daoPage?.branding.avatarMedia ?? null
-        }
-        bannerMedia={
-          shell?.bannerMedia ?? daoPage?.branding.bannerMedia ?? null
-        }
-        committedAvatarMode={committedAvatarMode}
-        committedHeroSource={committedHeroSource}
-        initialAvatarMode={avatarMode}
-        config={data.config}
-        stats={data.stats}
-        profileName={shell?.name ?? daoPage?.branding.name}
-        drawerMeta={drawerMeta}
-        reserveShelf
-        deferredShelf={
-          <PortfolioDeferredShelf
-            accountId={accountId}
-            drawerName={name}
-            drawerTags={identityTopics}
-            guildCountHint={data.stats.groupCount ?? 0}
-            postCountHint={postCount}
-          />
+      <FeedDaoMembershipsProvider
+        memberships={
+          memberships ? { [accountId.trim().toLowerCase()]: memberships } : null
         }
       >
-        <PortfolioIdentity
-          accountId={accountId}
-          profileName={shell?.name ?? daoPage?.branding.name}
-          location={shell?.location}
-          industry={shell?.industry ?? daoPage?.branding.industry}
-          bio={portfolioBio}
-          aboutBio={
-            daoEntity.isDao
-              ? (daoPage?.branding.about ?? null)
-              : (shell?.about ?? null)
-          }
-          fullBio={daoPage?.branding.purpose ?? daoPage?.configPurpose ?? null}
-          lead={shell?.lead ?? daoPage?.branding.lead ?? null}
-          tags={identityTopics}
-          photoCount={
-            daoEntity.isDao
-              ? (daoPage?.branding.photos.length ?? shell?.photos.length ?? 0)
-              : (shell?.photos.length ?? 0)
-          }
-          avatarUrl={shell?.avatarUrl ?? daoPage?.branding.avatarUrl}
+        <PortfolioShellRoot
           mood={mood}
+          pageAccountId={accountId}
           isDao={daoEntity.isDao}
           profileKind={shell?.kind ?? null}
-          kindLabel={daoEntity.kindLabel}
-          incomingStandingCount={daoIncomingStanding}
-          openJobs={openJobs}
-          initialOffers={offersResult.offers}
-          offersKnown={offersResult.known}
-          articlePresence={articlePresence}
-          pairActiveAccountId={pairActiveAccountId}
-          walletHintAccountId={walletHintAccountId}
-        />
-
-        {daoEntity.isDao ? null : (
-          <PortfolioEndorsementFocusHost accountId={accountId} mood={mood} />
-        )}
-
-        {daoEntity.isDao ? (
-          <PortfolioDaoOrgChrome
-            daoAccountId={accountId}
-            daoName={name}
-            initialBranding={daoPage?.branding ?? null}
-            configName={daoPage?.configName ?? null}
-            configPurpose={daoPage?.configPurpose ?? null}
-            configMetadata={daoPage?.configMetadata ?? ''}
-            honorDeepLinks={honorDeepLinks}
+          avatarMedia={
+            shell?.avatarMedia ?? daoPage?.branding.avatarMedia ?? null
+          }
+          bannerMedia={
+            shell?.bannerMedia ?? daoPage?.branding.bannerMedia ?? null
+          }
+          committedAvatarMode={committedAvatarMode}
+          committedHeroSource={committedHeroSource}
+          initialAvatarMode={avatarMode}
+          config={data.config}
+          stats={data.stats}
+          profileName={shell?.name ?? daoPage?.branding.name}
+          drawerMeta={drawerMeta}
+          reserveShelf
+          deferredShelf={
+            <PortfolioDeferredShelf
+              accountId={accountId}
+              drawerName={name}
+              drawerTags={identityTopics}
+              guildCountHint={data.stats.groupCount ?? 0}
+              postCountHint={postCount}
+            />
+          }
+        >
+          <PortfolioIdentity
+            accountId={accountId}
+            profileName={shell?.name ?? daoPage?.branding.name}
+            location={shell?.location}
+            industry={shell?.industry ?? daoPage?.branding.industry}
+            bio={portfolioBio}
+            aboutBio={
+              daoEntity.isDao
+                ? (daoPage?.branding.about ?? null)
+                : (shell?.about ?? null)
+            }
+            fullBio={
+              daoPage?.branding.purpose ?? daoPage?.configPurpose ?? null
+            }
+            lead={shell?.lead ?? daoPage?.branding.lead ?? null}
+            tags={identityTopics}
+            photoCount={
+              daoEntity.isDao
+                ? (daoPage?.branding.photos.length ?? shell?.photos.length ?? 0)
+                : (shell?.photos.length ?? 0)
+            }
+            avatarUrl={shell?.avatarUrl ?? daoPage?.branding.avatarUrl}
+            mood={mood}
+            isDao={daoEntity.isDao}
+            profileKind={shell?.kind ?? null}
+            kindLabel={daoEntity.kindLabel}
+            incomingStandingCount={daoIncomingStanding}
+            openJobs={openJobs}
+            initialOffers={offersResult.offers}
+            offersKnown={offersResult.known}
+            articlePresence={articlePresence}
+            pairActiveAccountId={pairActiveAccountId}
+            walletHintAccountId={walletHintAccountId}
+            ownerPayoutMarks={ownerPayoutMarks}
           />
-        ) : null}
 
-        {!daoEntity.isDao ? (
-          signals ? (
-            <PortfolioSignalsShell accountId={accountId} signals={signals} />
-          ) : (
-            <div className="portfolio-signals" data-signals-seat="reserved" />
-          )
-        ) : null}
-        <PortfolioLinks
-          links={shell?.links}
-          notes={data.config.linkNotes}
-          lines={data.config.linkLines}
-          images={data.config.linkImages}
-        />
-      </PortfolioShellRoot>
+          {daoEntity.isDao ? null : (
+            <PortfolioEndorsementFocusHost accountId={accountId} mood={mood} />
+          )}
+
+          {daoEntity.isDao ? (
+            <PortfolioDaoOrgChrome
+              daoAccountId={accountId}
+              daoName={name}
+              initialBranding={daoPage?.branding ?? null}
+              configName={daoPage?.configName ?? null}
+              configPurpose={daoPage?.configPurpose ?? null}
+              configMetadata={daoPage?.configMetadata ?? ''}
+              honorDeepLinks={honorDeepLinks}
+            />
+          ) : null}
+
+          {!daoEntity.isDao ? (
+            signals ? (
+              <PortfolioSignalsShell accountId={accountId} signals={signals} />
+            ) : (
+              <div className="portfolio-signals" data-signals-seat="reserved" />
+            )
+          ) : null}
+          <PortfolioLinks
+            links={shell?.links}
+            notes={data.config.linkNotes}
+            lines={data.config.linkLines}
+            images={data.config.linkImages}
+          />
+        </PortfolioShellRoot>
+      </FeedDaoMembershipsProvider>
     </>
   );
 }

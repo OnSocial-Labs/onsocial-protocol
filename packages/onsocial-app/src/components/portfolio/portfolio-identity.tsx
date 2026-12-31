@@ -70,6 +70,9 @@ interface PortfolioIdentityProps {
   aboutKnown?: boolean;
   /** Cover holds the handle until the mood prefix is known. */
   moodKnown?: boolean;
+  ownerPayoutMarks?:
+    | import('@/lib/owner-payout-marks-cache').OwnerPayoutMarksSnapshot
+    | null;
 }
 
 export function PortfolioIdentity({
@@ -97,6 +100,7 @@ export function PortfolioIdentity({
   walletHintAccountId = null,
   aboutKnown = true,
   moodKnown = true,
+  ownerPayoutMarks = null,
 }: PortfolioIdentityProps) {
   const ssrFace = useMemo(
     () => ({
@@ -253,6 +257,7 @@ export function PortfolioIdentity({
           isDao={isDao}
           incomingStandingCount={incomingStandingCount}
           walletHintAccountId={walletHintAccountId}
+          ownerPayoutMarks={ownerPayoutMarks}
         />
       </div>
     </section>

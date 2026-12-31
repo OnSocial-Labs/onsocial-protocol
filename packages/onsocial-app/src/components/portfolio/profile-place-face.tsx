@@ -19,6 +19,7 @@ import {
 import { prefetchProfilePlace } from '@/lib/profile-place-prefetch';
 import { resolvePortfolioMood } from '@/lib/moods/resolve';
 import { displayName } from '@/lib/profile-display';
+import { FeedDaoMembershipsProvider } from '@/hooks/use-protocol-dao-memberships';
 
 export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
   useAppCacheKeys(publicProfileFaceCache(), seed.accountId);
@@ -67,9 +68,7 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
   const heroSource = liveSeed.heroSource ?? 'banner';
   const config = {
     ...(moodKnown ? { mood: { id: liveSeed.moodId! } } : {}),
-    ...(layoutKnown
-      ? { face: { avatarMode, heroSource } }
-      : {}),
+    ...(layoutKnown ? { face: { avatarMode, heroSource } } : {}),
     linkNotes: liveSeed.linkNotes ?? undefined,
     linkLines: liveSeed.linkLines ?? undefined,
     linkImages: liveSeed.linkImages ?? undefined,
@@ -81,70 +80,80 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
       data-profile-place-face="true"
       data-profile-place-fill-failed={fillFailed ? 'true' : undefined}
     >
-      <PortfolioShellRoot
-        mood={mood}
-        pageAccountId={liveSeed.accountId}
-        isDao={liveSeed.isDao}
-        profileKind={liveSeed.kind}
-        avatarMedia={liveSeed.avatarMedia}
-        bannerMedia={liveSeed.bannerMedia}
-        committedAvatarMode={avatarMode}
-        committedHeroSource={heroSource}
-        initialAvatarMode={avatarMode}
-        layoutKnown={layoutKnown}
-        moodKnown={moodKnown}
-        skipConfigSoftFill
-        reserveShelf
-        config={config}
-        stats={stats}
-        profileName={liveSeed.displayName || null}
-        drawerMeta={drawerMeta}
+      <FeedDaoMembershipsProvider
+        memberships={
+          liveSeed.memberships
+            ? {
+                [liveSeed.accountId.trim().toLowerCase()]: liveSeed.memberships,
+              }
+            : null
+        }
       >
-        <PortfolioIdentity
-          accountId={liveSeed.accountId}
-          profileName={liveSeed.displayName || null}
-          location={liveSeed.location}
-          industry={liveSeed.industry}
-          bio={liveSeed.bio}
-          aboutBio={liveSeed.about}
-          lead={liveSeed.lead}
-          tags={liveSeed.tags}
-          photoCount={liveSeed.photoCount ?? 0}
-          aboutKnown={
-            liveSeed.about != null ||
-            liveSeed.lead != null ||
-            liveSeed.tags != null ||
-            liveSeed.photoCount != null
-          }
-          moodKnown={moodKnown}
-          avatarUrl={liveSeed.avatarUrl}
+        <PortfolioShellRoot
           mood={mood}
+          pageAccountId={liveSeed.accountId}
           isDao={liveSeed.isDao}
           profileKind={liveSeed.kind}
-          incomingStandingCount={
-            liveSeed.countsKnown ? (liveSeed.standingCount ?? 0) : 0
-          }
-          initialOffers={liveSeed.offers ?? []}
-          offersKnown={liveSeed.offersKnown}
-          articlePresence={liveSeed.articlePresence}
-          walletHintAccountId={walletHintAccountId}
-        />
-        {liveSeed.isDao ? null : signals ? (
-          <PortfolioSignalsShell
+          avatarMedia={liveSeed.avatarMedia}
+          bannerMedia={liveSeed.bannerMedia}
+          committedAvatarMode={avatarMode}
+          committedHeroSource={heroSource}
+          initialAvatarMode={avatarMode}
+          layoutKnown={layoutKnown}
+          moodKnown={moodKnown}
+          skipConfigSoftFill
+          reserveShelf
+          config={config}
+          stats={stats}
+          profileName={liveSeed.displayName || null}
+          drawerMeta={drawerMeta}
+        >
+          <PortfolioIdentity
             accountId={liveSeed.accountId}
-            signals={signals}
+            profileName={liveSeed.displayName || null}
+            location={liveSeed.location}
+            industry={liveSeed.industry}
+            bio={liveSeed.bio}
+            aboutBio={liveSeed.about}
+            lead={liveSeed.lead}
+            tags={liveSeed.tags}
+            photoCount={liveSeed.photoCount ?? 0}
+            aboutKnown={
+              liveSeed.about != null ||
+              liveSeed.lead != null ||
+              liveSeed.tags != null ||
+              liveSeed.photoCount != null
+            }
+            moodKnown={moodKnown}
+            avatarUrl={liveSeed.avatarUrl}
+            mood={mood}
+            isDao={liveSeed.isDao}
+            profileKind={liveSeed.kind}
+            incomingStandingCount={
+              liveSeed.countsKnown ? (liveSeed.standingCount ?? 0) : 0
+            }
+            initialOffers={liveSeed.offers ?? []}
+            offersKnown={liveSeed.offersKnown}
+            articlePresence={liveSeed.articlePresence}
+            walletHintAccountId={walletHintAccountId}
           />
-        ) : (
-          <div className="portfolio-signals" data-signals-seat="reserved" />
-        )}
-        <PortfolioLinks
-          links={liveSeed.links}
-          notes={liveSeed.linkNotes}
-          lines={liveSeed.linkLines}
-          images={liveSeed.linkImages}
-          known={liveSeed.linksKnown}
-        />
-      </PortfolioShellRoot>
+          {liveSeed.isDao ? null : signals ? (
+            <PortfolioSignalsShell
+              accountId={liveSeed.accountId}
+              signals={signals}
+            />
+          ) : (
+            <div className="portfolio-signals" data-signals-seat="reserved" />
+          )}
+          <PortfolioLinks
+            links={liveSeed.links}
+            notes={liveSeed.linkNotes}
+            lines={liveSeed.linkLines}
+            images={liveSeed.linkImages}
+            known={liveSeed.linksKnown}
+          />
+        </PortfolioShellRoot>
+      </FeedDaoMembershipsProvider>
     </div>
   );
 }

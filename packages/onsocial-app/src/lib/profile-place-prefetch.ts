@@ -92,37 +92,40 @@ function seedFromFill(
     Object.keys(config).length > 0 ? resolvePageAvatarMode(config, null) : null;
   const heroSource =
     Object.keys(config).length > 0 ? readPageHeroSourceExplicit(config) : null;
-  seedPublicProfileFace({
-    accountId,
-    displayName: shell?.displayName,
-    avatarUrl: shell?.avatarUrl,
-    bio: shell?.bio,
-    kind: shell?.kind,
-    bannerUrl: shell?.bannerUrl,
-    bannerMedia: shell?.bannerMedia ?? null,
-    avatarMedia: shell?.avatarMedia ?? null,
-    links: shell ? (shell.links ?? null) : undefined,
-    linkNotes: config.linkNotes ?? null,
-    linkLines: config.linkLines ?? null,
-    linkImages: config.linkImages ?? null,
-    moodId: config.mood?.id as PublicProfileFaceSeed['moodId'],
-    avatarMode,
-    heroSource,
-    location: shell?.location,
-    industry: shell?.industry,
-    about: shell?.about,
-    lead: shell?.lead,
-    tags: shell?.tags,
-    photoCount: shell?.photoCount,
-    standingCount: shell?.signals?.standingCount,
-    standingWithCount: shell?.signals?.standingWithCount,
-    mutualStandingCount: shell?.signals?.mutualStandingCount,
-    endorsementsReceivedCount: shell?.signals?.endorsementsReceivedCount,
-    endorsementsGivenCount: shell?.signals?.endorsementsGivenCount,
-    postCount: shell?.signals?.postCount,
-    reputation: shell?.signals?.reputation?.reputation ?? null,
-    reputationRank: shell?.signals?.reputation?.rank ?? null,
-  }, { notify: true });
+  seedPublicProfileFace(
+    {
+      accountId,
+      displayName: shell?.displayName,
+      avatarUrl: shell?.avatarUrl,
+      bio: shell?.bio,
+      kind: shell?.kind,
+      bannerUrl: shell?.bannerUrl,
+      bannerMedia: shell?.bannerMedia ?? null,
+      avatarMedia: shell?.avatarMedia ?? null,
+      links: shell ? (shell.links ?? null) : undefined,
+      linkNotes: config.linkNotes ?? null,
+      linkLines: config.linkLines ?? null,
+      linkImages: config.linkImages ?? null,
+      moodId: config.mood?.id as PublicProfileFaceSeed['moodId'],
+      avatarMode,
+      heroSource,
+      location: shell?.location,
+      industry: shell?.industry,
+      about: shell?.about,
+      lead: shell?.lead,
+      tags: shell?.tags,
+      photoCount: shell?.photoCount,
+      standingCount: shell?.signals?.standingCount,
+      standingWithCount: shell?.signals?.standingWithCount,
+      mutualStandingCount: shell?.signals?.mutualStandingCount,
+      endorsementsReceivedCount: shell?.signals?.endorsementsReceivedCount,
+      endorsementsGivenCount: shell?.signals?.endorsementsGivenCount,
+      postCount: shell?.signals?.postCount,
+      reputation: shell?.signals?.reputation?.reputation ?? null,
+      reputationRank: shell?.signals?.reputation?.rank ?? null,
+    },
+    { notify: true }
+  );
 }
 
 async function warmMedia(accountId: string): Promise<void> {
@@ -158,9 +161,26 @@ export function prefetchProfilePlace(accountId: string): Promise<void> {
     inflight.set(id, warm);
     return warm;
   }
-  const load = Promise.all([fetchShellFace(id), fetchPageMain(id)])
-    .then(([shell, config]) => {
+  const load = Promise.all([
+    fetchShellFace(id),
+    fetchPageMain(id),
+    fetch(`/api/profile/dao-roles?accountId=${encodeURIComponent(id)}`, {
+      cache: 'no-store',
+    })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const body = (await response.json().catch(() => null)) as {
+          memberships?: PublicProfileFaceSeed['memberships'];
+        } | null;
+        return body?.memberships ?? null;
+      })
+      .catch(() => null),
+  ])
+    .then(([shell, config, memberships]) => {
       seedFromFill(id, shell, config);
+      if (memberships) {
+        seedPublicProfileFace({ accountId: id, memberships }, { notify: true });
+      }
       return warmMedia(id);
     })
     .catch(() => undefined)

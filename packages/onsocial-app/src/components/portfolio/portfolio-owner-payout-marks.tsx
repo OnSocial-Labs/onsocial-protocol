@@ -54,6 +54,9 @@ import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
 interface PortfolioOwnerPayoutMarksProps {
   accountId: string;
+  initialMarks?:
+    | import('@/lib/owner-payout-marks-cache').OwnerPayoutMarksSnapshot
+    | null;
 }
 
 /**
@@ -62,12 +65,16 @@ interface PortfolioOwnerPayoutMarksProps {
  */
 export function PortfolioOwnerPayoutMarks({
   accountId,
+  initialMarks = null,
 }: PortfolioOwnerPayoutMarksProps) {
   const router = useRouter();
   const { getClient } = useAppOnSocialClient();
   const { trackTransaction, setTxResult } = useAppTransactionFeedback();
   const { openBoostSheet } = useBoostSheet();
-  const cachedMarks = peekOwnerPayoutMarks(accountId);
+  const [cachedMarks] = useState(() => {
+    if (initialMarks) writeOwnerPayoutMarks(initialMarks);
+    return initialMarks ?? peekOwnerPayoutMarks(accountId);
+  });
   const [claimableYocto, setClaimableYocto] = useState<bigint | null>(() =>
     cachedMarks?.claimableYocto != null
       ? BigInt(cachedMarks.claimableYocto)

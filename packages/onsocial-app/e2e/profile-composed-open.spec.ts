@@ -221,18 +221,61 @@ test.describe('composed profile open', () => {
           .evaluate((node) => node.classList.contains('is-decoded'))
       )
       .toBe(true);
-    await page.evaluate(() => {
-      const push = window.__onsocialE2ePush;
-      if (!push) throw new Error('E2E router missing');
-      push('/home');
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      const body = JSON.parse(route.request().postData() ?? '{}') as {
+        query?: string;
+      };
+      const query = body.query ?? '';
+      if (!query.includes('postsFeed') && !query.includes('postsCurrent')) {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            [query.includes('postsFeed') ? 'postsFeed' : 'postsCurrent']: [
+              {
+                accountId: E2E_PROFILE_ACCOUNT,
+                postId: 'cached-banner-post',
+                value: JSON.stringify({
+                  v: 1,
+                  text: 'Open this author again.',
+                }),
+                blockHeight: 200,
+                blockTimestamp: 1_700_000_000,
+                receiptId: 'receipt-cached-banner',
+                parentPath: '',
+                parentAuthor: '',
+                parentType: '',
+                refPath: '',
+                refAuthor: '',
+                refType: '',
+                channel: '',
+                kind: 'post',
+                audiences: '',
+                groupId: '',
+                isGroupContent: false,
+                authorName: 'Banner',
+                authorAvatar: null,
+                groupName: null,
+                amplifyHeat: 1,
+              },
+            ],
+          },
+        }),
+      });
     });
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(page).toHaveURL(/\/home\/?$/);
-    await page.evaluate((href) => {
-      const push = window.__onsocialE2ePush;
-      if (!push) throw new Error('E2E router missing');
-      push(href);
-    }, `/@${E2E_PROFILE_ACCOUNT}`);
-    await expect(page).toHaveURL(new RegExp(`/@${E2E_PROFILE_ACCOUNT}`));
+    const profileLink = page
+      .locator(
+        `.home-feed-list a.post-card-identity[href="/@${E2E_PROFILE_ACCOUNT}"]`
+      )
+      .first();
+    await expect(profileLink).toBeVisible({ timeout: 30_000 });
+    await profileLink.click();
     const banner = page
       .locator(
         '.portfolio-frame .portfolio-profile-banner, .portfolio-frame .portfolio-avatar-cover'
@@ -424,6 +467,44 @@ test.describe('composed profile open', () => {
 
   test('Discover person open keeps the face top still', async ({ page }) => {
     await setE2eGraphDiscover(page, 'lists');
+    await page.route('**/api/discover?*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          query: '',
+          face: 'all',
+          industry: '',
+          craft: '',
+          limit: 24,
+          offset: 0,
+          hasMore: false,
+          profiles: [
+            {
+              accountId: 'alice.testnet',
+              name: 'Alice',
+              bio: 'Discover person.',
+              avatarUrl: null,
+              kind: 'person',
+              industry: null,
+              offerCount: 0,
+              openJobsCount: 0,
+              faceLine: null,
+              standingCount: 3,
+              standingWithCount: 1,
+              mutualStandingCount: 0,
+              endorsementsReceivedCount: 0,
+              endorsementsGivenCount: 0,
+              moodId: 'protocol',
+              viewerStanding: false,
+              theyStandWithViewer: false,
+              targetEndorsedViewer: false,
+              viewerEndorsed: false,
+            },
+          ],
+        }),
+      });
+    });
     await gotoApp(page, '/discover?tab=profiles');
     await expect(
       page.getByRole('tab', { name: 'Profiles', exact: true })

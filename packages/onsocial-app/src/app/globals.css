@@ -5533,9 +5533,15 @@ a.os-surface-row,
   }
 
   .portfolio-frame[data-hero-layout='unknown'] {
-    /* Match the settled Card / banner / mood-only band so a thin open
-       does not jump 40px when layout becomes known. */
+    /* Match the settled Card / banner / mood-only seat so a thin open
+       does not jump when layout becomes known. */
+    --portfolio-avatar-size: 5.5rem;
     --portfolio-hero-height: min(34svh, 17rem);
+    --portfolio-card-content-lift: 2.25rem;
+    --portfolio-content-start: calc(
+      var(--portfolio-hero-height) + var(--portfolio-face-name-gap) -
+        var(--portfolio-card-content-lift)
+    );
   }
 
   .portfolio-banner-region .portfolio-profile-banner:not(.is-decoded),
@@ -5671,6 +5677,7 @@ a.os-surface-row,
     }
 
     .portfolio-frame[data-hero-layout='unknown'] {
+      --portfolio-avatar-size: 6.5rem;
       --portfolio-hero-height: min(32svh, 18rem);
     }
   }

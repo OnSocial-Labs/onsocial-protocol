@@ -44,6 +44,9 @@ interface PortfolioIdentityGesturesProps {
   incomingStandingCount?: number;
   /** Cookie wallet hint for first HTML — not auth. */
   walletHintAccountId?: string | null;
+  ownerPayoutMarks?:
+    | import('@/lib/owner-payout-marks-cache').OwnerPayoutMarksSnapshot
+    | null;
 }
 
 /**
@@ -64,6 +67,7 @@ export function PortfolioIdentityGestures({
   isDao = false,
   incomingStandingCount = 0,
   walletHintAccountId = null,
+  ownerPayoutMarks = null,
 }: PortfolioIdentityGesturesProps) {
   const knownAccount = useKnownWalletAccount(walletHintAccountId);
   const daoCapability = useDaoPageCapability(pageAccountId, isDao);
@@ -112,6 +116,7 @@ export function PortfolioIdentityGestures({
       <PortfolioOwnerPayoutMarks
         key={pageAccountId}
         accountId={pageAccountId}
+        initialMarks={ownerPayoutMarks}
       />
     );
   }
