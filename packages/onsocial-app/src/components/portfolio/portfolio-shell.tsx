@@ -66,6 +66,9 @@ export function PortfolioShell({
     activePairAccount == null || activePairAccount === pageAccountId;
   const registerHost = useRegisterOsPortalHost<HTMLElement>();
   const [frame, setFrame] = useState<HTMLElement | null>(null);
+  const [faceMedia, setFaceMedia] = useState<'waiting' | 'ready' | 'late'>(
+    'waiting'
+  );
 
   useLayoutEffect(() => {
     if (!frame || !ownsPortalHost) {
@@ -94,6 +97,48 @@ export function PortfolioShell({
     livePortfolioPathname(usePathname())
   );
 
+  useLayoutEffect(() => {
+    if (!frame) return;
+    let settled = false;
+    const mark = () => {
+      const heroNode = frame.querySelector(
+        '.portfolio-profile-banner, .portfolio-avatar-cover, .portfolio-hero-video'
+      );
+      const avatar = frame.querySelector('.portfolio-avatar');
+      const heroReady =
+        !heroNode ||
+        heroNode.classList.contains('is-decoded') ||
+        heroNode.getAttribute('data-banner-cached') === 'true';
+      const avatarReady =
+        !avatar ||
+        avatar.classList.contains('is-loaded') ||
+        avatar.classList.contains('is-cached') ||
+        Boolean(
+          avatar.querySelector(
+            '.profile-avatar__fallback, .portfolio-avatar-fallback'
+          )
+        );
+      if (heroReady && avatarReady) {
+        settled = true;
+        setFaceMedia('ready');
+      }
+    };
+    mark();
+    const observer = new MutationObserver(mark);
+    observer.observe(frame, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ['class', 'data-banner-cached'],
+    });
+    const cap = window.setTimeout(() => {
+      if (!settled) setFaceMedia('late');
+    }, 300);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(cap);
+    };
+  }, [frame, hero?.url, avatarMedia?.url]);
+
   return (
     <MoodThemeProvider moodId={mood.id} style={shellStyle as CSSProperties}>
       <main
@@ -113,6 +158,7 @@ export function PortfolioShell({
         data-avatar-cover={isCoverLayout ? 'true' : undefined}
         data-hero-layout={layoutKnown ? 'known' : 'unknown'}
         data-face-preview={isPreviewing ? 'true' : undefined}
+        data-face-media={faceMedia}
         style={shellStyle as CSSProperties}
       >
         <div className="portfolio-page" suppressHydrationWarning>
@@ -131,7 +177,7 @@ export function PortfolioShell({
             aria-hidden="true"
           >
             {!layoutKnown ? (
-              <span className="profile-avatar__shimmer" />
+              <span className="portfolio-hero-wash" />
             ) : null}
             {hero && isCoverLayout ? (
               <PortfolioHeroTop hero={hero} layout="cover" />

@@ -5513,12 +5513,16 @@ a.os-surface-row,
     min-height: 1.15rem;
   }
 
-  .portfolio-banner-region--reserved .profile-avatar__shimmer,
-  .portfolio-shelf-seat .profile-avatar__shimmer,
-  .portfolio-hero-video:not(.is-decoded) + .profile-avatar__shimmer,
-  .portfolio-banner-region .profile-avatar__shimmer {
+  .portfolio-shelf-seat .profile-avatar__shimmer {
     position: absolute;
     inset: 0;
+  }
+
+  .portfolio-hero-wash,
+  .portfolio-banner-region .ipfs-blur-preview {
+    position: absolute;
+    inset: 0;
+    background: var(--mood-bg, var(--bg));
   }
 
   .portfolio-shelf-seat {
@@ -5534,6 +5538,43 @@ a.os-surface-row,
   .portfolio-banner-region .portfolio-avatar-cover:not(.is-decoded),
   .portfolio-banner-region .portfolio-hero-video:not(.is-decoded) {
     opacity: 0;
+  }
+
+  .portfolio-banner-region .portfolio-profile-banner.is-decoded,
+  .portfolio-banner-region .portfolio-avatar-cover.is-decoded,
+  .portfolio-banner-region .portfolio-hero-video.is-decoded {
+    opacity: 1;
+    transition: opacity 280ms ease;
+  }
+
+  .portfolio-banner-region [data-banner-cached='true'] {
+    opacity: 1;
+    transition: none;
+  }
+
+  .portfolio-frame[data-face-media='waiting'] .portfolio-avatar img {
+    opacity: 0;
+  }
+
+  .portfolio-frame[data-face-media='ready'] .portfolio-avatar img,
+  .portfolio-frame[data-face-media='late'] .portfolio-avatar img {
+    opacity: 1;
+    transition: opacity 280ms ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .portfolio-frame[data-face-media='ready'] .portfolio-avatar img,
+    .portfolio-frame[data-face-media='late'] .portfolio-avatar img {
+      transition: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .portfolio-banner-region .portfolio-profile-banner.is-decoded,
+    .portfolio-banner-region .portfolio-avatar-cover.is-decoded,
+    .portfolio-banner-region .portfolio-hero-video.is-decoded {
+      transition: none;
+    }
   }
 
   .portfolio-frame {
@@ -5716,7 +5757,7 @@ a.os-surface-row,
     height: var(--portfolio-hero-height);
     overflow: hidden;
     pointer-events: none;
-    background: transparent;
+    background: var(--mood-bg, var(--bg));
     transition: height var(--mood-transition-duration)
       var(--mood-transition-ease);
   }
@@ -8470,6 +8511,7 @@ a.os-surface-row,
     align-items: center;
     gap: 0.22rem;
     margin-top: 0.4rem;
+    min-height: var(--gestures-row-height);
   }
 
   /* Owner marks paint after the wallet hint. Hold that row so the face
@@ -8501,6 +8543,11 @@ a.os-surface-row,
       .portfolio-identity:not(:has(.portfolio-identity-gestures))::after {
       height: 1.65rem;
     }
+  }
+
+  .portfolio-identity-gesture--message[data-message-seat='held'] {
+    visibility: hidden;
+    pointer-events: none;
   }
 
   .portfolio-identity-gesture-row {

@@ -624,6 +624,20 @@ export {
   type ProfileAvatarRung,
 } from './profile-avatar.js';
 export {
+  PROFILE_BANNER_CACHE_MAX,
+  PROFILE_BANNER_HERO_WIDTH,
+  PROFILE_BANNER_WASH_WIDTH,
+  clearProfileBannerCacheForTests,
+  decodeProfileBannerUrl,
+  markProfileBannerSrcLoaded,
+  profileBannerCacheServerSnapshot,
+  profileBannerRequestIsLoaded,
+  profileBannerRequestUrl,
+  profileBannerUrlIsLoaded,
+  subscribeProfileBannerCache,
+  type ProfileBannerRung,
+} from './profile-banner-cache.js';
+export {
   PROFILE_AVATAR_CACHE_MAX,
   PROFILE_AVATAR_EAGER_ROWS,
   PROFILE_AVATAR_FACE_WIDTH,

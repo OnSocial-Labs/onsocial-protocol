@@ -150,7 +150,8 @@ function PortfolioIdentityGesturesVisitor({
   const [supportOpen, setSupportOpen] = useState(false);
   const [endorseOpen, setEndorseOpen] = useState(false);
   const peerReach = usePeerMessagingReach(pageAccountId, !isDao);
-  const showMessage = !isDao && peerReach !== 'unreachable';
+  const showMessage = !isDao;
+  const messageHidden = peerReach === 'unreachable';
 
   const pending = isStandingPendingForTarget(pageAccountId);
   const endorsePending = isEndorsePendingForTarget(pageAccountId);
@@ -287,9 +288,11 @@ function PortfolioIdentityGesturesVisitor({
             <button
               type="button"
               className="portfolio-identity-gesture os-disabled-ink portfolio-identity-gesture--message group"
-              disabled={messagingBlocked}
+              disabled={messagingBlocked || messageHidden}
+              aria-hidden={messageHidden || undefined}
+              data-message-seat={messageHidden ? 'held' : undefined}
               onClick={() => {
-                if (messagingBlocked) return;
+                if (messagingBlocked || messageHidden) return;
                 startMessage({ peer: pageAccountId, name: label });
               }}
               aria-label={

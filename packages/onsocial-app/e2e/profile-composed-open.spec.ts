@@ -3,6 +3,7 @@ import {
   E2E_CHROME_TIMEOUT_MS,
   dismissNextDevOverlay,
   gotoApp,
+  softOpenPortfolioOverlay,
   waitForPortfolioClientReady,
 } from './helpers';
 import {
@@ -21,14 +22,16 @@ import {
 } from '../src/lib/e2e-graph-stubs';
 import { GOVERNANCE_DAO_ACCOUNT } from '../src/lib/app-config';
 
-const PHONE = { width: 390, height: 844 };
+const PHONE = { width: 412, height: 915 };
 
 type FaceBox = {
   banner: { x: number; y: number; w: number; h: number } | null;
   avatar: { x: number; y: number; w: number; h: number } | null;
   name: { x: number; y: number; w: number; h: number } | null;
+  handle: { x: number; y: number; w: number; h: number } | null;
   counts: { x: number; y: number; w: number; h: number } | null;
   actions: { x: number; y: number; w: number; h: number } | null;
+  buttons: Array<{ x: number; y: number; w: number; h: number }>;
   avatars: number;
   blankHero: boolean;
 };
@@ -58,8 +61,15 @@ async function readFaceBox(page: Page, root = ''): Promise<FaceBox> {
       banner: box('.portfolio-banner-region'),
       avatar: box('.portfolio-avatar'),
       name: box('.portfolio-name'),
+      handle: box('.portfolio-handle'),
       counts: box('.portfolio-signals'),
       actions: box('.portfolio-identity-gestures'),
+      buttons: [...(host?.querySelectorAll('.portfolio-identity-gesture') ?? [])]
+        .filter((node): node is HTMLElement => node instanceof HTMLElement)
+        .map((node) => {
+          const rect = node.getBoundingClientRect();
+          return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
+        }),
       avatars: host?.querySelectorAll('.portfolio-avatar img').length ?? 0,
       blankHero,
     };
@@ -76,10 +86,10 @@ function expectSameBox(
   expect(next, label).toBeTruthy();
   const a = first as NonNullable<FaceBox['banner']>;
   const b = next as NonNullable<FaceBox['banner']>;
-  expect(Math.abs(a.x - b.x), `${label} x`).toBeLessThan(1);
-  expect(Math.abs(a.y - b.y), `${label} y`).toBeLessThan(1);
-  expect(Math.abs(a.w - b.w), `${label} w`).toBeLessThan(1);
-  expect(Math.abs(a.h - b.h), `${label} h`).toBeLessThan(1);
+  expect(Math.abs(a.x - b.x), `${label} x`).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(a.y - b.y), `${label} y`).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(a.w - b.w), `${label} w`).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(a.h - b.h), `${label} h`).toBeLessThanOrEqual(0.5);
 }
 
 async function expectStableFace(page: Page, first: FaceBox) {
@@ -87,8 +97,13 @@ async function expectStableFace(page: Page, first: FaceBox) {
   expectSameBox(first.banner, next.banner, 'banner');
   expectSameBox(first.avatar, next.avatar, 'avatar');
   expectSameBox(first.name, next.name, 'name');
+  expectSameBox(first.handle, next.handle, 'handle');
   expectSameBox(first.counts, next.counts, 'counts');
   expectSameBox(first.actions, next.actions, 'actions');
+  expect(next.buttons).toHaveLength(first.buttons.length);
+  first.buttons.forEach((button, index) => {
+    expectSameBox(button, next.buttons[index] ?? null, `button ${index}`);
+  });
   expect(next.avatars).toBeLessThanOrEqual(1);
   expect(next.blankHero).toBe(false);
 }
@@ -169,10 +184,11 @@ test.describe('composed profile open', () => {
     }) => {
       if (layout.profile) await setE2eGraphProfile(page, layout.profile);
       await gotoApp(page, layout.path);
-      await waitForPortfolioClientReady(page);
-      await dismissNextDevOverlay(page);
       const face = page.locator('.portfolio-identity').first();
       await expect(face).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+      const firstPaint = await readFaceBox(page);
+      await waitForPortfolioClientReady(page);
+      await dismissNextDevOverlay(page);
       await expect
         .poll(async () => (await readFaceBox(page)).blankHero, {
           timeout: E2E_CHROME_TIMEOUT_MS,
@@ -184,13 +200,43 @@ test.describe('composed profile open', () => {
           layout.mood
         );
       }
-      const first = await readFaceBox(page);
-      expect(first.blankHero).toBe(false);
-      expect(first.avatars).toBeLessThanOrEqual(1);
+      expect(firstPaint.avatars).toBeLessThanOrEqual(1);
       await page.waitForTimeout(400);
-      await expectStableFace(page, first);
+      await expectStableFace(page, firstPaint);
     });
   }
+
+  test('a second open paints a cached banner decoded on the first frame', async ({
+    page,
+  }) => {
+    await setE2eGraphProfile(page, 'banner');
+    await gotoApp(page, `/@${E2E_PROFILE_ACCOUNT}`);
+    await waitForPortfolioClientReady(page);
+    await expect
+      .poll(async () =>
+        page
+          .locator('.portfolio-profile-banner, .portfolio-avatar-cover')
+          .first()
+          .evaluate((node) => node.classList.contains('is-decoded'))
+      )
+      .toBe(true);
+    await softOpenPortfolioOverlay(page, '/home');
+    await softOpenPortfolioOverlay(page, `/@${E2E_PROFILE_ACCOUNT}`);
+    const banner = page
+      .locator(
+        '.portfolio-frame .portfolio-profile-banner, .portfolio-frame .portfolio-avatar-cover'
+      )
+      .first();
+    await expect(banner).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const first = await banner.evaluate((node) => ({
+      decoded: node.classList.contains('is-decoded'),
+      cached: node.getAttribute('data-banner-cached') === 'true',
+      wash: Boolean(node.parentElement?.querySelector('.ipfs-blur-preview')),
+    }));
+    expect(first.cached).toBe(true);
+    expect(first.decoded).toBe(true);
+    expect(first.wash).toBe(false);
+  });
 
   test('refresh keeps the face top still', async ({ page }) => {
     await setE2eGraphProfile(page, 'banner');

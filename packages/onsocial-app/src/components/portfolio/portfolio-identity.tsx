@@ -68,6 +68,8 @@ interface PortfolioIdentityProps {
   walletHintAccountId?: string | null;
   /** Cover keeps the About seat until those fields are known. */
   aboutKnown?: boolean;
+  /** Cover holds the handle until the mood prefix is known. */
+  moodKnown?: boolean;
 }
 
 export function PortfolioIdentity({
@@ -94,6 +96,7 @@ export function PortfolioIdentity({
   pairActiveAccountId = null,
   walletHintAccountId = null,
   aboutKnown = true,
+  moodKnown = true,
 }: PortfolioIdentityProps) {
   const ssrFace = useMemo(
     () => ({
@@ -142,7 +145,9 @@ export function PortfolioIdentity({
     photoCount: face.photoCount ?? photoCount,
     tagCount,
   });
-  const handleLabel = portfolioHandleForMood(accountId, mood.id);
+  const handleLabel = moodKnown
+    ? portfolioHandleForMood(accountId, mood.id)
+    : '\u00a0';
 
   useEffect(() => {
     if (!isDao) return;

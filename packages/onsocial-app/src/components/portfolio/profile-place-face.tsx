@@ -116,6 +116,7 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
             liveSeed.tags != null ||
             liveSeed.photoCount != null
           }
+          moodKnown={moodKnown}
           avatarUrl={liveSeed.avatarUrl}
           mood={mood}
           isDao={liveSeed.isDao}

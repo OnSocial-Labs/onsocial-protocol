@@ -1,22 +1,11 @@
 import {
   decodeProfileAvatarUrl,
-  ipfsImgVariantUrl,
+  decodeProfileBannerUrl,
+  markProfileBannerSrcLoaded,
   profileAvatarRequestUrl,
+  profileBannerRequestUrl,
 } from '@onsocial/ui';
 import type { ResolvedPageHero } from '@/lib/page-data';
-
-const HERO_PHONE_WIDTH = 1080;
-
-function decodeImageUrl(url: string): Promise<void> {
-  const image = new Image();
-  image.decoding = 'async';
-  image.src = url;
-  if (typeof image.decode === 'function') return image.decode();
-  return new Promise((resolve, reject) => {
-    image.onload = () => resolve();
-    image.onerror = () => reject(new Error('hero decode failed'));
-  });
-}
 
 /** Exact URL the hero band will paint, including a video poster. */
 export function profileHeroDecodeUrl(
@@ -26,11 +15,11 @@ export function profileHeroDecodeUrl(
   if (hero.kind === 'video') {
     const poster = hero.poster?.trim() || '';
     if (!poster) return null;
-    return ipfsImgVariantUrl(poster, HERO_PHONE_WIDTH) ?? poster;
+    return profileBannerRequestUrl(poster, 'hero') ?? poster;
   }
   const url = hero.url.trim();
   if (!url) return null;
-  return ipfsImgVariantUrl(url, HERO_PHONE_WIDTH) ?? url;
+  return profileBannerRequestUrl(url, 'hero') ?? url;
 }
 
 export async function decodeProfileHero(
@@ -38,7 +27,8 @@ export async function decodeProfileHero(
 ): Promise<void> {
   const url = profileHeroDecodeUrl(hero);
   if (!url) return;
-  await decodeImageUrl(url);
+  await decodeProfileBannerUrl(url);
+  markProfileBannerSrcLoaded(url);
 }
 
 export async function decodeProfileFaceAvatar(

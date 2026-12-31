@@ -10,6 +10,7 @@ import {
   seedPublicProfileFace,
   type PublicProfileFaceSeed,
 } from '@/lib/public-profile-face-seed';
+import { preloadOwnerPayoutMarks } from '@/lib/owner-payout-marks-cache';
 import { readPageHeroSourceExplicit } from '@/lib/page-face';
 import { resolvePageAvatarMode } from '@/lib/page-data';
 import type { PublicPageConfig } from '@/lib/page-data';
@@ -127,6 +128,7 @@ function seedFromFill(
 async function warmMedia(accountId: string): Promise<void> {
   const seed = peekPublicProfileFace(accountId);
   if (!seed) return;
+  preloadOwnerPayoutMarks(accountId);
   const hero =
     seed.heroSource === 'avatar'
       ? seed.avatarMedia
