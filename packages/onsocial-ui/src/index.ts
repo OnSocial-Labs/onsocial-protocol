@@ -463,6 +463,7 @@ export {
   backStackLayerCount,
   consumeBackStackDummyDrop,
   ensureBackStackDummy,
+  settleIdleBackStackDummy,
   noteBackStackLeave,
   noteGlassSheetHistoryLeave,
   registerBackLayer,

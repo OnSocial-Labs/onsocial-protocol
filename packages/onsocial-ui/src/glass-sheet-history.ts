@@ -16,6 +16,24 @@ type NativeHistoryWrite = (
 
 let nativePushState: NativeHistoryWrite | null = null;
 let nativeReplaceState: NativeHistoryWrite | null = null;
+let nativeHistoryFrame: HTMLIFrameElement | null = null;
+
+function nativeHistoryFrameWindow():
+  | (Window & { History?: typeof History })
+  | null {
+  if (typeof document === 'undefined') return null;
+  if (!nativeHistoryFrame?.contentWindow) {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.tabIndex = -1;
+    iframe.style.display = 'none';
+    document.documentElement.appendChild(iframe);
+    nativeHistoryFrame = iframe;
+  }
+  return nativeHistoryFrame.contentWindow as
+    | (Window & { History?: typeof History })
+    | null;
+}
 
 /**
  * Next patches `window.history.pushState` and remounts the page.
@@ -28,19 +46,10 @@ function nativeHistoryWrite(
   const cached = kind === 'pushState' ? nativePushState : nativeReplaceState;
   if (cached) return cached;
   let write: NativeHistoryWrite = History.prototype[kind];
-  if (typeof document !== 'undefined') {
-    const iframe = document.createElement('iframe');
-    iframe.setAttribute('aria-hidden', 'true');
-    iframe.tabIndex = -1;
-    iframe.style.display = 'none';
-    document.documentElement.appendChild(iframe);
-    const frameWindow = iframe.contentWindow as
-      | (Window & { History?: typeof History })
-      | null;
-    const fromFrame = frameWindow?.History?.prototype?.[kind];
-    iframe.remove();
-    if (typeof fromFrame === 'function') write = fromFrame;
-  }
+  const frameWindow = nativeHistoryFrameWindow();
+  const fromFrame = frameWindow?.History?.prototype?.[kind];
+  // Keep the frame. Removing it during a reload aborts the navigation.
+  if (typeof fromFrame === 'function') write = fromFrame;
   if (kind === 'pushState') nativePushState = write;
   else nativeReplaceState = write;
   return write;
@@ -165,6 +174,16 @@ export function ensureBackStackDummy(): void {
   if (layers.length > 0 && !leaveNoted) pushDummy();
 }
 
+/**
+ * A closed overlay can leave its dummy seat on top until the drop lands.
+ * Strip that seat in place so the next history jump counts real screens.
+ */
+export function settleIdleBackStackDummy(): void {
+  if (layers.length > 0 || leaveNoted) return;
+  if (!backStackDummyLive()) return;
+  stripDummy();
+}
+
 /** Open sheets, drawers, reply dock, and dirty guards sharing the dummy seat. */
 export function backStackLayerCount(): number {
   return layers.length;
@@ -228,10 +247,10 @@ export function registerBackLayer(onBack: () => void): () => void {
     const epoch = ++dropEpoch;
     // A sheet can unregister and register again across two commits.
     // Drop the dummy only after that turn, and only if nothing reopened.
-    window.setTimeout(() => {
+    queueMicrotask(() => {
       if (epoch !== dropEpoch) return;
       dropDummyIfIdle();
-    }, 100);
+    });
   };
 }
 
@@ -254,6 +273,8 @@ export function resetBackStackForTests(): void {
   stackHref = null;
   nativePushState = null;
   nativeReplaceState = null;
+  nativeHistoryFrame?.remove();
+  nativeHistoryFrame = null;
 }
 
 /**

@@ -582,12 +582,13 @@ test.describe('create drop', () => {
     const sale = page.getByRole('dialog', { name: 'Sale' });
     await sale.getByRole('button', { name: /^Opens/ }).click();
     const opens = page.getByRole('dialog', { name: 'Opens' });
-    await opens
-      .locator(
-        '.drop-cal-day:not(.is-disabled):not(.is-today):not(.is-outside)'
-      )
-      .first()
-      .click();
+    const openDay = opens.locator(
+      '.drop-cal-day:not(.is-disabled):not(.is-today):not(.is-outside)'
+    );
+    if ((await openDay.count()) === 0) {
+      await opens.getByRole('button', { name: 'Next month' }).click();
+    }
+    await openDay.first().click();
     await opens.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(opens).toHaveCount(0);
     await expect(sale.getByRole('button', { name: 'Opens Now' })).toBeVisible();

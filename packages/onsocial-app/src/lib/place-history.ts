@@ -14,6 +14,7 @@ import {
   backStackLayerCount,
   consumeBackStackDummyDrop,
   ensureBackStackDummy,
+  settleIdleBackStackDummy,
 } from '@onsocial/ui';
 
 const PLACE_LAYER_STATE_KEY = 'onsocialPostLayer';
@@ -414,6 +415,14 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           if (consumeBackStackDummyDrop()) {
             event.stopImmediatePropagation();
             event.stopPropagation();
+            return;
+          }
+          // The overlay already closed and its dummy was still the top seat.
+          // This Back belongs to the place underneath, so pop that seat too.
+          if (backStackLayerCount() === 0 && guard!.depth > 0) {
+            event.stopImmediatePropagation();
+            event.stopPropagation();
+            window.history.back();
           }
           return;
         }
@@ -429,6 +438,12 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
           if (consumeBackStackDummyDrop()) {
             event.stopImmediatePropagation();
             event.stopPropagation();
+            return;
+          }
+          if (backStackLayerCount() === 0) {
+            event.stopImmediatePropagation();
+            event.stopPropagation();
+            window.history.back();
           }
           return;
         }
@@ -872,6 +887,7 @@ export function schedulePlaceHistoryGo(
   apply: () => void,
   seatCount?: number
 ): void {
+  settleIdleBackStackDummy();
   const guard = getPlaceHistoryGuard();
   const ceiling = overlayBackCeiling(guard.depth, seatCount);
   const capped =

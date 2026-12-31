@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { registerBackLayer, resetBackStackForTests } from '@onsocial/ui';
 import { closeTopDrawer, topOpenDrawer } from './drawer-back';
 import {
   getPlaceHistoryGuard,
@@ -24,6 +25,7 @@ function sheet(z: number, sizing = 'hug', surface = 'glass'): HTMLElement {
 afterEach(() => {
   document.body.innerHTML = '';
   delete getPlaceHistoryGuard().closeDrawer;
+  resetBackStackForTests();
 });
 
 describe('drawer back', () => {
@@ -67,7 +69,7 @@ describe('drawer back', () => {
     expect(onPop).not.toHaveBeenCalled();
   });
 
-  it('keeps the post when a closed drawer drops its dummy entry', async () => {
+  it('closes the post when Back peels a dummy no sheet still owns', async () => {
     const guard = getPlaceHistoryGuard();
     const onPop = vi.fn();
     guard.onPop = onPop;
@@ -94,8 +96,30 @@ describe('drawer back', () => {
       })
     ).toBe(true);
     window.history.back();
-    await vi.waitFor(() => expect(historyHasPlaceLayer()).toBe(true));
+    await vi.waitFor(() => expect(onPop).toHaveBeenCalledTimes(1));
+    expect(window.location.pathname).toBe('/home');
+  });
+
+  it('keeps the post when the sheet itself drops its dummy entry', async () => {
+    const guard = getPlaceHistoryGuard();
+    const onPop = vi.fn();
+    guard.onPop = onPop;
+    guard.closeDrawer = () => false;
+    guard.depth = 1;
+    window.history.replaceState({ __NA: true }, '', '/home');
+    nativeHistoryPushState(
+      { __NA: true, onsocialPostLayer: true, onsocialPostLayerDepth: 1 },
+      '/@alice.near/posts/1'
+    );
+    const release = registerBackLayer(() => {});
+    release();
+    await vi.waitFor(() =>
+      expect(
+        (window.history.state as { osBackStack?: boolean } | null)?.osBackStack
+      ).not.toBe(true)
+    );
     expect(onPop).not.toHaveBeenCalled();
+    expect(historyHasPlaceLayer()).toBe(true);
     expect(window.location.pathname).toBe('/@alice.near/posts/1');
   });
 
@@ -120,7 +144,7 @@ describe('drawer back', () => {
     ).toBe(false);
   });
 
-  it('keeps the drop when a mint dummy lands without place keys', async () => {
+  it('closes the drop when Back peels a mint dummy no sheet still owns', async () => {
     const guard = getPlaceHistoryGuard();
     const onPop = vi.fn();
     guard.onPop = onPop;
@@ -133,10 +157,7 @@ describe('drawer back', () => {
     );
     nativeHistoryPushState({ __NA: true, osBackStack: true }, '/home');
     window.history.back();
-    await vi.waitFor(() =>
-      expect(window.history.state?.osBackStack).not.toBe(true)
-    );
-    expect(onPop).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(onPop).toHaveBeenCalledTimes(1));
     expect(window.location.pathname).toBe('/home');
   });
 
