@@ -35,7 +35,7 @@ export function readProfilePlace(): ProfilePlaceOpenDetail | null {
 export function closeProfilePlace(): void {
   if (!openPlace) return;
   openPlace = null;
-  if (typeof document !== 'undefined') {
+  if (typeof document !== 'undefined' && document.documentElement?.dataset) {
     delete document.documentElement.dataset.profilePlaceOpen;
   }
   emitPlace();
@@ -96,7 +96,7 @@ export function requestProfilePlaceOpen(href: string): boolean {
   if (!accountId) return false;
   const seed = resolveProfilePlaceSeed(accountId);
   openPlace = { href, accountId, seed };
-  if (typeof document !== 'undefined') {
+  if (typeof document !== 'undefined' && document.documentElement?.dataset) {
     document.documentElement.dataset.profilePlaceOpen = accountId;
   }
   emitPlace();
