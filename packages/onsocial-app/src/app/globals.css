@@ -3975,8 +3975,6 @@ a.os-surface-row,
     /* Large face — same as .profile-avatar--lg, phone and desktop.
        Shared type / glyph ladder lives in @onsocial/ui os-surface-interactive. */
     --os-avatar-feed: 2.5rem;
-    /* Person peek hero — between feed and portfolio face (--portfolio-avatar-size). */
-    --os-avatar-peek: 3.75rem;
     /* Postcard 3:2 width — create tile and drop cover share it. The held face fills the column. */
     --os-postcard-width: min(100%, 20rem);
     --os-post-body-size: 1rem;
@@ -5494,8 +5492,8 @@ a.os-surface-row,
 
   .portfolio-signals[data-signals-seat='reserved'] {
     min-height: calc(
-      var(--signals-value-size, 0.92rem) + var(--signals-caption-size, 0.62rem) +
-        0.4rem
+      var(--signals-value-size, 0.92rem) +
+        var(--signals-caption-size, 0.62rem) + 0.4rem
     );
   }
 
@@ -10070,7 +10068,7 @@ a.os-surface-row,
     box-shadow: none;
   }
 
-  .portfolio-avatar-fallback {
+  .profile-avatar.portfolio-avatar-fallback {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -10085,6 +10083,11 @@ a.os-surface-row,
     color: rgb(var(--fg-rgb) / 0.72);
     font-size: calc(var(--portfolio-avatar-size) * 0.28);
     font-weight: 600;
+  }
+
+  .portfolio-avatar-fallback .profile-avatar__fallback,
+  .portfolio-avatar-fallback .profile-avatar__fallback--empty {
+    background: transparent;
   }
 
   .portfolio-name {
@@ -39069,7 +39072,6 @@ a.os-surface-row,
   .drops-discovery-party-avatar.profile-avatar {
     flex-shrink: 0;
     margin-top: 0.08rem;
-    border: 0;
     box-shadow: none;
   }
 
@@ -39317,10 +39319,6 @@ a.os-surface-row,
   .drops-discovery-fans-facepile .guild-facepile-avatar-shimmer {
     width: 1.25rem !important;
     height: 1.25rem !important;
-  }
-
-  .drops-discovery-fans-facepile .guild-facepile-avatar {
-    border-width: 1.5px;
   }
 
   .drops-discovery-fans-facepile .guild-facepile-avatar:not(:first-child),
@@ -40599,26 +40597,22 @@ a.os-surface-row,
 
   .guild-proposal-card-avatar.profile-avatar {
     flex: 0 0 auto;
-    border-width: 1.5px;
     transition:
       transform 140ms ease,
       box-shadow 140ms ease;
   }
 
   .guild-proposal-card--role .guild-proposal-card-avatar.profile-avatar {
-    border-color: color-mix(in srgb, var(--protocol-purple) 42%, transparent);
     box-shadow: 0 0 0 1px
       color-mix(in srgb, var(--protocol-purple) 16%, transparent);
   }
 
   .guild-proposal-card--access .guild-proposal-card-avatar.profile-avatar {
-    border-color: color-mix(in srgb, var(--protocol-green) 42%, transparent);
     box-shadow: 0 0 0 1px
       color-mix(in srgb, var(--protocol-green) 16%, transparent);
   }
 
   .guild-proposal-card--governance .guild-proposal-card-avatar.profile-avatar {
-    border-color: color-mix(in srgb, var(--protocol-blue) 42%, transparent);
     box-shadow: 0 0 0 1px
       color-mix(in srgb, var(--protocol-blue) 16%, transparent);
   }
@@ -41054,11 +41048,6 @@ a.os-surface-row,
     width: 1.35rem;
     height: 1.35rem;
     flex: 0 0 auto;
-  }
-
-  .guild-facepile-avatar {
-    border: 2px solid rgb(var(--bg-rgb));
-    box-shadow: none;
   }
 
   .guild-facepile-slot.is-empty {
@@ -43924,10 +43913,6 @@ a.os-surface-row,
   .endorsement-focus-supporters-facepile .guild-facepile-avatar-shimmer {
     width: 1.25rem !important;
     height: 1.25rem !important;
-  }
-
-  .endorsement-focus-supporters-facepile .guild-facepile-avatar {
-    border-width: 1.5px;
   }
 
   .endorsement-focus-supporters-facepile
@@ -49716,15 +49701,6 @@ button.os-account-field-leading:focus-visible > .mage-stroke-icon,
     text-align: center;
   }
 
-  .person-peek-identity .profile-avatar {
-    width: var(--os-avatar-peek);
-    height: var(--os-avatar-peek);
-  }
-
-  .person-peek-identity .profile-avatar__initial {
-    font-size: calc(var(--os-avatar-peek) * 0.28);
-  }
-
   .person-peek-kind {
     display: inline-flex;
     align-items: center;
@@ -50228,10 +50204,17 @@ button.os-account-field-leading:focus-visible > .mage-stroke-icon,
   }
 
   .network-orbit-node-face .profile-avatar.network-orbit-node-avatar,
-  .network-orbit-center-avatar .profile-avatar.network-orbit-center-avatar-face {
+  .network-orbit-center-avatar
+    .profile-avatar.network-orbit-center-avatar-face {
     width: 100%;
     height: 100%;
     border: none;
+  }
+
+  /* The node face is the plate. The chip gradient must not wash it. */
+  .network-orbit-node-face .profile-avatar__fallback,
+  .network-orbit-center-avatar .profile-avatar__fallback {
+    background: transparent;
   }
 
   .network-orbit-node-ring {

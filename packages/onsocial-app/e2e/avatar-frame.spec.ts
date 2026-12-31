@@ -4,9 +4,24 @@ import {
   gotoApp,
   waitForPortfolioClientReady,
 } from './helpers';
-import { setE2eGraphProfile } from './helpers/e2e-graph';
+import { stubCollectionPageGraph } from './helpers/collection-page';
+import {
+  setE2eGraphDrop,
+  setE2eGraphDrops,
+  setE2eGraphGuild,
+  setE2eGraphMarket,
+  setE2eGraphProfile,
+} from './helpers/e2e-graph';
 import { ENDORSE_E2E_ACCOUNT } from './helpers/endorse-compose-voice';
-import { E2E_PROFILE_ACCOUNT } from '../src/lib/e2e-graph-stubs';
+import { GUILD_E2E_PATH, stubGuildPage } from './helpers/guild-page';
+import {
+  MARKET_E2E_CREATOR,
+  stubMarketCreatorShop,
+} from './helpers/market-creator';
+import {
+  E2E_PIN_ACCOUNT,
+  E2E_PROFILE_ACCOUNT,
+} from '../src/lib/e2e-graph-stubs';
 
 function svgAvatar(color: string): string {
   return `data:image/svg+xml,${encodeURIComponent(
@@ -28,6 +43,12 @@ const ORBIT = {
     {
       accountId: 'carol.testnet',
       name: 'Carol',
+      avatarUrl: svgAvatar('#c45c26'),
+      kind: 'outgoing',
+    },
+    {
+      accountId: 'dana.testnet',
+      name: 'Dana',
       avatarUrl: null,
       kind: 'outgoing',
     },
@@ -51,19 +72,41 @@ async function styles(locator: Locator) {
       width: cs.width,
       height: cs.height,
       borderTopWidth: cs.borderTopWidth,
+      borderTopColor: cs.borderTopColor,
       boxShadow: cs.boxShadow,
       borderRadius: cs.borderRadius,
       display: cs.display,
       backgroundColor: cs.backgroundColor,
+      backgroundImage: cs.backgroundImage,
     };
   });
+}
+
+async function ringInsets(node: Locator, media: Locator) {
+  const ring = await node
+    .locator('.network-orbit-node-ring, .network-orbit-center-ring')
+    .first()
+    .boundingBox();
+  const face = await media.boundingBox();
+  if (!ring || !face) throw new Error('ring or media has no box');
+  return {
+    ring,
+    face,
+    insets: [
+      face.x - ring.x,
+      face.y - ring.y,
+      ring.x + ring.width - (face.x + face.width),
+      ring.y + ring.height - (face.y + face.height),
+    ],
+  };
 }
 
 test.describe('avatar host frames', () => {
   test('network center and nodes keep the map seat, ring, and person fallback', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 412, height: 915 });
+    // Stage 500px: outer ring is 39px, so the 16px glyph sits 11.5px in.
+    await page.setViewportSize({ width: 540, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await stubOrbit(page);
     await gotoApp(page, `/@${ENDORSE_E2E_ACCOUNT}/network`);
@@ -97,7 +140,7 @@ test.describe('avatar host frames', () => {
     );
 
     const fallbackNode = page.getByRole('link', {
-      name: /Open Carol's network/,
+      name: /Open Dana's network/,
     });
     await expect(
       fallbackNode.locator('.network-orbit-node-fallback-icon')
@@ -107,6 +150,45 @@ test.describe('avatar host frames', () => {
     );
     const fallbackFace = await styles(fallbackNode.locator('.profile-avatar'));
     expect(fallbackFace.borderRadius).toMatch(/9999px|50%/);
+
+    const centerLock = await ringInsets(
+      center,
+      center.locator('.profile-avatar__img, .profile-avatar').first()
+    );
+    for (const inset of centerLock.insets)
+      expect(inset).toBeLessThanOrEqual(0.5);
+    expect(centerLock.face.width).toBeCloseTo(centerLock.ring.width, 0);
+    expect(centerLock.face.height).toBeCloseTo(centerLock.ring.height, 0);
+
+    const photoLock = await ringInsets(
+      photoNode,
+      photoNode.locator('.profile-avatar__img')
+    );
+    for (const inset of photoLock.insets)
+      expect(inset).toBeLessThanOrEqual(0.5);
+    expect(photoLock.face.width).toBeCloseTo(photoLock.ring.width, 0);
+    expect(photoLock.face.height).toBeCloseTo(photoLock.ring.height, 0);
+
+    const outerNode = page.getByRole('link', { name: /Open Carol's network/ });
+    const outerLock = await ringInsets(
+      outerNode,
+      outerNode.locator('.profile-avatar__img')
+    );
+    for (const inset of outerLock.insets)
+      expect(inset).toBeLessThanOrEqual(0.5);
+    expect(outerLock.face.width).toBeCloseTo(outerLock.ring.width, 0);
+    expect(outerLock.face.height).toBeCloseTo(outerLock.ring.height, 0);
+
+    const glyph = fallbackNode.locator('.network-orbit-node-fallback-icon');
+    const glyphLock = await ringInsets(fallbackNode, glyph);
+    expect(glyphLock.face.width).toBeGreaterThanOrEqual(15.5);
+    expect(glyphLock.face.width).toBeLessThanOrEqual(16.5);
+    expect(glyphLock.face.height).toBeGreaterThanOrEqual(15.5);
+    expect(glyphLock.face.height).toBeLessThanOrEqual(16.5);
+    for (const inset of glyphLock.insets) {
+      expect(inset).toBeGreaterThanOrEqual(11);
+      expect(inset).toBeLessThanOrEqual(12);
+    }
   });
 
   test('portfolio avatar keeps Minimal, Card, and cover frames', async ({
@@ -148,5 +230,126 @@ test.describe('avatar host frames', () => {
     await expect(
       coverFrame.locator('.portfolio-identity > .portfolio-avatar')
     ).toBeHidden();
+
+    await setE2eGraphProfile(page, 'pin');
+    await gotoApp(page, `/@${E2E_PIN_ACCOUNT}`);
+    await waitForPortfolioClientReady(page);
+    const plate = page.locator(
+      '.portfolio-identity .profile-avatar.portfolio-avatar-fallback'
+    );
+    await expect(plate).toBeVisible({ timeout: 15_000 });
+    const plateFace = await styles(plate);
+    expect(plateFace.backgroundImage).not.toBe('none');
+    expect(plateFace.backgroundImage).toContain('gradient');
+  });
+
+  test('peek, facepile, and party avatars keep the deployed chip frame', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+
+    await setE2eGraphMarket(page, 'shop-empty');
+    await stubMarketCreatorShop(page, { drops: 'empty' });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      const raw = route.request().postData() ?? '';
+      let query = '';
+      try {
+        query = String((JSON.parse(raw) as { query?: string }).query ?? '');
+      } catch {
+        query = raw;
+      }
+      if (query.includes('ProfileStatsBatch')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              profileSearch: [
+                {
+                  accountId: MARKET_E2E_CREATOR,
+                  name: 'E2e',
+                  avatarUrl: null,
+                  bio: 'Builder',
+                },
+              ],
+              profileKinds: [],
+              reputationScores: [],
+            },
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await gotoApp(
+      page,
+      `/market?creator=${encodeURIComponent(MARKET_E2E_CREATOR)}`
+    );
+    const hit = page.locator('a.standing-row-hit').first();
+    await expect(hit).toBeVisible({ timeout: 15_000 });
+    await hit.evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      node.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+          pointerId: 1,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: 1,
+        })
+      );
+    });
+    await page.waitForTimeout(520);
+    await hit.evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      node.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+          pointerId: 1,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: 0,
+        })
+      );
+    });
+    const peekAvatar = page.locator('.person-peek-identity .profile-avatar');
+    await expect(peekAvatar).toBeVisible({ timeout: 15_000 });
+    const peekFace = await styles(peekAvatar);
+    expect(peekFace.width).toBe('40px');
+    expect(peekFace.height).toBe('40px');
+
+    await setE2eGraphGuild(page, 'member');
+    await stubGuildPage(page, {});
+    await gotoApp(page, GUILD_E2E_PATH);
+    const facepile = page.locator('.guild-facepile-avatar').first();
+    await expect(facepile).toBeVisible({ timeout: 15_000 });
+    const facepileFace = await styles(facepile);
+    expect(facepileFace.borderTopWidth).toBe('1px');
+
+    await setE2eGraphDrop(page, 'default');
+    await stubCollectionPageGraph(page);
+    await gotoApp(page, '/collection/quiet-print');
+    const fans = page
+      .locator(
+        '.collection-drop-fans .drops-discovery-fans-facepile .guild-facepile-avatar'
+      )
+      .first();
+    await expect(fans).toBeVisible({ timeout: 15_000 });
+    const fansFace = await styles(fans);
+    expect(fansFace.borderTopWidth).toBe('1px');
+    expect(fansFace.borderTopColor).toBe(facepileFace.borderTopColor);
+
+    await setE2eGraphDrops(page, 'covers');
+    await gotoApp(page, '/drops');
+    const party = page.locator('.drops-discovery-party-avatar').first();
+    await expect(party).toBeVisible({ timeout: 15_000 });
+    const partyFace = await styles(party);
+    expect(partyFace.borderTopWidth).toBe('1px');
   });
 });

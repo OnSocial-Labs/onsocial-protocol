@@ -3,20 +3,17 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const sheet = readFileSync(join(__dirname, 'person-peek-sheet.tsx'), 'utf8');
-const globals = readFileSync(
-  join(__dirname, '../../app/globals.css'),
-  'utf8'
-);
+const globals = readFileSync(join(__dirname, '../../app/globals.css'), 'utf8');
 const gestures = readFileSync(
   join(__dirname, 'person-peek-gestures.tsx'),
   'utf8'
 );
 
 describe('PersonPeekSheet contract', () => {
-  it('paints a peek-scoped avatar between feed and portfolio face', () => {
-    expect(globals).toMatch(/--os-avatar-peek:\s*3\.75rem;/);
-    expect(globals).toContain('.person-peek-identity .profile-avatar');
-    expect(globals).toContain('calc(var(--os-avatar-peek) * 0.28)');
+  it('keeps the deployed peek face on the shared lg avatar', () => {
+    expect(sheet).toContain('size="lg"');
+    expect(globals).not.toContain('.person-peek-identity .profile-avatar {');
+    expect(globals).not.toContain('calc(var(--os-avatar-peek) * 0.28)');
   });
 
   it('keeps a lean peek: peek gestures, Visit + Network footer', () => {

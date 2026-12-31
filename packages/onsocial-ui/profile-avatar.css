@@ -95,11 +95,6 @@
     );
   }
 
-  .profile-avatar--seat-host .profile-avatar__fallback,
-  .profile-avatar--seat-host .profile-avatar__fallback--empty {
-    background: transparent;
-  }
-
   .profile-avatar__fallback--glyph {
     color: inherit;
   }
