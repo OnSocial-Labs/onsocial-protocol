@@ -9,6 +9,7 @@ import {
   getPlaceHistoryGuard,
   historyHasPlaceLayer,
   nativeHistoryPushState,
+  nativeHistoryReplaceState,
   placeSheetDummyPeel,
 } from './place-history';
 
@@ -156,11 +157,17 @@ describe('drawer back', () => {
       { __NA: true, onsocialPostLayer: true, onsocialPostLayerDepth: 1 },
       '/home'
     );
+    // The mint sheet copied the drop seat after that seat lost its place keys.
+    nativeHistoryReplaceState({ __NA: true }, '/home');
     nativeHistoryPushState({ __NA: true, osBackStack: true }, '/home');
+    expect(placeSheetDummyPeel(window.history.state, { __NA: true })).toBe(
+      false
+    );
     window.history.back();
     await vi.waitFor(() =>
       expect(window.history.state?.osBackStack).not.toBe(true)
     );
+    expect(historyHasPlaceLayer()).toBe(false);
     expect(onPop).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe('/home');
   });
