@@ -23606,9 +23606,6 @@ a.os-surface-row,
   }
 
   .home-feed-new-posts-face {
-    width: 1.15rem;
-    height: 1.15rem;
-    border: 1.5px solid rgb(var(--bg-rgb) / 0.85);
     box-shadow: none;
   }
 
