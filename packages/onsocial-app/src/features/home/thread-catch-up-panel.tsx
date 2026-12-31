@@ -17,6 +17,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { PostRow } from '@onsocial/sdk';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
+import { AccountAvatar } from '@/components/profile/account-avatar';
 import { usePersonPeek } from '@/components/profile/person-peek-host';
 import { personPeekTargetFromAuthorProfile } from '@/lib/person-peek-target';
 import {
@@ -32,7 +33,6 @@ import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import {
   OsSheetAction,
   OsSheetActions,
-  ProfileAvatar,
   PulsingDots,
   SheetHeader,
   osNoticeCardClassName,
@@ -566,7 +566,9 @@ export function ThreadCatchUpPanel({
                     const body = (
                       <>
                         <span className="thread-catch-up-byline">
-                          <ProfileAvatar
+                          <AccountAvatar
+                            accountId={bullet.author}
+                            kind={profile?.kind}
                             size="sm"
                             src={profile?.avatarUrl ?? null}
                             fallbackInitial={name}

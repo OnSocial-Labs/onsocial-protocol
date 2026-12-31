@@ -38,6 +38,17 @@ test.describe('phone keyboard and reduced motion', () => {
     for (const path of ['/home', '/discover', '/messages', '/notifications']) {
       await gotoApp(page, path);
       await dismissNextDevOverlay(page);
+      if (path === '/messages') {
+        // Identity settle swaps the inbox skeleton for the signed-out
+        // Connect seat. Tab before that remount leaves focus on BODY.
+        await expect(page.locator('.messages-panel')).toBeVisible();
+        await expect(
+          page.getByRole('status', { name: 'Loading messages' })
+        ).toHaveCount(0);
+        await expect(
+          page.getByText('Connect to read your messages.', { exact: true })
+        ).toBeVisible();
+      }
       await expect(page.getByRole('button').first()).toBeVisible();
       await page.keyboard.press('Tab');
       const tag = await page.evaluate(

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState, type CSSProperties, type MouseEvent } from 'react';
-import { IpfsImg, ipfsImgSrcSet, UserIcon } from '@onsocial/ui';
+import { AccountAvatar } from '@/components/profile/account-avatar';
 import { useNetworkOrbit } from '@/components/panels/network-orbit-context';
 import { useOpenNetworkStandingList } from '@/components/panels/network-orbit-sheet-header';
 import { usePersonPeekPress } from '@/components/profile/person-peek-host';
@@ -335,18 +335,15 @@ function OrbitNode({
       }`}
     >
       <span className="network-orbit-node-face">
-        {node.account.avatarUrl ? (
-          <img
-            src={node.account.avatarUrl}
-            alt=""
-            className="network-orbit-node-avatar"
-            draggable={false}
-          />
-        ) : (
-          <span className="network-orbit-node-fallback" aria-hidden>
-            <UserIcon className="network-orbit-node-fallback-icon" />
-          </span>
-        )}
+        <AccountAvatar
+          accountId={node.account.accountId}
+          kind={peekKind}
+          src={node.account.avatarUrl}
+          fallbackInitial={label}
+          size="lg"
+          priority="eager"
+          className="network-orbit-node-avatar"
+        />
       </span>
       <span className="network-orbit-node-ring" aria-hidden="true" />
       {endorsed ? (
@@ -367,7 +364,6 @@ function OrbitCenter({ stageSize }: { stageSize: number }) {
   const layout = orbitStageLayout(stageSize);
   const size = layout.centerAvatar;
   const identity = orbitCenterIdentity(accountId);
-  const avatarSrcSet = ipfsImgSrcSet(avatarUrl, [128, 384]);
 
   const identityVars: CSSProperties = centerMood
     ? ({
@@ -406,22 +402,15 @@ function OrbitCenter({ stageSize }: { stageSize: number }) {
         aria-hidden="true"
       />
       <span className="network-orbit-center-avatar">
-        {avatarUrl ? (
-          <IpfsImg
-            src={avatarUrl}
-            srcSet={avatarSrcSet}
-            sizes={avatarSrcSet ? cssPx(Math.round(size)) : undefined}
-            alt=""
-          />
-        ) : (
-          <span
-            className="network-orbit-center-fallback-icon"
-            style={{ width: cssPx(size * 0.38), height: cssPx(size * 0.38) }}
-            aria-hidden
-          >
-            <UserIcon className="network-orbit-center-fallback-glyph" />
-          </span>
-        )}
+        <AccountAvatar
+          accountId={accountId}
+          src={avatarUrl}
+          fallbackInitial={displayName}
+          size="face"
+          rung="face"
+          priority="eager"
+          className="network-orbit-center-avatar-face"
+        />
       </span>
       <span className="network-orbit-center-ring" aria-hidden="true" />
     </Link>

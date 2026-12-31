@@ -236,6 +236,7 @@ export function DaoMembersSheet({
                           accountId={memberId}
                           profileName={profile?.displayName}
                           avatarUrl={profile?.avatarUrl}
+                          priority={index < 8 ? 'eager' : 'lazy'}
                           nameTrailing={
                             showProtocolRoleMarks ? (
                               <ProtocolNameTrailing accountId={memberId} />

@@ -1,13 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
-import {
-  IpfsBlurPreview,
-  IpfsImg,
-  ipfsImgSrcSet,
-  ipfsImgVariantUrl,
-} from '@onsocial/ui';
+import { useEffect, useMemo } from 'react';
+import { AccountAvatar } from '@/components/profile/account-avatar';
 import { PortfolioDaoKindSwitch } from '@/components/portfolio/portfolio-dao-kind-switch';
 import { PortfolioIdentityGestures } from '@/components/portfolio/portfolio-identity-gestures';
 import { PortfolioDepthLinks } from '@/components/portfolio/portfolio-depth-links';
@@ -27,24 +21,10 @@ import {
   type OfferRecord,
   type ProfileKind,
 } from '@onsocial/sdk';
-import {
-  displayName,
-  initials,
-  portfolioHandleForMood,
-} from '@/lib/profile-display';
+import { displayName, portfolioHandleForMood } from '@/lib/profile-display';
 import { profileAboutHasMoreThanFace } from '@/lib/profile-bio-face';
 import { profileIdentityTopics } from '@/lib/profile-identity-topics';
 import type { ResolvedMood } from '@/lib/moods/types';
-import {
-  peekPublicProfileFace,
-  publicProfileFaceCache,
-} from '@/lib/public-profile-face-seed';
-
-function portraitKey(url: string | null | undefined): string | null {
-  if (!url) return null;
-  const cid = /\/ipfs\/([A-Za-z0-9]+)/.exec(url)?.[1];
-  return cid ?? url;
-}
 
 interface PortfolioIdentityProps {
   accountId: string;
@@ -82,8 +62,6 @@ interface PortfolioIdentityProps {
   pairActiveAccountId?: string | null;
   /** Cookie wallet hint for first HTML — not auth. */
   walletHintAccountId?: string | null;
-  /** List already painted this avatar — skip the blur stand-in. */
-  reusePaintedAvatar?: boolean;
 }
 
 export function PortfolioIdentity({
@@ -109,7 +87,6 @@ export function PortfolioIdentity({
   articlePresence = null,
   pairActiveAccountId = null,
   walletHintAccountId = null,
-  reusePaintedAvatar = false,
 }: PortfolioIdentityProps) {
   const ssrFace = useMemo(
     () => ({
@@ -159,27 +136,6 @@ export function PortfolioIdentity({
     tagCount,
   });
   const handleLabel = portfolioHandleForMood(accountId, mood.id);
-  const avatarSrcSet = ipfsImgSrcSet(face.avatarUrl, [128, 384]);
-  const listAvatarSrc = ipfsImgVariantUrl(face.avatarUrl, 128);
-  const faceCacheStamp = useAppCacheKeys(
-    publicProfileFaceCache(),
-    accountId.trim().toLowerCase()
-  );
-  const reuseAvatar =
-    reusePaintedAvatar ||
-    (faceCacheStamp !== '' &&
-      Boolean(peekPublicProfileFace(accountId)?.avatarUrl));
-  const avatarBlurPreview = !reuseAvatar && Boolean(listAvatarSrc);
-  const portrait = portraitKey(face.avatarUrl);
-  const [shownPortrait, setShownPortrait] = useState<string | null>(null);
-  const avatarReady = portrait != null && shownPortrait === portrait;
-  const paintedAvatarSrc =
-    reuseAvatar && !avatarReady && listAvatarSrc
-      ? listAvatarSrc
-      : face.avatarUrl;
-  const markAvatarReady = () => {
-    if (portrait && shownPortrait !== portrait) setShownPortrait(portrait);
-  };
 
   useEffect(() => {
     if (!isDao) return;
@@ -188,40 +144,21 @@ export function PortfolioIdentity({
 
   return (
     <section className="portfolio-identity" data-profile-kind={displayKind}>
-      {face.avatarUrl ? (
-        <span
-          className={
-            avatarBlurPreview
-              ? 'portfolio-avatar has-blur-preview'
-              : 'portfolio-avatar'
-          }
-        >
-          {avatarBlurPreview && !avatarReady ? (
-            <IpfsBlurPreview src={face.avatarUrl} />
-          ) : null}
-          <IpfsImg
-            ref={(node) => {
-              if (node?.complete && node.naturalWidth > 0) markAvatarReady();
-            }}
-            alt={titleLabel}
-            className={
-              avatarReady
-                ? 'portfolio-avatar-img is-resolved'
-                : 'portfolio-avatar-img'
-            }
-            src={paintedAvatarSrc ?? face.avatarUrl}
-            srcSet={reuseAvatar && !avatarReady ? undefined : avatarSrcSet}
-            sizes={avatarSrcSet ? '104px' : undefined}
-            decoding="async"
-            onLoad={markAvatarReady}
-            onError={markAvatarReady}
-          />
-        </span>
-      ) : (
-        <div className="portfolio-avatar portfolio-avatar-fallback">
-          {initials(titleLabel)}
-        </div>
-      )}
+      <AccountAvatar
+        accountId={accountId}
+        kind={displayKind}
+        isDao={isDao}
+        src={face.avatarUrl}
+        fallbackInitial={titleLabel}
+        size="face"
+        rung="face"
+        priority="eager"
+        className={
+          face.avatarUrl
+            ? 'portfolio-avatar'
+            : 'portfolio-avatar portfolio-avatar-fallback'
+        }
+      />
 
       <div className="portfolio-identity-copy">
         {displayKind !== 'org' && isDao && isProtocolFacePairDao(accountId) ? (

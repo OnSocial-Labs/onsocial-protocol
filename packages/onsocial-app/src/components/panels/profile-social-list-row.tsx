@@ -289,6 +289,7 @@ export function ProfileSocialListRow({
   onUpdateStanding,
   directoryLine,
   asideTime,
+  avatarPriority = 'lazy',
 }: {
   account: ProfileListAccount;
   showSolidarityBadge?: boolean;
@@ -310,6 +311,7 @@ export function ProfileSocialListRow({
    * so a roster can keep this row and still show its own clock.
    */
   asideTime?: { label: string; description: string } | null;
+  avatarPriority?: 'eager' | 'lazy';
 }) {
   const ledger = density === 'ledger';
   const isDirectoryFace = Boolean(directoryLine);
@@ -446,6 +448,7 @@ export function ProfileSocialListRow({
           kind={account.kind}
           isDao={isDaoTarget}
           avatarClassName="standing-row-avatar-slot"
+          priority={avatarPriority}
           copyLeading={
             showRelationshipSignals ? (
               <div className="standing-row-signals">

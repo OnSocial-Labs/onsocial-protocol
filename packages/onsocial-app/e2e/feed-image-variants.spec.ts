@@ -255,11 +255,11 @@ test.describe('feed image variants (phase 2)', () => {
       .toContain(`/img/1080/avif/ipfs/${CID_JPEG}`);
     expect(hits.originalByCid.get(CID_JPEG) ?? 0).toBe(0);
 
-    // Avatar rides the 128 rung (32px slot at DPR 1).
+    // Avatar rides the locked 128 rung on every list face.
     const avatar = feed.locator('.profile-avatar__img').first();
     await expect(avatar).toHaveAttribute(
-      'srcset',
-      new RegExp(`/img/128/ipfs/${CID_AVATAR} 128w`)
+      'src',
+      `${CDN}/img/128/ipfs/${CID_AVATAR}`
     );
     await expect
       .poll(() => hits.variantByWidth.get('128') ?? 0)

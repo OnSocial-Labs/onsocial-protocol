@@ -185,18 +185,16 @@ test.describe('blurred preview while images load', () => {
       .locator('.profile-avatar')
       .filter({
         has: page.locator(
-          `.profile-avatar__img[src="${CDN}/ipfs/${CID_AVATAR}"]`
+          `.profile-avatar__img[src="${CDN}/img/128/ipfs/${CID_AVATAR}"]`
         ),
       })
       .first();
-    await expect(avatar.locator('.ipfs-blur-preview')).toHaveAttribute(
+    await expect(avatar.locator('.ipfs-blur-preview')).toHaveCount(0);
+    await expect(avatar.locator('.profile-avatar__img')).toHaveAttribute(
       'src',
       `${CDN}/img/128/ipfs/${CID_AVATAR}`
     );
-    await expect(avatar.locator('.profile-avatar__img')).toHaveAttribute(
-      'src',
-      `${CDN}/ipfs/${CID_AVATAR}`
-    );
+    await expect(avatar).toHaveClass(/is-loaded/);
 
     const gif = feed.locator('.post-media-tile').nth(1);
     await expect(gif.locator('.ipfs-blur-preview')).toHaveCount(0);

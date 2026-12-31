@@ -99,6 +99,7 @@ export function AccountDrawerChrome({
             fallbackInitial={primaryLabel}
             size="md"
             className="account-drawer-avatar"
+            priority="eager"
           />
         </Link>
         <Link

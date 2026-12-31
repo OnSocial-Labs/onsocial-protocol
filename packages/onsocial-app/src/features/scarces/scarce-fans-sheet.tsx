@@ -267,6 +267,7 @@ export function ScarceFansSheet({
                 {index > 0 ? <Divider variant="item" /> : null}
                 <ProfileSocialListRow
                   account={account}
+                  avatarPriority={index < 8 ? 'eager' : 'lazy'}
                   density="person"
                   standingTimeMode="never"
                   viewerAccountId={viewerAccountId}

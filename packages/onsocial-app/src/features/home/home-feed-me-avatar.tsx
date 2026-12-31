@@ -22,7 +22,12 @@ export function HomeFeedMeAvatar() {
     if (isLoading) {
       return (
         <span className="home-feed-me-avatar" aria-hidden>
-          <AccountAvatar className="os-nav-face" size="sm" shellLoading />
+          <AccountAvatar
+            className="os-nav-face"
+            size="sm"
+            shellLoading
+            priority="eager"
+          />
         </span>
       );
     }
@@ -65,6 +70,7 @@ export function HomeFeedMeAvatar() {
         shellLoading={shellLoading}
         size="sm"
         className="os-nav-face"
+        priority="eager"
       />
     </button>
   );

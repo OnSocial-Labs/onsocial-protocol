@@ -252,6 +252,7 @@ export function DmInbox({
                   profileName={named}
                   avatarUrl={row.avatarUrl}
                   shellLoading={row.facePending === true}
+                  priority={index < 8 ? 'eager' : 'lazy'}
                 >
                   {preview ? (
                     <span className="standing-row-bio">{preview}</span>

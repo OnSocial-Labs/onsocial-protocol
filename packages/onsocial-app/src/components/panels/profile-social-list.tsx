@@ -86,6 +86,7 @@ export function ProfileSocialList({
               {index > 0 ? <Divider variant="item" /> : null}
               <ProfileSocialListRow
                 account={account}
+                avatarPriority={index < 8 ? 'eager' : 'lazy'}
                 showSolidarityBadge={showSolidarityBadge}
                 standingTimeMode={standingTimeMode}
                 viewerAccountId={viewerAccountId}

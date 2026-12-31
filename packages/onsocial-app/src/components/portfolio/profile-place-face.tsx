@@ -177,7 +177,6 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
           isDao={liveSeed.isDao}
           profileKind={liveSeed.kind}
           incomingStandingCount={liveSeed.standingCount}
-          reusePaintedAvatar
         />
         {liveSeed.isDao ? null : signals ? (
           <PortfolioSignalsShell

@@ -55,6 +55,7 @@ export function MediaFaceIdentity({
         fallbackInitial={name}
         size={size}
         className="post-card-avatar"
+        priority="eager"
       />
       <span className="os-media-face-identity-copy">
         {copyLeading}

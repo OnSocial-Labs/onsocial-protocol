@@ -170,7 +170,8 @@ export function PersonPeekSheet({
               src={target.avatarUrl ?? null}
               fallbackInitial={label || accountId}
               size="lg"
-              imgSizes="72px"
+              rung="face"
+              priority="eager"
             />
             {displayKind === 'org' && kindEyebrow ? (
               <p className="person-peek-kind">

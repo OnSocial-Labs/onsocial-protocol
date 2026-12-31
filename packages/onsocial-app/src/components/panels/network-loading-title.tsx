@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { UserIcon } from '@onsocial/ui';
+import { AccountAvatar } from '@/components/profile/account-avatar';
 import { getStandingOpeningFace } from '@/components/panels/network-standing-handoff';
 import { accountIdFromPath } from '@/lib/overlay-routes';
 
@@ -54,23 +54,15 @@ export function NetworkLoadingCenter() {
       aria-hidden="true"
     >
       <span className="network-orbit-center-avatar">
-        {face.avatarUrl ? (
-          <img
-            src={face.avatarUrl}
-            alt=""
-            width={size}
-            height={size}
-            draggable={false}
-          />
-        ) : (
-          <span
-            className="network-orbit-center-fallback-icon"
-            style={{ width: size * 0.38, height: size * 0.38 }}
-            aria-hidden
-          >
-            <UserIcon className="network-orbit-center-fallback-glyph" />
-          </span>
-        )}
+        <AccountAvatar
+          accountId={accountId}
+          src={face.avatarUrl}
+          fallbackInitial={face.displayName || accountId || ''}
+          size="face"
+          rung="face"
+          priority="eager"
+          className="network-orbit-center-avatar-face"
+        />
       </span>
       <span className="network-orbit-center-ring" aria-hidden="true" />
     </div>

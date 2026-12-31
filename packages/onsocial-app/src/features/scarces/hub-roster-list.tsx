@@ -74,6 +74,7 @@ export function HubRosterList({
                   accountId={row.accountId}
                   profileName={profile?.displayName}
                   avatarUrl={profile?.avatarUrl}
+                  priority={index < 8 ? 'eager' : 'lazy'}
                   kind={profile?.kind}
                   nameRowClassName="guild-member-row-name-row"
                   nameTrailing={

@@ -9896,6 +9896,7 @@ a.os-surface-row,
     border-radius: 50%;
   }
 
+  .portfolio-avatar .profile-avatar__img,
   .portfolio-avatar-img {
     position: relative;
     z-index: 1;
@@ -9904,10 +9905,6 @@ a.os-surface-row,
     height: 100%;
     object-fit: cover;
     border-radius: inherit;
-  }
-
-  .portfolio-avatar.has-blur-preview .portfolio-avatar-img {
-    opacity: 1;
   }
 
   /* Face geometry from profile/kind only. Heuristic DAOs stamp kind=dao on the frame. */
@@ -50230,6 +50227,13 @@ button.os-account-field-leading:focus-visible > .mage-stroke-icon,
     pointer-events: none;
   }
 
+  .network-orbit-node-face .profile-avatar.network-orbit-node-avatar,
+  .network-orbit-center-avatar .profile-avatar.network-orbit-center-avatar-face {
+    width: 100%;
+    height: 100%;
+    border: none;
+  }
+
   .network-orbit-node-ring {
     position: absolute;
     inset: 0;
@@ -50384,7 +50388,8 @@ button.os-account-field-leading:focus-visible > .mage-stroke-icon,
       box-shadow 200ms ease;
   }
 
-  .network-orbit-center-avatar img {
+  .network-orbit-center-avatar img,
+  .network-orbit-center-avatar .profile-avatar__img {
     display: block;
     width: 100%;
     height: 100%;

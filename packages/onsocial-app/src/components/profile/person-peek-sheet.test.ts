@@ -35,7 +35,8 @@ describe('PersonPeekSheet contract', () => {
     expect(sheet).not.toContain('StandingIdentity');
     expect(sheet).toContain('useDeferSheetCloseUntilRoute');
     expect(sheet).toContain('navigateThenDeferClose');
-    expect(sheet).toContain('imgSizes="72px"');
+    expect(sheet).toContain('rung="face"');
+    expect(sheet).toContain('priority="eager"');
     expect(sheet).toContain('person-peek-name');
     expect(sheet).toContain('person-peek-bio');
     expect(sheet).toContain('profileBioFace');

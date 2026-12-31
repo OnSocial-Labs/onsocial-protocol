@@ -13,6 +13,7 @@ import type { PostEngagement } from '@/hooks/use-post-engagement';
 import { resolveFeedRepostCard } from '@/lib/feed-repost-card';
 import type { PollTally } from '@/lib/poll-votes';
 import type { ThreadSheetContext } from '@/lib/guild-thread-card-context';
+import { profileAvatarPriorityForIndex } from '@onsocial/ui';
 import {
   FEED_THREAD_MAX_UNCOLLAPSED,
   FEED_THREAD_TAIL_VISIBLE,
@@ -59,6 +60,8 @@ interface FeedThreadBlockProps {
   standingPeek?: PostRow;
   /** Replies skipped between the native chain and `standingPeek`. */
   standingHidden?: PostRow[];
+  /** Feed block index — the first blocks sit in the opening viewport. */
+  blockIndex?: number;
 }
 
 interface BlockRow {
@@ -110,6 +113,7 @@ function FeedThreadBlockImpl({
   onUndoRepost,
   standingPeek,
   standingHidden,
+  blockIndex = 0,
 }: FeedThreadBlockProps) {
   const standingHead = standingHidden?.[0] ?? standingPeek;
   const rootSeedReplies = useMemo(() => {
@@ -189,6 +193,7 @@ function FeedThreadBlockImpl({
           showRelationBadge={first}
           authorProfiles={postAuthorProfiles}
           className={first ? undefined : 'post-card--chain-cont'}
+          avatarPriority={profileAvatarPriorityForIndex(blockIndex)}
           engagement={engagement}
           isReactionPending={isReactionPending}
           isSavePending={isSavePending}

@@ -88,6 +88,7 @@ export function GuildMemberList({
                   accountId={member.memberId}
                   profileName={profile?.displayName}
                   avatarUrl={profile?.avatarUrl}
+                  priority={index < 8 ? 'eager' : 'lazy'}
                   nameRowClassName="guild-member-row-name-row"
                   nameTrailing={
                     <ProtocolNameTrailing

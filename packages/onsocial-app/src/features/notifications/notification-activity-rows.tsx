@@ -384,6 +384,7 @@ export function NotificationActivityRows({
               profileName={profile?.displayName}
               avatarUrl={profile?.avatarUrl}
               showHandle={false}
+              priority={index < 8 ? 'eager' : 'lazy'}
               avatarBadge={
                 badgeKind ? <ActivityTypeBadge kind={badgeKind} /> : null
               }

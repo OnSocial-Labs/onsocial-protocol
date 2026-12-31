@@ -80,22 +80,25 @@ describe('blurred image preview', () => {
     expect(html).not.toContain('<video');
   });
 
-  it('paints the same preview under an avatar', () => {
+  it('loads the list avatar from the shared 128px rung', () => {
     const html = renderToStaticMarkup(
       createElement(ProfileAvatar, { src: PHOTO, fallbackInitial: 'A' })
     );
 
     expect(html).toContain(`src="${PREVIEW}"`);
     expect(html).toContain(`${CDN}/img/128/avif/ipfs/${CID}`);
-    expect(html).toContain('ipfs-blur-preview');
+    expect(html).not.toContain('ipfs-blur-preview');
     expect(html).toContain('profile-avatar__img');
-    expect(html).toContain(`src="${PHOTO}"`);
+    expect(html).toContain('profile-avatar__shimmer');
+    expect(html).toContain('data-avatar-rung="list"');
   });
 
-  it('uses the same preview on the profile face', () => {
-    expect(portfolioIdentity).toContain('IpfsBlurPreview');
-    expect(portfolioIdentity).toContain('has-blur-preview');
-    expect(portfolioIdentity).toContain('portfolio-avatar-img');
+  it('paints the profile face through the shared avatar', () => {
+    expect(portfolioIdentity).toContain('AccountAvatar');
+    expect(portfolioIdentity).toContain('rung="face"');
+    expect(portfolioIdentity).toContain('priority="eager"');
+    expect(portfolioIdentity).toContain('portfolio-avatar');
+    expect(portfolioIdentity).not.toContain('IpfsBlurPreview');
   });
 
   it('keeps the crossfade off when the viewer prefers reduced motion', () => {
@@ -105,11 +108,11 @@ describe('blurred image preview', () => {
     expect(globalsCss).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.post-media-element[^}]*transition:\s*none;/
     );
-    expect(globalsCss).toMatch(
-      /\.portfolio-avatar\.has-blur-preview \.portfolio-avatar-img \{[^}]*opacity:\s*1;/
+    expect(avatarCss).toMatch(
+      /\.profile-avatar__img \{[^}]*opacity:\s*0;[^}]*transition:\s*opacity 180ms ease;/
     );
-    expect(globalsCss).not.toMatch(
-      /\.portfolio-avatar\.has-blur-preview \.portfolio-avatar-img \{[^}]*opacity:\s*0;/
+    expect(avatarCss).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*\.profile-avatar__img \{[^}]*transition:\s*none;/
     );
     expect(avatarCss).toMatch(
       /\.ipfs-blur-preview \{[^}]*filter:\s*blur\(8px\);/
