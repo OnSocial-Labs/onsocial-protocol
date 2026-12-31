@@ -110,10 +110,9 @@ Unit tests: seed merge does not treat missing standing stats as known zeros; cov
 
 Not started.
 
-- First phone platform: a native mobile shell.
-- Second phone platform: a native wrapper around the existing web app.
-- Later: a cross-platform native app package as `packages/onsocial-mobile`, sharing sdk/rpc/helpers plus a design-tokens package, with a native UI kit per platform.
-- A single-runtime cross-platform UI toolkit is rejected.
+- No web wrapper on either phone platform. The installable web app covers early users.
+- Once the web version is steady: first a testnet spike that proves signing on a phone without the web wallet (consider the existing passkey signer work), signing in and making one post.
+- If the spike passes, build one cross-platform native app as `packages/onsocial-mobile` in the monorepo. It shares sdk/rpc/helpers and a new design-tokens package, with its own native UI kit. Performance patterns from this plan (shared cache, one avatar and media component, decode-then-swap) carry over.
 
 ## How to continue
 
