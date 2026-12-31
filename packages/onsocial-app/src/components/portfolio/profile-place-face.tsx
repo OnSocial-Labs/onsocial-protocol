@@ -13,7 +13,6 @@ import {
   peekPublicProfileFace,
   profileSignalsFromFaceSeed,
   publicProfileFaceCache,
-  publicProfileFaceAboutKnown,
   publicProfileFaceLayoutKnown,
   type PublicProfileFaceSeed,
 } from '@/lib/public-profile-face-seed';
@@ -50,7 +49,6 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
   );
   const layoutKnown = publicProfileFaceLayoutKnown(liveSeed);
   const moodKnown = liveSeed.moodId != null;
-  const aboutKnown = publicProfileFaceAboutKnown(liveSeed);
   const mood = resolvePortfolioMood(
     moodKnown ? { mood: { id: liveSeed.moodId! } } : {}
   );
@@ -163,7 +161,7 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
             lead={liveSeed.lead}
             tags={liveSeed.tags}
             photoCount={liveSeed.photoCount ?? 0}
-            aboutKnown={aboutKnown}
+            aboutKnown
             avatarUrl={liveSeed.avatarUrl}
             mood={mood}
             isDao={liveSeed.isDao}

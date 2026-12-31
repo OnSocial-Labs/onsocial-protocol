@@ -5,6 +5,8 @@ import {
   waitForPortfolioClientReady,
 } from './helpers/navigation';
 import { setE2eGraphProfile } from './helpers/e2e-graph';
+import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
+import { SIGNED_CHROME_VIEWER } from './helpers';
 
 const ACCOUNT = 'alice.testnet';
 
@@ -50,6 +52,7 @@ async function stubOffers(
 
 test('one offer sits on the meta line and opens Message', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await seedE2eMockSigner(page, SIGNED_CHROME_VIEWER, { succeed: true });
   await setE2eGraphProfile(page, 'links');
   await stubOffers(page, [ONE_OFFER]);
 
@@ -84,6 +87,7 @@ test('one offer sits on the meta line and opens Message', async ({ page }) => {
 
 test('several offers open a list, then the offer', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await seedE2eMockSigner(page, SIGNED_CHROME_VIEWER, { succeed: true });
   await setE2eGraphProfile(page, 'links');
   await stubOffers(page, [ONE_OFFER, SECOND_OFFER]);
 
@@ -109,4 +113,27 @@ test('several offers open a list, then the offer', async ({ page }) => {
   await expect(
     sheet.getByRole('button', { name: 'Message', exact: true })
   ).toBeVisible();
+});
+
+test('a signed-out offer omits Message', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setE2eGraphProfile(page, 'links');
+  await stubOffers(page, [ONE_OFFER]);
+
+  await gotoApp(page, `/@${ACCOUNT}`);
+  await waitForPortfolioClientReady(page);
+  const identity = page.locator('.portfolio-identity');
+  await expect(identity).toBeVisible();
+  await dismissNextDevOverlay(page);
+
+  const offer = identity
+    .locator('.portfolio-location')
+    .getByRole('button', { name: 'View offers' });
+  await offer.click();
+
+  const sheet = page.getByRole('dialog', { name: 'Brand identity' });
+  await expect(sheet).toBeVisible();
+  await expect(
+    sheet.getByRole('button', { name: 'Message', exact: true })
+  ).toHaveCount(0);
 });

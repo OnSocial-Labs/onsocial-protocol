@@ -17,6 +17,17 @@ type FaceProbe = {
 };
 
 async function armFaceProbe(page: Page): Promise<void> {
+  // First HTML paints You only when the wallet hint cookie is on the request.
+  await page.context().addCookies([
+    {
+      name: 'os-wallet-account',
+      value: 'alice.testnet',
+      url:
+        process.env.PLAYWRIGHT_TEST_BASE_URL ??
+        process.env.E2E_BASE_URL ??
+        `http://${process.env.E2E_HOST ?? 'localhost'}:${process.env.E2E_PORT ?? 3099}`,
+    },
+  ]);
   // A function body keeps TypeScript syntax. The browser evaluates the string.
   await page.addInitScript(`(() => {
     try {
