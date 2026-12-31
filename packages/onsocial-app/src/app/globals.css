@@ -5526,12 +5526,6 @@ a.os-surface-row,
     min-height: var(--portfolio-face-slot-size);
   }
 
-  .protocol-membership-marks[data-membership-seat='reserved'] {
-    display: inline-block;
-    width: 1.1em;
-    height: 1em;
-  }
-
   .portfolio-frame[data-hero-layout='unknown'] {
     --portfolio-hero-height: min(38svh, 19.5rem);
   }

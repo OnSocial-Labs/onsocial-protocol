@@ -47,9 +47,11 @@ export function PortfolioOffersLine({
     isConnected && Boolean(viewerId) && accountIdsEqual(viewerId!, accountId);
   const [offers, setOffers] = useState<OfferRecord[]>(initialOffers);
   const [offersAccount, setOffersAccount] = useState(accountId);
+  const [offersSettled, setOffersSettled] = useState(offersKnown);
   if (offersAccount !== accountId) {
     setOffersAccount(accountId);
     setOffers(initialOffers);
+    setOffersSettled(offersKnown);
   }
   const [open, setOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -62,9 +64,13 @@ export function PortfolioOffersLine({
     const controller = new AbortController();
     void fetchAccountOffers(accountId, controller.signal)
       .then((next) => {
-        if (!controller.signal.aborted) setOffers(next);
+        if (controller.signal.aborted) return;
+        setOffers(next);
+        setOffersSettled(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!controller.signal.aborted) setOffersSettled(true);
+      });
     return () => controller.abort();
   }, [accountId, offersKnown]);
 
@@ -113,7 +119,7 @@ export function PortfolioOffersLine({
     </>
   );
 
-  if (!offersKnown && offers.length === 0) {
+  if (!offersKnown && !offersSettled && offers.length === 0) {
     return (
       <p
         className="portfolio-location portfolio-offers-line"

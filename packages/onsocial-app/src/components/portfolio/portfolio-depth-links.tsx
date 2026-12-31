@@ -18,7 +18,7 @@ export function PortfolioDepthLinks({
   aboutKnown?: boolean;
 }) {
   const articles = writingArticlesAttr(articlePresence);
-  const reserved = articlePresence == null || !aboutKnown;
+  const reserved = !aboutKnown;
 
   return (
     <nav

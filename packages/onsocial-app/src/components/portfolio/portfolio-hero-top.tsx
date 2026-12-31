@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { IpfsImg, ipfsImgSrcSet, ipfsImgVariantUrl } from '@onsocial/ui';
 import type { ResolvedPageHero } from '@/lib/page-data';
 
@@ -16,6 +16,17 @@ export function PortfolioHeroTop({ hero, layout }: PortfolioHeroTopProps) {
   const className =
     layout === 'cover' ? 'portfolio-avatar-cover' : 'portfolio-profile-banner';
   const [ready, setReady] = useState(false);
+  const mediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const node = mediaRef.current;
+    if (!node) return;
+    if (node instanceof HTMLVideoElement) {
+      if (node.readyState >= 1) setReady(true);
+      return;
+    }
+    if (node.complete && node.naturalWidth > 0) setReady(true);
+  }, [hero.url, hero.kind]);
 
   if (hero.kind === 'video') {
     const poster = hero.poster
@@ -25,6 +36,9 @@ export function PortfolioHeroTop({ hero, layout }: PortfolioHeroTopProps) {
       <>
         {ready ? null : <span className="profile-avatar__shimmer" />}
         <video
+          ref={(node) => {
+            mediaRef.current = node;
+          }}
           className={`portfolio-hero-video ${className}${
             ready ? ' is-decoded' : ''
           }`}
@@ -48,6 +62,9 @@ export function PortfolioHeroTop({ hero, layout }: PortfolioHeroTopProps) {
     <>
       {ready ? null : <span className="profile-avatar__shimmer" />}
       <IpfsImg
+        ref={(node) => {
+          mediaRef.current = node;
+        }}
         className={`${className}${ready ? ' is-decoded' : ''}`}
         src={hero.url}
         srcSet={srcSet}
