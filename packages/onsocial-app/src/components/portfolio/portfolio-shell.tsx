@@ -108,7 +108,10 @@ export function PortfolioShell({
       const heroReady =
         !heroNode ||
         heroNode.classList.contains('is-decoded') ||
-        heroNode.getAttribute('data-banner-cached') === 'true';
+        heroNode.getAttribute('data-banner-cached') === 'true' ||
+        (heroNode instanceof HTMLImageElement &&
+          heroNode.complete &&
+          heroNode.naturalWidth === 0);
       const avatarReady =
         !avatar ||
         avatar.classList.contains('is-loaded') ||

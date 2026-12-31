@@ -201,6 +201,42 @@ describe('profile place open and close', () => {
     } as unknown as ParentNode;
     expect(profilePlaceServerFaceReady('alice.testnet', ready)).toBe(true);
   });
+
+  it('swaps after the 300ms decode cap even if the server face is still waiting on media', () => {
+    const late = {
+      closest: () => null,
+      getAttribute: (name: string) => {
+        if (name === 'data-hero-layout') return 'known';
+        if (name === 'data-face-media') return 'late';
+        if (name === 'data-avatar-mode') return 'standard';
+        return null;
+      },
+      querySelector: (selector: string) => {
+        if (selector === '.portfolio-identity') return {};
+        if (selector === '.portfolio-avatar') {
+          return {
+            classList: { contains: () => false },
+            querySelector: (inner: string) =>
+              inner === 'img' ? { complete: false } : null,
+          };
+        }
+        if (selector.includes('portfolio-profile-banner')) {
+          return { complete: false };
+        }
+        return null;
+      },
+    };
+    const root = {
+      querySelector(selector: string) {
+        if (selector === '[data-account-not-found="true"]') return null;
+        return null;
+      },
+      querySelectorAll() {
+        return [late];
+      },
+    } as unknown as ParentNode;
+    expect(profilePlaceServerFaceReady('alice.testnet', root)).toBe(true);
+  });
 });
 
 describe('viewer caches on account switch', () => {

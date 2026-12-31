@@ -240,7 +240,8 @@ export function profilePlaceServerFaceReady(
   ) {
     return false;
   }
-  if (!profileFaceMediaDecoded(server)) return false;
+  const faceMedia = server.getAttribute('data-face-media');
+  if (faceMedia !== 'late' && !profileFaceMediaDecoded(server)) return false;
   const cover = root.querySelector<HTMLElement>(
     '[data-profile-place="true"] .portfolio-frame'
   );

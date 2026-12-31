@@ -76,6 +76,9 @@ export function PortfolioHeroTop({ hero, layout }: PortfolioHeroTopProps) {
             markProfileBannerSrcLoaded(heroSrc);
             setReady(true);
           }}
+          onError={() => {
+            setReady(true);
+          }}
         />
       </>
     );
@@ -97,6 +100,9 @@ export function PortfolioHeroTop({ hero, layout }: PortfolioHeroTopProps) {
         fetchPriority="high"
         onLoad={(event) => {
           markProfileBannerSrcLoaded(event.currentTarget.currentSrc || heroSrc);
+          setReady(true);
+        }}
+        onError={() => {
           setReady(true);
         }}
       />

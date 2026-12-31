@@ -39,5 +39,12 @@ describe('profile cover stays compatible with the shared page-enter animation', 
     expect(css).toContain(
       ".portfolio-frame[data-hero-layout='unknown'] .portfolio-identity"
     );
+    expect(css).toContain(
+      ".portfolio-frame[data-face-media='waiting'] .portfolio-avatar img"
+    );
+    expect(css).toMatch(
+      /\.portfolio-frame\[data-face-media='late'\][\s\S]*?\.portfolio-profile-banner/
+    );
+    expect(host).toContain("'data-face-media'");
   });
 });

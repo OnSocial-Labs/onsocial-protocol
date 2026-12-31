@@ -120,6 +120,9 @@ describe('blurred image preview', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-banner-region \[data-banner-cached='true'\] \{[^}]*transition:\s*none;/
     );
+    expect(globalsCss).toMatch(
+      /\.portfolio-frame\[data-face-media='late'\][\s\S]*?transition:\s*opacity var\(--os-motion-appear, 280ms\)/
+    );
     expect(avatarCss).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*\.profile-avatar__img \{[^}]*transition:\s*none;/
     );

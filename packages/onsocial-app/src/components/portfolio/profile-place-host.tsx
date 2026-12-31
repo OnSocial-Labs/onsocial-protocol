@@ -106,6 +106,7 @@ export function ProfilePlaceHost() {
         'data-avatar-mode',
         'data-has-banner',
         'data-mood',
+        'data-face-media',
         'class',
       ],
     });
