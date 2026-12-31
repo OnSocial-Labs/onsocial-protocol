@@ -21,11 +21,12 @@ Status checked against `main` `f9061e8ea` (Dec 31, 2026) and open work.
 3. **In progress** — Avatar look regression after #1066 (network map, portfolio ring).
 4. **In progress** — Large profile instant-open PR covering all 25 audit gaps below, including avatar-as-banner and cover mode, with end-to-end checks per entry point and layout variant asserting that nothing at the profile top moves after the first frame.
 5. **Not started** — Launcher pages (Home, Messages, Drops, Activity, guild/DAO/hub lists): person-peek reuses the profile seed; preload the profile on touch of an author; council marks travel with the profile face (not counts on every feed row); finish remaining lazy minor avatar lists (voters, writers, allowlist, door log, account search picks).
-6. **Not started** — Real-user timing (load, tap response, layout shift on real phones) plus a CI bundle budget.
-7. **Not started** — On-device saved public-data store (IndexedDB) so repeat visits open instantly after a restart.
-8. **Not started** — Writing and About open instantly. They currently hold the old screen.
-9. **Not started** — Post/drop cold-chunk warming, only if still needed.
-10. **Not started** — JavaScript cuts, including `sideEffects` in `@onsocial/ui`.
+6. **Not started** — Shared media image: drop/post artwork, covers, and thumbnails load through one shared component (fixed reused size rungs, shared cache, decode-then-swap, one loading look). Each surface keeps its current size, aspect ratio, crop, frame, and corner shape exactly; the host owns the frame, the component only owns loading. Before/after screenshots per surface are required.
+7. **Not started** — Real-user timing (load, tap response, layout shift on real phones) plus a CI bundle budget.
+8. **Not started** — On-device saved public-data store (IndexedDB) so repeat visits open instantly after a restart.
+9. **Not started** — Writing and About open instantly. They currently hold the old screen.
+10. **Not started** — Post/drop cold-chunk warming, only if still needed.
+11. **Not started** — JavaScript cuts, including `sideEffects` in `@onsocial/ui`.
 
 Suggested, not yet approved:
 
