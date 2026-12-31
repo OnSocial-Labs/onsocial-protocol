@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState, type CSSProperties, type MouseEvent } from 'react';
 import { AccountAvatar } from '@/components/profile/account-avatar';
-import { profileAvatarPriorityForOrbitRing } from '@onsocial/ui';
+import { UserIcon, profileAvatarPriorityForOrbitRing } from '@onsocial/ui';
 import { useNetworkOrbit } from '@/components/panels/network-orbit-context';
 import { useOpenNetworkStandingList } from '@/components/panels/network-orbit-sheet-header';
 import { usePersonPeekPress } from '@/components/profile/person-peek-host';
@@ -341,8 +341,12 @@ function OrbitNode({
           kind={peekKind}
           src={node.account.avatarUrl}
           fallbackInitial={label}
+          fallbackGlyph={
+            <UserIcon className="network-orbit-node-fallback-icon" />
+          }
           size="lg"
           priority={profileAvatarPriorityForOrbitRing(node.ring)}
+          seat="host"
           className="network-orbit-node-avatar"
         />
       </span>
@@ -407,9 +411,18 @@ function OrbitCenter({ stageSize }: { stageSize: number }) {
           accountId={accountId}
           src={avatarUrl}
           fallbackInitial={displayName}
+          fallbackGlyph={
+            <span
+              className="network-orbit-center-fallback-icon"
+              style={{ width: cssPx(size * 0.38), height: cssPx(size * 0.38) }}
+            >
+              <UserIcon className="network-orbit-center-fallback-glyph" />
+            </span>
+          }
           size="face"
           rung="face"
           priority={profileAvatarPriorityForOrbitRing('center')}
+          seat="host"
           className="network-orbit-center-avatar-face"
         />
       </span>

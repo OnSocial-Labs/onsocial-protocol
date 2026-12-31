@@ -31,3 +31,17 @@ describe('profileAvatarClassName', () => {
     expect(profileAvatarClassName).toBe('profile-avatar');
   });
 });
+
+describe('profile-avatar.css', () => {
+  it('keeps chip chrome in a layer so host frames can own the seat', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { dirname, join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../profile-avatar.css'),
+      'utf8'
+    );
+    expect(css).toContain('@layer components');
+    expect(css).toContain('.profile-avatar--seat-host');
+  });
+});

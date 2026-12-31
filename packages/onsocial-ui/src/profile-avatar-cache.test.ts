@@ -129,4 +129,16 @@ describe('ProfileAvatar markup', () => {
     expect(html).toContain('>A<');
     expect(html).not.toContain('profile-avatar__img');
   });
+
+  it('lets a host seat own the frame and fallback mark', () => {
+    const html = renderToStaticMarkup(
+      createElement(ProfileAvatar, {
+        fallbackInitial: 'Green Ghost',
+        fallbackText: 'GG',
+        seat: 'host',
+      })
+    );
+    expect(html).toContain('profile-avatar--seat-host');
+    expect(html).toContain('>GG<');
+  });
 });

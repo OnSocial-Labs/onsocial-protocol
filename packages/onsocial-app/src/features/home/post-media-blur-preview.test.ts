@@ -97,6 +97,7 @@ describe('blurred image preview', () => {
     expect(portfolioIdentity).toContain('AccountAvatar');
     expect(portfolioIdentity).toContain('rung="face"');
     expect(portfolioIdentity).toContain('priority="eager"');
+    expect(portfolioIdentity).toContain('seat="host"');
     expect(portfolioIdentity).toContain('portfolio-avatar');
     expect(portfolioIdentity).not.toContain('IpfsBlurPreview');
   });

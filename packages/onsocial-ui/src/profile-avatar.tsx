@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
 } from 'react';
 import { cn } from './cn.js';
 import { IpfsImg } from './ipfs-img.js';
@@ -22,6 +23,8 @@ import {
 
 export type ProfileAvatarSize = 'sm' | 'md' | 'lg' | 'face';
 export type ProfileAvatarShape = 'circle' | 'squircle' | 'square';
+/** `host` lets the surrounding surface own border, fill, size, and fallback. */
+export type ProfileAvatarSeat = 'default' | 'host';
 export type { ProfileAvatarPriority, ProfileAvatarRung };
 
 export const profileAvatarClassName = 'profile-avatar';
@@ -52,6 +55,15 @@ export interface ProfileAvatarProps {
   rung?: ProfileAvatarRung;
   /** Eager + high fetch priority for the opening viewport. */
   priority?: ProfileAvatarPriority;
+  /**
+   * `host` drops the list chip chrome so a surface such as the portfolio
+   * face or network map can paint its own frame.
+   */
+  seat?: ProfileAvatarSeat;
+  /** Host fallback mark. Wins over initials when the photo is missing. */
+  fallbackGlyph?: ReactNode;
+  /** Host fallback letters. Wins over the first character of `fallbackInitial`. */
+  fallbackText?: string;
   className?: string;
 }
 
@@ -118,6 +130,9 @@ export function ProfileAvatar({
   shape = 'circle',
   rung,
   priority = 'lazy',
+  seat = 'default',
+  fallbackGlyph,
+  fallbackText,
   className,
 }: ProfileAvatarProps) {
   const imgRef = useRef<HTMLImageElement>(null);
@@ -194,10 +209,21 @@ export function ProfileAvatar({
   const showShellLoading = shellLoading && !hasSrc;
   const showMediaLoading = hasSrc && !mediaLoaded && !showCached;
   const showShimmer = showShellLoading || showMediaLoading;
+  const fallbackLetters = (fallbackText ?? fallbackInitial)?.trim() ?? '';
+  const showGlyphFallback =
+    !showShellLoading && !hasSrc && Boolean(fallbackGlyph);
   const showFallback =
-    !showShellLoading && !hasSrc && Boolean(fallbackInitial?.trim());
+    !showShellLoading &&
+    !hasSrc &&
+    !showGlyphFallback &&
+    Boolean(fallbackLetters);
   const showEmptyFallback =
-    !showShellLoading && !hasSrc && !showFallback && !shellLoading;
+    !showShellLoading &&
+    !hasSrc &&
+    !showGlyphFallback &&
+    !showFallback &&
+    !shellLoading;
+  const hostSeat = seat === 'host';
   const eager = priority === 'eager' || reuseListOnFace;
 
   return (
@@ -206,6 +232,7 @@ export function ProfileAvatar({
         profileAvatarClassName,
         profileAvatarSizeClassName(size),
         profileAvatarShapeClassName(shape),
+        hostSeat && 'profile-avatar--seat-host',
         showShimmer && 'is-media-loading',
         showShellLoading && 'is-shell-loading',
         (mediaLoaded || showCached) && 'is-loaded',
@@ -240,10 +267,17 @@ export function ProfileAvatar({
           onError={() => setMediaError(true)}
         />
       ) : null}
+      {showGlyphFallback ? (
+        <span className="profile-avatar__fallback profile-avatar__fallback--glyph">
+          {fallbackGlyph}
+        </span>
+      ) : null}
       {showFallback ? (
         <span className="profile-avatar__fallback">
           <span className="profile-avatar__initial">
-            {fallbackInitial!.trim().charAt(0).toUpperCase()}
+            {fallbackText?.trim()
+              ? fallbackText.trim()
+              : fallbackLetters.charAt(0).toUpperCase()}
           </span>
         </span>
       ) : null}
