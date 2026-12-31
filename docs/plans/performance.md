@@ -26,7 +26,10 @@ Status checked against `main` `f9061e8ea` (Dec 31, 2026) and open work.
 8. **Not started** — On-device saved public-data store (IndexedDB) so repeat visits open instantly after a restart.
 9. **Not started** — Writing and About open instantly. They currently hold the old screen.
 10. **Not started** — Post/drop cold-chunk warming, only if still needed.
-11. **Not started** — JavaScript cuts, including `sideEffects` in `@onsocial/ui`.
+11. **Not started** — JavaScript cuts, including `sideEffects` in `@onsocial/ui`. Merging duplicates also shrinks code.
+    - One loading block: about 191 distinct shimmer class names on `main` become one shared loading-block component with one shimmer. Each surface keeps its current size and shape.
+    - One NEAR price formatter: about 16 separate price formatters (`formatPriceNear` is copied in `market-listing-row`, `market-owned-row`, `post-scarce-cta`, `portfolio-drop-row`) become one helper, so the same price never reads differently across screens.
+    - One time helper: about 20 timestamp formatters (post, DM, market, notification, endorsement, door log, and others) become one helper with a few named styles, keeping each surface's current wording.
 
 Suggested, not yet approved:
 
