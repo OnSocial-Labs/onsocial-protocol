@@ -1239,6 +1239,18 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     if (!profileHop || sawProfileHop) return;
     const timer = window.setTimeout(() => {
       if (!profileHopRef.current || sawProfileHopRef.current) return;
+      // The history pop can finish before a slow destination paints.
+      // Abandon only when the place URL is still showing, so a late
+      // Collectibles route does not land after the parked Read was dropped.
+      const hopPath =
+        hrefAppLocation(profileHopRef.current).split('?')[0] || '/';
+      const underlay = underlayRoutePath(underlayPathRef.current);
+      if (
+        window.location.pathname === hopPath ||
+        (underlay != null && window.location.pathname === underlay)
+      ) {
+        return;
+      }
       hopPopRef.current = false;
       setHopPopped(false);
       profileHopRef.current = null;
