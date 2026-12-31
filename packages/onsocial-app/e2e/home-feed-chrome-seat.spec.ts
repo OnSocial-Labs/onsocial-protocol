@@ -66,6 +66,13 @@ async function openHome(page: Page, width: number, height: number) {
 }
 
 test.describe('Home feed chrome seats', () => {
+  test('mutes the Add feed plus with glyph opacity', async ({ page }) => {
+    await openHome(page, 390, 844);
+    const plus = page.locator('.home-feed-chip-add > .home-feed-chip-add-icon');
+    await expect(plus).toBeVisible();
+    await expect(plus).toHaveCSS('opacity', '0.55');
+  });
+
   test('keeps block document positions when the rail tucks', async ({
     page,
   }) => {

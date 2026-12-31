@@ -394,6 +394,7 @@ describe('place underlay', () => {
     expect(layer).not.toContain('function underlayPathnameLive');
     expect(layer).not.toContain('function captureUnderlayPathname');
     expect(layer).toContain('captureUnderlayHref(pathname, routerSearch)');
+    expect(layer).toContain('window.location.search');
     expect(layer).not.toContain('underlayPathRef.current = pathname');
     expect(layer).not.toContain('pendingShellLandRef');
     expect(layer).toContain('pathname !== underlayRoute');
@@ -404,6 +405,12 @@ describe('place underlay', () => {
     expect(layer).not.toContain('livePath !== underlayPath');
     expect(layer).not.toContain('dismissShellOntoHref');
     expect(layer).not.toContain('finishShellLand');
+  });
+
+  it('puts the Discover query back when Back from an essay drops it', () => {
+    const layer = readFileSync(join(layerSrc, 'post-thread-layer.tsx'), 'utf8');
+    expect(layer).toContain('discoverQueryRepairRef.current = target');
+    expect(layer).toContain('window.location.pathname');
   });
 });
 
@@ -477,6 +484,7 @@ describe('seeded thread open chunks', () => {
     );
     expect(source).toContain('yielded={yielded}');
     expect(source).toContain('keepDock={parked}');
+    expect(source).toContain('if (parkedRef.current) return;');
     expect(source).toContain('zIndex={SHEET_Z.discover}');
     expect(source).not.toContain('SHEET_Z.overlayHost');
     expect(source).not.toContain('yielded={parked}');

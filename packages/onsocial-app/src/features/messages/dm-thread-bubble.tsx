@@ -1,8 +1,10 @@
 'use client';
 
 import {
+  useEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
   type Ref,
@@ -15,9 +17,13 @@ import {
   type DmReplySwipeAxis,
 } from '@/features/messages/dm-reply-gesture';
 
+/** Hold long enough to mean the menu, short enough to feel immediate. */
+export const DM_MESSAGE_HOLD_MS = 480;
+
 type DmThreadBubbleProps = {
   rowKey: string;
   registerRow?: Ref<HTMLLIElement>;
+  day?: string;
   mine: boolean;
   pending: boolean;
   failed: boolean;
@@ -25,17 +31,19 @@ type DmThreadBubbleProps = {
   canReply: boolean;
   replyLabel: string;
   onReply: () => void;
+  onHold?: () => void;
   children: ReactNode;
 };
 
 /**
- * One thread row. Touch swipes the bubble right to reply. A pointer shows
- * Reply only while the row is hovered or focused. The control stays in the
- * tab order on touch so a keyboard can still reach it.
+ * One thread row. Touch swipes the bubble right to reply. A hold, a
+ * right-click, or Enter on the bubble opens the message actions. A pointer
+ * shows the reply arrow only while the row is hovered or the bubble is focused.
  */
 export function DmThreadBubble({
   rowKey,
   registerRow,
+  day,
   mine,
   pending,
   failed,
@@ -43,6 +51,7 @@ export function DmThreadBubble({
   canReply,
   replyLabel,
   onReply,
+  onHold,
   children,
 }: DmThreadBubbleProps) {
   const [offset, setOffset] = useState(0);
@@ -55,6 +64,18 @@ export function DmThreadBubble({
     dragged: false,
   });
   const suppressClick = useRef(false);
+  const holdTimer = useRef<number | null>(null);
+  const held = useRef(false);
+  const holdOrigin = useRef({ x: 0, y: 0 });
+
+  const clearHold = () => {
+    if (holdTimer.current != null) {
+      window.clearTimeout(holdTimer.current);
+      holdTimer.current = null;
+    }
+  };
+
+  useEffect(() => () => clearHold(), []);
 
   const resetGesture = () => {
     gesture.current.pointerId = -1;
@@ -64,9 +85,29 @@ export function DmThreadBubble({
     setOffset(0);
   };
 
+  const markHeld = () => {
+    if (!onHold) return;
+    held.current = true;
+    suppressClick.current = true;
+    clearHold();
+  };
+
+  const openHold = () => {
+    if (!onHold) return;
+    markHeld();
+    onHold();
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLLIElement>) => {
-    if (!canReply || event.pointerType === 'mouse' || !event.isPrimary) return;
+    if (!event.isPrimary) return;
     if (dmReplySwipeBlockedTarget(event.target)) return;
+    held.current = false;
+    holdOrigin.current = { x: event.clientX, y: event.clientY };
+    if (onHold) {
+      clearHold();
+      holdTimer.current = window.setTimeout(markHeld, DM_MESSAGE_HOLD_MS);
+    }
+    if (!canReply || event.pointerType === 'mouse') return;
     const g = gesture.current;
     g.pointerId = event.pointerId;
     g.startX = event.clientX;
@@ -77,6 +118,13 @@ export function DmThreadBubble({
 
   const onPointerMove = (event: PointerEvent<HTMLLIElement>) => {
     const g = gesture.current;
+    if (
+      holdTimer.current != null &&
+      (Math.abs(event.clientX - holdOrigin.current.x) > 8 ||
+        Math.abs(event.clientY - holdOrigin.current.y) > 8)
+    ) {
+      clearHold();
+    }
     if (g.pointerId !== event.pointerId) return;
     const frame = dmReplySwipeFrame(
       {
@@ -87,6 +135,7 @@ export function DmThreadBubble({
       'move'
     );
     g.axis = frame.axis;
+    if (frame.axis === 'y' || frame.axis === 'x') clearHold();
     if (frame.axis === 'y') {
       resetGesture();
       return;
@@ -110,6 +159,13 @@ export function DmThreadBubble({
     event: PointerEvent<HTMLLIElement>,
     allowCommit: boolean
   ) => {
+    clearHold();
+    if (held.current) {
+      suppressClick.current = true;
+      resetGesture();
+      onHold?.();
+      return;
+    }
     const g = gesture.current;
     if (g.pointerId !== event.pointerId) return;
     const frame = dmReplySwipeFrame(
@@ -123,6 +179,14 @@ export function DmThreadBubble({
     if (g.dragged) suppressClick.current = true;
     resetGesture();
     if (allowCommit && frame.commit) onReply();
+  };
+
+  const onBubbleKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!onHold) return;
+    if (event.target !== event.currentTarget) return;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    onHold();
   };
 
   const rowClass = [
@@ -146,11 +210,17 @@ export function DmThreadBubble({
     <li
       ref={registerRow}
       data-dm-row-key={rowKey}
+      data-dm-day={day || undefined}
       className={rowClass}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={(event) => finishGesture(event, true)}
       onPointerCancel={(event) => finishGesture(event, false)}
+      onContextMenu={(event) => {
+        if (!onHold) return;
+        event.preventDefault();
+        openHold();
+      }}
       onClickCapture={(event) => {
         if (!suppressClick.current) return;
         suppressClick.current = false;
@@ -171,7 +241,8 @@ export function DmThreadBubble({
       ) : null}
       <div
         className={bubbleClass}
-        tabIndex={-1}
+        tabIndex={onHold ? 0 : -1}
+        onKeyDown={onBubbleKey}
         style={
           offset > 0
             ? { transform: `translate3d(${offset}px, 0, 0)` }
@@ -186,7 +257,7 @@ export function DmThreadBubble({
             aria-label={replyLabel}
             onClick={onReply}
           >
-            Reply
+            <LArrowUpRightIcon />
           </button>
         ) : null}
       </div>

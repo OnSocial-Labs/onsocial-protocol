@@ -153,6 +153,18 @@ describe('GlassSheet desktop scroll lock', () => {
     expect(scroller.dataset.scrollLocked).toBeUndefined();
   });
 
+  it('puts the lock back when the scroller is replaced under a parent sheet', () => {
+    render(<Pair inner />);
+    expect(scroller.dataset.scrollLocked).toBe('true');
+    scroller.remove();
+    const next = document.createElement('main');
+    next.className = 'os-app-screen-body';
+    document.body.appendChild(next);
+    render(<Pair inner={false} />);
+    expect(next.dataset.scrollLocked).toBe('true');
+    scroller = next;
+  });
+
   it('does not release a parent exit hold when the child sheet closes', () => {
     render(<ParentAndChild childOpen />);
     expect(scroller.dataset.scrollLocked).toBe('true');

@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -77,6 +78,13 @@ export function DiscoverArticlesList({
   const { engagement } = usePostEngagement(posts);
   const openArticle = useOpenDiscoverArticle(posts, covers);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const scrollRootRef = useRef<HTMLElement | null>(null);
+  const parkedScrollRef = useRef(0);
+  const parkedRef = useRef(parked);
+  // Scroll can fire while the essay covers the list, before effects run.
+  /* eslint-disable react-hooks/refs -- park flag must be current before commit */
+  parkedRef.current = parked;
+  /* eslint-enable react-hooks/refs */
   const rowKeys = useMemo(
     () => rows.map((row) => `${row.accountId}/${row.postId}`),
     [rows]
@@ -88,6 +96,29 @@ export function DiscoverArticlesList({
       anchorQuery: SECONDARY_ANCHOR_QUERY,
       estimate: 112,
     });
+
+  // A yielded list can lose its scroll while the essay covers it. Keep the
+  // offset from before the cover and put it back when this list is on top.
+  useEffect(() => {
+    const body = scrollRootRef.current;
+    if (!body || parked) return;
+    const onScroll = () => {
+      // Covering the list can nudge scrollTop before this listener is removed.
+      if (parkedRef.current) return;
+      parkedScrollRef.current = body.scrollTop;
+    };
+    parkedScrollRef.current = body.scrollTop;
+    body.addEventListener('scroll', onScroll, { passive: true });
+    return () => body.removeEventListener('scroll', onScroll);
+  }, [parked, open, loading]);
+
+  useLayoutEffect(() => {
+    const body = scrollRootRef.current;
+    if (!body) return;
+    if (body.scrollTop !== parkedScrollRef.current) {
+      body.scrollTop = parkedScrollRef.current;
+    }
+  }, [parked]);
 
   useEffect(() => {
     if (!open) return;
@@ -188,9 +219,11 @@ export function DiscoverArticlesList({
     <OsSlideOverScreen
       open={open}
       yielded={yielded}
+      history={false}
       // Covered / hop sheets keep data-os-slide-over. keepDock stops that
       // node from matching the tuck :has() while a Read wants the dock.
       keepDock={parked}
+      scrollRootRef={scrollRootRef}
       onClose={onClose}
       onClosed={onClosed}
       title="Articles"

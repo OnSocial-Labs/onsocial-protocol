@@ -10,7 +10,7 @@ export const THIS_POST_WAS_DELETED = 'This post was deleted';
 export const DELETE_POST_CONFIRM_TITLE = 'Delete this post?';
 
 export const DELETE_POST_CONFIRM_BODY =
-  'This removes the post from feeds and profiles and frees storage allowance. It does not send NEAR to your wallet.';
+  'This removes the post from feeds and profiles.';
 
 export const DELETE_POST_FAILED = 'Could not delete this post.';
 

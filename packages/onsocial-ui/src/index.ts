@@ -30,7 +30,6 @@ export {
   resolveBackdropPresentation,
   resolvePanelPresentation,
   usePrefersReducedTransparency,
-  sheetIconActionClassName,
   useSheetFocusTrap,
   type GlassSheetDetent,
   type GlassSheetPresentation,
@@ -457,6 +456,20 @@ export {
   osProposalCardStripStartClassName,
   type OsProposalCardSurface,
 } from './os-proposal-card.js';
+export {
+  BACK_STACK_HISTORY_KEY,
+  BACK_STACK_HISTORY_WRITE_EVENT,
+  backStackDummyLive,
+  backStackLayerCount,
+  consumeBackStackDummyDrop,
+  ensureBackStackDummy,
+  settleIdleBackStackDummy,
+  noteBackStackLeave,
+  noteGlassSheetHistoryLeave,
+  registerBackLayer,
+  resetBackStackForTests,
+  useGlassSheetHistory,
+} from './glass-sheet-history.js';
 export {
   DISCARD_CONFIRM_Z,
   DiscardConfirmSheet,

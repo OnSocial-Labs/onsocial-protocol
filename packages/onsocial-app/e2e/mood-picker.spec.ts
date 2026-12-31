@@ -217,7 +217,8 @@ async function stubDaoCouncilCall(page: Page) {
     let method = '';
     let accountId = '';
     try {
-      const body = route.request().postDataJSON() as {
+      const raw = route.request().postData() ?? '{}';
+      const body = JSON.parse(raw) as {
         params?: { method_name?: string; account_id?: string };
       };
       method = body.params?.method_name ?? '';
@@ -225,6 +226,46 @@ async function stubDaoCouncilCall(page: Page) {
     } catch {
       await route.continue();
       return;
+    }
+    if (method === 'delegation_balance_of' && accountId === DAO_ACCOUNT) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(nearViewResult('0')),
+      });
+      return;
+    }
+    if (accountId === 'token.onsocial.testnet' && method === 'ft_balance_of') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(nearViewResult('0')),
+      });
+      return;
+    }
+    if (
+      accountId === 'staking-governance.onsocial.testnet' &&
+      (method === 'get_user' ||
+        method === 'storage_balance_of' ||
+        method === 'storage_balance_bounds')
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          nearViewResult({
+            storage_used: 0,
+            near_amount: '0',
+            vote_amount: '0',
+            next_action_timestamp: '0',
+            delegated_amounts: [],
+          })
+        ),
+      });
+      return;
+    }
+    if (method === 'get_policy' && (!accountId || accountId === DAO_ACCOUNT)) {
+      accountId = DAO_ACCOUNT;
     }
     if (accountId !== DAO_ACCOUNT) {
       await route.continue();
@@ -688,7 +729,11 @@ test.describe('mood picker', () => {
     await tools.getByRole('button', { name: 'Manage' }).click();
     const manageDialog = page.getByRole('dialog', { name: 'Manage' });
     await expect(manageDialog).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
-    await manageDialog.getByRole('menuitem', { name: /Propose mood/i }).click();
+    const proposeMood = manageDialog.getByRole('menuitem', {
+      name: /Propose mood/i,
+    });
+    await expect(proposeMood).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await proposeMood.click();
 
     const moodSheet = page.getByRole('dialog', { name: 'Propose mood' });
     await expect(moodSheet).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
@@ -923,50 +968,52 @@ test.describe('mood picker after save', () => {
     );
 
     const openPage = page.getByRole('button', { name: 'Open page' });
-    if ((await openPage.count()) > 0) {
-      await openPage.click();
-      const drawer = page.locator('.page-drawer-panel');
-      await expect(drawer).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(openPage).toBeVisible();
+    await openPage.click();
+    const drawer = page.locator('.page-drawer-panel');
+    await expect(drawer).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect
+      .poll(async () =>
+        drawer.locator('.page-drawer-name').evaluate((el) => {
+          el.closest('.page-drawer-panel')?.setAttribute('data-mood', 'noir');
+          return getComputedStyle(el).filter;
+        })
+      )
+      .toBe('grayscale(1)');
+    const joinedArrow = drawer.locator('.page-drawer-joined-arrow');
+    await expect(joinedArrow).toBeVisible();
+    await expect(joinedArrow).toHaveCSS('opacity', '0.4');
+    const postName = drawer.locator('.post-identity-name').first();
+    if ((await postName.count()) > 0) {
+      await expect(postName).toHaveCSS('filter', 'grayscale(1)');
+    }
+    const postBody = drawer.locator('.post-card-body').first();
+    if ((await postBody.count()) > 0) {
+      await expect(postBody).toHaveCSS('filter', 'grayscale(1)');
+    }
+    const drawerMark = drawer.locator('.protocol-identity-mark').first();
+    const faceMark = frame
+      .locator(
+        '.portfolio-identity .portfolio-handle-marks .protocol-identity-mark'
+      )
+      .first();
+    if ((await drawerMark.count()) > 0 && (await faceMark.count()) > 0) {
       await expect
         .poll(async () =>
-          drawer.locator('.page-drawer-name').evaluate((el) => {
-            el.closest('.page-drawer-panel')?.setAttribute('data-mood', 'noir');
-            return getComputedStyle(el).filter;
+          drawerMark.evaluate((el) => {
+            el.style.transition = 'none';
+            return getComputedStyle(el).color;
           })
         )
-        .toBe('grayscale(1)');
-      const postName = drawer.locator('.post-identity-name').first();
-      if ((await postName.count()) > 0) {
-        await expect(postName).toHaveCSS('filter', 'grayscale(1)');
-      }
-      const postBody = drawer.locator('.post-card-body').first();
-      if ((await postBody.count()) > 0) {
-        await expect(postBody).toHaveCSS('filter', 'grayscale(1)');
-      }
-      const drawerMark = drawer.locator('.protocol-identity-mark').first();
-      const faceMark = frame
-        .locator(
-          '.portfolio-identity .portfolio-handle-marks .protocol-identity-mark'
-        )
-        .first();
-      if ((await drawerMark.count()) > 0 && (await faceMark.count()) > 0) {
-        await expect
-          .poll(async () =>
-            drawerMark.evaluate((el) => {
-              el.style.transition = 'none';
-              return getComputedStyle(el).color;
-            })
-          )
-          .toBe(
-            await faceMark.evaluate((el) => {
-              el.style.transition = 'none';
-              return getComputedStyle(el).color;
-            })
-          );
-      }
-      await drawer.getByRole('button', { name: 'Close page' }).click();
-      await expect(drawer).toBeHidden();
+        .toBe(
+          await faceMark.evaluate((el) => {
+            el.style.transition = 'none';
+            return getComputedStyle(el).color;
+          })
+        );
     }
+    await drawer.getByRole('button', { name: 'Close page' }).click();
+    await expect(drawer).toBeHidden();
 
     await openWalletFromDock(page);
     await openAccountMenu(page);

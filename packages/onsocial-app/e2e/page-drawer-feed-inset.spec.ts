@@ -4,6 +4,7 @@ import {
   expectPortfolioIdentityOrSkip,
   gotoApp,
 } from './helpers';
+import { setE2eGraphProfile } from './helpers/e2e-graph';
 
 const accountId = e2ePortfolioAccountId();
 const portfolioPath = `/@${accountId}`;
@@ -12,6 +13,7 @@ test.describe('page drawer feed inset', () => {
   test('drawer column uses the page gutter and Home empty chrome', async ({
     page,
   }) => {
+    await setE2eGraphProfile(page, 'links');
     await gotoApp(page, `${portfolioPath}?tab=posts`);
     await expectPortfolioIdentityOrSkip(page, accountId);
 

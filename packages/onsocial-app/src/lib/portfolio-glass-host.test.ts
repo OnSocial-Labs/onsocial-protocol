@@ -113,6 +113,16 @@ describe('shouldMountPortfolioGlassHost', () => {
     ).toBe(false);
   });
 
+  it('does not mount for the app Discover index', () => {
+    expect(
+      shouldMountPortfolioGlassHost({
+        pathname: '/discover',
+        layoutSegments: [],
+        overlaySlotMode: 'idle',
+      })
+    ).toBe(false);
+  });
+
   it('does not mount for inline feed scroll redirect', () => {
     expect(
       shouldMountPortfolioGlassHost({

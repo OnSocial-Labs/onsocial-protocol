@@ -1,6 +1,11 @@
 'use client';
 
-import { useEffect, useLayoutEffect, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { ChevronLeftIcon, OsIconAction } from '@onsocial/ui';
 import { onCloseMediaFaces } from '@/lib/media-face-session';
 import {
@@ -217,9 +222,7 @@ export function OsMediaFaceShell({
    * track title (skip must not re-key). Distinct keys push nested seats.
    */
   const historyKey =
-    mediaPostKey?.trim() ||
-    faceOwnerId?.trim() ||
-    `face:${dialogName}`;
+    mediaPostKey?.trim() || faceOwnerId?.trim() || `face:${dialogName}`;
   useLayoutEffect(() => {
     if (!historySeat) return;
     if (!open) {
@@ -241,6 +244,7 @@ export function OsMediaFaceShell({
   return (
     <OsSlideOverScreen
       open={open}
+      history={false}
       onClose={onClose}
       onClosed={onClosed}
       onBeforeClose={onBeforeClose}

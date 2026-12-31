@@ -72,6 +72,31 @@ test.describe('Edit profile sheet', () => {
     await expect(editor.getByLabel('Loading profile')).toHaveCount(0);
   });
 
+  test('Add link globes mute with glyph opacity', async ({ page }) => {
+    await stubProfileEditor(page);
+    await openEditor(page);
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await expect(editor.locator('#profile-editor-name')).toBeVisible({
+      timeout: 15_000,
+    });
+    await editor.getByRole('button', { name: 'Add link' }).click();
+    const picker = page.getByRole('dialog', { name: 'Add link' });
+    await expect(picker).toBeVisible({ timeout: 15_000 });
+    const globe = picker
+      .locator('.os-choice-sheet-leading > .portfolio-link-icon')
+      .first();
+    await expect(globe).toBeVisible();
+    await expect(globe).toHaveCSS('opacity', '0.55');
+    await picker.getByRole('menuitem', { name: 'Website' }).click();
+    const website = page.getByRole('dialog', { name: 'New link' });
+    await expect(website).toBeVisible({ timeout: 15_000 });
+    const fieldGlobe = website.locator(
+      '.os-account-field-leading > .portfolio-link-icon'
+    );
+    await expect(fieldGlobe).toBeVisible();
+    await expect(fieldGlobe).toHaveCSS('opacity', '0.55');
+  });
+
   test('Save stays off until the draft changes', async ({ page }) => {
     await stubProfileEditor(page);
     await openEditor(page);

@@ -20,8 +20,14 @@ export function replaceBrowserQueryUrl(
     return false;
   }
 
+  // The caller still names this route. After a leave, the address bar is
+  // already the next screen — rewriting it would yank the person back.
+  if (window.location.pathname !== pathname) {
+    return false;
+  }
+
   const nextUrl = buildPathWithQuery(pathname, params);
-  const currentUrl = `${pathname}${window.location.search}`;
+  const currentUrl = `${window.location.pathname}${window.location.search}`;
   if (nextUrl === currentUrl) {
     return false;
   }

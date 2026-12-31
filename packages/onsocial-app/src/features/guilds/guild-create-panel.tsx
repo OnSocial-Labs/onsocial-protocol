@@ -19,6 +19,7 @@ import {
   useUnloadGuard,
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
+import { closeTopDrawer } from '@/lib/drawer-back';
 import {
   CreateDisclosure,
   CreateRevealPanel,
@@ -27,6 +28,10 @@ import { InfoDrawer } from '@onsocial/ui';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
+import {
+  noteCreatePageLeave,
+  useDirtyHistoryGuard,
+} from '@/hooks/use-dirty-history-guard';
 import { useMobileFieldFocusScroll } from '@/hooks/use-mobile-field-focus-scroll';
 import {
   keyboardLiftCssVars,
@@ -162,12 +167,21 @@ export function GuildCreatePanel() {
       onClose: leaveToGuilds,
     });
   useUnloadGuard(dirty && !pending);
+  useDirtyHistoryGuard(dirty && !pending, () => {
+    requestCloseOrConfirm();
+  });
 
   const handleDockBack = useCallback(() => {
+    if (closeTopDrawer()) return;
     if (requestCloseOrConfirm()) {
       leaveToGuilds();
     }
   }, [requestCloseOrConfirm, leaveToGuilds]);
+
+  const discardAndLeave = useCallback(() => {
+    noteCreatePageLeave();
+    discard();
+  }, [discard]);
 
   const handleFormFocusCapture = useCallback(
     (event: FocusEvent<HTMLFormElement>) => {
@@ -641,7 +655,7 @@ export function GuildCreatePanel() {
       </form>
       <DiscardConfirmSheet
         open={discardConfirmOpen}
-        onDiscard={discard}
+        onDiscard={discardAndLeave}
         onKeepEditing={keepEditing}
         title="Discard guild?"
         body="Name, ID, look, and about won’t be saved."

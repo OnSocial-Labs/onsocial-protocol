@@ -228,8 +228,10 @@
   font-size: var(--os-stamp-size, 0.75rem);
 }
 
-/* 16px — iOS zooms the page when a focused field is under 16px. */
-@media (max-width: 767px) {
+/* 16px — iOS zooms the page when a focused field is under 16px.
+   Phone by coarse pointer as well as narrow width, so landscape phones
+   (often wider than 767px) keep the same size. */
+@media (max-width: 767px), (pointer: coarse) {
   .search-field.sheet-control:not(.os-app-screen-search) .search-field-input,
   .search-field.os-floating-panel-search .search-field-input {
     font-size: 16px;

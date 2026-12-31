@@ -12,7 +12,10 @@ import {
   selectDmWrapTargets,
 } from '@/features/messages/dm-conversations';
 import { DM_PEER_NEEDS_DEVICE } from '@/features/messages/dm-device-gate';
-import type { DmPlaintextMedia } from '@/features/messages/dm-plaintext';
+import {
+  encodeDmPlaintext,
+  type DmPlaintextMedia,
+} from '@/features/messages/dm-plaintext';
 
 export function toDmPublicDevice(
   accountId: string,
@@ -78,6 +81,45 @@ export async function dmWrapPlan(input: {
     self: localDmPublic(input.accountId, input.device),
     recipients,
     ownCopies,
+  });
+}
+
+/** Wrap and send one message. Throws the line the composer should show. */
+export async function sendDmPlaintext(input: {
+  client: OnSocial;
+  accountId: string;
+  device: DmDeviceKeys;
+  peer: string;
+  text: string;
+  file: File | null;
+}): Promise<void> {
+  const targets = await dmWrapPlan({
+    client: input.client,
+    accountId: input.accountId,
+    device: input.device,
+    peer: input.peer,
+  });
+  if ('error' in targets) throw new Error(targets.error);
+  const media = input.file
+    ? [
+        await uploadDmAttachment(
+          input.client,
+          input.accountId,
+          input.device,
+          input.file
+        ),
+      ]
+    : [];
+  await input.client.dm.send({
+    senderAccountId: input.accountId,
+    device: input.device,
+    recipientAccountId: input.peer,
+    recipientDevices: targets.recipients,
+    copyDevices: targets.copies,
+    plaintext: encodeDmPlaintext({
+      text: input.text,
+      media,
+    }),
   });
 }
 

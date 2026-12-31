@@ -8,6 +8,7 @@ import {
   markDmThreadRead,
   peerMessageTimes,
   portfolioMessagesAriaLabel,
+  mergeDmPeerTimes,
   publishDmPeerTimes,
   resetDmReadCursorStore,
   subscribeDmReadCursor,
@@ -109,6 +110,19 @@ describe('local DM read cursor', () => {
       unsubscribe();
       setItem.mockRestore();
     }
+  });
+
+  it('keeps an older thread when a later page only names a new one', () => {
+    publishDmPeerTimes(ALICE, {
+      'alice.testnet::bob.testnet': ['2026-06-01T11:00:00.000Z'],
+    });
+    mergeDmPeerTimes(ALICE, {
+      'alice.testnet::carol.testnet': ['2026-06-01T12:00:00.000Z'],
+    });
+    expect(getDmReadCursor(ALICE).peerAt).toEqual({
+      'alice.testnet::bob.testnet': ['2026-06-01T11:00:00.000Z'],
+      'alice.testnet::carol.testnet': ['2026-06-01T12:00:00.000Z'],
+    });
   });
 
   it('renders the cursor hooks when localStorage throws SecurityError', () => {

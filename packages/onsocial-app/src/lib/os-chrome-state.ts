@@ -63,6 +63,7 @@ export const OS_CHROME_HOST_FLAGS: Readonly<
     ['dock-hidden', '> .portfolio-summon-dock.is-scroll-hidden'],
     ['door-stacked', '.ticket-door-page-actions.is-stacked'],
     ['rail', own('.os-app-chrome-rail')],
+    ['activity-tabs', own('.notifications-activity-tabs')],
     ['compact', own('.home-feed-compact-chrome')],
     ['nav-row', own('.os-app-screen-nav-row')],
     ['writing-subject', own('.portfolio-writing-chrome-subject')],

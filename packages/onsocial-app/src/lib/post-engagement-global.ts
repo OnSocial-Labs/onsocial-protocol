@@ -124,6 +124,18 @@ export function clearGlobalPostEngagement(): void {
   bump();
 }
 
+/** Higher roll owns the count, including a confirmed unlike that lowers it. */
+function foldedCount(
+  localCount: number,
+  remoteCount: number,
+  localRoll: number,
+  remoteRoll: number
+): number {
+  if (remoteRoll > localRoll) return remoteCount;
+  if (localRoll > remoteRoll) return localCount;
+  return Math.max(localCount, remoteCount);
+}
+
 /**
  * Fold published rows into a local map. Higher rolls win viewer lanes;
  * in-flight global reaction/save pending keeps the published viewer flip.
@@ -160,11 +172,36 @@ export function foldGlobalPostEngagement(
       : remote.shareRoll >= local.shareRoll;
     const merged: PostEngagement = {
       ...local,
-      replyCount: Math.max(local.replyCount, remote.replyCount),
-      quoteCount: Math.max(local.quoteCount, remote.quoteCount),
-      repostCount: Math.max(local.repostCount, remote.repostCount),
-      reactionCount: Math.max(local.reactionCount, remote.reactionCount),
-      amplifyCount: Math.max(local.amplifyCount, remote.amplifyCount),
+      replyCount: foldedCount(
+        local.replyCount,
+        remote.replyCount,
+        local.replyRoll,
+        remote.replyRoll
+      ),
+      quoteCount: foldedCount(
+        local.quoteCount,
+        remote.quoteCount,
+        local.shareRoll,
+        remote.shareRoll
+      ),
+      repostCount: foldedCount(
+        local.repostCount,
+        remote.repostCount,
+        local.shareRoll,
+        remote.shareRoll
+      ),
+      reactionCount: foldedCount(
+        local.reactionCount,
+        remote.reactionCount,
+        local.reactionRoll,
+        remote.reactionRoll
+      ),
+      amplifyCount: foldedCount(
+        local.amplifyCount,
+        remote.amplifyCount,
+        local.amplifyRoll,
+        remote.amplifyRoll
+      ),
       reactionCountReady: local.reactionCountReady || remote.reactionCountReady,
       threadCountsReady: local.threadCountsReady || remote.threadCountsReady,
       amplifyCountReady: local.amplifyCountReady || remote.amplifyCountReady,

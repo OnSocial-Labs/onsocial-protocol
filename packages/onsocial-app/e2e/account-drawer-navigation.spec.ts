@@ -128,6 +128,30 @@ test.describe('account drawer navigation', () => {
     await expect(walletPanelLocator(page)).toBeVisible();
   });
 
+  test('wallet avatar opens the owner page', async ({ page }) => {
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await openWalletFromDock(page);
+    await page.locator('a.account-drawer-face').click();
+    await expect(page).toHaveURL(
+      new RegExp(`/@${COLLECTIBLES_VAULT_OWNER}(?:/)?$`),
+      { timeout: E2E_CHROME_TIMEOUT_MS }
+    );
+    await expect(walletPanelLocator(page)).toHaveCount(0);
+    await expect(
+      page.locator('.portfolio-identity .portfolio-name').first()
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await openWalletFromDock(page);
+    await page.locator('a.account-drawer-avatar-link').click();
+    await expect(page).toHaveURL(
+      new RegExp(`/@${COLLECTIBLES_VAULT_OWNER}(?:/)?$`),
+      { timeout: E2E_CHROME_TIMEOUT_MS }
+    );
+    await expect(walletPanelLocator(page)).toHaveCount(0);
+  });
+
   test('App access opens from Account and close returns to the menu', async ({
     page,
   }) => {

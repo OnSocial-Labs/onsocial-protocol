@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolvePortfolioMoodForId } from '@/lib/moods/resolve';
 import { DM_PEER_NEEDS_DEVICE } from './dm-device-gate';
 import { resetDmReadCursorStore } from './dm-read-cursor';
+import { clearDmPeerFaceCache } from './dm-peer-face';
 import { resetMessagesPanelViewerForTests } from './messages-panel-viewer';
 import { OsWriteDock } from '@/components/os/os-write-dock';
 import {
@@ -29,6 +30,7 @@ function WriteDockHost() {
       ariaLabel={surface.entry.ariaLabel}
       disabled={surface.entry.disabled}
       pending={surface.entry.pending}
+      accessPending={surface.entry.accessPending}
       error={surface.entry.error}
       above={surface.entry.above}
       accept={surface.entry.accept}
@@ -61,6 +63,10 @@ const dm = vi.hoisted(() => {
       _id: string
     ): Promise<{ name: string | null; avatar: string | null } | null> => null,
     mood: null as ReturnType<typeof resolvePortfolioMoodForId> | null,
+    searchFail: false,
+    history: [] as Array<Record<string, unknown>>,
+    listGate: null as Promise<void> | null,
+    listFail: null as Error | null,
     mailbox: [] as Array<Record<string, unknown>>,
     plaintext: null as string | null,
     openText: null as
@@ -86,7 +92,27 @@ const dm = vi.hoisted(() => {
             if (bag.getDevice) return bag.getDevice(accountId, deviceId);
             return null;
           },
-          list: async () => ({ messages: bag.mailbox, nextCursor: null }),
+          list: async () => {
+            if (bag.listGate) await bag.listGate;
+            if (bag.listFail) throw bag.listFail;
+            return {
+              messages: bag.mailbox,
+              nextCursor: null,
+              deletedIds: [],
+            };
+          },
+          wait: async () => ({ changed: false, latestId: null }),
+          ack: async () => ({
+            ack: {
+              messageId: 'ack',
+              accountId: 'alice.testnet',
+              deviceId: DEVICE_ID,
+              ackedAt: '2026-01-01T00:00:00.000Z',
+              signature: 'sig',
+              signatureDomain: 'onsocial-dm-v1:ack',
+            },
+          }),
+          deleteMessage: async () => ({ deleted: true }),
           openText: async (message: {
             id?: string;
             senderAccountId?: string;
@@ -102,7 +128,19 @@ const dm = vi.hoisted(() => {
         query: {
           profiles: {
             lookup: (id: string) => bag.lookup(id),
+            statsForAccounts: async (ids: string[]) => {
+              const rows = await Promise.all(
+                ids.map(async (id) => {
+                  const row = await bag.lookup(id);
+                  return row
+                    ? { accountId: id, name: row.name, avatar: row.avatar }
+                    : null;
+                })
+              );
+              return rows.filter(Boolean);
+            },
             search: async (opts?: { query?: string }) => {
+              if (bag.searchFail) throw new Error('search down');
               const needle = (opts?.query ?? '').toLowerCase();
               return bag.people.filter(
                 (row) =>
@@ -149,13 +187,47 @@ vi.mock('next/navigation', () => ({
   }),
 }));
 
+const wallet = vi.hoisted(() => ({
+  hasSocialSession: true,
+  resumeSocialSession: vi.fn(async () => true),
+}));
+
 vi.mock('@/contexts/app-wallet-context', () => ({
   useAppWallet: () => ({
     accountId: ALICE,
     isLoading: false,
     isConnected: true,
+    hasSocialSession: wallet.hasSocialSession,
+    isBootstrappingSession: false,
+    isRestoringSession: false,
     connect: vi.fn(),
+    resumeSocialSession: wallet.resumeSocialSession,
   }),
+}));
+
+vi.mock('@/lib/create-readonly-onsocial-client', () => ({
+  createReadOnlyOnSocialClient: () => ({
+    query: {
+      profiles: {
+        lookup: (id: string) => dm.lookup(id),
+        statsForAccounts: async (ids: string[]) => {
+          const rows = await Promise.all(
+            ids.map(async (id) => {
+              const row = await dm.lookup(id);
+              return row
+                ? { accountId: id, name: row.name, avatar: row.avatar }
+                : null;
+            })
+          );
+          return rows.filter(Boolean);
+        },
+      },
+    },
+  }),
+}));
+
+vi.mock('@/components/providers/os-face-leave-provider', () => ({
+  useOsInAppPop: () => () => false,
 }));
 
 vi.mock('@/components/app/os-app-screen', () => ({
@@ -200,8 +272,9 @@ vi.mock('@/features/messages/dm-device-store', () => ({
 }));
 
 vi.mock('@/features/messages/dm-history-store', () => ({
-  readRestoredHistory: async () => [],
+  readRestoredHistory: async () => dm.history,
   takeRestoreNotice: () => null,
+  dropRestoredHistory: async () => dm.history,
 }));
 
 vi.mock('@/features/messages/use-dm-device', () => ({
@@ -224,6 +297,12 @@ function liveRecord(id: string): DmDeviceRecord {
 }
 
 beforeEach(() => {
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal('ResizeObserver', ResizeObserverStub);
   window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,
@@ -242,11 +321,18 @@ afterEach(() => {
   dm.devices = {};
   dm.mood = null;
   dm.mailbox = [];
+  dm.history = [];
+  dm.listGate = null;
+  dm.listFail = null;
   dm.plaintext = null;
   dm.openText = null;
   dm.getDevice = null;
   dm.people = [];
   dm.lookup = async () => null;
+  dm.searchFail = false;
+  wallet.hasSocialSession = true;
+  wallet.resumeSocialSession.mockClear();
+  clearDmPeerFaceCache();
   dm.register.mockReset();
   dm.register.mockResolvedValue(undefined);
   resetDmReadCursorStore();
@@ -287,7 +373,7 @@ describe('MessagesPanel deep links', () => {
     dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
     renderPanel(<MessagesPanel initialPeerId={BOB} />);
     expect(await screen.findByRole('heading', { name: BOB })).toBeTruthy();
-    const field = screen.getByRole('textbox', { name: 'Message' });
+    const field = await screen.findByRole('textbox', { name: 'Message' });
     expect((field as HTMLTextAreaElement).rows).toBe(1);
     expect(document.querySelector('.os-write-dock')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Messages' })).toBeNull();
@@ -297,9 +383,10 @@ describe('MessagesPanel deep links', () => {
     dm.local = { id: DEVICE_ID } as DmDeviceKeys;
     dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
     renderPanel(<MessagesPanel initialPeerId="Alice.Testnet" />);
-    expect(await screen.findByText('No messages yet.')).toBeTruthy();
+    expect(await screen.findByText("You can't message yourself.")).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Messages' })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+    expect(screen.queryByText('No messages yet.')).toBeNull();
   });
 
   it('disables Send before typing when the peer has no live device', async () => {
@@ -330,6 +417,9 @@ describe('MessagesPanel deep links', () => {
       <MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />
     );
     await screen.findByRole('heading', { name: BOB });
+    expect(
+      await screen.findByRole('textbox', { name: 'Message' })
+    ).toBeTruthy();
     const thread = screen.getByTestId('os-app-screen');
     expect(thread.getAttribute('data-mood')).toBe('journal');
     const style = JSON.parse(
@@ -366,9 +456,7 @@ describe('MessagesPanel deep links', () => {
     expect(link.querySelector('.os-chrome-subject__name')?.textContent).toBe(
       'Ada Lovelace'
     );
-    expect(link.querySelector('.os-chrome-subject__handle')?.textContent).toBe(
-      `@${BOB}`
-    );
+    expect(link.querySelector('.os-chrome-subject__handle')).toBeNull();
     expect(link.querySelector('.profile-avatar')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
   });
@@ -416,7 +504,10 @@ describe('MessagesPanel deep links', () => {
     renderPanel(<MessagesPanel />);
     const row = await screen.findByRole('button', { name: /Ada Lovelace/ });
     expect(row.textContent).toMatch(/unread/i);
-    const pip = row.querySelector('.messages-unread-pip');
+    expect(row.closest('.standing-row.messages-inbox-row')).toBeTruthy();
+    const pip = row
+      .closest('.messages-inbox-row')
+      ?.querySelector('.messages-unread-pip');
     expect(pip?.getAttribute('aria-hidden')).toBe('true');
     expect(pip?.hasAttribute('aria-label')).toBe(false);
     fireEvent.change(
@@ -429,7 +520,9 @@ describe('MessagesPanel deep links', () => {
       { target: { value: 'dave' } }
     );
     const dave = await screen.findByRole('button', { name: /Dave/ });
-    expect(dave.textContent).toMatch(/Not on messages yet/);
+    expect(dave.closest('.messages-inbox-row')?.textContent).toMatch(
+      /Not on messages yet/
+    );
     expect((dave as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(dave);
     expect(
@@ -447,6 +540,40 @@ describe('MessagesPanel deep links', () => {
     expect(
       await screen.findByRole('textbox', { name: 'Message' })
     ).toBeTruthy();
+  });
+
+  it('deletes a sent message from the thread actions', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.plaintext = 'Meet at noon.';
+    dm.lookup = async (id) =>
+      id === BOB ? { name: 'Ada Lovelace', avatar: null } : null;
+    dm.mailbox = [
+      {
+        id: 'm-alice',
+        conversationId: `${ALICE}::${BOB}`,
+        senderAccountId: ALICE,
+        recipientAccountId: BOB,
+        senderDeviceId: DEVICE_ID,
+        createdAt: '2026-06-01T12:01:00.000Z',
+        ciphertext: 'c',
+        nonce: 'n',
+        signature: 's',
+        signatureDomain: 'onsocial-dm-v1',
+        wrapHashes: [],
+        wrap: {},
+        acks: [],
+      },
+    ];
+    renderPanel(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
+    const bubble = await screen.findByText('Meet at noon.');
+    fireEvent.contextMenu(bubble.closest('li') ?? bubble);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete?' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Meet at noon.')).toBeNull();
+    });
   });
 
   it('still shows the other messages when one sender lookup fails', async () => {
@@ -528,6 +655,36 @@ describe('MessagesPanel deep links', () => {
       await screen.findByRole('button', { name: "Couldn't send · Retry" })
     ).toBeTruthy();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('keeps Send ready when Back lands on the same thread', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    window.history.replaceState(
+      null,
+      '',
+      `/messages?thread=${encodeURIComponent(`${ALICE}::${BOB}`)}`
+    );
+    renderPanel(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
+    const field = await screen.findByRole('textbox', { name: 'Message' });
+    await waitFor(() => {
+      expect((field as HTMLTextAreaElement).disabled).toBe(false);
+    });
+    fireEvent.change(field, { target: { value: 'hello there' } });
+    await waitFor(() => {
+      expect(
+        (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
+          .disabled
+      ).toBe(false);
+    });
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect((field as HTMLTextAreaElement).disabled).toBe(false);
+    expect(
+      (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+    window.history.replaceState(null, '', '/');
   });
 
   it('keeps the viewer mood on a thread until the peer mood loads', async () => {
@@ -621,6 +778,200 @@ describe('MessagesPanel deep links', () => {
         );
       }
     }
+  });
+
+  it('asks for App access when the wallet is connected without a session', async () => {
+    wallet.hasSocialSession = false;
+    renderPanel(<MessagesPanel />);
+    expect(
+      await screen.findByText('Allow access so this device can sign for you.')
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow access' }));
+    expect(wallet.resumeSocialSession).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Connect to read your messages.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(
+      screen.queryByRole('textbox', { name: 'Search messages and people' })
+    ).toBeNull();
+  });
+
+  it('keeps the peer thread shell when App access is missing', async () => {
+    wallet.hasSocialSession = false;
+    dm.lookup = async (id) =>
+      id === BOB ? { name: 'Ada Lovelace', avatar: null } : null;
+    renderPanel(<MessagesPanel initialPeerId={BOB} />);
+    expect(
+      await screen.findByText('Allow access so this device can sign for you.')
+    ).toBeTruthy();
+    expect(
+      await screen.findByRole('link', { name: /Ada Lovelace/ })
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Allow access' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Messages' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+  });
+
+  it('shimmers the peer face until the public profile lands', async () => {
+    wallet.hasSocialSession = false;
+    let release: (() => void) | undefined;
+    dm.lookup = (id) =>
+      new Promise((resolve) => {
+        release = () =>
+          resolve(id === BOB ? { name: 'Ada Lovelace', avatar: null } : null);
+      });
+    renderPanel(<MessagesPanel initialPeerId={BOB} />);
+    expect(
+      await screen.findByText('Allow access so this device can sign for you.')
+    ).toBeTruthy();
+    expect(
+      document.querySelector('.profile-avatar.is-shell-loading')
+    ).toBeTruthy();
+    release?.();
+    expect(
+      await screen.findByRole('link', { name: /Ada Lovelace/ })
+    ).toBeTruthy();
+    expect(
+      document.querySelector('.profile-avatar.is-shell-loading')
+    ).toBeNull();
+  });
+
+  it("says Couldn't search when people search fails", async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.searchFail = true;
+    renderPanel(<MessagesPanel />);
+    expect(await screen.findByText('No messages yet.')).toBeTruthy();
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Search messages and people' }),
+      { target: { value: 'dave' } }
+    );
+    expect(await screen.findByText("Couldn't search.")).toBeTruthy();
+    expect(screen.queryByText('No matches.')).toBeNull();
+  });
+
+  it('keeps the last opened preview until a newer message opens', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.lookup = async (id) =>
+      id === BOB ? { name: 'Ada Lovelace', avatar: null } : null;
+    const first = {
+      id: 'm1',
+      conversationId: `${ALICE}::${BOB}`,
+      senderAccountId: BOB,
+      recipientAccountId: ALICE,
+      senderDeviceId: 'cd'.repeat(32),
+      createdAt: '2026-06-01T12:00:00.000Z',
+      ciphertext: 'c',
+      nonce: 'n',
+      signature: 's',
+      signatureDomain: 'onsocial-dm-v1',
+      wrapHashes: [],
+      wrap: {},
+      acks: [],
+    };
+    const second = {
+      ...first,
+      id: 'm2',
+      createdAt: '2026-06-01T12:05:00.000Z',
+    };
+    dm.mailbox = [first];
+    let release: (() => void) | undefined;
+    const newerOpen = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let openingNewer = false;
+    dm.openText = async (message) => {
+      if (message.id === 'm2') {
+        openingNewer = true;
+        await newerOpen;
+        return 'Latest note.';
+      }
+      return 'See you at the studio.';
+    };
+    renderPanel(<MessagesPanel />);
+    expect(await screen.findByText('See you at the studio.')).toBeTruthy();
+    dm.mailbox = [first, second];
+    fireEvent.focus(window);
+    await waitFor(() => {
+      expect(openingNewer).toBe(true);
+    });
+    expect(screen.getByText('See you at the studio.')).toBeTruthy();
+    expect(screen.queryByText('Encrypted message')).toBeNull();
+    expect(screen.queryByText('Latest note.')).toBeNull();
+    release?.();
+    expect(await screen.findByText('Latest note.')).toBeTruthy();
+    expect(screen.queryByText('See you at the studio.')).toBeNull();
+  });
+
+  it('holds restored history until the live mailbox opens', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.lookup = async (id) =>
+      id === BOB ? { name: 'Ada Lovelace', avatar: null } : null;
+    dm.history = [
+      {
+        id: 'restored-1',
+        conversationId: `${ALICE}::${BOB}`,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        createdAt: '2026-05-01T12:00:00.000Z',
+        text: 'Restored line.',
+      },
+    ];
+    dm.mailbox = [
+      {
+        id: 'm1',
+        conversationId: `${ALICE}::${BOB}`,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        senderDeviceId: 'cd'.repeat(32),
+        createdAt: '2026-06-01T12:00:00.000Z',
+        ciphertext: 'c',
+        nonce: 'n',
+        signature: 's',
+        signatureDomain: 'onsocial-dm-v1',
+        wrapHashes: [],
+        wrap: {},
+        acks: [],
+      },
+    ];
+    dm.plaintext = 'Live line.';
+    let release: (() => void) | undefined;
+    dm.listGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderPanel(<MessagesPanel />);
+    expect(await screen.findByLabelText('Loading messages')).toBeTruthy();
+    expect(
+      screen.getByRole('textbox', { name: 'Search messages and people' })
+    ).toBeTruthy();
+    expect(screen.queryByText('Restored line.')).toBeNull();
+    release?.();
+    expect(await screen.findByText('Live line.')).toBeTruthy();
+  });
+
+  it('keeps restored history when the live mailbox fails', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    dm.lookup = async (id) =>
+      id === BOB ? { name: 'Ada Lovelace', avatar: null } : null;
+    dm.history = [
+      {
+        id: 'restored-1',
+        conversationId: `${ALICE}::${BOB}`,
+        senderAccountId: BOB,
+        recipientAccountId: ALICE,
+        createdAt: '2026-05-01T12:00:00.000Z',
+        text: 'Restored line.',
+      },
+    ];
+    dm.listFail = new Error('offline');
+    renderPanel(<MessagesPanel />);
+    expect(await screen.findByText('Restored line.')).toBeTruthy();
+    expect(screen.queryByText("Messages didn't load.")).toBeNull();
   });
 
   it('renders when localStorage throws SecurityError', async () => {

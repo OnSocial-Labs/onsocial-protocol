@@ -115,6 +115,7 @@ export function GuildSettingsSheet({
       closeAriaLabel="Close"
       backdropLabel="Close guild settings"
       zIndex={SHEET_Z.facts}
+      history={false}
       headerClassName="guild-settings-sheet-header"
       panelClassName="guild-settings-sheet-panel"
     >

@@ -266,13 +266,28 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'hubs-index',
     route: '/apps',
     family: 'glass-list',
-    cold: 'In-panel launcher cold (no parent route loading over /apps/create); first tab visit: mine skeleton then appear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
+    cold: 'In-panel launcher cold; first tab visit: mine skeleton then appear empty, Latest only after mine has rows; warm painted [] skips mine skeleton and Latest',
     refreshing: 'Keep visible hub cards',
     appending: 'n/a',
     empty: 'LauncherHomeEmpty mine rail',
     error: 'LauncherHomeError with retry',
     routeFallback: 'preserve-shell',
     implementationFiles: ['features/scarces/hubs-index-panel.tsx'],
+  },
+  {
+    id: 'apps-create',
+    route: '/apps/create',
+    family: 'private',
+    cold: 'SSR CreateAppPanel blank form (no route loading stub); typed work is guarded on refresh, not saved',
+    refreshing: 'n/a',
+    appending: 'n/a',
+    empty: 'n/a',
+    error: 'Inline form error + transaction toast',
+    routeFallback: 'preserve-shell',
+    implementationFiles: [
+      'app/(app)/apps/create/page.tsx',
+      'features/scarces/create-app-panel.tsx',
+    ],
   },
   {
     id: 'guild',
@@ -423,11 +438,12 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     id: 'messages',
     route: '/messages',
     family: 'private',
-    cold: 'Inbox row skeleton while a mailbox loads; signed-out empty on first paint',
-    refreshing: 'Keep visible conversations',
-    appending: 'Footer PulsingDots (OsLoadMore)',
+    cold: 'Inbox and thread cold loads paint the destination shell on the first frame: search plus standing-row bones, or that person plus bubble bones. Wallet and session restore stay on that shell. Connect and Allow access wait until that restore finishes. Unknown faces shimmer until the public photo lands.',
+    refreshing:
+      'Keep visible conversations and the last opened preview until a newer message opens. Thread composer keeps the Message field while the peer-device check finishes.',
+    appending: 'Footer PulsingDots (silent edge); cold skeletons only',
     empty:
-      'standing-panel-empty-state — No messages yet. Signed out or missing JWT: Sign in. ?peer= names that person on Sign in. Unregistered device, including ?thread= and ?peer=: OsNoticeCard setup, never the empty thread.',
+      'standing-panel-empty-state — No messages yet. Signed out: Connect. Missing app access: Allow access. ?peer= names that person on Connect. Profile Message opens this setup when this browser is not ready; a ready browser writes on the profile dock and Expand opens ?peer=. Unregistered device, including ?thread= and ?peer=: OsNoticeCard setup, never the empty thread.',
     error: 'ListLoadError when nothing is painted',
     routeFallback: 'preserve-shell',
     implementationFiles: [
@@ -564,10 +580,12 @@ export const APP_LOADING_MATRIX: readonly AppLoadingMatrixRow[] = [
     route: 'account-drawer-sheet',
     family: 'private',
     cold: 'Wallet paints … until SOCIAL balance loads; storage Checking storage…; no 0 stand-in',
-    refreshing: 'Keep painted wallet, activity, and storage while the drawer refetches',
+    refreshing:
+      'Keep painted wallet, activity, and storage while the drawer refetches',
     appending: 'n/a',
     empty: 'Collect at 1 SOCIAL. when wallet and claimable are both zero',
-    error: 'Wallet — on balance failure; storage error stays on the Storage row',
+    error:
+      'Wallet — on balance failure; storage error stays on the Storage row',
     routeFallback: 'preserve-shell',
     implementationFiles: [
       'components/wallet/app-account-sheet.tsx',

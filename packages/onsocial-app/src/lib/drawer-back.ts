@@ -12,6 +12,9 @@ export function topOpenDrawer(): HTMLElement | null {
     '.glass-sheet-root:not([data-sheet-leaving]):not(.post-thread-sheet-parked)'
   );
   for (const sheet of sheets) {
+    // A sheet that already started closing is inert. Escape would miss it
+    // and dismiss the page sheet underneath.
+    if (sheet.inert || sheet.getAttribute('aria-hidden') === 'true') continue;
     const z = paintZ(sheet);
     if (z >= topZ) {
       top = sheet;

@@ -4,10 +4,11 @@ import {
   createContext,
   useCallback,
   useContext,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { useAppWallet } from '@/contexts/app-wallet-context';
+import { accountIdsEqual } from '@/lib/account-match';
 import {
   deriveSeasonClaimRecord,
   hasSeasonJoinOverride,
@@ -38,124 +39,198 @@ type SeasonParticipationContextValue = {
   reconcileSeasonJoinFromApi: (seasonId: string, apiJoined: boolean) => void;
 };
 
+type SeasonLedger = {
+  viewer: string | null;
+  confirmedClaims: Map<string, true>;
+  confirmedJoins: Map<string, true>;
+  pendingClaims: Set<string>;
+  pendingJoins: Set<string>;
+};
+
 const SeasonParticipationContext =
   createContext<SeasonParticipationContextValue | null>(null);
+
+function sameSeasonViewer(left: string | null, right: string | null): boolean {
+  if (!left || !right) return left === right;
+  return accountIdsEqual(left, right);
+}
+
+function emptySeasonLedger(viewer: string | null): SeasonLedger {
+  return {
+    viewer,
+    confirmedClaims: new Map(),
+    confirmedJoins: new Map(),
+    pendingClaims: new Set(),
+    pendingJoins: new Set(),
+  };
+}
+
+function copySeasonLedger(ledger: SeasonLedger): SeasonLedger {
+  return {
+    viewer: ledger.viewer,
+    confirmedClaims: new Map(ledger.confirmedClaims),
+    confirmedJoins: new Map(ledger.confirmedJoins),
+    pendingClaims: new Set(ledger.pendingClaims),
+    pendingJoins: new Set(ledger.pendingJoins),
+  };
+}
 
 export function SeasonParticipationProvider({
   children,
 }: {
   children: ReactNode;
 }) {
-  const confirmedClaimsRef = useRef<Map<string, true>>(new Map());
-  const confirmedJoinsRef = useRef<Map<string, true>>(new Map());
-  const pendingClaimsRef = useRef<Set<string>>(new Set());
-  const pendingJoinsRef = useRef<Set<string>>(new Set());
+  const { accountId } = useAppWallet();
+  const viewer = accountId ?? null;
+  const [ledger, setLedger] = useState(() => emptySeasonLedger(viewer));
   const [participateSyncVersion, setParticipateSyncVersion] = useState(0);
-
-  const bumpParticipateSync = useCallback(() => {
+  const ledgerCurrent = sameSeasonViewer(ledger.viewer, viewer);
+  // Children stay mounted. Drop the previous account's join/claim ledger
+  // during this render so the new viewer never paints it.
+  const live = ledgerCurrent ? ledger : emptySeasonLedger(viewer);
+  if (!ledgerCurrent) {
+    setLedger(emptySeasonLedger(viewer));
     setParticipateSyncVersion((version) => version + 1);
-  }, []);
+  }
+
+  // Bind each write to the viewer of this render. A join or claim that
+  // finishes after an account switch still carries the previous viewer.
+  const writeLedger = useCallback(
+    (owner: string | null, mutate: (next: SeasonLedger) => boolean) => {
+      setLedger((current) => {
+        if (!sameSeasonViewer(current.viewer, owner)) return current;
+        const next = copySeasonLedger(current);
+        if (!mutate(next)) return current;
+        return next;
+      });
+      setParticipateSyncVersion((version) => version + 1);
+    },
+    []
+  );
 
   const beginSeasonClaim = useCallback(
     (seasonId: string) => {
-      pendingClaimsRef.current.add(seasonId);
-      bumpParticipateSync();
+      writeLedger(viewer, (next) => {
+        if (next.pendingClaims.has(seasonId)) return false;
+        next.pendingClaims.add(seasonId);
+        return true;
+      });
     },
-    [bumpParticipateSync]
+    [viewer, writeLedger]
   );
 
   const confirmSeasonClaim = useCallback(
     (seasonId: string) => {
-      recordSeasonClaimed(confirmedClaimsRef.current, seasonId);
-      bumpParticipateSync();
+      writeLedger(viewer, (next) => {
+        recordSeasonClaimed(next.confirmedClaims, seasonId);
+        return true;
+      });
     },
-    [bumpParticipateSync]
+    [viewer, writeLedger]
   );
 
   const endSeasonClaim = useCallback(
     (seasonId: string) => {
-      pendingClaimsRef.current.delete(seasonId);
-      bumpParticipateSync();
+      writeLedger(viewer, (next) => {
+        if (!next.pendingClaims.has(seasonId)) return false;
+        next.pendingClaims.delete(seasonId);
+        return true;
+      });
     },
-    [bumpParticipateSync]
+    [viewer, writeLedger]
   );
 
   const isSeasonClaimPending = useCallback(
-    (seasonId: string) => pendingClaimsRef.current.has(seasonId),
-    []
+    (seasonId: string) => live.pendingClaims.has(seasonId),
+    [live.pendingClaims]
   );
 
   const deriveSeasonClaim = useCallback(
     <T extends RallyClaimRecord>(claim: T | null | undefined) =>
-      deriveSeasonClaimRecord(claim, confirmedClaimsRef.current),
-    []
+      deriveSeasonClaimRecord(claim, live.confirmedClaims),
+    [live.confirmedClaims]
   );
 
   const reconcileSeasonClaimFromApi = useCallback(
     (seasonId: string, apiClaimed: boolean) => {
-      if (
-        reconcileSeasonClaimed(
-          confirmedClaimsRef.current,
-          seasonId,
-          apiClaimed
-        )
-      ) {
-        bumpParticipateSync();
-      }
+      if (!live.confirmedClaims.has(seasonId) || !apiClaimed) return;
+      setLedger((current) => {
+        if (!sameSeasonViewer(current.viewer, viewer)) return current;
+        const next = copySeasonLedger(current);
+        if (
+          !reconcileSeasonClaimed(next.confirmedClaims, seasonId, apiClaimed)
+        ) {
+          return current;
+        }
+        return next;
+      });
+      setParticipateSyncVersion((version) => version + 1);
     },
-    [bumpParticipateSync]
+    [live.confirmedClaims, viewer]
   );
 
   const beginSeasonJoin = useCallback(
     (seasonId: string) => {
-      pendingJoinsRef.current.add(seasonId);
-      bumpParticipateSync();
+      writeLedger(viewer, (next) => {
+        if (next.pendingJoins.has(seasonId)) return false;
+        next.pendingJoins.add(seasonId);
+        return true;
+      });
     },
-    [bumpParticipateSync]
+    [viewer, writeLedger]
   );
 
   const confirmSeasonJoin = useCallback(
     (seasonId: string) => {
-      recordSeasonJoined(confirmedJoinsRef.current, seasonId);
-      bumpParticipateSync();
+      writeLedger(viewer, (next) => {
+        recordSeasonJoined(next.confirmedJoins, seasonId);
+        return true;
+      });
     },
-    [bumpParticipateSync]
+    [viewer, writeLedger]
   );
 
   const endSeasonJoin = useCallback(
     (seasonId: string) => {
-      pendingJoinsRef.current.delete(seasonId);
-      bumpParticipateSync();
+      writeLedger(viewer, (next) => {
+        if (!next.pendingJoins.has(seasonId)) return false;
+        next.pendingJoins.delete(seasonId);
+        return true;
+      });
     },
-    [bumpParticipateSync]
+    [viewer, writeLedger]
   );
 
   const isSeasonJoinPending = useCallback(
-    (seasonId: string) => pendingJoinsRef.current.has(seasonId),
-    []
+    (seasonId: string) => live.pendingJoins.has(seasonId),
+    [live.pendingJoins]
   );
 
   const resolveSeasonJoinedFor = useCallback(
     (seasonId: string, apiJoined: boolean) =>
-      resolveSeasonJoined(confirmedJoinsRef.current, seasonId, apiJoined),
-    []
+      resolveSeasonJoined(live.confirmedJoins, seasonId, apiJoined),
+    [live.confirmedJoins]
   );
 
   const hasSeasonJoinConfirmed = useCallback(
-    (seasonId: string) =>
-      hasSeasonJoinOverride(confirmedJoinsRef.current, seasonId),
-    []
+    (seasonId: string) => hasSeasonJoinOverride(live.confirmedJoins, seasonId),
+    [live.confirmedJoins]
   );
 
   const reconcileSeasonJoinFromApi = useCallback(
     (seasonId: string, apiJoined: boolean) => {
-      if (
-        reconcileSeasonJoined(confirmedJoinsRef.current, seasonId, apiJoined)
-      ) {
-        bumpParticipateSync();
-      }
+      if (!live.confirmedJoins.has(seasonId) || !apiJoined) return;
+      setLedger((current) => {
+        if (!sameSeasonViewer(current.viewer, viewer)) return current;
+        const next = copySeasonLedger(current);
+        if (!reconcileSeasonJoined(next.confirmedJoins, seasonId, apiJoined)) {
+          return current;
+        }
+        return next;
+      });
+      setParticipateSyncVersion((version) => version + 1);
     },
-    [bumpParticipateSync]
+    [live.confirmedJoins, viewer]
   );
 
   return (

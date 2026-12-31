@@ -367,7 +367,6 @@ describe('overlay history after a closing layer', () => {
     vi.unstubAllGlobals();
     vi.resetModules();
   });
-
 });
 
 describe('in-flight history rewrite', () => {
@@ -751,9 +750,9 @@ describe('top place entry ownership', () => {
     expect(
       placeHrefSameSeat('/@a.near/posts/1?reply=r1', '/@a.near/posts/2')
     ).toBe(false);
-    expect(
-      placeHrefSameSeat('/discover?q=night', '/discover?q=harbor')
-    ).toBe(false);
+    expect(placeHrefSameSeat('/discover?q=night', '/discover?q=harbor')).toBe(
+      false
+    );
   });
 
   it('reclaims only while still on the owned URL (never a foreign soft-nav)', () => {
@@ -1164,6 +1163,63 @@ describe('top place entry ownership', () => {
     expect(getPlaceHistoryGuard().topHref).toBeNull();
     const { readHistorySeatKind } = await import('@/lib/place-history');
     expect(readHistorySeatKind()).toBe('place');
+
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+});
+
+describe('place seat over a drawer dummy', () => {
+  it('takes a leftover dummy over when no sheet still owns it', async () => {
+    vi.resetModules();
+    const protoPush = vi.fn();
+    const protoReplace = vi.fn();
+    const historyBag: { state: object | null } = {
+      state: {
+        __NA: true,
+        onsocialPostLayer: true,
+        onsocialPostLayerDepth: 1,
+        osBackStack: true,
+      },
+    };
+    vi.stubGlobal('History', {
+      prototype: { pushState: protoPush, replaceState: protoReplace },
+    });
+    vi.stubGlobal('window', {
+      location: {
+        pathname: '/home',
+        search: '',
+        href: 'http://localhost/home',
+      },
+      history: {
+        get state() {
+          return historyBag.state;
+        },
+        set state(value: object | null) {
+          historyBag.state = value;
+        },
+        pushState: vi.fn(),
+        replaceState: vi.fn(),
+        back: vi.fn(),
+        go: vi.fn(),
+      },
+      addEventListener: vi.fn(),
+    });
+
+    const { getPlaceHistoryGuard, pushPlaceLayer } = await import(
+      '@/lib/place-history'
+    );
+    getPlaceHistoryGuard().depth = 1;
+    pushPlaceLayer('/@alice.near/posts/night-piece');
+    expect(protoPush).not.toHaveBeenCalled();
+    expect(protoReplace).toHaveBeenCalledTimes(1);
+    const state = protoReplace.mock.calls[0]?.[0] as {
+      onsocialPostLayerDepth?: number;
+      osBackStack?: boolean;
+    };
+    expect(state.onsocialPostLayerDepth).toBe(2);
+    expect(state.osBackStack).toBeUndefined();
+    expect(getPlaceHistoryGuard().depth).toBe(2);
 
     vi.unstubAllGlobals();
     vi.resetModules();

@@ -15,6 +15,10 @@ import {
 } from '../../onsocial-sdk/dist/modules/dm/index.js';
 import { dismissNextDevOverlay, gotoApp } from './helpers';
 import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
+import {
+  e2eAccessKeyPermission,
+  seedE2eSocialSession,
+} from './helpers/e2e-social-session';
 
 const ALICE = 'alice.testnet';
 
@@ -118,6 +122,7 @@ function installRpc(page: Page, records: DmDeviceRecord[]) {
         request_type?: string;
         method_name?: string;
         args_base64?: string;
+        public_key?: string;
       };
     };
     const params = parsed.params ?? {};
@@ -128,7 +133,9 @@ function installRpc(page: Page, records: DmDeviceRecord[]) {
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 'onsocial-dm',
-          result: { permission: 'FullAccess' },
+          result: {
+            permission: e2eAccessKeyPermission(page, params.public_key),
+          },
         }),
       });
       return;
@@ -210,6 +217,7 @@ test.describe('DM v1 backup restore and QR transfer', () => {
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await installRpc(page, records);
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
@@ -250,6 +258,7 @@ test.describe('DM v1 backup restore and QR transfer', () => {
     const record = signedDevice(ALICE, local);
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await page.addInitScript(
       (row) => {

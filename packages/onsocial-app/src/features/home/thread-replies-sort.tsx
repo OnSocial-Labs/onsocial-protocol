@@ -71,7 +71,6 @@ export function ThreadRepliesSortButton({
         label="Sort replies"
         items={items}
         zIndex={zIndex}
-        keepDock
       />
     </>
   );

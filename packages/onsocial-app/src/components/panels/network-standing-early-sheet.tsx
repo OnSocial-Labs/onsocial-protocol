@@ -2,7 +2,7 @@
 
 import { useCallback, useLayoutEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { OsPageSheet } from '@onsocial/ui';
+import { OsPageSheet, noteGlassSheetHistoryLeave } from '@onsocial/ui';
 import { OverlayGlassHeader } from '@/components/overlay/overlay-glass-header';
 import { StandingOverlaySheet } from '@/components/panels/standing-panel';
 import {
@@ -57,6 +57,7 @@ export function NetworkStandingEarlySheet({
 
   const onDismiss = useCallback(() => {
     clearNetworkStandingHandoff();
+    noteGlassSheetHistoryLeave();
     router.replace(networkPath(target.accountId), { scroll: false });
   }, [router, target.accountId]);
 

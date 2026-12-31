@@ -15,6 +15,12 @@ import {
   e2eVaultCollectionRows,
   e2eVaultOwnedRows,
   e2eDiscoverArticleRows,
+  e2eDiscoverHashtagRows,
+  e2eDiscoverMovingHubAppRows,
+  e2eDiscoverMovingHubStatsRows,
+  e2eDiscoverMovingPostRows,
+  e2eDiscoverMovingProfileRows,
+  e2eDiscoverTickerRows,
   e2eWritingDropRow,
   e2eWritingReaderRows,
   e2eWritingShelfRows,
@@ -105,6 +111,16 @@ describe('parseE2eGraphCookie', () => {
     expect(parseE2eGraphCookie('drops=list')).toEqual({});
   });
 
+  it('reads discover=lists', () => {
+    expect(parseE2eGraphCookie('discover=lists')).toEqual({
+      discover: 'lists',
+    });
+    expect(serializeE2eGraphCookie({ discover: 'lists' })).toBe(
+      'discover=lists'
+    );
+    expect(parseE2eGraphCookie('discover=live')).toEqual({});
+  });
+
   it('reads market=shop and combined catalog+market', () => {
     expect(parseE2eGraphCookie('market=shop')).toEqual({ market: 'shop' });
     expect(parseE2eGraphCookie('market=live-first')).toEqual({
@@ -182,6 +198,15 @@ describe('resolveE2eGraphStub', () => {
     expect(stub?.data.scarcesCollectionsCurrent).toEqual(
       e2eSeriesCatalogRows('night-roads')
     );
+  });
+
+  it('returns an empty profile feed for the links face', () => {
+    expect(
+      resolveE2eGraphStub({
+        query: 'query PostsFeed { postsFeed { postId } }',
+        cookieValue: 'profile=links',
+      })
+    ).toEqual({ data: { postsFeed: [] } });
   });
 
   it('returns an empty catalog when opted in', () => {
@@ -430,6 +455,58 @@ describe('resolveE2eGraphStub', () => {
     ).toBeNull();
   });
 
+  it('returns Discover ticker and hashtag rows when opted in', () => {
+    expect(
+      resolveE2eGraphStub({
+        query: 'query TrendingTickers($limit: Int!) { tickerCounts }',
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({ data: { tickerCounts: e2eDiscoverTickerRows() } });
+    expect(
+      resolveE2eGraphStub({
+        query: 'query TrendingHashtags($limit: Int!) { hashtagCounts }',
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({ data: { hashtagCounts: e2eDiscoverHashtagRows() } });
+    expect(
+      resolveE2eGraphStub({
+        query: 'query TrendingTickers($limit: Int!) { tickerCounts }',
+      })
+    ).toBeNull();
+    expect(
+      resolveE2eGraphStub({
+        query: 'query Feed { postsFeed }',
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({ data: { postsFeed: e2eDiscoverMovingPostRows() } });
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query ProfileStatsBatch($ids: [String!]!, $limit: Int!) { profileSearch }',
+        variables: { ids: ['dir-000.testnet'] },
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({
+      data: {
+        profileSearch: e2eDiscoverMovingProfileRows(['dir-000.testnet']),
+        profileKinds: [],
+      },
+    });
+    expect(
+      resolveE2eGraphStub({
+        query: 'query MovingHubStats($limit: Int!) { scarcesAppStats }',
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({ data: { scarcesAppStats: e2eDiscoverMovingHubStatsRows() } });
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query RankedHubApps($ids: [String!]!, $limit: Int!) { scarcesApps }',
+        cookieValue: 'discover=lists',
+      })
+    ).toEqual({ data: { scarcesApps: e2eDiscoverMovingHubAppRows() } });
+  });
+
   it('returns Writing shelf articles when opted in', () => {
     expect(
       resolveE2eGraphStub({
@@ -647,7 +724,8 @@ describe('thread=alpha reply stub', () => {
 
   it('returns thread_page rows for the alpha cookie', () => {
     const stub = resolveE2eGraphStub({
-      query: 'query ThreadPage($anchor: String!) { threadPage(args: {anchor_path: $anchor}) { postId } }',
+      query:
+        'query ThreadPage($anchor: String!) { threadPage(args: {anchor_path: $anchor}) { postId } }',
       variables: { anchor: 'alice.near/post/alpha-post' },
       cookieValue: 'thread=alpha',
     });

@@ -29,6 +29,18 @@ describe('composer thread draft', () => {
     expect(draft.map((row) => row.text)).toEqual(['one', '']);
     expect(draft[1]?.files).toEqual([file]);
     clearComposerThreadDraft(key);
+  });
+
+  it('round-trips a dismissed link preview', () => {
+    const key = composerNewPostDraftKey('hide-preview');
+    writeComposerThreadDraft(key, [
+      {
+        ...emptyComposerBeat({ text: 'see https://example.com' }),
+        hideLinkPreview: true,
+      },
+    ]);
+    expect(readComposerThreadDraft(key)[0]?.hideLinkPreview).toBe(true);
+    clearComposerThreadDraft(key);
     expect(readComposerThreadDraft(key)).toEqual([]);
   });
 

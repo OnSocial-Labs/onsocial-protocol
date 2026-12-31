@@ -1,0 +1,22 @@
+'use client';
+
+import { OsAppScreen } from '@/components/app/os-app-screen';
+import { HubPageSkeleton } from '@/features/scarces/hub-page-skeleton';
+import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
+import { APP_APPS_PATH } from '@/lib/app-routes';
+
+/** Route skeleton. Back pops the catalog that opened this hub. */
+export function HubLoadingScreen() {
+  const onDockBack = useCatalogDockBack(APP_APPS_PATH);
+  return (
+    <OsAppScreen
+      title="Hub"
+      dockBack
+      onDockBack={onDockBack}
+      backFallbackHref={APP_APPS_PATH}
+      immersiveHeader
+    >
+      <HubPageSkeleton />
+    </OsAppScreen>
+  );
+}

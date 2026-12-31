@@ -8,7 +8,6 @@ const appSrc = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const sheets = [
   'components/portfolio/profile-support-sheet.tsx',
   'components/panels/endorse-compose-sheet.tsx',
-  'features/messages/dm-compose-sheet.tsx',
 ] as const;
 
 describe('face gesture sheet titles', () => {

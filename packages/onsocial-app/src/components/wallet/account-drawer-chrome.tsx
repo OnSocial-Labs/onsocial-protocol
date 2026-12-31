@@ -88,7 +88,7 @@ export function AccountDrawerChrome({
       <div className="account-drawer-identity">
         <Link
           href={portfolioPath(accountId)}
-          className="account-drawer-face"
+          className="account-drawer-avatar-link"
           aria-label={`${primaryLabel} portfolio`}
           onClick={onClose}
         >
@@ -100,6 +100,13 @@ export function AccountDrawerChrome({
             size="md"
             className="account-drawer-avatar"
           />
+        </Link>
+        <Link
+          href={portfolioPath(accountId)}
+          className="account-drawer-face"
+          aria-label={`${primaryLabel} portfolio`}
+          onClick={onClose}
+        >
           <span className="account-drawer-name">{primaryLabel}</span>
         </Link>
         <AccountDrawerHandle accountId={accountId} />

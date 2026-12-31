@@ -6,6 +6,7 @@ import {
   postNeedsQuoteSeat,
   postRelationContext,
   resolveQuotedInset,
+  withQuotedOriginals,
   withRepostOriginals,
   formatPostRelationTarget,
   relationTargetAccountIdFromPost,
@@ -211,6 +212,54 @@ describe('withRepostOriginals', () => {
       'bob.near/post/2': original,
     });
     expect(result).toEqual([shell, original]);
+  });
+});
+
+describe('withQuotedOriginals', () => {
+  const cite = post({
+    accountId: 'alice.near',
+    postId: 'cite',
+    refPath: 'bob.near/post/2',
+    refType: 'quote',
+  });
+  const original = post({ accountId: 'bob.near', postId: '2' });
+
+  it('appends resolved quoted originals', () => {
+    expect(
+      withQuotedOriginals([cite], { 'bob.near/post/2': original })
+    ).toEqual([cite, original]);
+  });
+
+  it('appends the inner post when the quoted original is itself a quote', () => {
+    const quotedQuote = post({
+      accountId: 'bob.near',
+      postId: '2',
+      refPath: 'carol.near/post/3',
+      refType: 'quote',
+    });
+    const inner = post({ accountId: 'carol.near', postId: '3' });
+    expect(
+      withQuotedOriginals([cite], {
+        'bob.near/post/2': quotedQuote,
+        'carol.near/post/3': inner,
+      })
+    ).toEqual([cite, quotedQuote, inner]);
+  });
+
+  it('still appends the inner post when the quoted original is already listed', () => {
+    const quotedQuote = post({
+      accountId: 'bob.near',
+      postId: '2',
+      refPath: 'carol.near/post/3',
+      refType: 'quote',
+    });
+    const inner = post({ accountId: 'carol.near', postId: '3' });
+    expect(
+      withQuotedOriginals([cite, quotedQuote], {
+        'bob.near/post/2': quotedQuote,
+        'carol.near/post/3': inner,
+      })
+    ).toEqual([cite, quotedQuote, inner]);
   });
 });
 

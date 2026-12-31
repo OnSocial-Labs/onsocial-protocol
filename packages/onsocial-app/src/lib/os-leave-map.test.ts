@@ -53,6 +53,17 @@ describe('os leave map', () => {
     expect(row('drop-create').parent).toBe(APP_DROPS_PATH);
   });
 
+  it('keeps dock Back off create pages that leave from the header', () => {
+    for (const id of [
+      'guild-create',
+      'hub-create',
+      'dao-create',
+      'drop-create',
+    ] as const) {
+      expect(row(id).dockBack).toBe(false);
+    }
+  });
+
   it('sends visitor drops to Drops', () => {
     expect(row('drop')).toMatchObject({
       parent: APP_DROPS_PATH,
@@ -92,6 +103,15 @@ describe('os leave map', () => {
       parent: APP_HOME_PATH,
       verdict: 'matches',
       note: expect.stringMatching(/Origin stack/),
+    });
+  });
+
+  it('returns an in-app hub open to the screen that opened it', () => {
+    expect(row('hub')).toMatchObject({
+      dockBack: true,
+      parent: APP_APPS_PATH,
+      verdict: 'matches',
+      note: expect.stringMatching(/screen that opened the hub/),
     });
   });
 

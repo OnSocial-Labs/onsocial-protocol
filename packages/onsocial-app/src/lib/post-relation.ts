@@ -1,10 +1,7 @@
 import { postContentPath, type PostRow } from '@onsocial/sdk';
 import { accountIdsEqual } from '@/lib/account-match';
 import { postKey } from '@/lib/post-display';
-import {
-  displayName,
-  fallbackLabel,
-} from '@/lib/profile-display';
+import { displayName, fallbackLabel } from '@/lib/profile-display';
 
 export function isRepostRefType(refType: string | undefined): boolean {
   return (refType ?? '').trim().toLowerCase() === 'repost';
@@ -125,6 +122,34 @@ export function withRepostOriginals(
     if (!original || seen.has(postKey(original))) continue;
     seen.add(postKey(original));
     extras.push(original);
+  }
+  return extras.length > 0 ? [...posts, ...extras] : posts;
+}
+
+/**
+ * Quote cards keep the citing row and paint the original in the inset.
+ * Append resolved quoted originals so poll tallies and scarce jackets can
+ * follow that inset.
+ */
+export function withQuotedOriginals(
+  posts: PostRow[],
+  quotedPosts: Record<string, PostRow>
+): PostRow[] {
+  const seen = new Set(posts.map(postKey));
+  const extras: PostRow[] = [];
+  for (const post of posts) {
+    if (!postNeedsQuoteSeat(post) || !post.refPath) continue;
+    const original = quotedPosts[post.refPath];
+    if (!original) continue;
+    if (!seen.has(postKey(original))) {
+      seen.add(postKey(original));
+      extras.push(original);
+    }
+    if (!postNeedsQuoteSeat(original) || !original.refPath) continue;
+    const nested = quotedPosts[original.refPath];
+    if (!nested || seen.has(postKey(nested))) continue;
+    seen.add(postKey(nested));
+    extras.push(nested);
   }
   return extras.length > 0 ? [...posts, ...extras] : posts;
 }

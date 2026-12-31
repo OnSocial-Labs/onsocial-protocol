@@ -6,8 +6,6 @@ import { EndorseToggle } from '@/components/ui/endorse-toggle';
 import { StandingToggle } from '@/components/ui/standing-toggle';
 import { useStandingButtonClick } from '@/hooks/use-standing-button-click';
 import { EndorseComposeSheet } from '@/components/panels/endorse-compose-sheet';
-import { DmComposeSheet } from '@/features/messages/dm-compose-sheet';
-import { SHEET_Z } from '@/lib/sheet-z';
 import { ProfileSupportSheet } from '@/components/portfolio/profile-support-sheet';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useAppWallet } from '@/contexts/app-wallet-context';
@@ -16,6 +14,8 @@ import { useViewerEndorsement } from '@/hooks/use-viewer-endorsement';
 import { useViewerMute } from '@/hooks/use-viewer-mute';
 import { useViewerStanding } from '@/hooks/use-viewer-standing';
 import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
+import { usePersonPeek } from '@/components/profile/person-peek-host';
+import { useStartDmProfileMessage } from '@/features/messages/dm-profile-message';
 import { rememberDaoStandingTarget } from '@/lib/dao-standing-account';
 import { displayName } from '@/lib/profile-display';
 import {
@@ -51,6 +51,8 @@ export function PersonPeekGestures({
   isDao?: boolean;
   relationship: PersonPeekRelationship;
 }) {
+  const startMessage = useStartDmProfileMessage();
+  const { closePersonPeek } = usePersonPeek();
   const knownAccount = useKnownWalletAccount();
   const { isConnected, connect } = useAppWallet();
   const { setTxResult } = useAppTransactionFeedback();
@@ -62,7 +64,6 @@ export function PersonPeekGestures({
   const { isMuting } = useViewerMute();
   const [supportOpen, setSupportOpen] = useState(false);
   const [endorseOpen, setEndorseOpen] = useState(false);
-  const [messageOpen, setMessageOpen] = useState(false);
   const peerReach = usePeerMessagingReach(
     pageAccountId,
     Boolean(knownAccount) && !isDao
@@ -216,7 +217,8 @@ export function PersonPeekGestures({
               disabled={messagingBlocked}
               onClick={() => {
                 if (messagingBlocked) return;
-                setMessageOpen(true);
+                closePersonPeek();
+                startMessage({ peer: pageAccountId, name: label });
               }}
               aria-label={
                 viewerMuted
@@ -239,22 +241,13 @@ export function PersonPeekGestures({
         onOpenChange={setSupportOpen}
       />
       {!isDao ? (
-        <>
-          <EndorseComposeSheet
-            open={endorseOpen}
-            pageAccountId={pageAccountId}
-            profileName={profileName}
-            avatarUrl={avatarUrl}
-            onOpenChange={setEndorseOpen}
-          />
-          <DmComposeSheet
-            open={messageOpen}
-            pageAccountId={pageAccountId}
-            profileName={profileName}
-            onOpenChange={setMessageOpen}
-            zIndex={SHEET_Z.nested}
-          />
-        </>
+        <EndorseComposeSheet
+          open={endorseOpen}
+          pageAccountId={pageAccountId}
+          profileName={profileName}
+          avatarUrl={avatarUrl}
+          onOpenChange={setEndorseOpen}
+        />
       ) : null}
     </div>
   );

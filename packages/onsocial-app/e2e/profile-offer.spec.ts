@@ -77,11 +77,9 @@ test('one offer sits on the meta line and opens Message', async ({ page }) => {
 
   await expect(page).toHaveURL(new RegExp(`/@${ACCOUNT}`));
   await expect(
-    page.getByText('Sign in to read your messages.', { exact: true })
+    page.getByText('Connect to read your messages.', { exact: true })
   ).toHaveCount(0);
-  await expect(
-    page.getByRole('dialog', { name: 'Brand identity' })
-  ).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /Message/ })).toHaveCount(0);
 });
 
 test('several offers open a list, then the offer', async ({ page }) => {

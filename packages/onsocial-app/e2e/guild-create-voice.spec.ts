@@ -209,6 +209,28 @@ test.describe('create guild voice', () => {
     await expect(page.getByRole('heading', { name: 'Guilds' })).toBeVisible();
   });
 
+  test('dirty browser Back asks before leaving', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await gotoApp(page, '/groups/create');
+    await expect(
+      page.getByRole('heading', { name: 'Create guild' })
+    ).toBeVisible();
+    await dismissNextDevOverlay(page);
+    await page.locator('#guild-create-name').fill('Builders');
+    await page.goBack();
+    const discard = page.getByRole('dialog', { name: 'Discard guild?' });
+    await expect(discard).toBeVisible();
+    await expect(page).toHaveURL(/\/groups\/create\/?$/);
+    await discard
+      .locator('.os-sheet-action--danger')
+      .filter({ hasText: 'Discard' })
+      .click();
+    await page.waitForURL(/\/groups\/?$/, { timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'Guilds' })).toBeVisible();
+  });
+
   test('asks before a refresh once something is typed', async ({ page }) => {
     await gotoApp(page, '/groups/create');
     await expect(

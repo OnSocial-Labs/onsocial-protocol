@@ -1,5 +1,8 @@
 /** @vitest-environment jsdom */
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   cleanup,
   fireEvent,
@@ -220,6 +223,15 @@ describe('CollectiblesNowPlayingDockChip', () => {
     expect(harness.push).toHaveBeenCalledWith('/collection/night-drive', {
       scroll: false,
     });
+    expect(
+      readFileSync(
+        join(
+          dirname(fileURLToPath(import.meta.url)),
+          'collectibles-now-playing-dock-chip.tsx'
+        ),
+        'utf8'
+      )
+    ).toContain('noteGlassSheetHistoryLeave()');
     expect(
       screen
         .getByRole('button', { name: /Now playing One, playing/ })

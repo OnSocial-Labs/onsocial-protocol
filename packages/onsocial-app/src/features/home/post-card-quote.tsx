@@ -1,9 +1,16 @@
 'use client';
 
-import { useCallback, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { PostRow } from '@onsocial/sdk';
+import { indexerTimestampMs, type PostRow } from '@onsocial/sdk';
+import type { PollTally } from '@/lib/poll-votes';
 import {
   Divider,
   PlayFillIcon,
@@ -13,6 +20,7 @@ import {
   MessageRoundIcon,
 } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
+import { PortfolioWritingCover } from '@/components/portfolio/portfolio-writing-cover';
 import { displayName } from '@/lib/profile-display';
 import { FeedPhotoEnlargeScreen } from '@/features/home/feed-photo-enlarge-screen';
 import {
@@ -29,10 +37,9 @@ import {
   isRenderablePostAudioMime,
   isRenderablePostVideoMime,
   parsePostMedia,
-  truncateQuoteText,
   type PostMediaItem,
 } from '@/lib/post-media';
-import { formatPostTimestamp, parsePostText } from '@/lib/post-display';
+import { formatPostTimestamp } from '@/lib/post-display';
 import { isAppPostSheetHref } from '@/lib/post-routes';
 import {
   PostMediaStrip,
@@ -45,23 +52,48 @@ import { PostIdentityMeta } from '@/features/home/post-identity-meta';
 import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import { PostRichText } from '@/features/home/post-rich-text';
 import { PostSensitiveGate } from '@/features/home/post-sensitive-gate';
+import { PostLinkSeat } from '@/features/home/post-link-seat';
+import { PostPollEmbedCard } from '@/features/home/post-poll-embed';
+import {
+  fetchPostLinkPreview,
+  linkPreviewImageSrc,
+  postLinkPreviewCache,
+} from '@/features/home/post-link-preview';
+import {
+  quotedPostAttachment,
+  quotedPostBodyText,
+  quotedPostHasCompactThumb,
+  quotedPostHasVisual,
+  type QuotedPostAttachment,
+} from '@/features/home/quoted-post-attachment';
+import { autolinkDisplayHost } from '@/features/home/post-rich-segments';
 import type { PostAuthorProfile } from '@/hooks/use-post-author-profiles';
+import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
 import { useSheetMounted } from '@/hooks/use-sheet-mounted';
 import { useViewerSafeMode } from '@/hooks/use-viewer-safe-mode';
 import type { ScarcePlayableMedia } from '@/features/market/market-listings';
 import { ScarceFeedMediumSheet } from '@/features/scarces/scarce-feed-medium-sheet';
-import { postScarceAudio } from '@/features/scarces/scarce-post-preview';
+import {
+  ScarcePostPreview,
+  postScarceAudio,
+} from '@/features/scarces/scarce-post-preview';
 import { DeletedPostPlaceholder } from '@/features/home/deleted-post-placeholder';
+import { useQuotedScarceEmbed } from '@/features/home/use-quoted-scarce-embed';
 
 /**
  * Structure seat for a quote inset while `refPath` soft-fills. Matches the
  * live rail + head + body chassis so the row does not grow on paint.
  */
-export function QuotedPostInsetPending(props: { post?: PostRow } = {}) {
+export function QuotedPostInsetPending(
+  props: { post?: PostRow; compact?: boolean } = {}
+) {
   const post = props.post;
+  const compact = Boolean(props.compact);
   if (post) {
-    const text = truncateQuoteText(parsePostText(post.value));
+    const text = quotedPostBodyText(post);
     const name = displayName(post.accountId);
+    const thumb =
+      compact && quotedPostHasCompactThumb(quotedPostAttachment(post));
     return (
       <div className="post-card-quote-inset">
         <Divider orientation="vertical" variant="detail" />
@@ -69,7 +101,12 @@ export function QuotedPostInsetPending(props: { post?: PostRow } = {}) {
           <span className="post-card-quote-inset-head">
             <span className="post-identity-name">{name}</span>
           </span>
-          <div className="post-card-quote-inset-body-row">
+          <div
+            className={`post-card-quote-inset-body-row${thumb ? ' has-media' : ''}${compact ? '' : ' is-readable'}`}
+          >
+            {thumb ? (
+              <span className="post-card-quote-thumb" aria-hidden />
+            ) : null}
             <p className="post-card-quote-inset-body">{text}</p>
           </div>
         </div>
@@ -78,7 +115,7 @@ export function QuotedPostInsetPending(props: { post?: PostRow } = {}) {
   }
   return (
     <div
-      className="post-card-quote-inset post-card-quote-inset--pending"
+      className={`post-card-quote-inset post-card-quote-inset--pending${compact ? '' : ' post-card-quote-inset--pending-readable'}`}
       aria-hidden
     >
       <Divider orientation="vertical" variant="detail" />
@@ -117,25 +154,50 @@ export function QuotedPostInset({
   authorProfile,
   href,
   expanded = false,
+  compactAttachment = false,
+  nestedPreview = false,
+  nestedPost,
+  nestedAuthorProfile,
+  nestedPollTally,
   sheetContext = null,
+  pollTally,
 }: {
   post: PostRow;
   authorProfile?: PostAuthorProfile;
   /** Navigate to the quoted post's own page (feed/thread surfaces). */
   href?: string;
-  /** Opened post — quoted media at page size. Feed and compose stay the small thumb. */
+  /** Opened post — quoted media at page size. */
   expanded?: boolean;
+  /**
+   * Quoting post already has its own photo or video. Keep the small thumb
+   * so the feed does not stack two full media blocks.
+   */
+  compactAttachment?: boolean;
+  /** Inner quote preview — compact, two lines, no further nesting. */
+  nestedPreview?: boolean;
+  nestedPost?: PostRow;
+  nestedAuthorProfile?: PostAuthorProfile;
+  nestedPollTally?: PollTally;
   sheetContext?: ThreadSheetContext | null;
+  /** Quoted poll results. Voting stays on the original post. */
+  pollTally?: PollTally;
 }) {
   const router = useRouter();
   const { openPostThread } = usePostThreadLayer();
   const { safeMode } = useViewerSafeMode();
   const labels = parsePostContentLabels(post.value);
   const name = displayName(post.accountId, authorProfile?.displayName);
-  const text = truncateQuoteText(parsePostText(post.value));
-  const mediaItems = parsePostMedia(post.value).slice(0, 4);
-  const compactMedia = !expanded && mediaItems.length > 0 ? mediaItems : null;
-  const interactive = Boolean(href);
+  const { embed: scarceEmbed, scarceRef } = useQuotedScarceEmbed(post);
+  const attachment = quotedPostAttachment(post, scarceEmbed);
+  const text = quotedPostBodyText(post, scarceEmbed);
+  const mediaItems =
+    attachment.kind === 'media' ? parsePostMedia(post.value).slice(0, 4) : [];
+  const compact = nestedPreview || (!expanded && compactAttachment);
+  const readable = !compact;
+  const compactMedia = compact && mediaItems.length > 0 ? mediaItems : null;
+  const compactThumb =
+    compact && quotedPostHasCompactThumb(attachment) && !compactMedia;
+  const interactive = Boolean(href) && !nestedPreview;
   const [quotePhotoOpen, setQuotePhotoOpen] = useState(false);
   const [quotePhotoIndex, setQuotePhotoIndex] = useState(0);
   const [quoteZoomOrigin, setQuoteZoomOrigin] =
@@ -181,7 +243,8 @@ export function QuotedPostInset({
   return (
     <>
       <div
-        className={`post-card-quote-inset${interactive ? ' post-card-quote-inset--link' : ''}`}
+        ref={scarceRef}
+        className={`post-card-quote-inset${interactive ? ' post-card-quote-inset--link' : ''}${nestedPreview ? ' post-card-quote-inset--nested' : ''}`}
         role={interactive ? 'link' : undefined}
         tabIndex={interactive ? 0 : undefined}
         aria-label={interactive ? `View quoted post by ${name}` : undefined}
@@ -215,38 +278,112 @@ export function QuotedPostInset({
             labels={labels}
             safeMode={safeMode}
             compact
-            hasVisualMedia={mediaItems.length > 0}
+            hasVisualMedia={
+              mediaItems.length > 0 || quotedPostHasVisual(attachment)
+            }
           >
-            {compactMedia || (expanded && mediaItems.length > 0) || text ? (
+            {compactMedia ||
+            compactThumb ||
+            (readable && mediaItems.length > 0) ||
+            text ||
+            attachment.kind === 'poll' ||
+            attachment.kind === 'link' ||
+            (readable &&
+              (attachment.kind === 'article' || attachment.kind === 'drop')) ||
+            nestedPost ? (
               <div
                 className={[
                   'post-card-quote-inset-body-row',
-                  compactMedia ? 'has-media' : '',
-                  expanded && mediaItems.length > 0 ? 'is-expanded' : '',
+                  compactMedia || compactThumb ? 'has-media' : '',
+                  readable ? 'is-readable' : '',
+                  expanded ||
+                  (!readable &&
+                    (attachment.kind === 'poll' ||
+                      (attachment.kind === 'link' && attachment.dismissed)))
+                    ? 'is-expanded'
+                    : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
               >
                 {compactMedia ? <QuoteMediaThumb items={compactMedia} /> : null}
+                {compactThumb ? (
+                  <QuoteAttachmentThumb
+                    post={post}
+                    attachment={attachment}
+                    authorProfile={authorProfile}
+                  />
+                ) : null}
                 {text ? (
                   <p className="post-card-quote-inset-body">
                     <PostRichText text={text} />
                   </p>
                 ) : null}
-                {expanded && mediaItems.length > 0 ? (
+                {readable && mediaItems.length > 0 ? (
                   <PostMediaStrip
                     items={mediaItems}
-                    size="page"
-                    onActivate={(index, tile) => {
-                      setQuoteZoomOrigin(zoomOriginFromTile(tile, index));
-                      setQuotePhotoIndex(index);
-                      setQuotePhotoOpen(true);
-                    }}
+                    size={expanded ? 'page' : 'compact'}
+                    playbackDisabled={!expanded}
+                    onActivate={
+                      expanded
+                        ? (index, tile) => {
+                            setQuoteZoomOrigin(zoomOriginFromTile(tile, index));
+                            setQuotePhotoIndex(index);
+                            setQuotePhotoOpen(true);
+                          }
+                        : undefined
+                    }
                     onAudioOpen={
-                      quotePlayables.length > 0
+                      expanded && quotePlayables.length > 0
                         ? () => setQuoteAudioOpen(true)
                         : undefined
                     }
+                  />
+                ) : null}
+                {readable && attachment.kind === 'article' ? (
+                  <QuoteArticleCover
+                    post={post}
+                    title={attachment.title}
+                    cover={attachment.cover}
+                    authorProfile={authorProfile}
+                  />
+                ) : null}
+                {readable && attachment.kind === 'drop' ? (
+                  <div className="post-card-quote-jacket" aria-hidden>
+                    <ScarcePostPreview
+                      post={post}
+                      variant="feed"
+                      mediaUrl={attachment.mediaUrl}
+                      disableLiveSvg={Boolean(attachment.mediaUrl)}
+                      audio={attachment.audio}
+                      creatorDisplayName={authorProfile?.displayName}
+                      interactive={false}
+                    />
+                  </div>
+                ) : null}
+                {attachment.kind === 'poll' && !nestedPreview ? (
+                  <div className="post-card-quote-poll">
+                    <PostPollEmbedCard
+                      poll={{ ...attachment.poll, question: '' }}
+                      tally={pollTally}
+                      revealResults
+                    />
+                  </div>
+                ) : null}
+                {attachment.kind === 'link' &&
+                (readable || attachment.dismissed) ? (
+                  <PostLinkSeat
+                    href={attachment.href}
+                    compact={attachment.dismissed}
+                    interactive={interactive}
+                  />
+                ) : null}
+                {nestedPost && !nestedPreview ? (
+                  <QuotedPostInset
+                    post={nestedPost}
+                    authorProfile={nestedAuthorProfile}
+                    nestedPreview
+                    pollTally={nestedPollTally}
                   />
                 ) : null}
               </div>
@@ -526,6 +663,169 @@ function QuoteMediaThumb({ items }: { items: PostMediaItem[] }) {
       {durationLabel ? (
         <span className="post-card-quote-thumb-duration">{durationLabel}</span>
       ) : null}
+    </div>
+  );
+}
+
+function QuoteStillThumb({ src }: { src: string }) {
+  return (
+    <div className="post-card-quote-thumb" aria-hidden>
+      <IpfsImg
+        src={ipfsImgVariantUrl(src, 384) ?? src}
+        mime="image/jpeg"
+        alt=""
+        className="post-card-quote-thumb-media is-resolved"
+        loading="lazy"
+        decoding="async"
+      />
+    </div>
+  );
+}
+
+function QuoteLinkThumb({ href }: { href: string }) {
+  const host = autolinkDisplayHost(href);
+  useAppCacheKeys(postLinkPreviewCache, href);
+  const preview = postLinkPreviewCache.peek(href);
+  const [failedImageHref, setFailedImageHref] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (postLinkPreviewCache.peek(href)) return;
+    const abort = new AbortController();
+    void postLinkPreviewCache
+      .load(href, (signal) => fetchPostLinkPreview(href, signal), {
+        signal: abort.signal,
+        finish: true,
+      })
+      .catch(() => {
+        /* Host seat stays. */
+      });
+    return () => abort.abort();
+  }, [href]);
+
+  const image =
+    preview?.image && failedImageHref !== href ? preview.image : null;
+  const face = image ? (
+    <img
+      src={linkPreviewImageSrc(image)}
+      alt=""
+      width={58}
+      height={58}
+      onError={() => setFailedImageHref(href)}
+    />
+  ) : (
+    <span className="post-card-quote-thumb-host">{host}</span>
+  );
+
+  return (
+    <span className="post-card-quote-thumb post-card-quote-thumb--link">
+      {face}
+    </span>
+  );
+}
+
+function QuoteAttachmentThumb({
+  post,
+  attachment,
+  authorProfile,
+}: {
+  post: PostRow;
+  attachment: QuotedPostAttachment;
+  authorProfile?: PostAuthorProfile;
+}) {
+  if (attachment.kind === 'link') {
+    return <QuoteLinkThumb href={attachment.href} />;
+  }
+  if (attachment.kind === 'article') {
+    if (attachment.cover.coverUrl) {
+      return <QuoteStillThumb src={attachment.cover.coverUrl} />;
+    }
+    return (
+      <div
+        className="post-card-quote-thumb post-card-quote-thumb--card"
+        aria-hidden
+      >
+        <PortfolioWritingCover
+          variant="list"
+          title={attachment.title}
+          coverUrl={attachment.cover.coverUrl}
+          cardBg={attachment.cover.cardBg}
+          format={attachment.cover.format}
+          markShape={attachment.cover.markShape}
+          markColor={attachment.cover.markColor}
+          accountId={post.accountId}
+          displayName={authorProfile?.displayName}
+          avatarUrl={authorProfile?.avatarUrl}
+          postId={post.postId}
+          issuedAt={indexerTimestampMs(post.blockTimestamp)}
+        />
+      </div>
+    );
+  }
+  if (attachment.kind === 'drop') {
+    if (attachment.mediaUrl) {
+      return <QuoteStillThumb src={attachment.mediaUrl} />;
+    }
+    return (
+      <div
+        className="post-card-quote-thumb post-card-quote-thumb--card"
+        aria-hidden
+      >
+        <ScarcePostPreview
+          post={post}
+          variant="feed"
+          mediaUrl={attachment.mediaUrl}
+          disableLiveSvg={Boolean(attachment.mediaUrl)}
+          audio={attachment.audio}
+          creatorDisplayName={authorProfile?.displayName}
+          interactive={false}
+        />
+      </div>
+    );
+  }
+  return null;
+}
+
+function QuoteArticleCover({
+  post,
+  title,
+  cover,
+  authorProfile,
+}: {
+  post: PostRow;
+  title: string;
+  cover: Extract<QuotedPostAttachment, { kind: 'article' }>['cover'];
+  authorProfile?: PostAuthorProfile;
+}) {
+  return (
+    <div
+      className={[
+        'scarce-post-preview',
+        'scarce-post-preview--feed',
+        cover.coverUrl
+          ? 'scarce-post-preview--cover'
+          : 'scarce-post-preview--card',
+        'post-card-article-cover',
+        'post-card-quote-jacket',
+        cover.coverUrl ? 'is-photo' : 'is-card',
+      ].join(' ')}
+      aria-hidden
+    >
+      <div className="portfolio-writing-cover post-card-article-cover-face">
+        <PortfolioWritingCover
+          variant="article"
+          title={title}
+          coverUrl={cover.coverUrl}
+          cardBg={cover.cardBg}
+          format={cover.format}
+          markShape={cover.markShape}
+          markColor={cover.markColor}
+          accountId={post.accountId}
+          displayName={authorProfile?.displayName}
+          avatarUrl={authorProfile?.avatarUrl}
+          postId={post.postId}
+          issuedAt={indexerTimestampMs(post.blockTimestamp)}
+        />
+      </div>
     </div>
   );
 }

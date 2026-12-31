@@ -130,6 +130,23 @@ describe('discover list session wiring', () => {
     );
     expect(hookSrc).toContain('readDiscoverListSession');
     expect(hookSrc).toContain('writeDiscoverListSession');
+    expect(hookSrc).toContain('useLayoutEffect(() => {\n    return () => {');
+    expect(hookSrc).toContain('scrollLineOnLeave');
+    expect(hookSrc).toContain('noteDiscoverTabPush');
+    expect(hookSrc).toContain('noteDiscoverTabPop');
+    const panelSrc = readFileSync(
+      join(libDir, '../features/discover/discover-page-panel.tsx'),
+      'utf8'
+    );
+    expect(panelSrc).toContain('discoverTabHistoryCanPop');
+    expect(panelSrc).toContain('window.history.back()');
+    expect(panelSrc).toContain('resetDiscoverTabHistory');
+    const homeSrc = readFileSync(
+      join(libDir, '../features/home/home-feed.tsx'),
+      'utf8'
+    );
+    expect(homeSrc).toContain('homeFeedFocusDiscoverReturnHref');
+    expect(homeSrc).toContain('window.history.back()');
     const sessionSrc = readFileSync(
       join(libDir, 'discover-list-session.ts'),
       'utf8'

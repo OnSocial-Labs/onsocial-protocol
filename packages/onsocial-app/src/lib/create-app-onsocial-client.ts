@@ -7,7 +7,7 @@ import type { NearWalletBase } from '@hot-labs/near-connect';
 import { ACTIVE_NEAR_NETWORK } from '@/lib/app-config';
 import { appDmRpcUrls } from '@/lib/app-dm-rpc-urls';
 import { BROWSER_GATEWAY_PROXY } from '@/lib/app-gateway-url';
-import { dedupePublicReadFetch } from '@/lib/public-read-fetch-dedupe';
+import { fetchAppBrowserRequest } from '@/lib/dm-mailbox-fetch';
 
 function extractTxHash(value: unknown, depth = 0): string | undefined {
   if (!value || typeof value !== 'object' || depth > 4) return undefined;
@@ -83,7 +83,7 @@ export function createAppOnSocialClient(
   return new OnSocial({
     network: ACTIVE_NEAR_NETWORK,
     gatewayUrl: BROWSER_GATEWAY_PROXY,
-    fetch: dedupePublicReadFetch,
+    fetch: fetchAppBrowserRequest,
     actorId: accountId,
     dm: { rpcUrls: appDmRpcUrls() },
     ...(wallet

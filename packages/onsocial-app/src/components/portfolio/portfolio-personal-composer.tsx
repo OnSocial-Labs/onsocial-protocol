@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo } from 'react';
 import type { PostRow } from '@onsocial/sdk';
-import { useAppWallet } from '@/contexts/app-wallet-context';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import { useOptionalPortfolioPostPeeks } from '@/contexts/portfolio-post-peeks-context';
 import { useRegisterWritingCompose } from '@/contexts/writing-compose-context';
 import { usePersonalComposer } from '@/features/home/use-personal-composer';
@@ -28,7 +28,7 @@ export function PortfolioPersonalComposer({
   dockPen = 'post',
   isDao = false,
 }: PortfolioPersonalComposerProps) {
-  const { accountId, isConnected } = useAppWallet();
+  const knownAccount = useKnownWalletAccount();
   const peeks = useOptionalPortfolioPostPeeks();
   // Writing hard-refresh may lack `isDao`; still probe Call propose so
   // catalog DAOs keep the article pen without a heuristic hit.
@@ -38,9 +38,7 @@ export function PortfolioPersonalComposer({
   );
   const canProposeCall = Boolean(eligibility?.canProposeCall);
   const isOwner =
-    isConnected &&
-    Boolean(accountId) &&
-    accountIdsEqual(accountId!, pageAccountId);
+    Boolean(knownAccount) && accountIdsEqual(knownAccount!, pageAccountId);
   const canCompose = Boolean(isOwner || canProposeCall);
   const faceDaoAccountId = canProposeCall ? pageAccountId : null;
   const faceDaoLabel = useMemo(

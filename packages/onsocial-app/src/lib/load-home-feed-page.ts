@@ -10,6 +10,7 @@ import {
 } from '@/features/home/home-feed-visible';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 import {
+  hydrateQuotedFeedPaint,
   hydrateScarceEmbedsForPosts,
   loadPostEngagementMap,
   type PostEngagementMap,
@@ -147,12 +148,13 @@ async function readHomeFeedPage(sort: HomeFeedSort): Promise<HomeFeedPaint> {
       capMs: FEED_REVEAL_BUDGET_MS,
     }),
   ]);
+  const quotedPaint = await hydrateQuotedFeedPaint(prepared.quoted, os);
   return {
     page,
     engagement,
-    scarceEmbeds,
+    scarceEmbeds: { ...scarceEmbeds, ...quotedPaint.scarceEmbeds },
     quoted: prepared.quoted,
-    tallies: prepared.tallies,
+    tallies: { ...prepared.tallies, ...quotedPaint.tallies },
     memberships: seedDaoMembershipMisses(authorIds, prepared.memberships),
   };
 }

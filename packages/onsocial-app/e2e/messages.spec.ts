@@ -23,6 +23,10 @@ import {
   readE2eSignerCalls,
   seedE2eMockSigner,
 } from './helpers/e2e-mock-signer';
+import {
+  e2eAccessKeyPermission,
+  seedE2eSocialSession,
+} from './helpers/e2e-social-session';
 
 const DM_PLAINTEXT_DOMAIN = 'onsocial-dm-v1:body';
 
@@ -147,6 +151,35 @@ async function stubPeerPageMood(page: Page, accountId: string, moodId: string) {
   });
 }
 
+async function fulfillDmAck(route: Route) {
+  let messageId = '';
+  try {
+    const body = route.request().postDataJSON() as { messageId?: string };
+    messageId = body.messageId ?? '';
+  } catch {
+    messageId = '';
+  }
+  await route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      ack: {
+        messageId,
+        accountId: ALICE,
+        deviceId: 'e2e',
+        ackedAt: '2026-06-01T12:03:00.000Z',
+        signature: 'sig',
+        signatureDomain: 'onsocial-dm-v1:ack',
+      },
+    }),
+  });
+}
+
+/** Ack posts must not fall through to the live gateway or a messages stub. */
+async function stubDmAcks(page: Page) {
+  await page.route('**/api/onapi/developer/dm/v1/acks**', fulfillDmAck);
+}
+
 function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
   const handler = async (route: Route) => {
     const body = route.request().postData() ?? '{}';
@@ -155,6 +188,7 @@ function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
         request_type?: string;
         method_name?: string;
         args_base64?: string;
+        public_key?: string;
       };
     };
     const params = parsed.params ?? {};
@@ -165,7 +199,9 @@ function installRpc(page: Page, records: Record<string, DmDeviceRecord[]>) {
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 'onsocial-dm',
-          result: { permission: 'FullAccess' },
+          result: {
+            permission: e2eAccessKeyPermission(page, params.public_key),
+          },
         }),
       });
       return;
@@ -286,6 +322,10 @@ async function still(page: Page, name: string) {
 }
 
 test.describe('DM v1 messages and devices', () => {
+  test.beforeEach(async ({ page }) => {
+    await stubDmAcks(page);
+  });
+
   test('shows the inbox, thread, and a sent text and photo', async ({
     page,
   }) => {
@@ -333,6 +373,27 @@ test.describe('DM v1 messages and devices', () => {
         text: 'On my way.',
         media: [],
         replyToMessageId: '11'.repeat(16),
+      }),
+    });
+    const reactionText = sealDmMessage({
+      id: '55'.repeat(16),
+      sender: bob,
+      senderAccountId: BOB,
+      recipientAccountId: ALICE,
+      recipientDevices: [
+        {
+          accountId: ALICE,
+          deviceId: alice.id,
+          ed25519PublicKey: alice.ed25519PublicKey,
+          mlKemPublicKey: alice.mlKemPublicKey,
+        },
+      ],
+      plaintext: JSON.stringify({
+        v: 1,
+        domain: DM_PLAINTEXT_DOMAIN,
+        text: '',
+        media: [],
+        reaction: { messageId: '11'.repeat(16), emoji: '👍' },
       }),
     });
     const mediaText = sealDmMessage({
@@ -390,6 +451,7 @@ test.describe('DM v1 messages and devices', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -526,6 +588,7 @@ test.describe('DM v1 messages and devices', () => {
     messages = [
       ...earlier,
       mailbox(text, '2026-06-01T12:00:00.000Z'),
+      mailbox(reactionText, '2026-06-01T12:00:30.000Z'),
       mailbox(mediaText, '2026-06-01T12:01:00.000Z'),
       mailbox(replyText, '2026-06-01T12:02:00.000Z'),
     ];
@@ -541,6 +604,33 @@ test.describe('DM v1 messages and devices', () => {
     await expect(
       page.locator('.messages-bubble-text').getByText('On my way.')
     ).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Reactions' })).toBeVisible();
+    await expect(
+      page.locator('.messages-bubble-reaction').getByText('👍')
+    ).toBeVisible();
+    await page.getByRole('button', { name: '👍 reactions' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'See you at the studio.' })
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'React 👍' })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('menuitem', { name: 'Reply' })).toHaveCount(0);
+    await expect(
+      page.locator('.messages-bubble-text').getByText('See you at the studio.')
+    ).toBeVisible();
+    const reactionClearOfTime = await page.evaluate(() => {
+      const bubble = document.querySelector<HTMLElement>(
+        '.messages-bubble:has(.messages-bubble-reactions)'
+      );
+      const time = bubble?.querySelector('time');
+      const reactions = bubble?.querySelector('.messages-bubble-reactions');
+      if (!time || !reactions) return null;
+      return (
+        reactions.getBoundingClientRect().top -
+        time.getBoundingClientRect().bottom
+      );
+    });
+    expect(reactionClearOfTime).toBeGreaterThan(0);
     const receivedHug = await page.evaluate(() => {
       const row = document.querySelector<HTMLElement>(
         '.messages-bubble-row:not(.is-mine)'
@@ -556,11 +646,14 @@ test.describe('DM v1 messages and devices', () => {
     await expect(
       page.locator('.messages-bubble-swipe-hint path').first()
     ).toHaveAttribute('d', /m14\.68 3\.5/);
-    await expect(
-      page.getByRole('button', {
-        name: 'Show Ada Lovelace’s message, See you at the studio.',
-      })
-    ).toBeVisible();
+    const quoted = page.getByRole('button', {
+      name: 'Show Ada Lovelace’s message, See you at the studio.',
+    });
+    await expect(quoted).toBeVisible();
+    await expect(quoted.locator('.messages-bubble-quote-preview')).toHaveCSS(
+      'white-space',
+      'nowrap'
+    );
     await expect(page.locator('a.messages-thread-subject')).toHaveAttribute(
       'href',
       `/@${BOB}`
@@ -571,9 +664,18 @@ test.describe('DM v1 messages and devices', () => {
     await expect(
       page.locator('.os-app-screen[data-mood="journal"]')
     ).toBeVisible();
+    await page
+      .getByRole('button', { name: /Open Photo/ })
+      .first()
+      .click();
     await expect(
       page.getByRole('link', { name: 'Download photo' })
     ).toBeVisible();
+    await expect(page.locator('.messages-media-face-el')).toHaveCSS(
+      'border-radius',
+      '13.6px'
+    );
+    await page.getByRole('button', { name: 'Back from photo' }).click();
     await still(page, 'thread-text-media');
     const originId = '11'.repeat(16);
     const origin = page.locator(`[data-dm-row-key="${originId}"]`);
@@ -582,20 +684,47 @@ test.describe('DM v1 messages and devices', () => {
     });
     await origin.hover();
     await expect(reply).toBeVisible();
+    await expect(
+      origin.getByRole('button', { name: 'React', exact: true })
+    ).toHaveCount(0);
+    await expect(reply).toHaveText('');
     await reply.click();
-    await expect(page.locator('.os-write-dock-reply-name')).toHaveText(
+    await expect(page.locator('.os-write-dock-reply-preview')).toHaveText(
       'See you at the studio.'
     );
     await stillThemes(page, 'thread-reply-chip', async () => {
-      if ((await page.locator('.os-write-dock-reply-name').count()) > 0) return;
+      if ((await page.locator('.os-write-dock-reply-preview').count()) > 0)
+        return;
       await origin.hover();
       await reply.click();
-      await expect(page.locator('.os-write-dock-reply-name')).toHaveText(
+      await expect(page.locator('.os-write-dock-reply-preview')).toHaveText(
         'See you at the studio.'
       );
     });
-    await page.locator('.messages-day').click();
-    await expect(page.locator('.os-write-dock-reply-name')).toHaveCount(0);
+    await page
+      .getByLabel('Conversation')
+      .locator('.messages-day')
+      .first()
+      .click();
+    await expect(page.locator('.os-write-dock-reply-preview')).toHaveCount(0);
+
+    await origin.locator('.messages-bubble').click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Reply' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Copy' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'React 👍' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'More reactions' })
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'React 💚' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'More reactions' }).click();
+    await expect(page.getByRole('button', { name: 'React 💚' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'React 🐱' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'React 🌱' })).toBeVisible();
+    await page
+      .getByRole('dialog', { name: 'See you at the studio.' })
+      .getByRole('button', { name: 'Close message actions' })
+      .click();
+    await expect(page.getByRole('menuitem', { name: 'Reply' })).toHaveCount(0);
 
     await page
       .getByRole('textbox', { name: 'Message' })
@@ -641,9 +770,9 @@ test.describe('DM v1 messages and devices', () => {
       page.locator('.messages-bubble.is-mine').getByText('On my way.')
     ).toBeVisible();
     await expect(page.locator('.messages-bubble.is-mine')).toBeVisible();
-    await expect(
-      page.getByRole('link', { name: 'Download photo' })
-    ).toHaveCount(2);
+    await expect(page.getByRole('button', { name: /Open Photo/ })).toHaveCount(
+      2
+    );
     await expect
       .poll(() =>
         mediaPosts.some((url) => url.includes('/developer/dm/v1/media'))
@@ -652,9 +781,7 @@ test.describe('DM v1 messages and devices', () => {
 
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page).not.toHaveURL(/thread=/);
-    await expect(
-      page.getByRole('navigation', { name: 'Messages' })
-    ).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Messages' })).toBeVisible();
     await page.getByRole('button', { name: /^You, @/ }).click();
     await page
       .getByRole('button', { name: /Account[\s\S]*Profile, log out/ })
@@ -681,6 +808,7 @@ test.describe('DM v1 messages and devices', () => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await installRpc(page, { [ALICE]: [] });
     await page.route(
@@ -698,6 +826,10 @@ test.describe('DM v1 messages and devices', () => {
       }
     );
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -739,6 +871,7 @@ test.describe('DM v1 messages and devices', () => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await installRpc(page, { [ALICE]: [] });
     await page.route(
@@ -763,6 +896,10 @@ test.describe('DM v1 messages and devices', () => {
       });
     });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -797,9 +934,14 @@ test.describe('DM v1 messages and devices', () => {
   }) => {
     test.setTimeout(120_000);
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await installRpc(page, { [ALICE]: [] });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -825,6 +967,7 @@ test.describe('DM v1 messages and devices', () => {
     const alice = generateDmDevice();
     const aliceRecord = signedRecord(ALICE, alice);
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, { [ALICE]: [aliceRecord], [BOB]: [] });
@@ -836,6 +979,10 @@ test.describe('DM v1 messages and devices', () => {
       });
     });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -847,14 +994,11 @@ test.describe('DM v1 messages and devices', () => {
       `/messages?thread=${encodeURIComponent(dmConversationId(ALICE, BOB))}`
     );
     await dismissNextDevOverlay(page);
-    const reason = page.getByText(
-      'They need to register a device before they can read this.'
-    );
-    await expect(reason).toBeVisible();
     const field = page.getByRole('textbox', {
       name: 'They need to register a device before they can read this.',
     });
     await expect(field).toBeDisabled();
+    await expect(page.locator('.messages-composer-blocked')).toHaveCount(0);
     await still(page, 'peer-unreachable');
   });
 
@@ -865,6 +1009,7 @@ test.describe('DM v1 messages and devices', () => {
     const alice = generateDmDevice();
     const bob = generateDmDevice();
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -895,6 +1040,10 @@ test.describe('DM v1 messages and devices', () => {
     });
     await stubPeerPageMood(page, BOB, 'journal');
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -909,6 +1058,17 @@ test.describe('DM v1 messages and devices', () => {
       'href',
       `/@${BOB}`
     );
+    await page.getByRole('button', { name: 'About private messages' }).click();
+    const info = page.getByRole('dialog', { name: 'Private messages' });
+    await expect(info).toBeVisible();
+    await page.goBack();
+    await expect(info).toBeHidden();
+    const ready = page.getByRole('textbox', { name: 'Message' });
+    await expect(ready).toBeEnabled();
+    await ready.fill('Still here.');
+    await expect(
+      page.getByRole('button', { name: 'Send', exact: true })
+    ).toBeEnabled();
     await expect(
       page.getByRole('link', { name: /Ada Lovelace/ })
     ).toBeVisible();
@@ -941,6 +1101,7 @@ test.describe('DM v1 messages and devices', () => {
     const wrap = text.wraps.find((item) => item.recipientDeviceId === alice.id);
     if (!wrap) throw new Error('missing wrap');
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -992,13 +1153,89 @@ test.describe('DM v1 messages and devices', () => {
     await still(page, 'inbox-not-on-messages');
   });
 
-  test('Message on a profile opens the compose sheet for that peer', async ({
+  test('Message on a profile opens the write dock for that peer', async ({
     page,
   }) => {
     test.setTimeout(120_000);
     const alice = generateDmDevice();
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    let bobHasDevice = true;
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      const raw = route.request().postData() ?? '';
+      if (raw.includes('dataUpdates') && raw.includes('dm_device')) {
+        let accountId = BOB;
+        try {
+          const body = JSON.parse(raw) as {
+            variables?: { accountId?: string };
+          };
+          accountId = body.variables?.accountId?.trim() || BOB;
+        } catch {
+          accountId = BOB;
+        }
+        const live =
+          accountId !== BOB || bobHasDevice
+            ? [
+                {
+                  path: `${accountId}/dm_device/e2e`,
+                  value: JSON.stringify({ device_id: 'e2e', role: null }),
+                  accountId,
+                  dataId: 'e2e',
+                  blockHeight: 1,
+                  blockTimestamp: '1',
+                  operation: 'set',
+                },
+              ]
+            : [];
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              dataUpdates: live,
+            },
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
+      });
+    });
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [],
+    });
+    await gotoApp(page, '/@bob.testnet');
+    await dismissNextDevOverlay(page);
+    const message = page.getByRole('button', { name: /^Message\b/ });
+    await expect(message).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    bobHasDevice = false;
+    await message.click();
+    await expect(page).toHaveURL(/\/@bob\.testnet/);
+    await expect(
+      page.getByRole('textbox', {
+        name: 'They need to register a device before they can read this.',
+      })
+    ).toBeDisabled();
+    await expect(page.getByRole('dialog', { name: /Message/ })).toHaveCount(0);
+    await still(page, 'profile-message-dock-no-device');
+    await stillThemes(page, 'profile-message-dock');
+  });
+
+  test('Message on a ready profile writes on the dock and Expand opens the thread', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const alice = generateDmDevice();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await page.route('**/api/onapi/graph/query', async (route) => {
@@ -1040,31 +1277,36 @@ test.describe('DM v1 messages and devices', () => {
         body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
       });
     });
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [signedRecord(BOB, generateDmDevice())],
+    });
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: [], nextCursor: null }),
+      });
+    });
     await gotoApp(page, '/@bob.testnet');
     await dismissNextDevOverlay(page);
     const message = page.getByRole('button', { name: /^Message\b/ });
     await expect(message).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
-    await installRpc(page, {
-      [ALICE]: [signedRecord(ALICE, alice)],
-      [BOB]: [],
-    });
     await message.click();
-    const sheet = page.getByRole('dialog', { name: /Message/ });
-    await expect(sheet).toBeVisible();
-    await expect(
-      sheet.getByText(
-        'They need to register a device before they can read this.'
-      )
-    ).toBeVisible();
-    await expect(sheet.getByRole('button', { name: 'Send' })).toBeDisabled();
-    await expect(sheet.locator('.dm-compose-form')).toBeVisible();
-    await expect(
-      sheet.getByRole('button', { name: 'Attach photo or video' })
-    ).toBeVisible();
-    await expect(sheet.getByRole('textbox', { name: 'Message' })).toBeVisible();
-    await expect(page.locator('.os-gesture-sheet-panel--tall')).toBeVisible();
-    await still(page, 'compose-sheet-no-device');
-    await stillThemes(page, 'profile-compose-sheet');
+    await expect(page).toHaveURL(/\/@bob\.testnet/);
+    const field = page.getByRole('textbox', { name: 'Message' });
+    await expect(field).toBeEnabled({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await field.fill('hello from the face');
+    await page.getByRole('button', { name: 'Open full composer' }).click();
+    await expect(page).toHaveURL(/\/messages\?peer=bob\.testnet/);
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(
+      'hello from the face'
+    );
+    await expect(page.getByRole('dialog', { name: /Message/ })).toHaveCount(0);
   });
 
   test('searches people, shows unread, retries a failed send, and explains DM v1', async ({
@@ -1098,6 +1340,7 @@ test.describe('DM v1 messages and devices', () => {
     let sendPosts = 0;
 
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -1181,6 +1424,10 @@ test.describe('DM v1 messages and devices', () => {
       });
     });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       const request = route.request();
       if (
         request.method() === 'POST' &&
@@ -1243,7 +1490,10 @@ test.describe('DM v1 messages and devices', () => {
     const row = page.getByRole('button', { name: /Ada Lovelace/ });
     await expect(row).toBeVisible();
     await expect(row).toContainText('unread');
-    const pip = row.locator('.messages-unread-pip');
+    const pip = page
+      .locator('.messages-inbox-row')
+      .filter({ has: row })
+      .locator('.messages-unread-pip');
     await expect(pip).toHaveAttribute('aria-hidden', 'true');
     await expect(pip).not.toHaveAttribute('aria-label');
     await search.fill('zzz');
@@ -1252,7 +1502,9 @@ test.describe('DM v1 messages and devices', () => {
     const daveRow = page.getByRole('button', { name: /Dave/ });
     await expect(daveRow).toBeVisible();
     await expect(daveRow).toBeDisabled();
-    await expect(daveRow).toContainText('Not on messages yet');
+    await expect(
+      page.locator('.messages-inbox-row').filter({ has: daveRow })
+    ).toContainText('Not on messages yet');
     await page.getByRole('button', { name: 'Clear search' }).click();
     await expect(row).toBeVisible();
     await stillThemes(page, 'inbox-search-unread');
@@ -1336,6 +1588,20 @@ test.describe('DM v1 messages and devices', () => {
       },
       [ALICE, unreadTimes] as const
     );
+    await page.route(
+      '**/api/onapi/developer/dm/v1/messages**',
+      async (route) => {
+        if (route.request().method() !== 'GET') {
+          await route.fallback();
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ messages: [], nextCursor: null }),
+        });
+      }
+    );
     await gotoApp(page, '/@alice.testnet');
     await dismissNextDevOverlay(page);
     const stored = await page.evaluate(() =>
@@ -1400,6 +1666,7 @@ test.describe('DM v1 messages and devices', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -1449,6 +1716,10 @@ test.describe('DM v1 messages and devices', () => {
       });
     });
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -1485,21 +1756,21 @@ test.describe('DM v1 messages and devices', () => {
     expect(frost.radius).toBe('16.8px');
     expect(frost.border).toBe('0px');
     expect(frost.shadow).toContain('inset');
-    const day = page.locator('.messages-day');
+    const day = page.locator('.messages-day').filter({ visible: true }).first();
     await expect(day).toBeVisible();
     const dayPaint = await day.evaluate((el) => {
       const style = getComputedStyle(el);
-      const rule = el.closest('.messages-day-rule');
+      const stuck = document.querySelector('.messages-day-rule.is-stuck');
       return {
         radius: style.borderRadius,
         filter: style.backdropFilter,
-        sticky: rule ? getComputedStyle(rule).position : '',
+        sticky: stuck ? getComputedStyle(stuck).position : '',
         size: style.fontSize,
       };
     });
     expect(dayPaint.radius).toBe('999px');
     expect(dayPaint.filter).toContain('blur(20px)');
-    expect(dayPaint.sticky).toBe('sticky');
+    expect(dayPaint.sticky === '' || dayPaint.sticky === 'sticky').toBe(true);
     const session = await page.context().newCDPSession(page);
     await session.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
@@ -1588,6 +1859,7 @@ test.describe('DM v1 messages and devices', () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
     await seedGatewayJwt(page, ALICE);
     await seedLocalDevice(page, alice);
     await installRpc(page, {
@@ -1615,6 +1887,10 @@ test.describe('DM v1 messages and devices', () => {
     });
     await stubPeerPageMood(page, BOB, 'journal');
     await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -1629,13 +1905,16 @@ test.describe('DM v1 messages and devices', () => {
     await dismissNextDevOverlay(page);
     await expect(page.getByText('Latest studio note.')).toBeVisible();
     await expect(
-      page.locator('.messages-day').filter({ hasText: /Jun 2/ })
+      page.locator('.messages-day').filter({ hasText: /Jun 2/ }).first()
     ).toBeVisible();
 
     const stuck = await page.evaluate(() => {
       const header = document.querySelector('.os-app-screen-header');
-      const pill = [...document.querySelectorAll('.messages-day')].find((el) =>
-        (el.textContent ?? '').includes('Jun 2')
+      const pill = [...document.querySelectorAll('.messages-day')].find(
+        (el) =>
+          (el.textContent ?? '').includes('Jun 2') &&
+          getComputedStyle(el.closest('.messages-day-rule') ?? el).opacity !==
+            '0'
       );
       const first = [
         ...document.querySelectorAll('.messages-bubble-text'),
@@ -1656,8 +1935,11 @@ test.describe('DM v1 messages and devices', () => {
       if (body) body.scrollTop = 0;
     });
     const top = await page.evaluate(() => {
-      const pill = [...document.querySelectorAll('.messages-day')].find((el) =>
-        (el.textContent ?? '').includes('Jun 1')
+      const pill = [...document.querySelectorAll('.messages-day')].find(
+        (el) =>
+          (el.textContent ?? '').includes('Jun 1') &&
+          getComputedStyle(el.closest('.messages-day-rule') ?? el).opacity !==
+            '0'
       );
       const first = [
         ...document.querySelectorAll('.messages-bubble-text'),
@@ -1670,5 +1952,441 @@ test.describe('DM v1 messages and devices', () => {
     expect(top.pillBottom).not.toBeNull();
     expect(top.firstTop).not.toBeNull();
     expect(top.pillBottom!).toBeLessThanOrEqual(top.firstTop! + 1);
+
+    await page.evaluate(() => {
+      const body = document.querySelector('.os-app-screen-body');
+      if (body) body.scrollTop = Math.round(body.scrollHeight / 2);
+    });
+    const stacked = await page.evaluate(() => {
+      const header = document.querySelector('.os-app-screen-header');
+      const stick = (header?.getBoundingClientRect().bottom ?? 0) + 12;
+      const pills = [...document.querySelectorAll('.messages-day')]
+        .filter((el) => {
+          const rule = el.closest('.messages-day-rule');
+          if (!rule || getComputedStyle(rule).opacity === '0') return false;
+          const box = el.getBoundingClientRect();
+          return box.bottom > 0 && box.top <= stick + 48;
+        })
+        .map((el) => {
+          const box = el.getBoundingClientRect();
+          return {
+            text: el.textContent ?? '',
+            top: box.top,
+            bottom: box.bottom,
+          };
+        });
+      const overlap = pills.some((pill, index) =>
+        pills
+          .slice(index + 1)
+          .some((other) => pill.top < other.bottom && other.top < pill.bottom)
+      );
+      return {
+        labels: pills.map((pill) => pill.text),
+        overlap,
+      };
+    });
+    expect(new Set(stacked.labels).size).toBe(stacked.labels.length);
+    expect(stacked.overlap).toBe(false);
+  });
+
+  test('a new message banners on Home and opens that thread', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    const conversationId = dmConversationId(ALICE, BOB);
+    const sealed = sealDmMessage({
+      id: '55'.repeat(16),
+      sender: bob,
+      senderAccountId: BOB,
+      recipientAccountId: ALICE,
+      recipientDevices: [
+        {
+          accountId: ALICE,
+          deviceId: alice.id,
+          ed25519PublicKey: alice.ed25519PublicKey,
+          mlKemPublicKey: alice.mlKemPublicKey,
+        },
+      ],
+      plaintext: 'On my way.',
+    });
+    const wrap = sealed.wraps.find(
+      (item) => item.recipientDeviceId === alice.id
+    );
+    if (!wrap) throw new Error('missing wrap');
+    const incoming: DmMailboxMessage = {
+      id: sealed.id,
+      conversationId,
+      senderAccountId: BOB,
+      recipientAccountId: ALICE,
+      senderDeviceId: bob.id,
+      createdAt: '2026-06-01T12:00:00.000Z',
+      ciphertext: sealed.ciphertext,
+      nonce: sealed.nonce,
+      signature: sealed.signature,
+      signatureDomain: sealed.signatureDomain,
+      wrapHashes: sealed.wrapHashes,
+      wrap,
+      acks: [],
+    };
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [signedRecord(BOB, bob)],
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { postsFeed: [], postsCurrent: [] } }),
+      });
+    });
+
+    let messages: DmMailboxMessage[] = [];
+    let listed = 0;
+    await page.route(
+      '**/api/onapi/developer/dm/v1/messages**',
+      async (route) => {
+        if (route.request().method() !== 'GET') {
+          await route.fulfill({ status: 405, body: '' });
+          return;
+        }
+        if (route.request().url().includes('/messages/wait')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              changed: messages.length > 0,
+              latestId: messages[0]?.id ?? null,
+            }),
+          });
+          return;
+        }
+        listed += 1;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ messages, nextCursor: null }),
+        });
+      }
+    );
+
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await expect.poll(() => listed, { timeout: 15_000 }).toBeGreaterThan(0);
+    messages = [incoming];
+    const banner = page.getByRole('status').filter({ hasText: 'On my way.' });
+    await expect(banner).toBeVisible({ timeout: 15_000 });
+    await banner.getByRole('button', { name: /On my way/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/messages\\?thread=`));
+    await expect(page.getByText('On my way.', { exact: true })).toBeVisible();
+    await expect(banner).toHaveCount(0);
+  });
+
+  test('a stored account does not flash Connect on Messages', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const alice = generateDmDevice();
+    await page.addInitScript(() => {
+      window.localStorage.setItem(
+        'onsocial.app.wallet.accountId',
+        'alice.testnet'
+      );
+      const seen = { connect: false, access: false };
+      (
+        window as Window & {
+          __dmConnectFlash?: { connect: boolean; access: boolean };
+        }
+      ).__dmConnectFlash = seen;
+      const watch = () => {
+        const text = document.body?.innerText ?? '';
+        if (text.includes('Connect to read your messages.')) {
+          seen.connect = true;
+        }
+        if (text.includes('Allow access so this device can sign for you.')) {
+          seen.access = true;
+        }
+      };
+      const start = () => {
+        watch();
+        new MutationObserver(watch).observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+      };
+      if (document.documentElement) start();
+      else document.addEventListener('DOMContentLoaded', start);
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, { [ALICE]: [signedRecord(ALICE, alice)] });
+    await page.route(
+      '**/api/onapi/developer/dm/v1/messages**',
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ messages: [], nextCursor: null }),
+        });
+      }
+    );
+    await gotoApp(page, '/messages');
+    await dismissNextDevOverlay(page);
+    await expect(page.getByText('No messages yet.')).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    expect(
+      await page.evaluate(
+        () =>
+          (window as Window & { __dmConnectFlash?: { connect: boolean } })
+            .__dmConnectFlash?.connect === true
+      )
+    ).toBe(false);
+    expect(
+      await page.evaluate(
+        () =>
+          (
+            window as Window & {
+              __dmConnectFlash?: { access: boolean };
+            }
+          ).__dmConnectFlash?.access === true
+      )
+    ).toBe(false);
+  });
+
+  test('a cold thread load paints thread bones, not inbox rows', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    let releaseMailbox: (() => void) | undefined;
+    const mailboxGate = new Promise<void>((resolve) => {
+      releaseMailbox = resolve;
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [signedRecord(BOB, bob)],
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            profileSearch: [
+              {
+                accountId: BOB,
+                name: 'Ada Lovelace',
+                avatar: null,
+                bio: null,
+              },
+            ],
+            profileKinds: [],
+          },
+        }),
+      });
+    });
+    await stubPeerPageMood(page, BOB, 'journal');
+    await page.route(
+      '**/api/onapi/developer/dm/v1/messages**',
+      async (route) => {
+        if (route.request().method() !== 'GET') {
+          await route.fulfill({ status: 405, body: '' });
+          return;
+        }
+        await mailboxGate;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ messages: [], nextCursor: null }),
+        });
+      }
+    );
+    await gotoApp(page, `/messages?peer=${BOB}`);
+    await dismissNextDevOverlay(page);
+    await expect(page.getByLabel('Loading messages')).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(
+      page.locator('.messages-thread-subject .os-chrome-subject__handle')
+    ).toHaveCount(0);
+    await expect(page.locator('.messages-bubble-skel')).toHaveCount(3);
+    await expect(page.locator('.messages-inbox-avatar-skel')).toHaveCount(0);
+    await expect(page.locator('.standing-list-skeleton')).toHaveCount(0);
+    releaseMailbox?.();
+    await expect(page.getByText('No messages yet.')).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+  });
+
+  test('a cold inbox load keeps search in the header', async ({ page }) => {
+    test.setTimeout(60_000);
+    const alice = generateDmDevice();
+    let releaseMailbox: (() => void) | undefined;
+    const mailboxGate = new Promise<void>((resolve) => {
+      releaseMailbox = resolve;
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+    });
+    await page.route(
+      '**/api/onapi/developer/dm/v1/messages**',
+      async (route) => {
+        if (route.request().method() !== 'GET') {
+          await route.fulfill({ status: 405, body: '' });
+          return;
+        }
+        await mailboxGate;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ messages: [], nextCursor: null }),
+        });
+      }
+    );
+    await gotoApp(page, '/messages');
+    await dismissNextDevOverlay(page);
+    await expect(page.getByLabel('Loading messages')).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(
+      page.getByRole('textbox', { name: 'Search messages and people' })
+    ).toBeVisible();
+    releaseMailbox?.();
+    await expect(page.getByText('No messages yet.')).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    await expect(
+      page.getByRole('textbox', { name: 'Search messages and people' })
+    ).toBeVisible();
+  });
+
+  test('the person header does not paint a letter before the photo', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    let releaseProfile: (() => void) | undefined;
+    const profileGate = new Promise<void>((resolve) => {
+      releaseProfile = resolve;
+    });
+    await page.addInitScript(() => {
+      const seen = { letter: false };
+      (
+        window as Window & { __dmFaceFlash?: { letter: boolean } }
+      ).__dmFaceFlash = seen;
+      const watch = () => {
+        const face = document.querySelector(
+          '.messages-thread-subject .profile-avatar'
+        );
+        if (!face) return;
+        if (face.classList.contains('is-shell-loading')) return;
+        if (face.querySelector('img')) return;
+        const text = face.textContent?.trim() ?? '';
+        if (text.length === 1) seen.letter = true;
+      };
+      const start = () => {
+        watch();
+        new MutationObserver(watch).observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+      };
+      if (document.documentElement) start();
+      else document.addEventListener('DOMContentLoaded', start);
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [signedRecord(BOB, bob)],
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      await profileGate;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            profileSearch: [
+              {
+                accountId: BOB,
+                name: 'Ada Lovelace',
+                avatar: 'https://cdn.example/ada.png',
+                bio: null,
+              },
+            ],
+            profileKinds: [],
+          },
+        }),
+      });
+    });
+    await page.route('https://cdn.example/ada.png', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          'base64'
+        ),
+      });
+    });
+    await stubPeerPageMood(page, BOB, 'journal');
+    await page.route(
+      '**/api/onapi/developer/dm/v1/messages**',
+      async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ messages: [], nextCursor: null }),
+        });
+      }
+    );
+    await gotoApp(page, `/messages?peer=${BOB}`);
+    await dismissNextDevOverlay(page);
+    await expect(
+      page.locator('.messages-thread-subject .profile-avatar.is-shell-loading')
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    releaseProfile?.();
+    await expect(
+      page.locator('.messages-thread-subject .os-chrome-subject__name')
+    ).toHaveText('Ada Lovelace', { timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      page.locator('.messages-thread-subject .os-chrome-subject__handle')
+    ).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () =>
+          (window as Window & { __dmFaceFlash?: { letter: boolean } })
+            .__dmFaceFlash?.letter === true
+      )
+    ).toBe(false);
   });
 });

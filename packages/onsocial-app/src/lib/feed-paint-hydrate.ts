@@ -34,7 +34,12 @@ import {
   postKey,
 } from '@/lib/post-display';
 import { isRepostRefType } from '@/lib/post-relation';
-import { publicCountsOnFeedRow } from '@/lib/prepare-feed-paint';
+import {
+  loadFeedPollTallies,
+  publicCountsOnFeedRow,
+  type FeedQuoteSeed,
+} from '@/lib/prepare-feed-paint';
+import type { PollTally } from '@/lib/poll-votes';
 
 export type { PostEngagementMap } from '@/lib/engagement-row-seed';
 export {
@@ -381,6 +386,25 @@ export async function hydrateScarceEmbedsForPosts(
     hydrateTokenEmbedsForPosts(os, posts),
   ]);
   return { ...fromPost, ...collectionRefs, ...tokenRefs };
+}
+
+/** Scarce jackets and poll tallies for quoted originals, after quotes resolve. */
+export async function hydrateQuotedFeedPaint(
+  quoted: FeedQuoteSeed,
+  client: OnSocial
+): Promise<{
+  scarceEmbeds: PostScarceEmbedMap;
+  tallies: Record<string, PollTally>;
+}> {
+  const rows = Object.values(quoted).filter((post): post is PostRow =>
+    Boolean(post)
+  );
+  if (rows.length === 0) return { scarceEmbeds: {}, tallies: {} };
+  const [scarceEmbeds, tallies] = await Promise.all([
+    hydrateScarceEmbedsForPosts(client, rows),
+    loadFeedPollTallies(rows, client),
+  ]);
+  return { scarceEmbeds, tallies };
 }
 
 type FeedRowCounts = NonNullable<ReturnType<typeof publicCountsOnFeedRow>>;

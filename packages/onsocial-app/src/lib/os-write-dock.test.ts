@@ -11,7 +11,6 @@ import {
   writeDockInputHeightPx,
   writeDockInputLineHeightPx,
   writeDockInputMaxLines,
-  writeDockIsThoughtEnlarge,
   writeDockReplyPreview,
   writeDockReplySpokenName,
   swallowFollowingPointerClick,
@@ -254,13 +253,6 @@ describe('os write dock helpers', () => {
     expect(writeDockDraftKey('post', 'a/1')).toBe('post:a/1:alice.near');
     expect(writeDockDraftKey('dm', 'bob.near')).toBe('dm:bob.near:alice.near');
     bindWriteDockDraftViewer(null);
-  });
-
-  it('treats thought enlarge as the viewer medium, not listen or read', () => {
-    expect(writeDockIsThoughtEnlarge(true, 'viewer')).toBe(true);
-    expect(writeDockIsThoughtEnlarge(true, 'audio')).toBe(false);
-    expect(writeDockIsThoughtEnlarge(true, 'writing')).toBe(false);
-    expect(writeDockIsThoughtEnlarge(false, 'viewer')).toBe(false);
   });
 
   it('snaps compose height to full lines', () => {

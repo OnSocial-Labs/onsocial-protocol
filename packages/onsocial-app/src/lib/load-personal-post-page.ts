@@ -8,6 +8,7 @@ import type {
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 import { fetchPersonalPost } from '@/lib/fetch-personal-post';
 import {
+  hydrateQuotedFeedPaint,
   hydrateScarceEmbedsForPosts,
   loadPostEngagementMap,
   type PostEngagementMap,
@@ -86,7 +87,19 @@ export async function loadThreadPageData(
       ),
     }).catch(() => undefined),
   ]);
-  return { ...data, engagement, scarceEmbeds, ...(paint ? { paint } : {}) };
+  if (!paint) {
+    return { ...data, engagement, scarceEmbeds };
+  }
+  const quotedPaint = await hydrateQuotedFeedPaint(paint.quoted, os);
+  return {
+    ...data,
+    engagement,
+    scarceEmbeds: { ...scarceEmbeds, ...quotedPaint.scarceEmbeds },
+    paint: {
+      ...paint,
+      tallies: { ...paint.tallies, ...quotedPaint.tallies },
+    },
+  };
 }
 
 /** Permalink SSR — the post and its first reply page. */

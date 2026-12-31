@@ -8,6 +8,9 @@ import {
   writeDiscoverListSession,
 } from '@/lib/discover-list-session';
 import { clearDiscoverListCacheForTests } from '@/lib/discover-list-cache';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const fetchDiscoverProfiles = vi.hoisted(() => vi.fn());
 
@@ -143,5 +146,17 @@ describe('useDiscoverProfiles session restore', () => {
     ]);
     expect(result.current.listAccounts[1]?.name).toBe('Head A refreshed');
     expect(result.current.hasMore).toBe(false);
+  });
+});
+
+describe('discover search under a place sheet', () => {
+  it('keeps the catalog query while a place layer is still open', () => {
+    const source = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), 'use-discover-profiles.ts'),
+      'utf8'
+    );
+    expect(source).toContain('historyHasPlaceLayer()');
+    expect(source).toContain('queueMicrotask(syncFromLiveUrl)');
+    expect(source).toContain('useLayoutEffect(() => {');
   });
 });

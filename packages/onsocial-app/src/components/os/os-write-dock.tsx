@@ -57,6 +57,11 @@ import {
   postMediaRevokeLocalPreviewUrl,
 } from '@/lib/post-media';
 import {
+  DM_APP_MEDIA_MAX_FILES,
+  appendDmMediaFiles,
+  dmMediaAccept,
+} from '@/features/messages/dm-plaintext';
+import {
   POST_TEXT_MAX_LENGTH,
   POST_TEXT_WARN_REMAINING,
 } from '@/lib/post-display';
@@ -68,6 +73,8 @@ import {
   writeWriteDockDraft,
 } from '@/lib/os-write-dock-draft';
 import { queryPostCard } from '@/lib/thread-open';
+import { ComposeLinkSeat } from '@/features/home/compose-link-seat';
+import { hideLinkPreviewAfterTextChange } from '@/features/home/post-link-preview-flag';
 import {
   dockRisePx,
   isScrolledToEnd,
@@ -103,10 +110,14 @@ function syncWriteKeyboardChrome(
 export function OsWriteDockReplyChip({
   label,
   preview = null,
+  kicker = 'Replying',
+  cancelLabel = 'Cancel reply',
   onCancel,
 }: {
-  label: string;
+  label?: string;
   preview?: string | null;
+  kicker?: string;
+  cancelLabel?: string;
   onCancel: () => void;
 }) {
   const pointerDismissedRef = useRef(false);
@@ -114,16 +125,20 @@ export function OsWriteDockReplyChip({
   return (
     <div className="os-write-dock-reply">
       <p className="os-write-dock-reply-copy">
-        <span className="os-write-dock-reply-kicker">Replying</span>
-        <span className="os-write-dock-reply-name">{label}</span>
+        <span className="os-write-dock-reply-kicker">{kicker}</span>
+        {label ? (
+          <span className="os-write-dock-reply-name">{label}</span>
+        ) : null}
         {preview ? (
-          <span className="os-write-dock-reply-preview">— {preview}</span>
+          <span className="os-write-dock-reply-preview">
+            {label ? `— ${preview}` : preview}
+          </span>
         ) : null}
       </p>
       <button
         type="button"
         className="os-write-dock-reply-cancel"
-        aria-label="Cancel reply"
+        aria-label={cancelLabel}
         onPointerDown={(event) => {
           // One tap on mobile — keep focus on the field until we dismiss so
           // the keyboard does not eat the first tap before click fires.
@@ -205,8 +220,12 @@ export function OsWriteDock({
   const [mediaFiles, setMediaFiles] = useState<File[]>(() => [
     ...initialDraft.files,
   ]);
+  const [hideLinkPreview, setHideLinkPreview] = useState(
+    () => Boolean(initialDraft.hideLinkPreview)
+  );
   const [mediaError, setMediaError] = useState<string | null>(null);
   const mediaFilesRef = useRef(mediaFiles);
+  const hideLinkPreviewRef = useRef(hideLinkPreview);
   const seatKeyRef = useRef(draftKey);
   /* Reply target swaps keep this shell mounted — reload the draft seat. */
   const [seatKey, setSeatKey] = useState(draftKey);
@@ -217,6 +236,7 @@ export function OsWriteDock({
       : emptyWriteDockDraft();
     setText(next.text.slice(0, POST_TEXT_MAX_LENGTH));
     setMediaFiles([...next.files]);
+    setHideLinkPreview(Boolean(next.hideLinkPreview));
     setMediaError(null);
   }
   useEffect(() => {
@@ -226,6 +246,7 @@ export function OsWriteDock({
       const next = readWriteDockDraft(key);
       setText(next.text.slice(0, POST_TEXT_MAX_LENGTH));
       setMediaFiles([...next.files]);
+      setHideLinkPreview(Boolean(next.hideLinkPreview));
       setMediaError(null);
     });
   }, [draftKey]);
@@ -280,9 +301,17 @@ export function OsWriteDock({
   const textRemaining = writeDockTextRemaining(text, directMessage);
   const showTextCount = writeDockShowTextCount(text);
 
-  const persistDraft = (nextText: string, nextFiles: File[]) => {
+  const persistDraft = (
+    nextText: string,
+    nextFiles: File[],
+    nextHide = hideLinkPreviewRef.current
+  ) => {
     if (!draftKey) return;
-    writeWriteDockDraft(draftKey, { text: nextText, files: nextFiles });
+    writeWriteDockDraft(draftKey, {
+      text: nextText,
+      files: nextFiles,
+      hideLinkPreview: nextHide,
+    });
   };
 
   const tighten = useComposerTighten({
@@ -291,8 +320,14 @@ export function OsWriteDock({
     viewerAccountId: accountId,
     resetKey: draftKey ?? 'write',
     applyText: (next) => {
+      const nextHide = hideLinkPreviewAfterTextChange(
+        text,
+        next,
+        hideLinkPreviewRef.current
+      );
       setText(next);
-      persistDraft(next, mediaFilesRef.current);
+      setHideLinkPreview(nextHide);
+      persistDraft(next, mediaFilesRef.current, nextHide);
     },
   });
   const tightenBusy = tighten.busy;
@@ -320,11 +355,17 @@ export function OsWriteDock({
   const currentPayload = (): WriteDockSubmit => ({
     text,
     files: mediaFiles,
+    hideLinkPreview,
   });
+
+  const messageMedia = accept === dmMediaAccept();
+  const mediaCap = messageMedia ? DM_APP_MEDIA_MAX_FILES : POST_MEDIA_MAX_FILES;
 
   const attachMediaFiles = async (fileList: FileList | null) => {
     if (!fileList?.length || disabled || pending) return;
-    const result = await appendPostMediaFiles(mediaFilesRef.current, fileList);
+    const result = messageMedia
+      ? appendDmMediaFiles(mediaFilesRef.current, fileList)
+      : await appendPostMediaFiles(mediaFilesRef.current, fileList);
     setMediaError(result.error);
     const unchanged =
       result.files.length === mediaFilesRef.current.length &&
@@ -574,6 +615,7 @@ export function OsWriteDock({
       const result = await onSubmit({
         text: outgoingText,
         files: outgoingMedia,
+        hideLinkPreview,
       });
       if (result !== false) {
         for (const file of outgoingMedia) postMediaRevokeLocalPreviewUrl(file);
@@ -583,6 +625,7 @@ export function OsWriteDock({
           tighten.reset();
           setText('');
           setMediaFiles([]);
+          setHideLinkPreview(false);
           if (fileInputRef.current) fileInputRef.current.value = '';
           setMediaError(null);
         }
@@ -606,12 +649,13 @@ export function OsWriteDock({
     onClearReplyRef.current?.();
   };
 
-  const mediaAtMax = mediaFiles.length >= POST_MEDIA_MAX_FILES;
+  const mediaAtMax = mediaFiles.length >= mediaCap;
   const chromeError = error ?? mediaError;
   const craftPending = Boolean(tighten.pendingMode);
   const aboveOpen = Boolean(above || chromeError || craftPending);
   useLayoutEffect(() => {
     mediaFilesRef.current = mediaFiles;
+    hideLinkPreviewRef.current = hideLinkPreview;
     seatKeyRef.current = draftKey;
     onClearReplyRef.current = onClearReply;
     pendingRef.current = pending;
@@ -756,7 +800,7 @@ export function OsWriteDock({
         hidden
         tabIndex={-1}
         aria-hidden
-        multiple
+        multiple={!messageMedia}
         disabled={
           disabled || pending || tightenBusy || craftFanOpen || mediaAtMax
         }
@@ -807,7 +851,13 @@ export function OsWriteDock({
                   tighten.onTextChange(text, next);
                   setText(next);
                   if (mediaError) setMediaError(null);
-                  persistDraft(next, mediaFiles);
+                  const nextHide = hideLinkPreviewAfterTextChange(
+                    text,
+                    next,
+                    hideLinkPreview
+                  );
+                  setHideLinkPreview(nextHide);
+                  persistDraft(next, mediaFiles, nextHide);
                 }}
                 onFocus={() => {
                   setFieldFocused(true);
@@ -862,6 +912,18 @@ export function OsWriteDock({
           </div>
         ) : null}
       </div>
+      {!directMessage ? (
+        <ComposeLinkSeat
+          text={text}
+          hideLinkPreview={hideLinkPreview}
+          compact={mediaFiles.length > 0}
+          disabled={fieldLocked}
+          onHide={() => {
+            setHideLinkPreview(true);
+            persistDraft(text, mediaFiles, true);
+          }}
+        />
+      ) : null}
       {/* Always mounted like the chip shell — the toolbar rises with
           keyboard or draft and settles when both are gone. */}
       <div

@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { ChevronLeftIcon, OsIconAction } from '@onsocial/ui';
+import { closeTopDrawer } from '@/lib/drawer-back';
 import { resolveOsLeave } from '@/lib/os-leave';
 
 interface OsHeaderBackProps {
@@ -29,6 +30,7 @@ export function OsHeaderBack({
       ariaLabel={ariaLabel}
       disabled={disabled}
       onClick={() => {
+        if (closeTopDrawer()) return;
         const leave = resolveOsLeave({ onBack, fallbackHref });
         if (leave.kind === 'callback') {
           onBack?.();

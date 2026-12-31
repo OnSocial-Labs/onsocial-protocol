@@ -11,6 +11,7 @@ import {
 } from '@/hooks/use-post-engagement';
 import { createAppCache } from '@/lib/app-cache';
 import { resolveFeedRepostCard } from '@/lib/feed-repost-card';
+import { postNeedsQuoteSeat } from '@/lib/post-relation';
 import { peekGuildChannelTitle } from '@/lib/guild-channel-titles';
 import type { PollTally } from '@/lib/poll-votes';
 import { displayName, resolveProfileMediaUrl } from '@/lib/profile-display';
@@ -101,6 +102,10 @@ function ResolvedFeedPostCardImpl({
   | 'quotedPost'
   | 'quotedAuthorProfile'
   | 'quotedHref'
+  | 'quotedPollTally'
+  | 'nestedQuotedPost'
+  | 'nestedQuotedAuthorProfile'
+  | 'nestedQuotedPollTally'
   | 'repostedBy'
   | 'actionHref'
   | 'engagement'
@@ -139,6 +144,16 @@ function ResolvedFeedPostCardImpl({
   const quotedProfile = quoted
     ? profileOnRow(quoted, postAuthorProfiles[quoted.accountId], post)
     : undefined;
+  const nestedPath =
+    quoted && postNeedsQuoteSeat(quoted) ? quoted.refPath?.trim() : '';
+  const nestedQuoted = nestedPath ? quotedPosts[nestedPath] : undefined;
+  const nestedQuotedProfile = nestedQuoted
+    ? profileOnRow(
+        nestedQuoted,
+        postAuthorProfiles[nestedQuoted.accountId],
+        post
+      )
+    : undefined;
   const resolvedChannelLabel =
     channelLabel ??
     (showChannel && card.channel
@@ -167,6 +182,12 @@ function ResolvedFeedPostCardImpl({
       quotedPost={quoted}
       quotedAuthorProfile={quotedProfile}
       quotedHref={quoted ? hrefForPost(quoted) : undefined}
+      quotedPollTally={quoted ? pollTallyFor?.(quoted) : undefined}
+      nestedQuotedPost={nestedQuoted}
+      nestedQuotedAuthorProfile={nestedQuotedProfile}
+      nestedQuotedPollTally={
+        nestedQuoted ? pollTallyFor?.(nestedQuoted) : undefined
+      }
       engagement={engagement[postKey(card)] ?? EMPTY_POST_ENGAGEMENT}
       countsReady={engagement[postKey(card)] != null}
       reactionPending={isReactionPending(card)}
@@ -212,6 +233,10 @@ function sameResolvedCard(
   const quotedPath = next.post.refPath?.trim();
   const quoted = quotedPath ? next.quotedPosts[quotedPath] : undefined;
   if (quoted) posts.push(quoted);
+  const nestedPath =
+    quoted && postNeedsQuoteSeat(quoted) ? quoted.refPath?.trim() : '';
+  const nested = nestedPath ? next.quotedPosts[nestedPath] : undefined;
+  if (nested) posts.push(nested);
   for (const post of posts) {
     const cardKey = postKey(post);
     if (prev.engagement[cardKey] !== next.engagement[cardKey]) return false;
@@ -267,6 +292,12 @@ function sameResolvedCard(
   if (
     quotedPath &&
     prev.quotedPosts[quotedPath] !== next.quotedPosts[quotedPath]
+  ) {
+    return false;
+  }
+  if (
+    nestedPath &&
+    prev.quotedPosts[nestedPath] !== next.quotedPosts[nestedPath]
   ) {
     return false;
   }

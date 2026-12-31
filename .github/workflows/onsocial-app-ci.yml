@@ -70,6 +70,9 @@ jobs:
       - name: Unit tests
         run: pnpm --filter @onsocial/app test
 
+      - name: UI unit tests
+        run: pnpm --filter @onsocial/ui test
+
       - name: SDK unit tests
         run: pnpm --filter @onsocial/sdk test
 

@@ -406,6 +406,12 @@ export const ALLOWED_PROXY_ROUTES: AllowedProxyRoute[] = [
     forwardAuthorization: true,
   },
   {
+    method: 'DELETE',
+    path: 'developer/dm/v1/messages/*',
+    body: 'none',
+    forwardAuthorization: true,
+  },
+  {
     method: 'POST',
     path: 'developer/dm/v1/acks',
     body: 'json',

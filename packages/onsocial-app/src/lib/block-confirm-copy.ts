@@ -33,9 +33,5 @@ export function muteConfirmCopy(input: {
   };
 }
 
-export const MUTE_ACTION_DESCRIPTION =
-  'Hide their posts in your feeds — confirms before it goes through';
-export const BLOCK_ACTION_DESCRIPTION =
-  'Stop seeing each other — confirms before it goes through';
 export const MUTE_LIST_HINT = 'Mutes off-chain. Unmute anytime from here.';
 export const BLOCK_LIST_HINT = 'Blocks on-chain. Unblock anytime from here.';

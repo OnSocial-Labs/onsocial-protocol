@@ -241,6 +241,28 @@ test.describe('dao create voice', () => {
     await expect(page.getByRole('heading', { name: 'DAOs' })).toBeVisible();
   });
 
+  test('dirty browser Back asks before leaving', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await gotoApp(page, '/daos/create');
+    await expect(
+      page.getByRole('heading', { name: 'Create DAO' })
+    ).toBeVisible();
+    await dismissNextDevOverlay(page);
+    await page.locator('#dao-create-name').fill('Builders');
+    await page.goBack();
+    const discard = page.getByRole('dialog', { name: 'Discard DAO?' });
+    await expect(discard).toBeVisible();
+    await expect(page).toHaveURL(/\/daos\/create\/?$/);
+    await discard
+      .locator('.os-sheet-action--danger')
+      .filter({ hasText: 'Discard' })
+      .click();
+    await page.waitForURL(/\/daos\/?$/, { timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'DAOs' })).toBeVisible();
+  });
+
   test('asks before a refresh once something is typed', async ({ page }) => {
     await gotoApp(page, '/daos/create');
     await expect(

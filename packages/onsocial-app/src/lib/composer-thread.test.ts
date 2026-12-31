@@ -275,4 +275,13 @@ describe('composer thread', () => {
     );
     expect(submit.article).toBeUndefined();
   });
+
+  it('carries a dismissed link preview onto submit', () => {
+    expect(
+      beatToComposerSubmit({
+        ...emptyComposerBeat({ text: 'see https://example.com' }),
+        hideLinkPreview: true,
+      }).hideLinkPreview
+    ).toBe(true);
+  });
 });

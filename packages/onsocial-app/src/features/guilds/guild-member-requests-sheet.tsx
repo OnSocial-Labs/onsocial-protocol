@@ -342,6 +342,7 @@ export function GuildMemberRequestsSheet({
       closeAriaLabel="Close"
       backdropLabel="Close member requests"
       zIndex={SHEET_Z.facts}
+      history={false}
       sizing="full"
       initialDetent="peek"
       peekRatio={GLASS_SHEET_PEEK_RATIO}

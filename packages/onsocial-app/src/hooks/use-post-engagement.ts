@@ -38,6 +38,10 @@ import {
   type PostEngagement,
 } from '@/lib/post-engagement-model';
 import { loadEngagementFetches } from '@/lib/engagement-fetch-cache';
+import {
+  snapshotEngagementLastGood,
+  writeEngagementLastGood,
+} from '@/lib/engagement-last-good';
 import { postKey } from '@/lib/post-display';
 import {
   loadViewerOverlays,
@@ -62,6 +66,22 @@ export function shouldApplyViewerToggleConfirm(
   viewerIdAtStart: string
 ): boolean {
   return activeAccountId === viewerIdAtStart;
+}
+
+/**
+ * Toggle guards and overlay merges read the ref before the next layout.
+ * Write the ref in the same turn as the state so a finished wait unlocks
+ * the control immediately. Pending readers use the state from that render.
+ */
+function publishPendingKeys(
+  ref: { current: Set<string> },
+  setKeys: (keys: Set<string>) => void,
+  mutate: (next: Set<string>) => void
+): void {
+  const next = new Set(ref.current);
+  mutate(next);
+  ref.current = next;
+  setKeys(next);
 }
 
 /**
@@ -125,6 +145,25 @@ export function engagementNeedsCountSoftFill(
 ): boolean {
   if (!row) return true;
   return !row.threadCountsReady || !row.reactionCountReady;
+}
+
+/**
+ * After a confirmed unlike, the indexer can still include this viewer for a
+ * moment, so the fetched total is exactly one higher. Keep the confirmed
+ * total then. A later read that moved by more than that one is someone else.
+ */
+export function mergeReactionCountAfterUnlike(
+  previous: PostEngagement,
+  fetchedCount: number
+): number {
+  if (
+    previous.reactionRoll > 0 &&
+    !previous.viewerReacted &&
+    fetchedCount === previous.reactionCount + 1
+  ) {
+    return previous.reactionCount;
+  }
+  return Math.max(fetchedCount, previous.reactionCount);
 }
 
 /** Digit seat: pending while the lane is unpaid; idle only for a settled 0. */
@@ -465,7 +504,10 @@ export function resolveBandEngagement(input: {
         replyCount: Math.max(seeded.replyCount, good.replyCount),
         quoteCount: Math.max(seeded.quoteCount, good.quoteCount),
         repostCount: Math.max(seeded.repostCount, good.repostCount),
-        reactionCount: Math.max(seeded.reactionCount, good.reactionCount),
+        reactionCount: mergeReactionCountAfterUnlike(
+          good,
+          seeded.reactionCount
+        ),
         amplifyCount: amplifyCountReady
           ? Math.max(
               good.amplifyCountReady ? good.amplifyCount : 0,
@@ -570,7 +612,10 @@ export function applyViewerOverlayEngagement(
   let reactionCount = previous.reactionCount;
   let reactionCountReady = previous.reactionCountReady;
   if (overlay.reactionCount != null) {
-    reactionCount = Math.max(previous.reactionCount, overlay.reactionCount);
+    reactionCount = mergeReactionCountAfterUnlike(
+      { ...previous, viewerReacted },
+      overlay.reactionCount
+    );
     reactionCountReady = true;
   }
 
@@ -659,10 +704,16 @@ export function mergeEngagementSoftUpgrade(
     } else if (previous?.reactionCountReady && next.reactionCountReady) {
       next = {
         ...next,
-        reactionCount: Math.max(next.reactionCount, previous.reactionCount),
+        reactionCount: mergeReactionCountAfterUnlike(
+          previous,
+          next.reactionCount
+        ),
       };
     }
-    if (previous && pendingReactionKeys.has(key)) {
+    if (
+      previous &&
+      (pendingReactionKeys.has(key) || isGlobalReactionPending(key))
+    ) {
       next = {
         ...next,
         viewerReacted: previous.viewerReacted,
@@ -687,7 +738,7 @@ export function mergeEngagementSoftUpgrade(
         reactionCount: Math.max(next.reactionCount, previous.reactionCount),
       };
     }
-    if (previous && pendingSaveKeys.has(key)) {
+    if (previous && (pendingSaveKeys.has(key) || isGlobalSavePending(key))) {
       next = {
         ...next,
         viewerSaved: previous.viewerSaved,
@@ -765,6 +816,27 @@ export function mergeEngagementSoftUpgrade(
 }
 
 const EMPTY_LAST_GOOD: ReadonlyMap<string, PostEngagement> = new Map();
+
+function engagementLastGoodKeys(
+  posts: readonly PostRow[],
+  retainPosts?: readonly PostRow[]
+): string[] {
+  const keys = new Set<string>();
+  for (const post of retainPosts ?? posts) keys.add(postKey(post));
+  for (const post of posts) keys.add(postKey(post));
+  return [...keys];
+}
+
+function rememberViewerEngagement(
+  viewer: string | null,
+  key: string,
+  row: PostEngagement
+): void {
+  if (engagementNeedsCountSoftFill(row) && !engagementHasViewerColour(row)) {
+    return;
+  }
+  writeEngagementLastGood(viewer, key, row);
+}
 
 function globalEngagementSnapshot(version: number) {
   return { version, rows: copyGlobalPostEngagementMap() };
@@ -864,13 +936,12 @@ export function usePostEngagement(
     accountId: string;
     keys: Set<string>;
   } | null>(null);
-  /** Survives prune — scroll-back paints counts + colour without waiting. */
-  const [lastGoodStore] = useState(() => new Map<string, PostEngagement>());
-  const lastGoodRef = useRef(lastGoodStore);
   const [engagementAccount, setEngagementAccount] = useState<string | null>(
     accountId ?? null
   );
   const lastGoodAccountRef = useRef<string | null>(accountId ?? null);
+  /** After a switch, the seed still belongs to the previous viewer. */
+  const [stripSeedViewerFlags, setStripSeedViewerFlags] = useState(false);
   const [fetchRetryEpoch, setFetchRetryEpoch] = useState(0);
   const fetchRetryCountRef = useRef(0);
   const fetchRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -888,15 +959,30 @@ export function usePostEngagement(
   };
   const viewerAccount = accountId ?? null;
   const accountSwitched = engagementAccount !== viewerAccount;
-  const lastGood = accountSwitched ? EMPTY_LAST_GOOD : lastGoodStore;
+  const lastGoodKeys = engagementLastGoodKeys(posts, retainPosts);
+  const lastGoodSignature = lastGoodKeys.join('\n');
+  const lastGood = useMemo(
+    () =>
+      accountSwitched
+        ? EMPTY_LAST_GOOD
+        : snapshotEngagementLastGood(viewerAccount, lastGoodKeys),
+    // lastGoodKeys is derived from lastGoodSignature.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [accountSwitched, viewerAccount, lastGoodSignature]
+  );
   if (accountSwitched) {
     setEngagementAccount(viewerAccount);
+    setStripSeedViewerFlags(true);
     setPendingReactionKeys(new Set());
     setPendingSaveKeys(new Set());
     setUnrepostedKeys(new Set());
     setPendingShareKeys(new Set());
     setEngagement((prev) => engagementForAccountChange(prev, viewerAccount));
   }
+  const paintSeed =
+    stripSeedViewerFlags && seededInitial
+      ? engagementForAccountChange(seededInitial, viewerAccount)
+      : seededInitial;
 
   useEffect(() => {
     return subscribeGlobalPostEngagement(() => {
@@ -905,7 +991,7 @@ export function usePostEngagement(
       );
     });
   }, []);
-  const incomingInitial = seededInitial;
+  const incomingInitial = paintSeed;
   const onErrorRef = useRef(opts.onError);
 
   const targets = useMemo(
@@ -929,7 +1015,6 @@ export function usePostEngagement(
         loadIdRef.current
       );
       lastGoodAccountRef.current = viewerAccount;
-      lastGoodRef.current.clear();
       viewerOverlayRef.current = null;
       fetchRetryCountRef.current = 0;
       if (fetchRetryTimerRef.current) {
@@ -951,7 +1036,10 @@ export function usePostEngagement(
         saves: pendingSaveKeys,
         unreposted: unrepostedKeys,
       };
-      const store = lastGoodRef.current;
+      const store = snapshotEngagementLastGood(
+        viewerAccount,
+        Object.keys(incomingInitial ?? {})
+      );
       const folded = foldEngagementSeed(
         engagement,
         incomingInitial,
@@ -959,7 +1047,7 @@ export function usePostEngagement(
         pending
       );
       for (const [key, row] of Object.entries(folded.upgraded)) {
-        rememberEngagementLastGood(store, key, row);
+        rememberViewerEngagement(viewerAccount, key, row);
       }
       // Essay actions pass a new array each paint. Only publish a real change.
       if (folded.map !== engagement) {
@@ -996,11 +1084,10 @@ export function usePostEngagement(
 
   // Bound the map to the feed list (retain), not only the near fetch band.
   useEffect(() => {
-    const lastGood = lastGoodRef.current;
     setEngagement((current) => {
       for (const [key, row] of Object.entries(current)) {
         if (!retainKeys.has(key)) {
-          rememberEngagementLastGood(lastGood, key, row);
+          rememberViewerEngagement(lastGoodAccountRef.current, key, row);
         }
       }
       return pruneEngagementMap(current, retainKeys);
@@ -1017,7 +1104,10 @@ export function usePostEngagement(
       return;
     }
 
-    const lastGood = lastGoodRef.current;
+    const lastGood = snapshotEngagementLastGood(
+      lastGoodAccountRef.current,
+      targets.map((target) => target.key)
+    );
     const seed = initialRef.current;
     const known = engagementRef.current;
     // Soft-fill until each public-count lane is ready — a failed likes
@@ -1110,7 +1200,11 @@ export function usePostEngagement(
               };
               if (samePostEngagement(previous, row)) continue;
               next[target.key] = row;
-              rememberEngagementLastGood(lastGood, target.key, row);
+              rememberViewerEngagement(
+                lastGoodAccountRef.current,
+                target.key,
+                row
+              );
               changed = true;
             }
             return changed ? next : current;
@@ -1168,14 +1262,22 @@ export function usePostEngagement(
                   ...(previous.reactionCountReady ? {} : { reactionCount }),
                 },
                 {
-                  pendingReaction: pendingReactions.has(target.key),
-                  pendingSave: pendingSaves.has(target.key),
+                  pendingReaction:
+                    pendingReactions.has(target.key) ||
+                    isGlobalReactionPending(target.key),
+                  pendingSave:
+                    pendingSaves.has(target.key) ||
+                    isGlobalSavePending(target.key),
                   unreposted: unreposted.has(target.key),
                 }
               );
               if (samePostEngagement(previous, row)) continue;
               next[target.key] = row;
-              rememberEngagementLastGood(lastGood, target.key, row);
+              rememberViewerEngagement(
+                lastGoodAccountRef.current,
+                target.key,
+                row
+              );
               changed = true;
             }
             return changed ? next : current;
@@ -1250,7 +1352,7 @@ export function usePostEngagement(
             viewerRepostGroupId: read.viewerRepostGroupId,
           });
           next[target.key] = row;
-          rememberEngagementLastGood(lastGood, target.key, row);
+          rememberViewerEngagement(lastGoodAccountRef.current, target.key, row);
           if (engagementNeedsCountSoftFill(row)) {
             needsRetry = true;
           }
@@ -1325,10 +1427,16 @@ export function usePostEngagement(
       if (!previous.viewerFlagsReady) return;
       const applied = !previous.viewerReacted;
 
-      setPendingReactionKeys((current) => new Set(current).add(key));
+      publishPendingKeys(
+        pendingReactionKeysRef,
+        setPendingReactionKeys,
+        (next) => {
+          next.add(key);
+        }
+      );
       setGlobalReactionPending(key, true);
       const pending = pendingReactionEngagement(previous, applied);
-      rememberEngagementLastGood(lastGoodRef.current, key, pending);
+      rememberViewerEngagement(lastGoodAccountRef.current, key, pending);
       publishGlobalPostEngagement(key, pending);
       setEngagement((current) => ({
         ...current,
@@ -1354,7 +1462,7 @@ export function usePostEngagement(
           { ...live, reactionCount: previous.reactionCount },
           applied
         );
-        rememberEngagementLastGood(lastGoodRef.current, key, row);
+        rememberViewerEngagement(lastGoodAccountRef.current, key, row);
         publishGlobalPostEngagement(key, row);
         setEngagement((current) => ({ ...current, [key]: row }));
       } catch (cause) {
@@ -1363,7 +1471,7 @@ export function usePostEngagement(
         ) {
           return;
         }
-        rememberEngagementLastGood(lastGoodRef.current, key, previous);
+        rememberViewerEngagement(lastGoodAccountRef.current, key, previous);
         publishGlobalPostEngagement(key, previous);
         setEngagement((current) => ({ ...current, [key]: previous }));
         if (!isWalletUserCancellation(cause)) {
@@ -1376,11 +1484,13 @@ export function usePostEngagement(
           shouldApplyViewerToggleConfirm(lastGoodAccountRef.current, viewerId)
         ) {
           setGlobalReactionPending(key, false);
-          setPendingReactionKeys((current) => {
-            const next = new Set(current);
-            next.delete(key);
-            return next;
-          });
+          publishPendingKeys(
+            pendingReactionKeysRef,
+            setPendingReactionKeys,
+            (next) => {
+              next.delete(key);
+            }
+          );
         }
       }
     },
@@ -1405,10 +1515,12 @@ export function usePostEngagement(
       const applied = !previous.viewerSaved;
       const contentPath = postContentPath(post);
 
-      setPendingSaveKeys((current) => new Set(current).add(key));
+      publishPendingKeys(pendingSaveKeysRef, setPendingSaveKeys, (next) => {
+        next.add(key);
+      });
       setGlobalSavePending(key, true);
       const pending = { ...previous, viewerSaved: applied };
-      rememberEngagementLastGood(lastGoodRef.current, key, pending);
+      rememberViewerEngagement(lastGoodAccountRef.current, key, pending);
       publishGlobalPostEngagement(key, pending);
       setEngagement((current) => ({
         ...current,
@@ -1434,7 +1546,7 @@ export function usePostEngagement(
           viewerSaved: applied,
           saveRoll: live.saveRoll + 1,
         };
-        rememberEngagementLastGood(lastGoodRef.current, key, row);
+        rememberViewerEngagement(lastGoodAccountRef.current, key, row);
         publishGlobalPostEngagement(key, row);
         setEngagement((current) => ({ ...current, [key]: row }));
       } catch (cause) {
@@ -1443,7 +1555,7 @@ export function usePostEngagement(
         ) {
           return;
         }
-        rememberEngagementLastGood(lastGoodRef.current, key, previous);
+        rememberViewerEngagement(lastGoodAccountRef.current, key, previous);
         publishGlobalPostEngagement(key, previous);
         setEngagement((current) => ({ ...current, [key]: previous }));
         if (!isWalletUserCancellation(cause)) {
@@ -1456,10 +1568,8 @@ export function usePostEngagement(
           shouldApplyViewerToggleConfirm(lastGoodAccountRef.current, viewerId)
         ) {
           setGlobalSavePending(key, false);
-          setPendingSaveKeys((current) => {
-            const next = new Set(current);
+          publishPendingKeys(pendingSaveKeysRef, setPendingSaveKeys, (next) => {
             next.delete(key);
-            return next;
           });
         }
       }
@@ -1480,7 +1590,7 @@ export function usePostEngagement(
       const key = postKey(post);
       const previous = engagementRef.current[key] ?? EMPTY_POST_ENGAGEMENT;
       const row = confirmedAmplifyEngagement(previous);
-      rememberEngagementLastGood(lastGoodRef.current, key, row);
+      rememberViewerEngagement(lastGoodAccountRef.current, key, row);
       publishGlobalPostEngagement(key, row);
       setEngagement((current) => ({ ...current, [key]: row }));
       // Invalidate Hot session snapshots — leave/return soft-refetches rank
@@ -1517,7 +1627,7 @@ export function usePostEngagement(
             repostCount: previous.repostCount + 1,
             shareRoll: previous.shareRoll + 1,
           };
-      rememberEngagementLastGood(lastGoodRef.current, key, row);
+      rememberViewerEngagement(lastGoodAccountRef.current, key, row);
       publishGlobalPostEngagement(key, row);
       setEngagement((current) => ({ ...current, [key]: row }));
     },
@@ -1537,7 +1647,7 @@ export function usePostEngagement(
       repostCount: Math.max(0, previous.repostCount - 1),
       shareRoll: previous.shareRoll + 1,
     };
-    rememberEngagementLastGood(lastGoodRef.current, key, row);
+    rememberViewerEngagement(lastGoodAccountRef.current, key, row);
     publishGlobalPostEngagement(key, row);
     setEngagement((current) => ({ ...current, [key]: row }));
   }, []);
@@ -1585,24 +1695,32 @@ export function usePostEngagement(
     };
   }, [confirmQuote, confirmReply]);
 
-  /* Stable identities (read via ref): these run once per card per render,
-   * so a changing function identity would defeat memoized cards. */
-  const isReactionPending = useCallback((post: PostRow) => {
-    const key = postKey(post);
-    return (
-      pendingReactionKeysRef.current.has(key) || isGlobalReactionPending(key)
-    );
-  }, []);
+  /* Memoized cards compare the pending result, not this function's identity.
+   * Read the pending state from this render so the finish paint is not stuck
+   * on a ref that layout has not copied yet. */
+  const isReactionPending = useCallback(
+    (post: PostRow) => {
+      const key = postKey(post);
+      return pendingReactionKeys.has(key) || isGlobalReactionPending(key);
+    },
+    [pendingReactionKeys]
+  );
 
-  const isSavePending = useCallback((post: PostRow) => {
-    const key = postKey(post);
-    return pendingSaveKeysRef.current.has(key) || isGlobalSavePending(key);
-  }, []);
+  const isSavePending = useCallback(
+    (post: PostRow) => {
+      const key = postKey(post);
+      return pendingSaveKeys.has(key) || isGlobalSavePending(key);
+    },
+    [pendingSaveKeys]
+  );
 
-  const isSharePending = useCallback((post: PostRow) => {
-    const key = postKey(post);
-    return pendingShareKeysRef.current.has(key) || isGlobalSharePending(key);
-  }, []);
+  const isSharePending = useCallback(
+    (post: PostRow) => {
+      const key = postKey(post);
+      return pendingShareKeys.has(key) || isGlobalSharePending(key);
+    },
+    [pendingShareKeys]
+  );
 
   const withSharePending = useCallback(
     async <T>(
@@ -1613,16 +1731,16 @@ export function usePostEngagement(
       if (pendingShareKeysRef.current.has(key) || isGlobalSharePending(key)) {
         return undefined;
       }
-      setPendingShareKeys((current) => new Set(current).add(key));
+      publishPendingKeys(pendingShareKeysRef, setPendingShareKeys, (next) => {
+        next.add(key);
+      });
       setGlobalSharePending(key, true);
       try {
         return await task();
       } finally {
         setGlobalSharePending(key, false);
-        setPendingShareKeys((current) => {
-          const next = new Set(current);
+        publishPendingKeys(pendingShareKeysRef, setPendingShareKeys, (next) => {
           next.delete(key);
-          return next;
         });
       }
     },

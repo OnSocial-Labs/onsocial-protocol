@@ -8,6 +8,7 @@ import {
 } from '@onsocial/ui';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useNotificationsUnreadCount } from '@/components/providers/notifications-host';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import {
   APP_NOTIFICATIONS_PATH,
   notificationsPath,
@@ -18,12 +19,34 @@ import {
  * Idle: solid bell. Unread: the same bell with a mood-colored corner dot.
  */
 export function OsDockActivityZone() {
-  const { accountId, isConnected } = useAppWallet();
+  const { accountId, isConnected, isLoading } = useAppWallet();
+  const knownAccount = useKnownWalletAccount();
   const unread = useNotificationsUnreadCount();
   const pathname = usePathname();
   const router = useRouter();
+  const viewer =
+    !isLoading && isConnected && accountId ? accountId : knownAccount;
 
-  if (!isConnected || !accountId) return null;
+  // Keep the Activity seat while the wallet is still settling so the dock
+  // does not widen after first paint. A signed-out settle drops the seat.
+  if (!viewer) {
+    if (!isLoading) return null;
+    return (
+      <>
+        <span className="portfolio-summon-activity" aria-hidden>
+          <NotificationBellFillIcon
+            className="portfolio-summon-compose-icon"
+            aria-hidden
+          />
+        </span>
+        <Divider
+          orientation="vertical"
+          variant="detail"
+          className="portfolio-summon-divider"
+        />
+      </>
+    );
+  }
 
   const hasUnread = unread > 0;
   const onActivity = pathname === APP_NOTIFICATIONS_PATH;

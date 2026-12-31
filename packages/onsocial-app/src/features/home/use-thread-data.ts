@@ -41,6 +41,7 @@ import {
   patchThreadCachesAfterConfirmedReply,
   replyBelongsToThread,
   threadHasConfirmedReply,
+  ungraftThreadReply,
   withConfirmedLocalsInThreadPage,
   withIndexedTimestamp,
 } from '@/lib/thread-confirmed-reply';
@@ -65,7 +66,11 @@ import {
   THREAD_REPLY_PAGE_SIZE,
   type LoadedThreadPage,
 } from '@/lib/thread-page';
-import type { ThreadReplySort } from '@/lib/thread-reply-sort';
+import {
+  readThreadReplySort,
+  writeThreadReplySort,
+  type ThreadReplySort,
+} from '@/lib/thread-reply-sort';
 import type { ThreadReplyMemoryTrimPlan } from '@/lib/thread-reply-working-set';
 import {
   captureThreadSessionGeneration,
@@ -362,11 +367,14 @@ export function useThreadData({
         tree: withLocals(page.replies, locals, rootPath, sort),
         hasMore: page.hasMore && page.next != null,
         cursor: page.next,
-        // A refresh keeps the lines already painted.
+        // A refresh keeps the lines already painted. A viewer change takes
+        // the page that was read for the new account.
         viewer:
-          resolvedRef.current && painted.sort === sort
-            ? painted.viewer
-            : page.viewer,
+          painted.viewer !== viewerRef.current
+            ? page.viewer
+            : resolvedRef.current && painted.sort === sort
+              ? painted.viewer
+              : page.viewer,
         legacy: Boolean(page.legacy),
         paged: false,
       });
@@ -620,6 +628,22 @@ export function useThreadData({
     };
   }, [rootPath, seed, seeded, setList]);
 
+  const openedViewerRef = useRef(viewer);
+  useEffect(() => {
+    if (openedViewerRef.current === viewer) return;
+    openedViewerRef.current = viewer;
+    viewerRef.current = viewer;
+    // Keep the painted post. Reload replies for the new viewer.
+    setList({
+      ...listRef.current,
+      viewer,
+    });
+    invalidateThreadFirstPage(rootPath);
+    void loadRef.current({
+      background: Boolean(rootRef.current),
+    });
+  }, [rootPath, setList, viewer]);
+
   const parentPath = root?.parentPath?.trim() ?? '';
   const needsChain =
     Boolean(parentPath) && ancestors == null && repliesResolved;
@@ -642,44 +666,69 @@ export function useThreadData({
 
   const changeSort = useCallback(
     (sort: ThreadReplySort) => {
+      writeThreadReplySort(sort);
       if (sort === listRef.current.sort) return;
       const epoch = ++epochRef.current;
       const live = () => mountedRef.current && epochRef.current === epoch;
-      const { legacy } = listRef.current;
+      const current = listRef.current;
       moreInFlightRef.current = false;
       setLoadingMore(false);
       setLoadMoreError(null);
+      // Keep the painted replies until the new order lands.
       setList({
         sort,
-        tree: [],
+        tree: current.tree,
         hasMore: false,
         cursor: null,
-        viewer: null,
-        legacy,
-        paged: false,
+        viewer: current.viewer,
+        legacy: current.legacy,
+        paged: current.paged,
       });
-      resolvedRef.current = false;
-      failedRef.current = false;
-      setRepliesResolved(false);
-      setRepliesFailed(false);
+      if (current.tree.length === 0) {
+        resolvedRef.current = false;
+        failedRef.current = false;
+        setRepliesResolved(false);
+        setRepliesFailed(false);
+      }
       setSorting(true);
       void (async () => {
         try {
           const page = await loadThreadPage(
             createReadOnlyOnSocialClient(),
             rootPath,
-            { sort, viewer: viewerRef.current, withAncestors: false, legacy }
+            {
+              sort,
+              viewer: viewerRef.current,
+              withAncestors: false,
+              legacy: current.legacy,
+            }
           );
           if (!live()) return;
           await paintFor(flattenThreadTree(page.replies));
           if (live()) applyPage(page, sort);
         } catch {
-          if (live()) settleReplies(true);
+          if (!live()) return;
+          if (current.tree.length > 0) {
+            setList(current);
+            setSorting(false);
+            setSoftListAlert(
+              emptyCopyWhenOffline(emptyCopy.couldntLoadReplies)
+            );
+            return;
+          }
+          settleReplies(true);
         }
       })();
     },
     [applyPage, paintFor, rootPath, setList, settleReplies]
   );
+
+  // First paint stays Conversation so permalink HTML hydrates. Then the
+  // last chosen sort takes over before the browser paints.
+  useLayoutEffect(() => {
+    const preferred = readThreadReplySort();
+    if (preferred !== listRef.current.sort) changeSort(preferred);
+  }, [changeSort, rootPath]);
 
   const loadMore = useCallback(() => {
     const start = listRef.current;
@@ -945,6 +994,28 @@ export function useThreadData({
     [pin, reconcile, rootPath, setList, setLocals]
   );
 
+  /** Drop a sending reply that never confirmed. */
+  const dropLocalReply = useCallback(
+    (replyKey: string) => {
+      const current = listRef.current;
+      const locals = localsRef.current.filter(
+        (row) => postKey(row) !== replyKey
+      );
+      if (locals.length === localsRef.current.length) {
+        const tree = ungraftThreadReply(current.tree, replyKey);
+        if (tree === current.tree) return;
+        setList({ ...current, tree });
+        return;
+      }
+      setLocals(locals);
+      setList({
+        ...current,
+        tree: ungraftThreadReply(current.tree, replyKey),
+      });
+    },
+    [setList, setLocals]
+  );
+
   const insertConfirmedQuote = useCallback(
     (quote: PostRow) => {
       setLocalQuotes((current) => [...current, quote]);
@@ -985,6 +1056,7 @@ export function useThreadData({
     trim,
     findReply,
     insertConfirmedReply,
+    dropLocalReply,
     insertConfirmedQuote,
   };
 }

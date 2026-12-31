@@ -4,6 +4,10 @@ import { useEffect, useState } from 'react';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { accountIdsEqual } from '@/lib/account-match';
 import { fetchViewerStandingRelationship } from '@/lib/profile-social-standings';
+import {
+  readViewerRelationship,
+  writeViewerRelationship,
+} from '@/lib/viewer-relationship-cache';
 import { resolveViewerStanding } from '@/lib/viewer-standing-ledger';
 import {
   getGlobalViewerStandingLedger,
@@ -33,7 +37,12 @@ type ApiRelationshipState = {
 export function useViewerRelationship(pageAccountId: string) {
   const { accountId: viewerAccountId, isConnected } = useAppWallet();
   const [apiRelationship, setApiRelationship] =
-    useState<ApiRelationshipState | null>(null);
+    useState<ApiRelationshipState | null>(() => {
+      if (!viewerAccountId || !pageAccountId.trim()) return null;
+      return (
+        readViewerRelationship(viewerAccountId, pageAccountId.trim()) ?? null
+      );
+    });
   const [ledgerVersion, setLedgerVersion] = useState(
     () =>
       getGlobalViewerStandingLedgerVersion() +
@@ -84,14 +93,16 @@ export function useViewerRelationship(pageAccountId: string) {
         ) {
           bumpGlobalViewerEndorsementLedger();
         }
-        setApiRelationship({
+        const nextRelationship = {
           pageAccountId: targetAccountId,
           viewerAccountId,
           viewerStanding: relationship.viewerStanding,
           theyStandWithViewer: relationship.theyStandWithViewer,
           viewerEndorsed: relationship.viewerEndorsed,
           viewerEndorsementTopics: relationship.viewerEndorsementTopics,
-        });
+        };
+        writeViewerRelationship(nextRelationship);
+        setApiRelationship(nextRelationship);
       } catch {
         if (!cancelled) {
           setApiRelationship({
@@ -126,11 +137,16 @@ export function useViewerRelationship(pageAccountId: string) {
   void ledgerVersion;
   const standingLedger = getGlobalViewerStandingLedger();
   const endorsementLedger = getGlobalViewerEndorsementLedger();
+  const cachedRelationship =
+    readViewerRelationship(viewerAccountId, targetAccountId) ?? null;
   const matchedRelationship =
     apiRelationship?.pageAccountId === targetAccountId &&
     apiRelationship.viewerAccountId === viewerAccountId
       ? apiRelationship
-      : null;
+      : cachedRelationship?.pageAccountId === targetAccountId &&
+          cachedRelationship.viewerAccountId === viewerAccountId
+        ? cachedRelationship
+        : null;
   const apiStanding = matchedRelationship?.viewerStanding ?? false;
   const apiEndorsed = matchedRelationship?.viewerEndorsed ?? false;
 

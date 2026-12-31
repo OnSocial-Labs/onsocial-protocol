@@ -605,7 +605,7 @@ describe('mood chrome map', () => {
       /\.page-drawer-panel\[data-mood='journal'\] \.post-identity-handle,/
     );
     expect(globalsCss).toMatch(
-      /\.page-drawer-panel\[data-mood='journal'\] \.page-drawer-joined-arrow,/
+      /\.page-drawer-panel\[data-mood='journal'\] \.page-drawer-joined-arrow \{\s*color: rgb\(var\(--fg-rgb\)\);/
     );
     expect(globalsCss).toMatch(
       /\.page-joined-facts-panel\[data-mood='journal'\] \.os-sheet-facts-label,/

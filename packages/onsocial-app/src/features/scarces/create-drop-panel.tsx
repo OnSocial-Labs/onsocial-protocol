@@ -31,6 +31,7 @@ import {
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsHeaderBack } from '@/components/app/os-header-back';
+import { closeTopDrawer } from '@/lib/drawer-back';
 import {
   CreateDisclosure,
   CreateRevealPanel,
@@ -38,6 +39,10 @@ import {
 import { OsChipRail } from '@/components/os/os-chip-rail';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useRegisterImmersiveChromeQuiet } from '@/contexts/dock-chrome-context';
+import {
+  noteCreatePageLeave,
+  useDirtyHistoryGuard,
+} from '@/hooks/use-dirty-history-guard';
 import { useDockAutoHide } from '@/hooks/use-dock-auto-hide';
 import { scrollMobileFieldIntoView } from '@/hooks/use-mobile-field-focus-scroll';
 import { markSheetInitialField } from '@/lib/hold-drawer-still';
@@ -767,6 +772,8 @@ export function CreateDropPanel({
   const pendingFormSaveRef = useRef<(() => void) | null>(null);
   /** Last committed `hasDiscardableDraft`, so the draft restore never overwrites typing. */
   const formDirtyRef = useRef(false);
+  /** Signed-out reset runs once the wallet settles, not again on later renders. */
+  const signedOutResetRef = useRef(false);
   const prevAccountIdRef = useRef<string | null | undefined>(undefined);
   const startInFlightRef = useRef(false);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -1250,6 +1257,32 @@ export function CreateDropPanel({
     [seriesQuery]
   );
 
+  // Kind, art mode, and sheets are not in hasDiscardableDraft. A late wallet
+  // settle must not wipe a tap the person already made on the empty form.
+  const signedOutFormMoved =
+    title !== (painted?.title ?? '') ||
+    description !== (painted?.description ?? '') ||
+    templateId !== (painted?.templateId ?? seed.templateId) ||
+    artMode !== (painted?.artMode ?? 'single') ||
+    musicFormat !== (painted?.musicFormat ?? 'single') ||
+    writingFormat !== (painted?.writingFormat ?? 'issue') ||
+    variationSource !== (painted?.variationSource ?? 'upload') ||
+    studioOpen ||
+    showAdvanced !== (painted?.showAdvanced ?? false) ||
+    descriptionOpen !== (painted?.descriptionOpen ?? false) ||
+    extraSheet != null ||
+    helpOpen ||
+    confirmOpen ||
+    allowlistSheetOpen ||
+    Boolean(imageFile) ||
+    trackFiles.length > 0 ||
+    chapterFiles.length > 0 ||
+    variationFiles.length > 0 ||
+    Boolean(bookPdfFile) ||
+    supplyInput !== (painted?.supplyInput ?? '') ||
+    priceInput !== (painted?.priceInput ?? '') ||
+    seriesName !== (painted?.seriesName ?? seriesQuery.slice(0, 48));
+
   // Resume form fields + successful pins after refresh (same account, unexpired).
   useEffect(() => {
     const prev = prevAccountIdRef.current;
@@ -1264,6 +1297,18 @@ export function CreateDropPanel({
     };
 
     if (!accountId) {
+      // Hydration paints no account. Keep the cookie draft until the wallet
+      // finishes, or the later paintedHere pass will not put the title back.
+      if (isLoading) return;
+      // Opening More or a settings sheet re-runs this pass. Reset only once,
+      // or that later pass closes the fold the person just opened.
+      if (signedOutResetRef.current) return;
+      signedOutResetRef.current = true;
+      // The wallet can settle after the person has already typed, picked a
+      // kind, or opened a sheet.
+      if (signedOutFormMoved) {
+        return;
+      }
       // Wallet account and local storage live outside React; this is the sync.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       clearPins();
@@ -1273,6 +1318,8 @@ export function CreateDropPanel({
       skipFormSaveRef.current = true;
       return;
     }
+
+    signedOutResetRef.current = false;
 
     // Another account's work stays in its own draft — never carry it over.
     const switched = Boolean(prev && prev !== accountId);
@@ -1336,7 +1383,15 @@ export function CreateDropPanel({
     }
 
     return allowSavesNextTick();
-  }, [accountId, clearPins, resetFormFields, restoreSavedWork, templateQuery]);
+  }, [
+    accountId,
+    clearPins,
+    isLoading,
+    resetFormFields,
+    restoreSavedWork,
+    templateQuery,
+    signedOutFormMoved,
+  ]);
 
   // The hint cookie outlived the session: no account, so nothing to resume.
   useEffect(() => {
@@ -1346,8 +1401,9 @@ export function CreateDropPanel({
     setSetAside(null);
     if (!paintedDraftRef.current) return;
     paintedDraftRef.current = null;
+    if (signedOutFormMoved) return;
     resetFormFields();
-  }, [isLoading, accountId, resetFormFields]);
+  }, [isLoading, accountId, resetFormFields, signedOutFormMoved]);
 
   const template = useMemo(
     () =>
@@ -2331,6 +2387,15 @@ export function CreateDropPanel({
   // Signed out, nothing is saved. Publishing may leave for the wallet.
   const signedOutDraft = !isLoading && !accountId && hasDiscardableDraft;
   useUnloadGuard((hasUnsavedFiles || signedOutDraft) && !pending);
+  const discardDraftOpenRef = useRef(discardDraftOpen);
+  discardDraftOpenRef.current = discardDraftOpen;
+  useDirtyHistoryGuard(hasDiscardableDraft && !pending, () => {
+    if (discardDraftOpenRef.current) {
+      setDiscardDraftOpen(false);
+      return;
+    }
+    setDiscardDraftOpen(true);
+  });
 
   const leaveToParent = useCallback(() => {
     router.push(dropCreateBackHref(appId));
@@ -2338,6 +2403,7 @@ export function CreateDropPanel({
 
   const handleDockBack = useCallback(() => {
     if (pending) return;
+    if (closeTopDrawer()) return;
     if (hasDiscardableDraft) {
       setDiscardDraftOpen(true);
       return;
@@ -2346,6 +2412,7 @@ export function CreateDropPanel({
   }, [pending, hasDiscardableDraft, leaveToParent]);
 
   const handleDiscardDraft = useCallback(() => {
+    noteCreatePageLeave();
     resetCreateForm();
     leaveToParent();
   }, [resetCreateForm, leaveToParent]);
@@ -4918,9 +4985,11 @@ export function CreateDropPanel({
       {accountId ? (
         <DiscardConfirmSheet
           open={discardDraftOpen}
+          history={false}
           onDiscard={handleDiscardDraft}
           onKeepEditing={() => {
             pendingFormSaveRef.current?.();
+            noteCreatePageLeave();
             setDiscardDraftOpen(false);
             leaveToParent();
           }}
@@ -4938,6 +5007,7 @@ export function CreateDropPanel({
       ) : (
         <DiscardConfirmSheet
           open={discardDraftOpen}
+          history={false}
           onDiscard={handleDiscardDraft}
           onKeepEditing={() => setDiscardDraftOpen(false)}
           title="Discard draft?"

@@ -66,11 +66,14 @@ export function PostPollEmbedCard({
   tally,
   pending = false,
   onVote,
+  revealResults = false,
 }: {
   poll: PostPollEmbed;
   tally?: PollTally;
   pending?: boolean;
   onVote?: (optionIndex: number) => void;
+  /** Quoted polls are read-only, so results show as soon as the tally is in. */
+  revealResults?: boolean;
 }) {
   const [now] = useState(() => Date.now());
   const closed = poll.closesAt != null && poll.closesAt <= now;
@@ -79,8 +82,10 @@ export function PostPollEmbedCard({
   const total = tally?.total ?? 0;
   const viewerOptionIndex = tally?.viewerOptionIndex ?? null;
   // Closed polls stay quiet until the tally arrives — a zero is a real result.
-  const showResults = tallyReady && (closed || viewerOptionIndex != null);
+  const showResults =
+    tallyReady && (closed || viewerOptionIndex != null || revealResults);
   const canVote = Boolean(onVote) && !closed && !pending;
+  const voteHint = Boolean(onVote);
   const percents = showResults
     ? distributePollPercents(counts, total)
     : poll.options.map(() => 0);
@@ -122,7 +127,9 @@ export function PostPollEmbedCard({
                     ? `${option}, ${pct}%${selected ? ', your vote' : ''}${
                         isWinner ? ', winning' : ''
                       }`
-                    : `Vote for ${option}`
+                    : voteHint
+                      ? `Vote for ${option}`
+                      : option
                 }
                 onClick={(event) => {
                   event.preventDefault();
@@ -164,11 +171,15 @@ export function PostPollEmbedCard({
         {tallyReady
           ? showResults
             ? voteCountLabel(total)
-            : 'Vote to see results'
-          : closed
+            : voteHint
+              ? 'Vote to see results'
+              : null
+          : closed || !voteHint
             ? null
             : 'Vote to see results'}
-        {tallyReady || !closed ? <span aria-hidden> · </span> : null}
+        {(tallyReady && (showResults || voteHint)) || (!closed && voteHint) ? (
+          <span aria-hidden> · </span>
+        ) : null}
         {closed ? 'Closed' : pollStatusLabel(poll.closesAt, now)}
       </p>
     </div>

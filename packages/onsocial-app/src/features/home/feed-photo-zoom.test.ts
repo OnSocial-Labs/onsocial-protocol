@@ -201,3 +201,13 @@ describe('activatable feed thumbs', () => {
     );
   });
 });
+
+describe('multi-photo open seat', () => {
+  it('treats a cold mount that is already open as the open snap', () => {
+    expect(enlargeSource).toContain('const prevOpenRef = useRef(false);');
+    expect(enlargeSource).not.toContain('const prevOpenRef = useRef(open);');
+    expect(enlargeSource).toMatch(
+      /behavior: justOpened \|\| prefersReducedMotion\(\) \? 'auto' : 'smooth'/
+    );
+  });
+});

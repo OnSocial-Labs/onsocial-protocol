@@ -9,6 +9,14 @@
  * Ownership reclaim restamps that same entry — never a second push.
  */
 
+import {
+  BACK_STACK_HISTORY_WRITE_EVENT,
+  backStackLayerCount,
+  consumeBackStackDummyDrop,
+  ensureBackStackDummy,
+  settleIdleBackStackDummy,
+} from '@onsocial/ui';
+
 const PLACE_LAYER_STATE_KEY = 'onsocialPostLayer';
 const PLACE_LAYER_DEPTH_KEY = 'onsocialPostLayerDepth';
 const PLACE_LAYER_GUARD_KEY = '__onsocialPostLayerPopGuard';
@@ -214,6 +222,20 @@ export function reclaimTopPlaceEntry(): boolean {
 
 /** The entry on top before the next pop, so a drawer Back can restore it. */
 let heldEntry: { state: unknown; href: string } | null = null;
+const appHistoryListeners = new Set<() => void>();
+
+function noteAppHistoryChange(): void {
+  for (const listener of appHistoryListeners) listener();
+}
+
+/** One history owner notifies surfaces that only need the live URL. */
+export function subscribeAppHistory(listener: () => void): () => void {
+  if (typeof window !== 'undefined') getPlaceHistoryGuard();
+  appHistoryListeners.add(listener);
+  return () => {
+    appHistoryListeners.delete(listener);
+  };
+}
 
 function holdCurrentEntry(): void {
   if (typeof window === 'undefined' || !window.history || !window.location) {
@@ -223,6 +245,7 @@ function holdCurrentEntry(): void {
     state: window.history.state,
     href: `${currentBrowserHref()}${window.location.hash ?? ''}`,
   };
+  noteAppHistoryChange();
 }
 
 function wrapHistoryReplace(
@@ -242,6 +265,7 @@ function wrapHistoryReplace(
       reclaimTopPlaceEntry();
     }
     holdCurrentEntry();
+    noteAppHistoryChange();
     return result;
   };
 }
@@ -262,6 +286,7 @@ function wrapHistoryPush(
       topSeatKind = seatKindFromState(window.history.state);
     }
     holdCurrentEntry();
+    noteAppHistoryChange();
     return result;
   };
 }
@@ -339,11 +364,15 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
     };
     w[PLACE_LAYER_GUARD_KEY] = guard;
     holdCurrentEntry();
+    window.addEventListener(BACK_STACK_HISTORY_WRITE_EVENT, () => {
+      holdCurrentEntry();
+    });
     window.addEventListener(
       'popstate',
       (event) => {
         const before = heldEntry;
         holdCurrentEntry();
+        noteAppHistoryChange();
         if (guard!.suppressPops > 0) {
           event.stopImmediatePropagation();
           event.stopPropagation();
@@ -376,6 +405,34 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
               : { __NA: true };
           nativeHistoryPushState(state, before.href);
           holdCurrentEntry();
+          return;
+        }
+        // UI close already dropped the drawer. Popping its dummy entry must
+        // not close the post underneath. Browser Back still has to reach the
+        // sheet stack. A close that already dropped the dummy must not reach
+        // the App Router, or the page under the sheet remounts unlocked.
+        if (before && placeSheetDummyPeel(before.state, event.state)) {
+          if (consumeBackStackDummyDrop()) {
+            event.stopImmediatePropagation();
+            event.stopPropagation();
+            return;
+          }
+          return;
+        }
+        // Mint and other hug sheets copy the place seat. If that copy lost
+        // the place keys, popping it must still leave the drop open.
+        if (
+          before &&
+          backStackDummyLive(before.state) &&
+          !backStackDummyLive(event.state) &&
+          guard!.depth > 0 &&
+          before.href.split('#')[0] === currentBrowserHref()
+        ) {
+          if (consumeBackStackDummyDrop()) {
+            event.stopImmediatePropagation();
+            event.stopPropagation();
+            return;
+          }
           return;
         }
         /*
@@ -431,6 +488,7 @@ export function nativeHistoryPushState(state: object, url: string): void {
   } finally {
     endPlaceHistoryWrite();
     holdCurrentEntry();
+    noteAppHistoryChange();
   }
 }
 
@@ -441,16 +499,54 @@ export function nativeHistoryReplaceState(state: object, url: string): void {
   } finally {
     endPlaceHistoryWrite();
     holdCurrentEntry();
+    noteAppHistoryChange();
   }
 }
 
 export function historyHasPlaceLayer(): boolean {
   if (typeof window === 'undefined') return false;
-  const state = window.history.state;
+  return historyStateHasPlaceLayer(window.history.state);
+}
+
+function historyStateHasPlaceLayer(state: unknown): boolean {
   return Boolean(
     state &&
       typeof state === 'object' &&
       (state as { [PLACE_LAYER_STATE_KEY]?: unknown })[PLACE_LAYER_STATE_KEY]
+  );
+}
+
+function historyStateHasMediaFace(state: unknown): boolean {
+  return Boolean(
+    state &&
+      typeof state === 'object' &&
+      (state as { onsocialMediaFace?: unknown }).onsocialMediaFace
+  );
+}
+
+/** Same key the Back stack writes on its dummy history entry. */
+const BACK_STACK_HISTORY_KEY = 'osBackStack';
+
+function backStackDummyLive(state: unknown): boolean {
+  return Boolean(
+    state &&
+      typeof state === 'object' &&
+      (state as Record<string, unknown>)[BACK_STACK_HISTORY_KEY]
+  );
+}
+
+/**
+ * Closing a nested sheet pops its dummy entry. That peel is not Back on the
+ * post or the media face when the landing entry is still that occupying seat.
+ */
+export function placeSheetDummyPeel(
+  before: unknown,
+  landing: unknown
+): boolean {
+  if (!backStackDummyLive(before)) return false;
+  if (backStackDummyLive(landing)) return false;
+  return (
+    historyStateHasPlaceLayer(landing) || historyStateHasMediaFace(landing)
   );
 }
 
@@ -473,6 +569,7 @@ export function withPlaceLayerHistoryState(depth: number): object {
   // later face release history.back() into a prior drop route.
   delete base.onsocialMediaFace;
   delete base.onsocialMediaFaceKey;
+  delete base[BACK_STACK_HISTORY_KEY];
   return {
     ...base,
     // Next popstate hard-reloads when __NA is missing. Overlay entries copy
@@ -604,6 +701,19 @@ export function pushPlaceLayer(href: string): void {
     return;
   }
   const next = guard.depth + 1;
+  // The dummy seat becomes this place. A leftover dummy would sit under the
+  // place and eat the Back that should close it. A sheet that is still open
+  // — including one React has not unregistered yet — gets its seat back on
+  // top so Back still closes that sheet first.
+  if (
+    typeof window !== 'undefined' &&
+    backStackDummyLive(window.history.state)
+  ) {
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(next), href);
+    noteTopPlaceHref(href, next);
+    if (backStackLayerCount() > 0) ensureBackStackDummy();
+    return;
+  }
   nativeHistoryPushState(withPlaceLayerHistoryState(next), href);
   noteTopPlaceHref(href, next);
 }
@@ -625,6 +735,16 @@ export function replacePlaceLayer(href: string): void {
 /** Push an overlay entry at an exact depth. Waits out an in-flight jump. */
 export function pushPlaceLayerAt(href: string, depth: number): void {
   if (deferPlaceWrite(() => pushPlaceLayerAt(href, depth))) return;
+  getPlaceHistoryGuard();
+  if (
+    typeof window !== 'undefined' &&
+    backStackDummyLive(window.history.state)
+  ) {
+    nativeHistoryReplaceState(withPlaceLayerHistoryState(depth), href);
+    noteTopPlaceHref(href, depth);
+    if (backStackLayerCount() > 0) ensureBackStackDummy();
+    return;
+  }
   nativeHistoryPushState(withPlaceLayerHistoryState(depth), href);
   noteTopPlaceHref(href, depth);
 }
@@ -755,6 +875,7 @@ export function schedulePlaceHistoryGo(
   apply: () => void,
   seatCount?: number
 ): void {
+  settleIdleBackStackDummy();
   const guard = getPlaceHistoryGuard();
   const ceiling = overlayBackCeiling(guard.depth, seatCount);
   const capped =

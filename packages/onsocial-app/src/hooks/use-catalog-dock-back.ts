@@ -3,6 +3,11 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useOsInAppPop } from '@/components/providers/os-face-leave-provider';
+import {
+  loadOsInAppTrail,
+  previousOsInAppHref,
+  restoreOsInAppTrail,
+} from '@/lib/os-in-app-trail';
 
 /**
  * Dock Back for a detail opened from a catalog.
@@ -19,6 +24,16 @@ export function useCatalogDockBack(fallbackHref: string): () => void {
 
   return useCallback(() => {
     if (popInApp()) return;
+    // The trail can still name the catalog after a remount even when the
+    // in-memory depth has not caught up. Pop that screen instead of the parent.
+    if (typeof window !== 'undefined') {
+      const live = `${window.location.pathname}${window.location.search}`;
+      const trail = restoreOsInAppTrail(loadOsInAppTrail(), live);
+      if (previousOsInAppHref(trail)) {
+        router.back();
+        return;
+      }
+    }
     const href = fallbackRef.current.trim();
     if (href) router.push(href);
   }, [popInApp, router]);

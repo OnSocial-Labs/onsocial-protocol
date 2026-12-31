@@ -44,8 +44,16 @@ function isApiPath(pathname) {
   return (
     pathname.startsWith('/api/') ||
     pathname.startsWith('/graph') ||
+    pathname.startsWith('/developer/') ||
     pathname.includes('/onapi/')
   );
+}
+
+/** App pages have no file extension. */
+function isAppPagePath(pathname) {
+  if (pathname.startsWith('/_next/')) return false;
+  if (/\.[a-z0-9]+$/i.test(pathname)) return false;
+  return true;
 }
 
 async function cacheFirst(request) {
@@ -107,8 +115,9 @@ function offlineAppResponse() {
 
 /**
  * App navigations stay network-only while online so deploys are not sticky.
- * Offline keeps the last good page for this URL, otherwise a Home shell
- * with Try again. The marketing gate is not the offline Home fallback.
+ * Offline shows the Home shell with Try again. A cached Next page still
+ * boots the app, and that boot is what fails when the network is gone.
+ * The marketing gate is not the offline Home fallback.
  */
 function isHtmlResponse(response) {
   return (response.headers.get('content-type') || '').includes('text/html');
@@ -145,18 +154,36 @@ async function clearHtmlNavigations() {
   await Promise.all(html.map((key) => cache.delete(key)));
 }
 
+function navigationFetch(request) {
+  // WebKit can leave an offline navigation fetch pending instead of rejecting.
+  // A rejected fetch must not escape respondWith, or the page sees Load failed.
+  return Promise.race([
+    fetch(request).catch(() => {
+      throw new Error('offline');
+    }),
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new Error('offline')), 8000);
+    }),
+  ]);
+}
+
 async function networkOnlyNavigate(request) {
+  if (self.navigator && self.navigator.onLine === false) {
+    return offlineAppResponse();
+  }
   try {
-    const response = await fetch(request);
+    const response = await navigationFetch(request);
     if (response.ok) {
       await rememberHtmlNavigation(request, response);
     }
     return response;
   } catch {
-    const cached = await caches.match(request);
-    if (cached) return cached;
     return offlineAppResponse();
   }
+}
+
+function offlineNavigationResponse(request) {
+  return networkOnlyNavigate(request).catch(() => offlineAppResponse());
 }
 
 self.addEventListener('fetch', (event) => {
@@ -181,12 +208,23 @@ self.addEventListener('fetch', (event) => {
     url.pathname === '/collectibles' ||
     url.pathname.startsWith('/collectibles/');
 
-  if (request.mode === 'navigate') {
+  // WebKit can mark a same-tab navigation with destination "document"
+  // and a mode other than "navigate". A page fetch() also has an empty
+  // destination, and browsers ignore a forged Accept header. Answer app
+  // pages either way, or offline Home never reaches the offline shell.
+  const wantsHtml = (request.headers.get('accept') || '').includes('text/html');
+  const documentNavigation =
+    request.mode === 'navigate' ||
+    request.destination === 'document' ||
+    wantsHtml ||
+    isAppPagePath(url.pathname);
+
+  if (documentNavigation) {
     if (collectiblesPath) {
       event.respondWith(networkFirstCollectibles(request));
       return;
     }
-    event.respondWith(networkOnlyNavigate(request));
+    event.respondWith(offlineNavigationResponse(request));
     return;
   }
 
@@ -195,9 +233,21 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
+const OFFLINE_SHELL = 'onsocial-offline-shell';
+
 self.addEventListener('message', (event) => {
   if (event.data === HTML_NAV_CLEAR || event.data?.type === HTML_NAV_CLEAR) {
     event.waitUntil(clearHtmlNavigations());
+  }
+  if (event.data === OFFLINE_SHELL || event.data?.type === OFFLINE_SHELL) {
+    const port = event.ports && event.ports[0];
+    event.waitUntil(
+      offlineAppResponse()
+        .text()
+        .then((html) => {
+          if (port) port.postMessage(html);
+        })
+    );
   }
 });
 

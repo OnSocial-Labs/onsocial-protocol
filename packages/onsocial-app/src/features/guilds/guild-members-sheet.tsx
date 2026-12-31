@@ -109,6 +109,7 @@ export function GuildMembersSheet({
       /* Hug the roster (rounded top + content height). Full hosted sheets
        * force square corners and open tall regardless of member count. */
       sizing="hug"
+      history={false}
       initialDetent="full"
       peekRatio={GLASS_SHEET_PEEK_RATIO}
       zIndex={SHEET_Z.facts}

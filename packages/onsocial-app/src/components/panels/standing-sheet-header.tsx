@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { GlobeIcon, OsIconAction, SheetBackButton } from '@onsocial/ui';
+import {
+  GlobeIcon,
+  OsIconAction,
+  SheetBackButton,
+  noteGlassSheetHistoryLeave,
+} from '@onsocial/ui';
 import { useHiddenDockLeave } from '@/contexts/dock-chrome-context';
 import { useOverlayDismiss } from '@/contexts/overlay-dismiss-context';
 import { useStandingPanel } from '@/components/panels/standing-panel-context';
@@ -46,6 +51,7 @@ export function StandingSheetHeader() {
                   ) {
                     event.preventDefault();
                     clearNetworkStandingHandoff();
+                    noteGlassSheetHistoryLeave();
                     router.replace(networkPath(accountId), { scroll: false });
                     return;
                   }

@@ -32,7 +32,7 @@ export function MessagesInboxSearch({
     <OsAppChromeNavSearch
       value={value}
       onValueChange={onValueChange}
-      placeholder="Search messages"
+      placeholder="Search messages and people"
       maxLength={PROFILE_SEARCH_MAX_QUERY_LENGTH}
       clearAriaLabel="Clear search"
       ariaLabel="Search messages and people"

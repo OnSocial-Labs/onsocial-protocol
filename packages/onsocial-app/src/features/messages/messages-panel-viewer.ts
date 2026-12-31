@@ -1,5 +1,5 @@
 /**
- * Last Messages viewer across SeasonParticipationGate remounts.
+ * Last Messages viewer across any remount of the Messages panel.
  * `undefined` means this visit has not mounted Messages yet.
  */
 let lastMessagesPanelViewer: string | null | undefined;

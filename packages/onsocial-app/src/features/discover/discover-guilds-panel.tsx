@@ -6,8 +6,8 @@ import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { OsChipRail } from '@/components/os/os-chip-rail';
 import {
-  discoverGuildsLoadMoreError,
-  discoverGuildsSearchError,
+  DISCOVER_GUILDS_LOAD_MORE_ERROR,
+  DISCOVER_GUILDS_SEARCH_ERROR,
 } from '@/features/discover/discover-guilds-data';
 import { DiscoverCommunityListSkeleton } from '@/features/discover/discover-loading-skeleton';
 import { DiscoverTabLead } from '@/features/discover/discover-tab-lead';
@@ -165,15 +165,13 @@ export function DiscoverGuildsPanel() {
         hasPaintedRef.current = true;
         const withCounts = await enrichIndexedGuildSummaryCards(client, page);
         if (!cancelled) setBrowseGuilds(withCounts);
-      } catch (cause) {
+      } catch {
         if (cancelled) return;
         setPending(false);
         if (!soft) {
           setBrowseGuilds(null);
           setHasMore(false);
-          setError(
-            cause instanceof Error ? cause.message : 'Could not load guilds.'
-          );
+          setError('Could not load guilds.');
         }
       }
     })();
@@ -215,8 +213,8 @@ export function DiscoverGuildsPanel() {
         );
         setSearchResults((prev) => mergeGuildCards(prev ?? [], cards));
         setSearchHasMore(nextOffset != null);
-      } catch (cause) {
-        setLoadMoreError(discoverGuildsLoadMoreError(cause));
+      } catch {
+        setLoadMoreError(DISCOVER_GUILDS_LOAD_MORE_ERROR);
       } finally {
         moreLoadingRef.current = false;
         setMoreLoading(false);
@@ -246,10 +244,10 @@ export function DiscoverGuildsPanel() {
         const byId = new Map(withCounts.map((card) => [card.groupId, card]));
         return prev.map((card) => byId.get(card.groupId) ?? card);
       });
-    } catch (cause) {
+    } catch {
       // Keep the current list and hasMore; Retry replaces the sentinel so it
       // does not loop or look like the catalog ended.
-      setLoadMoreError(discoverGuildsLoadMoreError(cause));
+      setLoadMoreError(DISCOVER_GUILDS_LOAD_MORE_ERROR);
     } finally {
       moreLoadingRef.current = false;
       setMoreLoading(false);
@@ -306,11 +304,11 @@ export function DiscoverGuildsPanel() {
           setSearchHasMore(nextOffset != null);
           setSearchPending(false);
           setSearchError(null);
-        } catch (cause) {
+        } catch {
           if (searchRequestRef.current !== requestId) return;
           // Keep prior hits; do not paint "No matches." for a failed query.
           setSearchPending(false);
-          setSearchError(discoverGuildsSearchError(cause));
+          setSearchError(DISCOVER_GUILDS_SEARCH_ERROR);
         }
       })();
     }, 250);
@@ -446,14 +444,9 @@ export function DiscoverGuildsPanel() {
                         Show all guilds
                       </OsEmptyAction>
                     ) : (
-                      <>
-                        <OsEmptyAction href={`${APP_GROUPS_PATH}/create`}>
-                          Create a guild
-                        </OsEmptyAction>
-                        <OsEmptyAction href={APP_GROUPS_PATH}>
-                          Open Guilds
-                        </OsEmptyAction>
-                      </>
+                      <OsEmptyAction href={`${APP_GROUPS_PATH}/create`}>
+                        Create a guild
+                      </OsEmptyAction>
                     )}
                   </div>
                 )}

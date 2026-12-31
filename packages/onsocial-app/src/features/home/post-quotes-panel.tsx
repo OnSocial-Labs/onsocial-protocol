@@ -38,6 +38,7 @@ import { OsEmptyAction } from '@/lib/os-empty-action';
 import { OsLoadMore } from '@/lib/os-load-more';
 import { SECONDARY_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor';
 import { feedBlockEstimatePx } from '@/features/home/feed-block-estimate';
+import { withQuotedOriginals } from '@/lib/post-relation';
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { fetchIndexedPost } from '@/lib/fetch-personal-post';
 import {
@@ -445,8 +446,12 @@ export function PostQuotesPanel({
     retainPosts: retainEngagementPosts,
     onError: (message) => setTxResult({ type: 'error', msg: message }),
   });
+  const pollPosts = useMemo(
+    () => withQuotedOriginals(engagementPosts, quotedPosts),
+    [engagementPosts, quotedPosts]
+  );
   const { pollTallyFor, castVote, isPollVotePending } = usePollVotes(
-    engagementPosts,
+    pollPosts,
     {
       onError: (message) => setTxResult({ type: 'error', msg: message }),
     }

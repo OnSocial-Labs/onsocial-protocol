@@ -11,6 +11,14 @@ describe('OnAPI proxy allowlist', () => {
     expect(getPaths).toContain('data/group-is-blacklisted');
     expect(getPaths).toContain('data/grants');
     expect(getPaths).toContain('developer/dm/v1/messages');
+    expect(getPaths).toContain('developer/dm/v1/messages/*');
+    expect(
+      ALLOWED_PROXY_ROUTES.some(
+        (route) =>
+          route.method === 'DELETE' &&
+          route.path === 'developer/dm/v1/messages/*'
+      )
+    ).toBe(true);
     expect(getPaths).toContain('developer/dm/v1/backup');
     expect(getPaths).toContain('developer/dm/v1/history-grants');
     expect(getPaths).toContain('developer/dm/v1/media/*');

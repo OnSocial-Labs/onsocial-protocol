@@ -24,6 +24,17 @@ export function scrollTopOf(target: EventTarget | null): number | null {
   return null;
 }
 
+/** Resting line so the first real scroll can hide or show chrome. */
+export function seedDockScrollTop(
+  lastTops: WeakMap<EventTarget, number>,
+  target: EventTarget | null
+): void {
+  if (!target) return;
+  const top = scrollTopOf(target);
+  if (top == null) return;
+  lastTops.set(target, top);
+}
+
 export function scrollElementOf(target: EventTarget | null): Element | null {
   if (target instanceof Element) return target;
   if (target instanceof Document) {
@@ -206,13 +217,22 @@ export function useDockAutoHide(
     }
 
     const lastTops = new WeakMap<EventTarget, number>();
-    if (listen === 'element') {
-      lastTops.set(boundElement, boundElement.scrollTop);
-    }
+    seedDockScrollTop(lastTops, boundElement);
 
-    const applyHidden = (next: boolean) => {
+    const applyHidden = (next: boolean, delta = 0) => {
       const now = performance.now();
-      if (now < cooldownUntilRef.current) return;
+      // A flick or a return to the top must reveal even inside the settle
+      // cooldown. Dropping that scroll leaves the dock tucked with no later
+      // event to bring it back.
+      if (
+        dockToggleCooling({
+          delta,
+          now,
+          cooldownUntil: cooldownUntilRef.current,
+        })
+      ) {
+        return;
+      }
       setHidden((current) => {
         if (current === next) return current;
         cooldownUntilRef.current = now + DOCK_TOGGLE_COOLDOWN_MS;
@@ -231,19 +251,21 @@ export function useDockAutoHide(
       const el = scrollElementOf(event.target);
       if (!el) return;
       const top = el.scrollTop;
-      const last = lastTops.get(el);
+      const last = lastTops.get(el) ?? lastTops.get(boundElement) ?? 0;
       lastTops.set(el, top);
-      if (last === undefined) return;
       const delta = top - last;
       const room = scrollRoomOf(el);
       if (!canDockAutoHide(room) || top <= DOCK_TOP_REVEAL_PX) {
-        applyHidden(false);
-      } else if (isAppScrollCorrection(el)) {
+        applyHidden(false, delta);
+      } else if (
+        isAppScrollCorrection(el) &&
+        Math.abs(delta) <= DOCK_HIDE_DELTA_PX
+      ) {
         return;
       } else if (delta < -DOCK_SHOW_DELTA_PX) {
-        applyHidden(false);
+        applyHidden(false, delta);
       } else if (delta > DOCK_HIDE_DELTA_PX) {
-        applyHidden(true);
+        applyHidden(true, delta);
       }
     };
 
@@ -272,10 +294,26 @@ export function useDockAutoHide(
 
     const lastTops = new WeakMap<EventTarget, number>();
     const rootRef = usesRef ? scrollRoot : null;
+    seedDockScrollTop(
+      lastTops,
+      rootRef
+        ? resolveScrollRoot(rootRef)
+        : typeof document !== 'undefined'
+          ? document.querySelector('.os-app-screen-body')
+          : null
+    );
 
-    const applyHidden = (next: boolean) => {
+    const applyHidden = (next: boolean, delta = 0) => {
       const now = performance.now();
-      if (now < cooldownUntilRef.current) return;
+      if (
+        dockToggleCooling({
+          delta,
+          now,
+          cooldownUntil: cooldownUntilRef.current,
+        })
+      ) {
+        return;
+      }
       setHidden((current) => {
         if (current === next) return current;
         cooldownUntilRef.current = now + DOCK_TOGGLE_COOLDOWN_MS;
@@ -294,20 +332,24 @@ export function useDockAutoHide(
       const top = scrollTopOf(target);
       if (top == null || !el) return;
 
-      const last = lastTops.get(target);
+      const last =
+        lastTops.get(target) ??
+        (scopedRoot ? lastTops.get(scopedRoot) : undefined) ??
+        0;
       lastTops.set(target, top);
-      if (last === undefined) return;
-
       const delta = top - last;
       const room = scrollRoomOf(el);
       if (!canDockAutoHide(room) || top <= DOCK_TOP_REVEAL_PX) {
-        applyHidden(false);
-      } else if (isAppScrollCorrection(el)) {
+        applyHidden(false, delta);
+      } else if (
+        isAppScrollCorrection(el) &&
+        Math.abs(delta) <= DOCK_HIDE_DELTA_PX
+      ) {
         return;
       } else if (delta < -DOCK_SHOW_DELTA_PX) {
-        applyHidden(false);
+        applyHidden(false, delta);
       } else if (delta > DOCK_HIDE_DELTA_PX) {
-        applyHidden(true);
+        applyHidden(true, delta);
       }
     };
 

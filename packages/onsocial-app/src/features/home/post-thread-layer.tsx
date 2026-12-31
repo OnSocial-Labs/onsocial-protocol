@@ -27,6 +27,7 @@ import {
   OsPageSheet,
   resolveGlassSheetZIndex,
   setOverlayDockClearance,
+  useScrollLock,
 } from '@onsocial/ui';
 import { publishDockLayer } from '@/lib/dock-layer';
 import { OsAppScreen } from '@/components/app/os-app-screen';
@@ -825,6 +826,7 @@ function PostThreadSheet({
         ariaLabelledBy={titleId}
         backdropLabel="Back"
         keepDock
+        history={false}
         moodId={moodId}
         moodStyle={moodStyle}
         panelClassName="post-thread-sheet-panel os-page-chrome-appear"
@@ -973,6 +975,8 @@ function DropLayerSheet({
 }) {
   const titleId = useId();
   const dropFillRef = useRef<HTMLDivElement | null>(null);
+  // Mint locks the same scroller. Closing mint must not leave the drop unlocked.
+  useScrollLock(open && !parked);
   const renderedZ = resolveGlassSheetZIndex(zIndex, layer.openedAboveMediaFace);
   const leaveFromDrop = (event: ReactMouseEvent) => {
     leavePlaceLayer(event, onLeave);
@@ -992,6 +996,7 @@ function DropLayerSheet({
         ariaLabelledBy={titleId}
         backdropLabel="Back"
         keepDock={false}
+        history={false}
         lockScroll={!parked}
         moodId={moodId}
         moodStyle={moodStyle}
@@ -1400,6 +1405,17 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     return true;
   }, [beginCloseTop, setStack]);
 
+  /** Header, dock, and sheet Back. A drawer on top closes first. */
+  const requestPlaceBack = useCallback(() => {
+    if (
+      typeof window !== 'undefined' &&
+      getPlaceHistoryGuard().closeDrawer?.()
+    ) {
+      return true;
+    }
+    return closePostThread();
+  }, [closePostThread]);
+
   const publishClosingHistory = useCallback(
     (canonical: string, depth: number) => {
       if (typeof window === 'undefined') return;
@@ -1428,7 +1444,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
    */
   const stampUnderlay = useCallback(() => {
     if (underlayPathRef.current != null) return;
-    const href = captureUnderlayHref(pathname, routerSearch);
+    // Discover writes `?q=` with replaceState. Next search params can still
+    // be empty, and Back has to restore that query or the results unmount.
+    const href =
+      typeof window === 'undefined'
+        ? captureUnderlayHref(pathname, routerSearch)
+        : captureUnderlayHref(window.location.pathname, window.location.search);
     underlayPathRef.current = href;
     setUnderlayPath(href);
     if (typeof window !== 'undefined') {
@@ -1591,10 +1612,14 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Cold tap waits for the chunk so the sheet never mounts blank.
       // A chunk that already loaded opens in this tap, with the seeded post.
       const commitOpen = () => {
-        const personalPage = parseInAppPostLayerHref(pathname);
+        // Back can restore the feed before Next's pathname catches up. The
+        // address bar is the screen the tap is on.
+        const livePath =
+          typeof window === 'undefined' ? pathname : window.location.pathname;
+        const personalPage = parseInAppPostLayerHref(livePath);
         const guildPage = personalPage
           ? null
-          : parseGuildPostLayerHref(pathname);
+          : parseGuildPostLayerHref(livePath);
         const currentPage = personalPage
           ? {
               accountId: personalPage.accountId,
@@ -2413,11 +2438,10 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     guard.closeDrawer = () => {
       if (closePopPendingRef.current || closingIdRef.current) return false;
       if (profileHopRef.current) return false;
-      const top = stackRef.current[stackRef.current.length - 1];
-      const onThread = top
-        ? top.kind === 'post' || top.kind === 'quotes'
-        : document.querySelector('[data-thread-opened-post]') != null;
-      return onThread && closeTopDrawer();
+      const placeOpen =
+        stackRef.current.length > 0 ||
+        document.querySelector('[data-thread-opened-post]') != null;
+      return placeOpen && closeTopDrawer();
     };
     guard.closeTop = () => {
       // The sheet is already animating closed. Another Back must not leave the page.
@@ -2471,6 +2495,26 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           noteMediaFaceHistoryPop();
         }
         setPlaceHistoryTop(null, 0);
+        // Back from an essay lands on Discover. The underlay still has `?q=`
+        // even when that pop dropped the query from the address bar.
+        const underlay = underlayPathRef.current;
+        if (
+          underlay &&
+          typeof window !== 'undefined' &&
+          window.location.pathname === underlayRoutePath(underlay)
+        ) {
+          const target = underlayClearTarget(
+            underlay,
+            window.location.pathname,
+            window.location.search
+          );
+          if (
+            target !==
+            appLocationHref(window.location.pathname, window.location.search)
+          ) {
+            discoverQueryRepairRef.current = target;
+          }
+        }
         applyDiscoverQueryRepair();
         return;
       }
@@ -2493,6 +2537,24 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       beginCloseTop();
+      const underlay = underlayPathRef.current;
+      if (
+        underlay &&
+        typeof window !== 'undefined' &&
+        window.location.pathname === underlayRoutePath(underlay)
+      ) {
+        const target = underlayClearTarget(
+          underlay,
+          window.location.pathname,
+          window.location.search
+        );
+        if (
+          target !==
+          appLocationHref(window.location.pathname, window.location.search)
+        ) {
+          discoverQueryRepairRef.current = target;
+        }
+      }
       applyDiscoverQueryRepair();
     };
   }, [applyDiscoverQueryRepair, beginCloseTop, closePostThread]);
@@ -2525,6 +2587,13 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             })
           ) {
             router.replace(target, { scroll: false });
+          } else if (
+            closePopPendingRef.current &&
+            hrefAppLocation(bar) !== hrefAppLocation(target)
+          ) {
+            // The close pop has not landed. Keep the catalog query so that
+            // pop can put `?q=` back after Discover clears the field.
+            discoverQueryRepairRef.current = target;
           }
         }
         setProfileHop(null);
@@ -2845,7 +2914,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         onProfileHop={onProfileHop}
         readDockVisible={readDockVisible}
         fallbackHref={underlayPath ?? '/home'}
-        onBack={closePostThread}
+        onBack={requestPlaceBack}
       />
       <PlaceDepthContext.Provider
         value={onProfileHop ? 0 : withoutClosingLayer(stack, closingId).length}
@@ -2862,7 +2931,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               parked={onProfileHop || !isTop}
               yielded={onProfileHop}
               open={entry.id !== closingId}
-              onClose={closePostThread}
+              onClose={requestPlaceBack}
               onClosed={() => handleSheetClosed(entry.id)}
               onLeave={openProfileFromLayer}
               zIndex={entry.zIndex}
@@ -2879,7 +2948,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               open={entry.id !== closingId}
               parked={onProfileHop || !isTop}
               yielded={onProfileHop || !isTop}
-              onClose={closePostThread}
+              onClose={requestPlaceBack}
               onClosed={() => handleSheetClosed(entry.id)}
             />
           );
@@ -2897,7 +2966,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
                 open={entry.id !== closingId}
                 layerId={entry.id}
                 onReadThread={reportReadThread}
-                onClose={closePostThread}
+                onClose={requestPlaceBack}
                 onClosed={() => handleSheetClosed(entry.id)}
                 onLeave={leaveFeedRead}
               />
@@ -2912,7 +2981,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
               open={entry.id !== closingId}
               layerId={entry.id}
               onReadThread={reportReadThread}
-              onClose={closePostThread}
+              onClose={requestPlaceBack}
               onClosed={() => handleSheetClosed(entry.id)}
               onLeave={openProfileFromLayer}
             />
@@ -2930,7 +2999,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
             yielded={onProfileHop}
             onOpenProfile={openProfileFromLayer}
             open={entry.id !== closingId}
-            onClose={closePostThread}
+            onClose={requestPlaceBack}
             onClosed={() => handleSheetClosed(entry.id)}
             zIndex={entry.zIndex}
             moodId={viewerMood.moodId ?? undefined}

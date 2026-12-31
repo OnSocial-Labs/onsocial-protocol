@@ -461,6 +461,7 @@ export function ArticleReadOverlay({
   return (
     <OsSlideOverScreen
       open={open}
+      history={false}
       onClose={() => onOpenChange(false)}
       onClosed={onClosed}
       title={articleTitle}

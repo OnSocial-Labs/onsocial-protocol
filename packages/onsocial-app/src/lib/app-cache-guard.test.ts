@@ -39,10 +39,12 @@ const NOT_CACHES: Record<string, string> = {
   'lib/composer-thread-draft.ts:storedBeats': 'drafts',
   'lib/guild-membership-action-pending.ts:pendingByKey': 'pending actions',
   'lib/near-query-dedupe.ts:inflight': 'in-flight dedupe',
-  'lib/os-write-dock-draft.ts:drafts': 'drafts',
   'lib/os-write-dock-draft.ts:storedTexts': 'drafts',
   'lib/post-engagement-global.ts:globalRows': 'viewer state',
   'lib/public-read-fetch-dedupe.ts:inflight': 'in-flight dedupe',
+  'features/messages/dm-deleted-ids.ts:caches':
+    'deleted-id walk for the signed-in mailbox',
+  'lib/link-preview-guard.ts:hits': 'preview rate-limit window',
   'lib/scarce-collection-saves-global.ts:overrides': 'viewer state',
   'lib/viewer-block-global.ts:globalOutgoingLedger': 'viewer state',
   'lib/viewer-endorsement-global.ts:globalLedger': 'viewer state',
@@ -53,7 +55,10 @@ const NOT_CACHES: Record<string, string> = {
 /** Module-level sets that are not caches. Same bar as `NOT_CACHES`. */
 const NOT_SET_CACHES: Record<string, string> = {
   'lib/compose-failure.ts:WALLET_LINES': 'constant',
+  'lib/link-preview.ts:BLOCKED_HOSTS': 'constant',
+  'lib/link-preview.ts:IMAGE_TYPES': 'constant',
   'lib/os-write-dock-draft.ts:listeners': 'listeners',
+  'lib/place-history.ts:appHistoryListeners': 'listeners',
   'components/panels/network-standing-handoff.ts:listeners': 'listeners',
   'components/portfolio/portfolio-customize.tsx:SIGNATURE_HUE_PREVIEW_KEYS':
     'constant',
@@ -68,7 +73,6 @@ const NOT_SET_CACHES: Record<string, string> = {
     'constant',
   'features/home/feed-read-bridge.ts:listeners': 'listeners',
   'features/market/market-listings.ts:SCARCE_MINT_OPS': 'constant',
-  'features/messages/dm-read-cursor.ts:listeners': 'listeners',
   'features/protocol/dao-boost-lock.ts:VALID_MONTHS': 'constant',
   'features/protocol/dao-proposals-overlay-open.ts:listeners': 'listeners',
   'features/protocol/protocol-feed-filters.ts:PROTOCOL_DAO_VOTES': 'constant',

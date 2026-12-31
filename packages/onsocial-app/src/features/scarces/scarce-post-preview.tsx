@@ -72,6 +72,10 @@ interface ScarcePostPreviewProps {
     mediaUrl: string | null;
     coverSvg: string | null;
   }) => void;
+  /**
+   * Quote jackets are pictures. The inset tap opens the original post.
+   */
+  interactive?: boolean;
 }
 
 function previewTitle(post: PostRow, format?: CardFormat): string {
@@ -128,6 +132,7 @@ export function ScarcePostPreview({
   variant = 'sheet',
   audio = false,
   onActivate,
+  interactive = true,
 }: ScarcePostPreviewProps) {
   const [heldListingCover, setHeldListingCover] = useState<string | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
@@ -206,19 +211,53 @@ export function ScarcePostPreview({
       ? '(min-width: 640px) 300px, 62vw'
       : '(min-width: 640px) 180px, 40vw';
 
+  const previewClassName = [
+    'scarce-post-preview',
+    isPhotoCover ? 'scarce-post-preview--cover' : 'scarce-post-preview--card',
+    variant === 'feed' ? 'scarce-post-preview--feed' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const previewFace = (
+    <>
+      {inlineSvg ? (
+        <div
+          className="scarce-post-preview-asset scarce-post-preview-svg"
+          dangerouslySetInnerHTML={{ __html: inlineSvg }}
+        />
+      ) : (
+        <IpfsImg
+          key={rasterSrc!}
+          className="scarce-post-preview-asset"
+          src={rasterSrc!}
+          srcSet={previewSrcSet}
+          sizes={previewSrcSet ? previewSizes : undefined}
+          alt=""
+          loading="lazy"
+          decoding="async"
+        />
+      )}
+      {audio ? (
+        <span className="scarce-post-preview-play" aria-hidden>
+          <PlayFillIcon />
+        </span>
+      ) : null}
+    </>
+  );
+
+  if (!interactive) {
+    return (
+      <div className={previewClassName} aria-hidden>
+        {previewFace}
+      </div>
+    );
+  }
+
   return (
     <>
       <button
         type="button"
-        className={[
-          'scarce-post-preview',
-          isPhotoCover
-            ? 'scarce-post-preview--cover'
-            : 'scarce-post-preview--card',
-          variant === 'feed' ? 'scarce-post-preview--feed' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        className={previewClassName}
         aria-label={
           audio
             ? 'Play audio'
@@ -241,28 +280,7 @@ export function ScarcePostPreview({
           setZoomOpen(true);
         }}
       >
-        {inlineSvg ? (
-          <div
-            className="scarce-post-preview-asset scarce-post-preview-svg"
-            dangerouslySetInnerHTML={{ __html: inlineSvg }}
-          />
-        ) : (
-          <IpfsImg
-            key={rasterSrc!}
-            className="scarce-post-preview-asset"
-            src={rasterSrc!}
-            srcSet={previewSrcSet}
-            sizes={previewSrcSet ? previewSizes : undefined}
-            alt=""
-            loading="lazy"
-            decoding="async"
-          />
-        )}
-        {audio ? (
-          <span className="scarce-post-preview-play" aria-hidden>
-            <PlayFillIcon />
-          </span>
-        ) : null}
+        {previewFace}
       </button>
 
       {useMediumActivate ? null : (

@@ -38,6 +38,7 @@ import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { ProfileEssayFormatToolbar } from '@/components/profile/profile-essay-format-toolbar';
 import { composerCommitCopy } from '@/features/guilds/composer-commit-copy';
+import { hideLinkPreviewAfterTextChange } from '@/features/home/post-link-preview-flag';
 import { ThreadRail } from '@/features/home/thread-rail';
 import { useAppWallet } from '@/contexts/app-wallet-context';
 import { useViewerProfileShellContext } from '@/contexts/viewer-profile-shell-context';
@@ -129,7 +130,12 @@ function emptySheetBeat(
   seed?: Partial<
     Pick<
       ComposerBeat,
-      'text' | 'files' | 'drop' | 'articleMode' | 'articleTitle'
+      | 'text'
+      | 'files'
+      | 'drop'
+      | 'articleMode'
+      | 'articleTitle'
+      | 'hideLinkPreview'
     >
   >
 ): SheetBeat {
@@ -169,6 +175,7 @@ function composerBeatFromSheet(beat: SheetBeat): ComposerBeat {
     articleTitle: beat.articleTitle,
     articleAlign: beat.articleAlign,
     articleCoverTheme: beat.articleCoverTheme,
+    hideLinkPreview: beat.hideLinkPreview,
   };
 }
 
@@ -178,6 +185,7 @@ function seedSheetBeats(input: {
   initialFiles: File[];
   initialDrop: ComposerDropDraft | null;
   initialArticleMode: boolean;
+  initialHideLinkPreview: boolean;
 }): SheetBeat[] {
   if (input.initialBeats && input.initialBeats.length > 0) {
     return input.initialBeats.map(sheetBeatFromComposer);
@@ -188,6 +196,7 @@ function seedSheetBeats(input: {
       files: input.initialFiles,
       drop: input.initialDrop,
       articleMode: input.initialArticleMode,
+      hideLinkPreview: input.initialHideLinkPreview,
     }),
   ];
 }
@@ -238,6 +247,8 @@ export interface ComposerSubmit {
   contentWarning?: string;
   /** Hard NSFW flag (PostV1 `nsfw`). */
   nsfw?: boolean;
+  /** Drop the preview card; the URL stays in the text. */
+  hideLinkPreview?: boolean;
   /** Extra self-replies after this root. New personal posts only. */
   thread?: ComposerSubmit[];
 }
@@ -316,6 +327,8 @@ interface ComposerSheetProps {
   initialText?: string;
   /** Prefill media when expanding from the compact write dock. */
   initialFiles?: File[];
+  /** Restore a dismissed link preview from the write dock. */
+  initialHideLinkPreview?: boolean;
   /** Open already flipped to Article (Writing shelf CTA). */
   initialArticleMode?: boolean;
   /** Restore a closed new-post thread (text / polls / extras). */
@@ -328,6 +341,7 @@ interface ComposerSheetProps {
   onClose: (draft?: {
     text: string;
     files: File[];
+    hideLinkPreview?: boolean;
     beats?: ComposerBeat[];
   }) => void;
   onSubmit: (
@@ -462,6 +476,7 @@ export function ComposerSheet({
   initialDrop = null,
   initialText = '',
   initialFiles = [],
+  initialHideLinkPreview = false,
   initialArticleMode = false,
   initialBeats,
   pending,
@@ -505,6 +520,7 @@ export function ComposerSheet({
           initialFiles,
           initialDrop,
           initialArticleMode: initialArticleMode && mode === 'post',
+          initialHideLinkPreview,
         })
       : [emptySheetBeat()]
   );
@@ -580,9 +596,21 @@ export function ComposerSheet({
   const patchBeat = (index: number, partial: Partial<SheetBeat>) => {
     setBeats((current) => {
       const target = Math.min(index, Math.max(0, current.length - 1));
-      return current.map((row, rowIndex) =>
-        rowIndex === target ? { ...row, ...partial } : row
-      );
+      return current.map((row, rowIndex) => {
+        if (rowIndex !== target) return row;
+        const next = { ...row, ...partial };
+        if (
+          typeof partial.text === 'string' &&
+          partial.hideLinkPreview === undefined
+        ) {
+          next.hideLinkPreview = hideLinkPreviewAfterTextChange(
+            row.text,
+            partial.text,
+            row.hideLinkPreview
+          );
+        }
+        return next;
+      });
     });
   };
 
@@ -681,6 +709,7 @@ export function ComposerSheet({
           initialFiles,
           initialDrop,
           initialArticleMode: initialArticleMode && mode === 'post',
+          initialHideLinkPreview,
         });
       });
       setFocusedBeat(0);
@@ -777,6 +806,7 @@ export function ComposerSheet({
     onClose({
       text: first.text,
       files: first.files,
+      hideLinkPreview: first.hideLinkPreview,
       beats: threadBeats.map(composerBeatFromSheet),
     });
   };

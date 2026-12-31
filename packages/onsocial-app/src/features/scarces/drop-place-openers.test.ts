@@ -234,6 +234,7 @@ describe('Drop place openers', () => {
     expect(layer).toContain('DropLayerSheet');
     expect(layer).toContain('presentation="appear"');
     expect(layer).toContain('keepDock={false}');
+    expect(layer).toContain('history={false}');
     expect(layer).not.toContain('useClaimDropSheetDockBack');
     expect(layer).toContain('data-drop-layer-sheet');
     // Leave to the page already under the sheet (vault, same series) clears

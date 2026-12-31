@@ -5,7 +5,7 @@
  *
  * Tests opt in with cookie `onsocial.e2e.graph`
  * (`catalog=night-roads`, `vault=default`, `hub=catalog`, `guild=empty`,
- * `market=shop`, `market=window`, `market=dollar`, `drop=default`, `drops=covers`, `drops=events`, `drops=window`, `writing=shelf`, `writing=reader`, `articles=window`, `guildFeed=alice`, `actor=delegate`, or combined).
+ * `market=shop`, `market=window`, `market=dollar`, `drop=default`, `drops=covers`, `drops=events`, `drops=window`, `writing=shelf`, `writing=reader`, `articles=window`, `discover=lists`, `guildFeed=alice`, `actor=delegate`, or combined).
  * No cookie → live indexer / existing `page.route` only (SSR miss still works).
  */
 
@@ -42,6 +42,8 @@ export type E2eGraphDrop = 'default' | 'held' | 'missing';
 export type E2eGraphDrops = 'covers' | 'events' | 'window';
 export type E2eGraphWriting = 'shelf' | 'reader' | 'empty';
 export type E2eGraphArticles = 'list' | 'window';
+/** Discover Topics / Tickers / Moving rows so e2e can assert the lists without a live indexer. */
+export type E2eGraphDiscover = 'lists';
 /** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. `book` pins Chapter One on that banner face. `signature` seeds Signature mood and its unlock. */
 export type E2eGraphProfile =
   | 'banner'
@@ -68,6 +70,7 @@ export type E2eGraphCookieValue = {
   drops?: E2eGraphDrops;
   writing?: E2eGraphWriting;
   articles?: E2eGraphArticles;
+  discover?: E2eGraphDiscover;
   profile?: E2eGraphProfile;
   /**
    * Phone feed scroll-lock fixture. WebKit does not hand every graph POST to
@@ -171,6 +174,7 @@ export function parseE2eGraphCookie(
   }
   const articles = params.get('articles');
   if (articles === 'list' || articles === 'window') parsed.articles = articles;
+  if (params.get('discover') === 'lists') parsed.discover = 'lists';
   const profile = params.get('profile');
   if (
     profile === 'banner' ||
@@ -206,6 +210,7 @@ export function serializeE2eGraphCookie(opts: E2eGraphCookieValue): string {
   if (opts.drops) params.set('drops', opts.drops);
   if (opts.writing) params.set('writing', opts.writing);
   if (opts.articles) params.set('articles', opts.articles);
+  if (opts.discover) params.set('discover', opts.discover);
   if (opts.profile) params.set('profile', opts.profile);
   if (opts.thread) params.set('thread', opts.thread);
   if (opts.guildFeed) params.set('guildFeed', opts.guildFeed);
@@ -758,6 +763,78 @@ export function e2eGuildCurrentRows(
  * `profilesCurrent` field rows for the banner profile fixture — enough for
  * `rowsToProfile` to materialise name + banner (image kind via ipfs://).
  */
+/** Enough Discover Tickers rows to paint the list and scroll the shared body. */
+export function e2eDiscoverTickerRows() {
+  return Array.from({ length: 24 }, (_, index) => ({
+    ticker: index === 0 ? 'social' : `tick${index}`,
+    postCount: 24 - index,
+    lastBlock: 24 - index,
+  }));
+}
+
+/** Enough Discover Topics rows to paint the list and scroll the shared body. */
+export function e2eDiscoverHashtagRows() {
+  return Array.from({ length: 24 }, (_, index) => ({
+    hashtag: index === 0 ? 'onsocial' : `topic${index}`,
+    postCount: 24 - index,
+    lastBlock: 24 - index,
+  }));
+}
+
+/** Moving posts with distinct authors so Active and Hot posts can paint. */
+export function e2eDiscoverMovingPostRows() {
+  return Array.from({ length: 24 }, (_, index) => ({
+    accountId: `dir-${String(index).padStart(3, '0')}.testnet`,
+    postId: `moving-${index}`,
+    value: JSON.stringify({ v: 1, text: `Moving row ${index}` }),
+    blockHeight: 240 - index,
+    blockTimestamp: 1_700_000_000_000 - index,
+    receiptId: `receipt-moving-${index}`,
+    parentPath: '',
+    parentAuthor: '',
+    parentType: '',
+    refPath: '',
+    refAuthor: '',
+    refType: '',
+    channel: '',
+    kind: 'post',
+    audiences: '',
+    groupId: '',
+    isGroupContent: false,
+    authorName: `Directory ${index}`,
+    authorAvatar: null,
+    groupName: null,
+    amplifyHeat: 2,
+  }));
+}
+
+export function e2eDiscoverMovingProfileRows(ids: readonly string[]) {
+  return ids.map((accountId) => ({
+    accountId,
+    name: accountId.replace(/\.testnet$/, ''),
+    bio: null,
+    avatar: null,
+  }));
+}
+
+export function e2eDiscoverMovingHubStatsRows() {
+  return [
+    {
+      appId: 'night-market',
+      lastActivityTimestamp: 1_700_000_000_000,
+    },
+  ];
+}
+
+export function e2eDiscoverMovingHubAppRows() {
+  return [
+    {
+      appId: 'night-market',
+      metadata: JSON.stringify({ name: 'Night Market' }),
+    },
+  ];
+}
+
 /** Face with social icons and a long bio, so the links sit on the pill. */
 export function e2eProfileLinkRows(accountId: string) {
   const row = (field: string, value: string) => ({
@@ -1249,7 +1326,12 @@ export function e2eDropCollectionRow(
     endTime: ended ? FIXTURE_ENDED_AT : null,
     maxRedeems: passDrop ? 1 : null,
     ...(passDrop || kind === 'postcard'
-      ? { coverMedia: DROPS_COVER_MEDIA }
+      ? {
+          coverMedia:
+            collectionId === 'gate-pass'
+              ? GATE_PASS_COVER_MEDIA
+              : DROPS_COVER_MEDIA,
+        }
       : {}),
   });
 }
@@ -1275,6 +1357,9 @@ export function e2eDropCurrentRows(
 const DROPS_COVER_MEDIA = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200"><rect width="1200" height="1200" fill="#1c1c1c"/><circle cx="600" cy="600" r="210" fill="#f4f4f4"/></svg>'
 )}`;
+/** Portrait ticket cover — enlarge must keep this 3:4 shape. */
+const GATE_PASS_COVER_MEDIA =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAAECAIAAADETxJQAAAAEElEQVR4nGM44eAAQQx4WQA6Fw9h4QWd/QAAAABJRU5ErkJggg==';
 
 /** Live Drops list — audio listens, writing reads, art opens large. */
 export function e2eDropsCoverCatalogRows(): ReturnType<typeof collectionRow>[] {
@@ -1320,7 +1405,7 @@ export function e2eEventsCatalogRows(): ReturnType<typeof collectionRow>[] {
         eventEndsAt: start + 3 * 60 * 60 * 1000,
       },
       maxRedeems: 1,
-      coverMedia: DROPS_COVER_MEDIA,
+      coverMedia: GATE_PASS_COVER_MEDIA,
     }),
   ];
 }
@@ -1796,6 +1881,33 @@ export function resolveE2eGraphStub(opts: {
     };
   }
 
+  if (parsed.discover === 'lists' && opts.query.includes('tickerCounts')) {
+    return { data: { tickerCounts: e2eDiscoverTickerRows() } };
+  }
+  if (parsed.discover === 'lists' && opts.query.includes('hashtagCounts')) {
+    return { data: { hashtagCounts: e2eDiscoverHashtagRows() } };
+  }
+  if (parsed.discover === 'lists' && isPostsFeedQuery(opts.query)) {
+    return { data: { postsFeed: e2eDiscoverMovingPostRows() } };
+  }
+  if (parsed.discover === 'lists' && isProfileBatchQuery(opts.query)) {
+    const ids = Array.isArray(variables.ids)
+      ? variables.ids.filter((id): id is string => typeof id === 'string')
+      : e2eDiscoverMovingPostRows().map((row) => row.accountId);
+    return {
+      data: {
+        profileSearch: e2eDiscoverMovingProfileRows(ids),
+        profileKinds: [],
+      },
+    };
+  }
+  if (parsed.discover === 'lists' && opts.query.includes('scarcesAppStats')) {
+    return { data: { scarcesAppStats: e2eDiscoverMovingHubStatsRows() } };
+  }
+  if (parsed.discover === 'lists' && opts.query.includes('RankedHubApps')) {
+    return { data: { scarcesApps: e2eDiscoverMovingHubAppRows() } };
+  }
+
   if (parsed.profile === 'banner' && isProfileGetQuery(opts.query)) {
     return { data: { profilesCurrent: e2eProfileBannerRows() } };
   }
@@ -1875,6 +1987,9 @@ export function resolveE2eGraphStub(opts: {
         ],
       },
     };
+  }
+  if (parsed.profile === 'links' && isPostsFeedQuery(opts.query)) {
+    return { data: { postsFeed: [] } };
   }
   if (parsed.profile === 'links' && isProfileGetQuery(opts.query)) {
     const id =

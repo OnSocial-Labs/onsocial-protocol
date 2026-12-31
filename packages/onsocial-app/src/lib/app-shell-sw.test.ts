@@ -17,6 +17,14 @@ describe('app shell service worker', () => {
     expect(sw).not.toMatch(/networkOnlyNavigate[\s\S]*caches\.match\('\/'\)/);
     expect(sw).toContain('HTML_NAV_MAX');
     expect(sw).toContain('onsocial-clear-html-navigations');
+    expect(sw).toContain('navigator.onLine === false');
+    expect(sw).toContain('navigationFetch');
+    expect(sw).toContain('request.destination === \'document\'');
+    expect(sw).toContain("includes('text/html')");
+    expect(sw).toContain('isAppPagePath');
+    expect(sw).toContain("pathname.startsWith('/developer/')");
+    expect(sw).toContain('offlineNavigationResponse');
+    expect(sw).toContain('onsocial-offline-shell');
   });
 
   it('shows a sender icon, a monochrome badge, and Open / Mark read', () => {

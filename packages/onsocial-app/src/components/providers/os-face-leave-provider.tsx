@@ -26,7 +26,13 @@ import {
   loadOsFaceLeaveState,
   persistOsFaceLeaveState,
 } from '@/lib/os-face-leave-store';
-import { previousOsInAppHref, reduceOsInAppTrail } from '@/lib/os-in-app-trail';
+import {
+  loadOsInAppTrail,
+  persistOsInAppTrail,
+  previousOsInAppHref,
+  reduceOsInAppTrail,
+  restoreOsInAppTrail,
+} from '@/lib/os-in-app-trail';
 
 export type OsFaceLeaveContextValue = {
   leaveHref: string;
@@ -97,20 +103,25 @@ export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
     if (!armedRef.current) {
       armedRef.current = true;
       lastNotedRef.current = href;
-      depthRef.current = 1;
-      trailRef.current = reduceOsInAppTrail([], href, false);
+      // A full load remounts this provider. The tab still opened the screen
+      // under this one, so Back must pop that screen instead of the parent.
+      trailRef.current = restoreOsInAppTrail(loadOsInAppTrail(), href);
+      depthRef.current = Math.max(1, trailRef.current.length);
+      persistOsInAppTrail(trailRef.current);
       return;
     }
     if (popping) {
       popPendingRef.current = false;
       lastNotedRef.current = href;
-      depthRef.current = Math.max(1, depthRef.current - 1);
       trailRef.current = reduceOsInAppTrail(trailRef.current, href, true);
+      depthRef.current = Math.max(1, trailRef.current.length);
+      persistOsInAppTrail(trailRef.current);
       return;
     }
     lastNotedRef.current = href;
-    depthRef.current += 1;
     trailRef.current = reduceOsInAppTrail(trailRef.current, href, false);
+    depthRef.current = Math.max(1, trailRef.current.length);
+    persistOsInAppTrail(trailRef.current);
   }, []);
 
   const previousInAppHref = useCallback(
@@ -120,6 +131,18 @@ export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
   const inAppHrefs = useCallback(() => trailRef.current, []);
 
   const beginPop = useCallback(() => {
+    if (depthRef.current <= 1) {
+      const href =
+        typeof window === 'undefined'
+          ? ''
+          : `${window.location.pathname}${window.location.search}`;
+      const saved = restoreOsInAppTrail(loadOsInAppTrail(), href);
+      if (saved.length > 1) {
+        trailRef.current = saved;
+        depthRef.current = saved.length;
+        persistOsInAppTrail(saved);
+      }
+    }
     if (depthRef.current <= 1) return false;
     popPendingRef.current = true;
     const next = { ...stateRef.current, popping: true };
@@ -218,13 +241,21 @@ export function useArmOsInAppScreen(): (href: string) => void {
 export function useOsInAppPop(): () => boolean {
   const router = useRouter();
   const beginPop = useContext(OsFaceLeaveContext)?.beginPop;
+  const noteArrival = useContext(OsFaceLeaveContext)?.noteArrival;
 
   return useCallback(() => {
     if (closePlaceLayerIfOpen()) return true;
+    // The address bar can land before the path tracker notes the hop.
+    // Record this screen so Back pops the catalog that opened it.
+    if (typeof window !== 'undefined') {
+      noteArrival?.(
+        `${window.location.pathname}${window.location.search}`
+      );
+    }
     if (!beginPop?.()) return false;
     router.back();
     return true;
-  }, [beginPop, router]);
+  }, [beginPop, noteArrival, router]);
 }
 
 /**
