@@ -16,20 +16,20 @@ About **8/10 perceived performance** before launch.
 
 Status checked against `main` `f9061e8ea` (Dec 31, 2026) and open work.
 
-1. **Merged** (`7fda7317`) — Profile instant-open foundation. [#1065](https://github.com/OnSocial-Labs/onsocial-protocol/pull/1065)
-2. **Merged** (`f9061e8e`) — One shared identity avatar app-wide. [#1066](https://github.com/OnSocial-Labs/onsocial-protocol/pull/1066): fixed 128/384 sizes, exact-URL cache, decode-then-swap, eager near the top.
+1. **Merged** (`7fda7317`) — Profile instant-open foundation. #1065
+2. **Merged** (`f9061e8e`) — One shared identity avatar app-wide. #1066: fixed 128/384 sizes, exact-URL cache, decode-then-swap, eager near the top.
 3. **In progress** — Avatar look regression after #1066 (network map, portfolio ring).
-4. **In progress** — Large profile instant-open PR covering all 25 audit gaps below, including avatar-as-banner and cover mode, with Playwright checks per entry point and layout variant asserting that nothing at the profile top moves after the first frame.
+4. **In progress** — Large profile instant-open PR covering all 25 audit gaps below, including avatar-as-banner and cover mode, with end-to-end checks per entry point and layout variant asserting that nothing at the profile top moves after the first frame.
 5. **Not started** — Launcher pages (Home, Messages, Drops, Activity, guild/DAO/hub lists): person-peek reuses the profile seed; preload the profile on touch of an author; council marks travel with the profile face (not counts on every feed row); finish remaining lazy minor avatar lists (voters, writers, allowlist, door log, account search picks).
-6. **Not started** — Writing and About open instantly. They currently hold the old screen.
-7. **Not started** — Post/drop cold-chunk warming, only if still needed.
-8. **Not started** — JavaScript cuts, including `sideEffects` in `@onsocial/ui`.
+6. **Not started** — Real-user timing (load, tap response, layout shift on real phones) plus a CI bundle budget.
+7. **Not started** — On-device saved public-data store (IndexedDB) so repeat visits open instantly after a restart.
+8. **Not started** — Writing and About open instantly. They currently hold the old screen.
+9. **Not started** — Post/drop cold-chunk warming, only if still needed.
+10. **Not started** — JavaScript cuts, including `sideEffects` in `@onsocial/ui`.
 
 Suggested, not yet approved:
 
-- On-device saved public-data store (IndexedDB)
-- Real-user timing plus a CI bundle budget
-- Edge caching
+- Edge caching, later when there is traffic.
 
 ## Decisions and rules
 
@@ -74,7 +74,7 @@ Mark an item **fixed** in the same PR that closes it.
 20. **Open · Low** — Link icons return null when links are unknown, then appear after fill. Link images have no reserved row on the cover. Where: `portfolio-links.tsx`, `profile-place-face.tsx`. Fix: reserve the links row when links are unknown.
 21. **Open · Low** — Discover catalog people rows and leaderboard rows open the cover from a thin author seed. Discover profile rows are richer and already seed counts, mood, and industry. Where: `discover-catalog-results.tsx`, `leaderboard-sheet.tsx`, `profile-social-list-row.tsx`. Fix: seed catalog and leaderboard rows through the same list-account writer, including counts when the payload has them.
 22. **Open · Low** — Protocol pair pages render two faces. The cover paints one. The swap can add the pair chrome. Where: `app/[accountId]/page.tsx`. Fix: cover the pair with the same reserved face, or hold the cover until the pair is in the tree.
-23. **Open · Low** — Existing Playwright only checks that the cover shows a name, avatar, and gesture row. It does not assert width, layout mode, counts, or layout shift. Where: `e2e/profile-instant-open.spec.ts`. Fix: add the entry-point and layout-shift specs in the proof list below.
+23. **Open · Low** — Existing end-to-end checks only confirm that the cover shows a name, avatar, and gesture row. They do not assert width, layout mode, counts, or layout shift. Where: `e2e/profile-instant-open.spec.ts`. Fix: add the entry-point and layout-shift specs in the proof list below.
 24. **Open · Low** — Light/dark uses the document theme tokens, so the cover should not flash a second theme. Wrong mood is the theme flash. Not rechecked in the browser in that pass. Where: `profile-place-layer` uses `var(--bg)` in `globals.css`. Fix: keep the document theme. Do not invent a cover theme.
 25. **Open · Low** — Scroll restore on Back was not measured in that pass. The cover is `position: fixed; inset: 0`. Dock and safe-area live on the portfolio frame. Where: `globals.css`. Fix: after the face swap, assert the underlay scroll position is unchanged.
 
@@ -93,7 +93,7 @@ Ship this as **one PR** (build-order item 4). The width, seed, layout mode, hand
 9. Shelf, posts, drops, and collections fill a reserved seat under the face. One shimmer. No replayed entry animation. `OsRouteSettle` is not on this path today.
 10. Slow or failed RSC keeps the reserved cover, then the existing error. No timeout that uncovers a partial face.
 
-**Proof.** Playwright, phone width, layout-shift assertion on the face top (`CLS` of banner, avatar, name, counts, action row = 0 after the first cover frame):
+**Proof.** End-to-end checks, phone width, layout-shift assertion on the face top (`CLS` of banner, avatar, name, counts, action row = 0 after the first cover frame):
 
 - Entry: Home author cold and repeat, post sheet author, quote author, Standing row, Discover person, Discover catalog person, search submit, Messages peer, notification actor, leaderboard row, DAO member, guild member, hub roster, network subject, peek Visit, launcher Page.
 - Layout: standard, no banner, banner image, banner video, avatar-as-banner, cover mode, custom mood, links with images/lines/notes, org industry line, DAO face, own profile signed in, other profile signed in and signed out.
@@ -106,10 +106,10 @@ Unit tests: seed merge does not treat missing standing stats as known zeros; cov
 
 Not started.
 
-- Android: Trusted Web Activity first.
-- iPhone: Capacitor.
-- Later: Expo as `packages/onsocial-mobile`, sharing sdk/rpc/helpers plus a design-tokens package, with a native UI kit per platform.
-- Flutter is rejected.
+- First phone platform: a native mobile shell.
+- Second phone platform: a native wrapper around the existing web app.
+- Later: a cross-platform native app package as `packages/onsocial-mobile`, sharing sdk/rpc/helpers plus a design-tokens package, with a native UI kit per platform.
+- A single-runtime cross-platform UI toolkit is rejected.
 
 ## How to continue
 
