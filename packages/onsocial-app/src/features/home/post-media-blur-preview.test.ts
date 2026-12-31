@@ -109,18 +109,16 @@ describe('blurred image preview', () => {
     expect(globalsCss).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.post-media-element[^}]*transition:\s*none;/
     );
+    expect(avatarCss).not.toMatch(/--profile-media-reveal-/);
     expect(avatarCss).toMatch(
-      /--profile-media-reveal-duration:\s*180ms;/
-    );
-    expect(avatarCss).toMatch(/--profile-media-reveal-ease:\s*ease;/);
-    expect(avatarCss).toMatch(
-      /\.profile-avatar__img \{[^}]*opacity:\s*0;[^}]*transition:\s*opacity var\(--profile-media-reveal-duration\)\s*var\(--profile-media-reveal-ease\);/
+      /\.profile-avatar__img \{[^}]*opacity:\s*0;[^}]*transition:\s*opacity var\(--os-motion-appear, 280ms\)\s*var\(--os-motion-ease-standard, cubic-bezier\(0\.22, 0\.61, 0\.36, 1\)\);/
     );
     expect(globalsCss).toMatch(
-      /\.portfolio-banner-region \.portfolio-profile-banner\.is-decoded[\s\S]*?transition:\s*opacity var\(--profile-media-reveal-duration\)\s*var\(--profile-media-reveal-ease\);/
+      /\.portfolio-banner-region \.portfolio-profile-banner\.is-decoded[\s\S]*?transition:\s*opacity var\(--os-motion-appear, 280ms\)\s*var\(--os-motion-ease-standard, cubic-bezier\(0\.22, 0\.61, 0\.36, 1\)\);/
     );
-    expect(globalsCss).not.toMatch(
-      /\.portfolio-banner-region[\s\S]{0,400}opacity 280ms/
+    expect(avatarCss).not.toMatch(/opacity 180ms ease/);
+    expect(globalsCss).toMatch(
+      /\.portfolio-banner-region \[data-banner-cached='true'\] \{[^}]*transition:\s*none;/
     );
     expect(avatarCss).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*\.profile-avatar__img \{[^}]*transition:\s*none;/

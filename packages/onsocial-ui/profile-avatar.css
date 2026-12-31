@@ -55,7 +55,8 @@
     height: 100%;
     object-fit: cover;
     opacity: 0;
-    transition: opacity 180ms ease;
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
   }
 
   .profile-avatar.is-loaded .profile-avatar__img,

@@ -5544,8 +5544,8 @@ a.os-surface-row,
   .portfolio-banner-region .portfolio-avatar-cover.is-decoded,
   .portfolio-banner-region .portfolio-hero-video.is-decoded {
     opacity: 1;
-    transition: opacity var(--profile-media-reveal-duration)
-      var(--profile-media-reveal-ease);
+    transition: opacity var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
   }
 
   .portfolio-banner-region [data-banner-cached='true'] {
