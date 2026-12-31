@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
 import {
   IpfsBlurPreview,
   IpfsImg,
@@ -34,7 +35,10 @@ import {
 import { profileAboutHasMoreThanFace } from '@/lib/profile-bio-face';
 import { profileIdentityTopics } from '@/lib/profile-identity-topics';
 import type { ResolvedMood } from '@/lib/moods/types';
-import { peekPublicProfileFace } from '@/lib/public-profile-face-seed';
+import {
+  peekPublicProfileFace,
+  publicProfileFaceCache,
+} from '@/lib/public-profile-face-seed';
 
 function portraitKey(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -157,8 +161,14 @@ export function PortfolioIdentity({
   const handleLabel = portfolioHandleForMood(accountId, mood.id);
   const avatarSrcSet = ipfsImgSrcSet(face.avatarUrl, [128, 384]);
   const listAvatarSrc = ipfsImgVariantUrl(face.avatarUrl, 128);
+  const faceCacheStamp = useAppCacheKeys(
+    publicProfileFaceCache(),
+    accountId.trim().toLowerCase()
+  );
   const reuseAvatar =
-    reusePaintedAvatar || Boolean(peekPublicProfileFace(accountId)?.avatarUrl);
+    reusePaintedAvatar ||
+    (faceCacheStamp !== '' &&
+      Boolean(peekPublicProfileFace(accountId)?.avatarUrl));
   const avatarBlurPreview = !reuseAvatar && Boolean(listAvatarSrc);
   const portrait = portraitKey(face.avatarUrl);
   const [shownPortrait, setShownPortrait] = useState<string | null>(null);

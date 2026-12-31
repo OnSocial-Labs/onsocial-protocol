@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { ProfilePlaceFace } from '@/components/portfolio/profile-place-face';
@@ -12,26 +12,13 @@ import {
   closeProfilePlace,
   isProfilePlaceOpenHref,
   profileFaceAccountId,
+  profilePlaceLeftOpen,
+  profilePlaceServerFaceReady,
   readProfilePlace,
   requestProfilePlaceOpen,
   subscribeProfilePlace,
 } from '@/lib/profile-place-open';
 import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
-
-function serverFaceReady(accountId: string): boolean {
-  const frames = document.querySelectorAll<HTMLElement>(
-    `.portfolio-frame[data-page-account="${CSS.escape(accountId)}"]`
-  );
-  for (const frame of frames) {
-    if (frame.closest('[data-profile-place="true"]')) continue;
-    if (frame.querySelector('.portfolio-identity')) return true;
-  }
-  return Boolean(
-    document.querySelector(
-      '[data-account-not-found], .account-not-found-screen'
-    )
-  );
-}
 
 function isUnmodifiedPrimaryDomClick(event: MouseEvent): boolean {
   return (
@@ -47,6 +34,15 @@ function serverPlaceSnapshot(): null {
   return null;
 }
 
+function focusProfilePlaceHeading(): void {
+  const heading = document.querySelector<HTMLElement>(
+    '[data-profile-place="true"] .portfolio-name'
+  );
+  if (!heading) return;
+  heading.tabIndex = -1;
+  heading.focus();
+}
+
 /**
  * One in-app profile open: paint the seeded face on the tap, keep the
  * underlay mounted, then drop the cover when the server face is in the tree.
@@ -55,6 +51,7 @@ function serverPlaceSnapshot(): null {
 export function ProfilePlaceHost() {
   const pathname = usePathname();
   const knownAccount = useKnownWalletAccount();
+  const originPathRef = useRef<string | null>(null);
   const place = useSyncExternalStore(
     subscribeProfilePlace,
     readProfilePlace,
@@ -98,12 +95,22 @@ export function ProfilePlaceHost() {
   useLayoutEffect(() => {
     if (!place) return;
     const maybeClose = () => {
-      if (serverFaceReady(place.accountId)) closeProfilePlace();
+      if (profilePlaceServerFaceReady(place.accountId)) closeProfilePlace();
     };
     maybeClose();
     const observer = new MutationObserver(maybeClose);
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-profile-place-settled', 'data-account-not-found'],
+    });
     return () => observer.disconnect();
+  }, [place]);
+
+  useLayoutEffect(() => {
+    if (!place) return;
+    focusProfilePlaceHeading();
   }, [place]);
 
   useEffect(() => {
@@ -114,10 +121,22 @@ export function ProfilePlaceHost() {
   }, [place]);
 
   useEffect(() => {
-    if (!place) return;
-    const faceId = profileFaceAccountId(pathname);
-    if (faceId === place.accountId) return;
-    if (pathname.startsWith('/@')) return;
+    if (!place) {
+      originPathRef.current = null;
+      return;
+    }
+    if (originPathRef.current == null) {
+      originPathRef.current = pathname;
+    }
+    if (
+      !profilePlaceLeftOpen({
+        originPath: originPathRef.current,
+        pathname,
+        accountId: place.accountId,
+      })
+    ) {
+      return;
+    }
     closeProfilePlace();
     markPortfolioOwner(pathname);
   }, [pathname, place]);
@@ -128,6 +147,8 @@ export function ProfilePlaceHost() {
     <div
       className="profile-place-layer"
       data-profile-place="true"
+      role="main"
+      aria-label="Profile"
       style={{ zIndex: SHEET_Z.overlayHost }}
     >
       <ProfilePlaceFace seed={place.seed} />

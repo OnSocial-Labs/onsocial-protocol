@@ -3,6 +3,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useOsInAppPop } from '@/components/providers/os-face-leave-provider';
+import { navigateAppHref } from '@/lib/profile-place-open';
 
 /**
  * Portfolio vault dock Back.
@@ -24,6 +25,6 @@ export function usePortfolioVaultDockBack(
   return useCallback(() => {
     if (popInApp()) return;
     const href = fallbackRef.current.trim();
-    if (href) router.push(href);
+    if (href) navigateAppHref(router, href);
   }, [popInApp, router]);
 }

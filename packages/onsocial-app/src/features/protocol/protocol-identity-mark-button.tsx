@@ -25,6 +25,7 @@ import {
   subscribeBrowserPath,
 } from '@/lib/browser-path';
 import { portfolioPath } from '@/lib/overlay-routes';
+import { openProfilePlace } from '@/lib/profile-place-open';
 import type { ProtocolDaoProposerFlags } from '@/lib/protocol-dao-memberships';
 
 export type ProtocolIdentityMarkTone =
@@ -86,7 +87,7 @@ export function ProtocolIdentityMarkButton({
   const openDao = useCallback(() => {
     if (!actionHref) return;
     requestClose();
-    router.push(actionHref);
+    openProfilePlace(router, actionHref);
   }, [actionHref, requestClose, router]);
 
   const sheetOpen = open && !closing;

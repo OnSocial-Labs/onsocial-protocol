@@ -48,6 +48,7 @@ import {
   parseInAppDropLayerHref,
 } from '@/lib/app-routes';
 import { accountIdsEqual } from '@/lib/account-match';
+import { navigateAppHref } from '@/lib/profile-place-open';
 import { useDropPlaceOpen } from '@/features/scarces/drop-place-open';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
 import {
@@ -574,7 +575,7 @@ export function NotificationsPanel() {
         });
         return;
       }
-      router.push(href);
+      navigateAppHref(router, href);
     },
     [accountId, openAccountSheet, openDrop, router, withAuth]
   );

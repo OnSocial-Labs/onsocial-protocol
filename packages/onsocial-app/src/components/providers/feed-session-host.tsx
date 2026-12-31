@@ -33,6 +33,10 @@ import {
   getParkedShelfHopArticleServerSnapshot,
   subscribeParkedShelfHopArticle,
 } from '@/lib/shelf-hop-article-park';
+import {
+  readProfilePlace,
+  subscribeProfilePlace,
+} from '@/lib/profile-place-open';
 
 /** Feed route only. Query (`?sheet=`) stays on this path. */
 export function isFeedSessionPath(pathname: string | null): boolean {
@@ -85,6 +89,12 @@ export const FeedSessionHost = memo(function FeedSessionHost({
     getParkedShelfHopArticle,
     getParkedShelfHopArticleServerSnapshot
   );
+  const profilePlace = useSyncExternalStore(
+    subscribeProfilePlace,
+    readProfilePlace,
+    () => null
+  );
+  const profileCovered = Boolean(profilePlace);
   const shelfHop = hop.active;
   const retainFeed = shouldRetainOpenedFeed({
     onFeed,
@@ -147,7 +157,7 @@ export const FeedSessionHost = memo(function FeedSessionHost({
 
   useLayoutEffect(() => {
     const root = hostRef.current;
-    if (!root || onFeed) return;
+    if (!root || (onFeed && !profileCovered)) return;
     const hush = (node: HTMLMediaElement) => {
       node.pause();
       window.setTimeout(() => node.pause(), 0);
@@ -165,13 +175,14 @@ export const FeedSessionHost = memo(function FeedSessionHost({
     quiet();
     root.addEventListener('play', quiet, true);
     return () => root.removeEventListener('play', quiet, true);
-  }, [onFeed, keepFeed]);
+  }, [onFeed, keepFeed, profileCovered]);
 
   const showFeed = onFeed || keepFeed || showParkedReader;
   const pinFeed = showFeed && (shelfHop || retainFeed || showParkedReader);
-  // Retained under another route → covered so probes/video/Lenis pause.
-  // On the home path the session stays live.
-  const feedSession = onFeed || !pinFeed ? 'live' : 'covered';
+  // Retained under another route, or covered by a profile place, so
+  // probes/video/Lenis pause. On the home path the session stays live.
+  const feedSession =
+    profileCovered || (!onFeed && pinFeed) ? 'covered' : 'live';
 
   useLayoutEffect(() => {
     notePortalHosts();

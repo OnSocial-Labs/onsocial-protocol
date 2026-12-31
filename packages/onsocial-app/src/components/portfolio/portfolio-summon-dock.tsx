@@ -43,6 +43,7 @@ import { useDockAutoHide } from '@/hooks/use-dock-auto-hide';
 import { useSummonDockOccupiedHeight } from '@/hooks/use-summon-dock-occupied-height';
 import { useViewerDockMood } from '@/hooks/use-viewer-dock-mood';
 import { accountIdsEqual } from '@/lib/account-match';
+import { navigateAppHref } from '@/lib/profile-place-open';
 import {
   livePortfolioPathname,
   portfolioSwipeOpensPage,
@@ -111,7 +112,7 @@ export function PortfolioSummonDock({
       router.back();
       return;
     }
-    router.push(href);
+    navigateAppHref(router, href);
   }, [beginInAppPop, consumeLeave, previousInAppHref, router]);
   const faceDockBack = useMemo<DockBackRegistration>(
     () => ({

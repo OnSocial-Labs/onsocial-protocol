@@ -18,6 +18,7 @@ import { prefetchPostcardBack } from '@/features/scarces/postcard-back-ahead';
 import { useHeldPostcardReturnResume } from '@/features/scarces/use-held-postcard-return';
 import { OwnedShowPassSheet } from '@/features/scarces/owned-show-pass-sheet';
 import { prefetchShowPass } from '@/features/scarces/show-pass-ahead';
+import { navigateAppHref } from '@/lib/profile-place-open';
 import { isPassMediumKind } from '@/features/scarces/ticket-pass-payload';
 import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import { parseInAppDropLayerHref } from '@/lib/app-routes';
@@ -91,7 +92,7 @@ export function HeldEditionFollow({
       openOwnedDrop(item, href);
       return;
     }
-    router.push(href);
+    navigateAppHref(router, href);
   };
 
   // Warm pass rows while the edition list is open.
@@ -237,7 +238,7 @@ export function HeldEditionFollow({
     if (destination.type === 'play') {
       const href = destination.href.trim();
       if (!href) return;
-      router.push(href);
+      navigateAppHref(router, href);
       return;
     }
     const href = destination.href?.trim() || '';
@@ -246,7 +247,7 @@ export function HeldEditionFollow({
       openOwnedDrop(item, href);
       return;
     }
-    router.push(href);
+    navigateAppHref(router, href);
   };
 
   return (

@@ -79,6 +79,7 @@ import { OsDockPill } from '@/components/wallet/os-dock-pill';
 import { OsDockBackZone } from '@/components/wallet/os-dock-back-zone';
 import { SheetChromeHeader } from '@/components/panels/sheet-chrome-header';
 import { portfolioPath } from '@/lib/overlay-routes';
+import { openProfilePlace } from '@/lib/profile-place-open';
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
   appShellOsApps,
@@ -837,7 +838,7 @@ export function SummonLauncher({
                               navigateThenDeferClose(
                                 portfolioPath(accountId),
                                 (href) => {
-                                  router.push(href);
+                                  openProfilePlace(router, href);
                                 }
                               );
                             }}

@@ -75,7 +75,10 @@ import {
   underlayRoutePath,
 } from '@/lib/app-location';
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
-import { requestProfilePlaceOpen } from '@/lib/profile-place-open';
+import {
+  navigateAppHref,
+  openProfilePlace,
+} from '@/lib/profile-place-open';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
 import type { GuildPostPageData } from '@/lib/load-guild-post-page';
 import type { PostQuotesPageData } from '@/lib/load-post-quotes-page';
@@ -2657,8 +2660,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
         // `/market` → `/market?creator=` is a real leave. An exact
         // pathname + search match (underlay already open) is not.
         if (!isSameAppLocation(pathname, routerSearch, href)) {
-          requestProfilePlaceOpen(href);
-          router.push(href);
+          openProfilePlace(router, href);
         }
       };
       const guard = getPlaceHistoryGuard();
@@ -2751,12 +2753,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
           }
           endPortfolioShelfHop();
           clearParkedShelfHopArticle();
-          router.push(href);
+          navigateAppHref(router, href);
           return;
         }
         if (!isSameAppLocation(pathname, routerSearch, href)) {
-          requestProfilePlaceOpen(href);
-          router.push(href);
+          openProfilePlace(router, href);
         }
       };
       const guard = getPlaceHistoryGuard();

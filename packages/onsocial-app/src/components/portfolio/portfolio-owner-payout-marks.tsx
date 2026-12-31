@@ -187,9 +187,11 @@ export function PortfolioOwnerPayoutMarks({
   }, [accountId]);
 
   const refreshListingActions = useCallback(async () => {
+    let listingsFailed = false;
     try {
       const page = await fetchListingActions(accountId);
-      setListingsFailed(Boolean(page.failed));
+      listingsFailed = Boolean(page.failed);
+      setListingsFailed(listingsFailed);
       if (
         !page.failed ||
         page.items.length > 0 ||
@@ -200,6 +202,7 @@ export function PortfolioOwnerPayoutMarks({
       }
       setListingsFetchedAt(Date.now());
     } catch {
+      listingsFailed = true;
       setListingsFailed(true);
       setListingsFetchedAt(Date.now());
     } finally {
@@ -212,7 +215,7 @@ export function PortfolioOwnerPayoutMarks({
         listingActions: listingActionsRef.current,
         listingsFetchedAt: Date.now(),
         listingsLoaded: true,
-        listingsFailed: previous.listingsFailed,
+        listingsFailed,
       });
     }
   }, [accountId]);

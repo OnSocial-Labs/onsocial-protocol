@@ -92,6 +92,7 @@ import {
 } from '@/hooks/use-entity-id-availability';
 import { SPUTNIK_DAO_FACTORY } from '@/lib/app-config';
 import { APP_DAOS_PATH, daoPath } from '@/lib/app-routes';
+import { openProfilePlace } from '@/lib/profile-place-open';
 import { DAO_CREATE_FORM_CLASS } from '@/lib/os-create-page';
 import {
   MEDIA_FRAME_PAN_CENTER,
@@ -556,7 +557,7 @@ export function DaoCreatePanel() {
         }
       }
 
-      router.push(daoPath(createdId));
+      openProfilePlace(router, daoPath(createdId));
     } catch (cause) {
       if (isWalletUserCancellation(cause)) return;
       const message =

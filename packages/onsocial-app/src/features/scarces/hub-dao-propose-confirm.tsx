@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { DaoProposeConfirmSheet } from '@/features/protocol/dao-propose-confirm-sheet';
 import type { HubDaoOwnerPropose } from '@/features/scarces/hub-dao-owner';
 import { daoPortfolioPath } from '@/lib/app-routes';
+import { openProfilePlace } from '@/lib/profile-place-open';
 
 /**
  * Hug confirm before a DAO Call that mutates a DAO-owned hub — same bond /
@@ -40,7 +41,7 @@ export function HubDaoProposeConfirmSheet({
       onPropose={onPropose}
       onStake={() => {
         onDiscard();
-        router.push(daoPortfolioPath(daoPropose.daoAccountId));
+        openProfilePlace(router, daoPortfolioPath(daoPropose.daoAccountId));
       }}
     />
   );
@@ -51,7 +52,8 @@ export function landHubDaoProposed(
   daoAccountId: string,
   proposalId: number | null
 ) {
-  router.push(
+  openProfilePlace(
+    router,
     daoPortfolioPath(daoAccountId, {
       proposal: proposalId,
     })

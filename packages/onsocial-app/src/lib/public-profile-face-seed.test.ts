@@ -39,6 +39,23 @@ describe('public profile face seed', () => {
     });
   });
 
+  it('does not let a later shorter name replace a richer seed', () => {
+    seedPublicProfileFace({
+      accountId: 'alice.testnet',
+      displayName: 'Alice Anderson',
+      bio: 'Builder of quiet tools',
+    });
+    seedPublicProfileFace({
+      accountId: 'alice.testnet',
+      displayName: 'Alice',
+      bio: 'Builder',
+    });
+    expect(peekPublicProfileFace('alice.testnet')).toMatchObject({
+      displayName: 'Alice Anderson',
+      bio: 'Builder of quiet tools',
+    });
+  });
+
   it('seeds list counts and the viewer relationship without DM content', () => {
     const account = {
       accountId: 'bob.testnet',

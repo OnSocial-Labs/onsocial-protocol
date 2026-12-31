@@ -1,6 +1,7 @@
 import type { PageMoodId, ProfileKind } from '@onsocial/sdk';
 import { createAppCache } from '@/lib/app-cache';
 import { isHeuristicDaoAccountId } from '@/lib/enrich-standing-with-dao';
+import type { PageHeroSource, ResolvedPageHero } from '@/lib/page-data';
 import type { ProfileListAccount } from '@/lib/profile-list-account';
 import type { ProfileSignals } from '@/lib/profile-signals';
 import { writeViewerRelationship } from '@/lib/viewer-relationship-cache';
@@ -25,6 +26,14 @@ export type PublicProfileFaceSeed = {
   endorsementsGivenCount: number;
   postCount: number;
   reputation: number | null;
+  bannerUrl: string | null;
+  bannerMedia: ResolvedPageHero | null;
+  avatarMedia: ResolvedPageHero | null;
+  links: unknown;
+  linkNotes: Record<string, string> | null;
+  linkLines: Record<string, string> | null;
+  linkImages: Record<string, string> | null;
+  heroSource: PageHeroSource | null;
 };
 
 export type PublicProfileFaceSeedInput = {
@@ -42,6 +51,14 @@ export type PublicProfileFaceSeedInput = {
   endorsementsGivenCount?: number;
   postCount?: number;
   reputation?: number | null;
+  bannerUrl?: string | null;
+  bannerMedia?: ResolvedPageHero | null;
+  avatarMedia?: ResolvedPageHero | null;
+  links?: unknown;
+  linkNotes?: Record<string, string> | null;
+  linkLines?: Record<string, string> | null;
+  linkImages?: Record<string, string> | null;
+  heroSource?: PageHeroSource | null;
 };
 
 const faces = createAppCache<PublicProfileFaceSeed>({
@@ -58,15 +75,49 @@ function knownCount(value: number | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+/** Keep a richer stored string when a later write is a shorter subset of it. */
+function mergePublicText(
+  incoming: string | null | undefined,
+  current: string | null | undefined
+): string {
+  const next = incoming?.trim() ?? '';
+  const prev = current?.trim() ?? '';
+  if (!next) return prev;
+  if (!prev) return next;
+  if (
+    next.length < prev.length &&
+    prev.toLowerCase().includes(next.toLowerCase())
+  ) {
+    return prev;
+  }
+  return next;
+}
+
+function mergeLinks(incoming: unknown, current: unknown): unknown {
+  if (incoming == null) return current ?? null;
+  if (Array.isArray(incoming) && incoming.length === 0) {
+    return current ?? incoming;
+  }
+  if (
+    typeof incoming === 'object' &&
+    !Array.isArray(incoming) &&
+    Object.keys(incoming as object).length === 0
+  ) {
+    return current ?? incoming;
+  }
+  return incoming;
+}
+
 function mergeFace(
   current: PublicProfileFaceSeed | undefined,
   input: PublicProfileFaceSeedInput
 ): PublicProfileFaceSeed | null {
   const accountId = faceKey(input.accountId);
   if (!accountId) return null;
-  const displayName = input.displayName?.trim() || current?.displayName || '';
-  const avatarUrl = input.avatarUrl?.trim() || current?.avatarUrl || null;
-  const bio = input.bio?.trim() || current?.bio || null;
+  const displayName = mergePublicText(input.displayName, current?.displayName);
+  const avatarUrl =
+    mergePublicText(input.avatarUrl, current?.avatarUrl) || null;
+  const bio = mergePublicText(input.bio, current?.bio) || null;
   const kind = input.kind ?? current?.kind ?? null;
   const isDao =
     input.isDao === true ||
@@ -113,6 +164,15 @@ function mergeFace(
       input.reputation !== undefined
         ? input.reputation
         : (current?.reputation ?? null),
+    bannerUrl:
+      mergePublicText(input.bannerUrl, current?.bannerUrl) || null,
+    bannerMedia: input.bannerMedia ?? current?.bannerMedia ?? null,
+    avatarMedia: input.avatarMedia ?? current?.avatarMedia ?? null,
+    links: mergeLinks(input.links, current?.links),
+    linkNotes: input.linkNotes ?? current?.linkNotes ?? null,
+    linkLines: input.linkLines ?? current?.linkLines ?? null,
+    linkImages: input.linkImages ?? current?.linkImages ?? null,
+    heroSource: input.heroSource ?? current?.heroSource ?? null,
   };
 }
 
@@ -246,5 +306,13 @@ export function emptyPublicProfileFace(
     endorsementsGivenCount: 0,
     postCount: 0,
     reputation: null,
+    bannerUrl: null,
+    bannerMedia: null,
+    avatarMedia: null,
+    links: null,
+    linkNotes: null,
+    linkLines: null,
+    linkImages: null,
+    heroSource: null,
   };
 }

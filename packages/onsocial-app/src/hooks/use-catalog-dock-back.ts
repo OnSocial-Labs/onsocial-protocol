@@ -3,6 +3,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useOsInAppPop } from '@/components/providers/os-face-leave-provider';
+import { navigateAppHref } from '@/lib/profile-place-open';
 import {
   loadOsInAppTrail,
   previousOsInAppHref,
@@ -35,6 +36,6 @@ export function useCatalogDockBack(fallbackHref: string): () => void {
       }
     }
     const href = fallbackRef.current.trim();
-    if (href) router.push(href);
+    if (href) navigateAppHref(router, href);
   }, [popInApp, router]);
 }

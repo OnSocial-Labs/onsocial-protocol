@@ -9,6 +9,7 @@ import {
 } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { navigateAppHref } from '@/lib/profile-place-open';
 import { indexerTimestampMs, type PostRow } from '@onsocial/sdk';
 import type { PollTally } from '@/lib/poll-votes';
 import {
@@ -237,7 +238,7 @@ export function QuotedPostInset({
       openPostThread({ href, root: post, context: sheetContext });
       return;
     }
-    router.push(href);
+    navigateAppHref(router, href);
   };
 
   return (

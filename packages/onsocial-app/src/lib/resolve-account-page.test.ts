@@ -1,20 +1,30 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const here = dirname(fileURLToPath(import.meta.url));
+const fetchPublicPageData = vi.fn();
+
+vi.mock('next/navigation', () => ({
+  notFound: () => {
+    throw new Error('notFound');
+  },
+  redirect: (href: string) => {
+    throw new Error(`redirect:${href}`);
+  },
+}));
+
+vi.mock('@/lib/page-data', () => ({
+  fetchPublicPageData: (...args: unknown[]) => fetchPublicPageData(...args),
+}));
 
 describe('resolveAccountPage', () => {
-  it('resolves the account id without waiting on page data', () => {
-    const src = readFileSync(join(here, 'resolve-account.ts'), 'utf8');
-    expect(src).toContain('export async function resolveAccountPage');
-    expect(src).not.toContain('fetchPublicPageData');
-    const page = readFileSync(
-      join(here, '../app/[accountId]/page.tsx'),
-      'utf8'
-    );
-    expect(page).toContain('Promise.all');
-    expect(page).toContain('PortfolioAccountFace');
+  beforeEach(() => {
+    fetchPublicPageData.mockReset();
+  });
+
+  it('resolves the account id without waiting on page data', async () => {
+    const { resolveAccountPage } = await import('@/lib/resolve-account');
+    await expect(
+      resolveAccountPage(Promise.resolve({ accountId: '@Alice.Testnet' }))
+    ).resolves.toEqual({ accountId: 'alice.testnet' });
+    expect(fetchPublicPageData).not.toHaveBeenCalled();
   });
 });

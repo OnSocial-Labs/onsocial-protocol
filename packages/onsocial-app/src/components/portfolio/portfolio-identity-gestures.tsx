@@ -31,7 +31,6 @@ import {
 } from '@/lib/wallet-errors';
 import { rememberDaoStandingTarget } from '@/lib/dao-standing-account';
 import { PortfolioDaoGestureStandingCount } from '@/components/portfolio/portfolio-dao-gesture-standing-count';
-import { GestureSlotHold } from '@/components/portfolio/portfolio-gesture-slot-hold';
 
 interface PortfolioIdentityGesturesProps {
   pageAccountId: string;
@@ -88,9 +87,6 @@ export function PortfolioIdentityGestures({
   }
 
   if (isDao) {
-    if (daoCapability.isLoading) {
-      return <GestureSlotHold />;
-    }
     // Council still Stand · count · Support; Gift · Boost append below.
     return (
       <>

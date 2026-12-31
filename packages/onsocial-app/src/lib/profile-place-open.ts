@@ -5,6 +5,7 @@ import {
   readPublicProfileFace,
   seedPublicProfileFace,
   type PublicProfileFaceSeed,
+  type PublicProfileFaceSeedInput,
 } from '@/lib/public-profile-face-seed';
 import { peekPostAuthorProfile } from '@/hooks/use-post-author-profiles';
 
@@ -12,6 +13,11 @@ export type ProfilePlaceOpenDetail = {
   href: string;
   accountId: string;
   seed: PublicProfileFaceSeed;
+};
+
+export type ProfilePlaceRouter = {
+  push: (href: string, options?: { scroll?: boolean }) => void;
+  replace?: (href: string, options?: { scroll?: boolean }) => void;
 };
 
 let openPlace: ProfilePlaceOpenDetail | null = null;
@@ -89,11 +95,15 @@ export function resolveProfilePlaceSeed(
   );
 }
 
-export function requestProfilePlaceOpen(href: string): boolean {
+export function requestProfilePlaceOpen(
+  href: string,
+  seedHint?: PublicProfileFaceSeedInput
+): boolean {
   if (typeof window === 'undefined') return false;
   if (!isProfilePlaceOpenHref(href)) return false;
   const accountId = profileFaceAccountId(href);
   if (!accountId) return false;
+  if (seedHint) seedPublicProfileFace({ ...seedHint, accountId });
   const seed = resolveProfilePlaceSeed(accountId);
   openPlace = { href, accountId, seed };
   if (typeof document !== 'undefined' && document.documentElement?.dataset) {
@@ -103,6 +113,85 @@ export function requestProfilePlaceOpen(href: string): boolean {
   return true;
 }
 
-export function requestProfilePlaceClose(): void {
-  closeProfilePlace();
+/**
+ * One in-app profile open: paint the seeded face, then navigate.
+ * Links still reach this through the host click listener; programmatic
+ * callers use this helper so they do not skip the cover.
+ */
+export function openProfilePlace(
+  router: ProfilePlaceRouter,
+  href: string,
+  options?: {
+    replace?: boolean;
+    scroll?: boolean;
+    seed?: PublicProfileFaceSeedInput;
+  }
+): void {
+  requestProfilePlaceOpen(href, options?.seed);
+  const navigate =
+    options?.replace && router.replace ? router.replace : router.push;
+  if (options?.scroll === false) {
+    navigate(href, { scroll: false });
+    return;
+  }
+  navigate(href);
+}
+
+/** Profile hrefs open the cover; every other href navigates as usual. */
+export function navigateAppHref(
+  router: ProfilePlaceRouter,
+  href: string,
+  options?: { replace?: boolean; scroll?: boolean }
+): void {
+  if (isProfilePlaceOpenHref(href)) {
+    openProfilePlace(router, href, options);
+    return;
+  }
+  const navigate =
+    options?.replace && router.replace ? router.replace : router.push;
+  if (options?.scroll === false) {
+    navigate(href, { scroll: false });
+    return;
+  }
+  navigate(href);
+}
+
+/**
+ * Pathname stays on the origin route until the destination RSC commits.
+ * Close only after the path actually leaves this open.
+ */
+export function profilePlaceLeftOpen(input: {
+  originPath: string;
+  pathname: string;
+  accountId: string;
+}): boolean {
+  const faceId = profileFaceAccountId(input.pathname);
+  if (faceId === input.accountId) return false;
+  if (input.pathname === input.originPath) return false;
+  return true;
+}
+
+export function profilePlaceServerFaceReady(
+  accountId: string,
+  root: ParentNode = document
+): boolean {
+  if (root.querySelector('[data-account-not-found="true"]')) return true;
+  const frames = root.querySelectorAll<HTMLElement>(
+    `.portfolio-frame[data-page-account="${accountId.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`
+  );
+  for (const frame of frames) {
+    if (frame.closest('[data-profile-place="true"]')) continue;
+    if (!frame.querySelector('.portfolio-identity')) continue;
+    const settled = root.querySelector(
+      '[data-profile-place="true"] [data-profile-place-settled="true"]'
+    );
+    if (!settled) return false;
+    return true;
+  }
+  return false;
+}
+
+export function resetProfilePlaceForTests(): void {
+  openPlace = null;
+  placeListeners.clear();
 }

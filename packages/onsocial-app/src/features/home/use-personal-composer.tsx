@@ -80,6 +80,7 @@ import {
 } from '@/hooks/use-post-author-profiles';
 import { useOnSocialWriter } from '@/hooks/use-onsocial-writer';
 import { daoPath } from '@/lib/app-routes';
+import { openProfilePlace } from '@/lib/profile-place-open';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { scarceNestZIndex } from '@/features/scarces/scarce-overlay-z';
 import { txToastInfo } from '@/lib/transaction-toast-copy';
@@ -856,7 +857,7 @@ export function usePersonalComposer({
             return;
           }
           if (selectedDaoId) {
-            router.push(daoPath(selectedDaoId));
+            openProfilePlace(router, daoPath(selectedDaoId));
           }
         }}
       />

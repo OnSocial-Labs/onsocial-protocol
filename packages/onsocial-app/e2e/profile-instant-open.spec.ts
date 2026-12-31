@@ -1,6 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { dismissNextDevOverlay, gotoApp } from './helpers';
+import {
+  dismissNextDevOverlay,
+  gotoApp,
+  SIGNED_CHROME_VIEWER,
+} from './helpers';
 import { setE2eGraphProfile } from './helpers/e2e-graph';
+import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
 
 type GraphBody = { query?: string };
 
@@ -33,21 +38,26 @@ function feedRow() {
   };
 }
 
+function graphField(query: string): 'postsFeed' | 'postsCurrent' | null {
+  if (query.includes('postsFeed')) return 'postsFeed';
+  if (query.includes('postsCurrent')) return 'postsCurrent';
+  return null;
+}
+
 async function stubHomeFeed(page: Page) {
   const row = feedRow();
   await page.route('**/api/onapi/graph/query', async (route) => {
     const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody;
-    const query = body.query ?? '';
-    if (query.includes('postsFeed') || query.includes('postsCurrent')) {
-      const field = query.includes('postsFeed') ? 'postsFeed' : 'postsCurrent';
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: { [field]: [row] } }),
-      });
+    const field = graphField(body.query ?? '');
+    if (!field) {
+      await route.continue();
       return;
     }
-    await route.fallback();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: { [field]: [row] } }),
+    });
   });
 }
 
@@ -55,6 +65,7 @@ test.describe('instant profile open', () => {
   test('tap paints the seeded face and action row before the RSC returns', async ({
     page,
   }) => {
+    await seedE2eMockSigner(page, SIGNED_CHROME_VIEWER, { succeed: true });
     await setE2eGraphProfile(page, 'pin');
     await stubHomeFeed(page);
     await gotoApp(page, '/home');
@@ -85,21 +96,18 @@ test.describe('instant profile open', () => {
     });
 
     await profileLink.click();
-    const face = page.locator(
-      '[data-profile-place="true"] .portfolio-identity'
-    );
-    await expect(face).toBeVisible({ timeout: 2_000 });
+    const cover = page.locator('[data-profile-place="true"]');
+    await expect(cover.locator('.portfolio-identity')).toBeVisible({
+      timeout: 2_000,
+    });
+    await expect(cover.locator('.portfolio-name')).toHaveText('Alice');
+    await expect(cover.locator('.portfolio-identity-gestures')).toBeVisible();
     await expect(
-      page.locator('[data-profile-place="true"] .portfolio-name')
-    ).toHaveText('Alice');
-    await expect(
-      page.locator('[data-profile-place="true"] .portfolio-identity')
-    ).toBeVisible();
-    await expect(
-      page.locator(
-        '[data-profile-place="true"] .portfolio-avatar img, [data-profile-place="true"] .portfolio-avatar-fallback'
+      cover.locator(
+        '.portfolio-avatar img, .portfolio-avatar-fallback'
       )
     ).toBeVisible();
+    await expect(page.locator('[data-feed-session="covered"]')).toHaveCount(1);
 
     releaseRsc?.();
     await expect(page.locator('.portfolio-identity').first()).toBeVisible({
@@ -109,5 +117,8 @@ test.describe('instant profile open', () => {
       timeout: 30_000,
     });
     await expect(page).toHaveURL(new RegExp(`${path.replace('.', '\\.')}`));
+    await expect(
+      page.locator('.portfolio-identity-gestures').first()
+    ).toBeVisible();
   });
 });

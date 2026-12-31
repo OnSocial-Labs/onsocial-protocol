@@ -81,6 +81,7 @@ import {
 } from '@/features/scarces/hub-create-voice';
 import { HubLookPreview } from '@/features/scarces/hub-look-preview';
 import { APP_APPS_PATH, appPath, daoPortfolioPath } from '@/lib/app-routes';
+import { openProfilePlace } from '@/lib/profile-place-open';
 import {
   MEDIA_FRAME_PAN_CENTER,
   type MediaFramePan,
@@ -490,7 +491,8 @@ export function CreateAppPanel() {
       });
       if (!confirmed) return;
       setProposeConfirmOpen(false);
-      router.push(
+      openProfilePlace(
+        router,
         daoPortfolioPath(selectedDaoId, {
           proposal: response.proposalId,
         })
@@ -947,7 +949,7 @@ export function CreateAppPanel() {
         onStake={() => {
           setProposeConfirmOpen(false);
           if (selectedDaoId) {
-            router.push(daoPortfolioPath(selectedDaoId));
+            openProfilePlace(router, daoPortfolioPath(selectedDaoId));
           }
         }}
       />

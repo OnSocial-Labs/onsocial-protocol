@@ -31,6 +31,8 @@ import { accountIdsEqual } from '@/lib/account-match';
 import { isDaoStandingTarget } from '@/lib/dao-standing-account';
 import { daoPath } from '@/lib/app-routes';
 import { networkPath, portfolioPath } from '@/lib/overlay-routes';
+import { openProfilePlace } from '@/lib/profile-place-open';
+import { seedPublicProfileFace } from '@/lib/public-profile-face-seed';
 import {
   displayName as resolveDisplayName,
   fallbackLabel,
@@ -224,8 +226,18 @@ export function PersonPeekSheet({
                   closePeek();
                   return;
                 }
+                seedPublicProfileFace({
+                  accountId,
+                  displayName:
+                    target?.name ?? warmedProfile?.displayName ?? null,
+                  avatarUrl:
+                    target?.avatarUrl ?? warmedProfile?.avatarUrl ?? null,
+                  bio: rawBio || null,
+                  kind: avatarKind,
+                  isDao,
+                });
                 navigateThenDeferClose(visitHref, (href) => {
-                  router.push(href, { scroll: false });
+                  openProfilePlace(router, href, { scroll: false });
                 });
               }}
             >

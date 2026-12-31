@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { ChevronLeftIcon, OsIconAction } from '@onsocial/ui';
 import { closeTopDrawer } from '@/lib/drawer-back';
 import { resolveOsLeave } from '@/lib/os-leave';
+import { navigateAppHref } from '@/lib/profile-place-open';
 
 interface OsHeaderBackProps {
   fallbackHref: string;
@@ -36,7 +37,7 @@ export function OsHeaderBack({
           onBack?.();
           return;
         }
-        router.push(leave.href);
+        navigateAppHref(router, leave.href);
       }}
     >
       <ChevronLeftIcon className="glass-sheet-close-icon" aria-hidden />

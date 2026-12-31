@@ -17,6 +17,7 @@ import {
   NetworkOrbitToolbar,
 } from '@/components/panels/network-orbit-sheet-header';
 import { portfolioPath } from '@/lib/overlay-routes';
+import { navigateAppHref } from '@/lib/profile-place-open';
 import { networkMapTitle } from '@/components/panels/network-loading-title';
 
 type NetworkOrbitSheetProps = Omit<NetworkOrbitProviderProps, 'children'>;
@@ -55,7 +56,7 @@ function NetworkOrbitPageScreen({
       return;
     }
     if (popInApp()) return;
-    router.push(backFallbackHref);
+    navigateAppHref(router, backFallbackHref);
   }, [backFallbackHref, popInApp, router]);
 
   return (
