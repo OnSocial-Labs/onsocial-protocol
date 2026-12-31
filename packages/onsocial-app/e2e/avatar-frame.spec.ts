@@ -82,6 +82,23 @@ async function styles(locator: Locator) {
   });
 }
 
+async function ringPaintsOnTop(node: Locator, ringSelector: string) {
+  return node.evaluate((seat, selector) => {
+    const ring = seat.querySelector(selector);
+    if (!(ring instanceof HTMLElement)) return false;
+    const rect = ring.getBoundingClientRect();
+    const previous = ring.style.pointerEvents;
+    ring.style.pointerEvents = 'auto';
+    const stack = document.elementsFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + 1.5
+    );
+    ring.style.pointerEvents = previous;
+    const painted = stack.find((el) => seat.contains(el));
+    return painted === ring || Boolean(painted && ring.contains(painted));
+  }, ringSelector);
+}
+
 async function ringInsets(node: Locator, media: Locator) {
   const ring = await node
     .locator('.network-orbit-node-ring, .network-orbit-center-ring')
@@ -125,6 +142,13 @@ test.describe('avatar host frames', () => {
       'border-top-width',
       '3px'
     );
+    await expect(center.locator('.network-orbit-center-ring')).toHaveCSS(
+      'z-index',
+      '3'
+    );
+    expect(await ringPaintsOnTop(center, '.network-orbit-center-ring')).toBe(
+      true
+    );
 
     const photoNode = page.getByRole('link', { name: /Open Bob's network/ });
     await expect(photoNode).toBeVisible({ timeout: 15_000 });
@@ -138,6 +162,13 @@ test.describe('avatar host frames', () => {
       'border-top-width',
       '2px'
     );
+    await expect(photoNode.locator('.network-orbit-node-ring')).toHaveCSS(
+      'z-index',
+      '3'
+    );
+    expect(await ringPaintsOnTop(photoNode, '.network-orbit-node-ring')).toBe(
+      true
+    );
 
     const fallbackNode = page.getByRole('link', {
       name: /Open Dana's network/,
@@ -150,6 +181,13 @@ test.describe('avatar host frames', () => {
     );
     const fallbackFace = await styles(fallbackNode.locator('.profile-avatar'));
     expect(fallbackFace.borderRadius).toMatch(/9999px|50%/);
+    await expect(fallbackNode.locator('.network-orbit-node-ring')).toHaveCSS(
+      'z-index',
+      '3'
+    );
+    expect(
+      await ringPaintsOnTop(fallbackNode, '.network-orbit-node-ring')
+    ).toBe(true);
 
     const centerLock = await ringInsets(
       center,
@@ -170,6 +208,13 @@ test.describe('avatar host frames', () => {
     expect(photoLock.face.height).toBeCloseTo(photoLock.ring.height, 0);
 
     const outerNode = page.getByRole('link', { name: /Open Carol's network/ });
+    await expect(outerNode.locator('.network-orbit-node-ring')).toHaveCSS(
+      'z-index',
+      '3'
+    );
+    expect(await ringPaintsOnTop(outerNode, '.network-orbit-node-ring')).toBe(
+      true
+    );
     const outerLock = await ringInsets(
       outerNode,
       outerNode.locator('.profile-avatar__img')

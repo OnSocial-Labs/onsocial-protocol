@@ -50217,6 +50217,8 @@ button.os-account-field-leading:focus-visible > .mage-stroke-icon,
   .network-orbit-node-ring {
     position: absolute;
     inset: 0;
+    /* Above the shared photo (z-index 2). Host seat leaves stacking open. */
+    z-index: 3;
     border-radius: 9999px;
     border: 2px solid color-mix(in srgb, var(--protocol-blue) 35%, transparent);
     pointer-events: none;
@@ -50358,7 +50360,8 @@ button.os-account-field-leading:focus-visible > .mage-stroke-icon,
   .network-orbit-center-ring {
     position: absolute;
     inset: 0;
-    z-index: 1;
+    /* Above the shared photo (z-index 2). Host seat leaves stacking open. */
+    z-index: 3;
     border-radius: 9999px;
     border: 3px solid
       var(--center-identity-border, rgb(var(--fg-rgb, 255 255 255) / 0.28));
