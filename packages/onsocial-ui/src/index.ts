@@ -612,6 +612,7 @@ export {
 } from './social-relative-time.js';
 export {
   ProfileAvatar,
+  decodeProfileAvatarUrl,
   profileAvatarClassName,
   profileAvatarSizeClassName,
   profileAvatarShapeClassName,

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Divider } from '@onsocial/ui';
+import { Divider, profileAvatarPriorityForIndex } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { accountIdsEqual } from '@/lib/account-match';
 import {
@@ -169,6 +169,7 @@ export function ProfileAccountSearchPicks({
                   accountId={profile.accountId}
                   profileName={profile.name}
                   avatarUrl={profile.avatarUrl}
+                  priority={profileAvatarPriorityForIndex(index)}
                 />
               </button>
             </div>

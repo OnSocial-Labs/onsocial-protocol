@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
-import { Divider, OsHugSheet, useScrollLock } from '@onsocial/ui';
+import {
+  Divider,
+  OsHugSheet,
+  profileAvatarPriorityForIndex,
+  useScrollLock,
+} from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { ProtocolNameTrailing } from '@/features/protocol/protocol-name-trailing';
 import { PROTOCOL_TASK_SHEET_Z } from '@/features/protocol/protocol-sheet-z';
@@ -109,6 +114,7 @@ export function ProtocolVotersSheet({
                       accountId={row.accountId}
                       profileName={profile?.displayName}
                       avatarUrl={profile?.avatarUrl}
+                      priority={profileAvatarPriorityForIndex(index)}
                       nameTrailing={
                         showProtocolRoleMarks ? (
                           <ProtocolNameTrailing accountId={row.accountId} />

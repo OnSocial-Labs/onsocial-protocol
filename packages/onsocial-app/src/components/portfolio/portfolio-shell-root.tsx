@@ -80,6 +80,9 @@ interface PortfolioShellRootProps {
   committedAvatarMode: PageAvatarMode;
   committedHeroSource: PageHeroSource;
   initialAvatarMode: PageAvatarMode;
+  layoutKnown?: boolean;
+  moodKnown?: boolean;
+  skipConfigSoftFill?: boolean;
   config: PublicPageConfig;
   stats: PublicPageStats;
   /** SSR seed only — live guild rows stream in via the deferred shelf. */
@@ -89,6 +92,7 @@ interface PortfolioShellRootProps {
   drawerMeta: PageDrawerMeta;
   /** Streamed below-fold peeks (Suspense). */
   deferredShelf?: ReactNode;
+  reserveShelf?: boolean;
   children: ReactNode;
 }
 
@@ -102,6 +106,9 @@ function PortfolioShellPreviewBridge({
   stats,
   profileName,
   deferredShelf = null,
+  reserveShelf = false,
+  layoutKnown = true,
+  moodKnown = true,
   children,
 }: Omit<
   PortfolioShellRootProps,
@@ -172,6 +179,8 @@ function PortfolioShellPreviewBridge({
                   bannerMedia={liveBannerMedia}
                   isPreviewing={isPreviewing}
                   isPreviewingMood={isPreviewingMood}
+                  layoutKnown={layoutKnown}
+                  moodKnown={moodKnown}
                 >
                   {children}
                 </PortfolioShell>
@@ -223,7 +232,27 @@ function PortfolioShellPreviewBridge({
                 </div>
                 {/* Suspense owned here — keys on prop-passed elements are ignored. */}
                 {deferredShelf != null ? (
-                  <Suspense fallback={null}>{deferredShelf}</Suspense>
+                  <Suspense
+                    fallback={
+                      reserveShelf ? (
+                        <div
+                          className="portfolio-shelf-seat"
+                          data-shelf-seat="reserved"
+                        >
+                          <span className="profile-avatar__shimmer" />
+                        </div>
+                      ) : null
+                    }
+                  >
+                    {deferredShelf}
+                  </Suspense>
+                ) : reserveShelf ? (
+                  <div
+                    className="portfolio-shelf-seat"
+                    data-shelf-seat="reserved"
+                  >
+                    <span className="profile-avatar__shimmer" />
+                  </div>
                 ) : null}
               </>
             </PortfolioBookMarkProvider>
@@ -243,6 +272,10 @@ export function PortfolioShellRoot({
   pageAccountId,
   drawerMeta,
   guilds = [],
+  skipConfigSoftFill = false,
+  layoutKnown = true,
+  moodKnown = true,
+  reserveShelf = false,
   ...props
 }: PortfolioShellRootProps) {
   // Soft-fill only when SSR config was empty (indexer lag). Once props have
@@ -266,7 +299,7 @@ export function PortfolioShellRoot({
   }, [router]);
 
   useEffect(() => {
-    if (Object.keys(config).length > 0) return;
+    if (skipConfigSoftFill || Object.keys(config).length > 0) return;
     let cancelled = false;
     void fetchPageConfigFromBrowserProxy(pageAccountId)
       .then((next) => {
@@ -279,7 +312,7 @@ export function PortfolioShellRoot({
     return () => {
       cancelled = true;
     };
-  }, [config, pageAccountId]);
+  }, [config, pageAccountId, skipConfigSoftFill]);
 
   const liveConfig =
     Object.keys(config).length > 0 ? config : (softFillConfig ?? config);
@@ -310,6 +343,9 @@ export function PortfolioShellRoot({
                 <PortfolioShellPreviewBridge
                   config={liveConfig}
                   pageAccountId={pageAccountId}
+                  layoutKnown={layoutKnown}
+                  moodKnown={moodKnown}
+                  reserveShelf={reserveShelf}
                   {...props}
                 />
               </DaoFaceEligibilityProvider>
@@ -317,6 +353,9 @@ export function PortfolioShellRoot({
               <PortfolioShellPreviewBridge
                 config={liveConfig}
                 pageAccountId={pageAccountId}
+                layoutKnown={layoutKnown}
+                moodKnown={moodKnown}
+                reserveShelf={reserveShelf}
                 {...props}
               />
             )}

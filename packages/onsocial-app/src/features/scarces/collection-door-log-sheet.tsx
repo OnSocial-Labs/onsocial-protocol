@@ -7,6 +7,7 @@ import {
   Divider,
   OsIconAction,
   RefreshIcon,
+  profileAvatarPriorityForIndex,
   standingIdentityLabel,
 } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
@@ -475,6 +476,7 @@ export function CollectionDoorLogSheet({
                           accountId={entry.guestId}
                           profileName={guestProfile?.displayName}
                           avatarUrl={guestProfile?.avatarUrl}
+                          priority={profileAvatarPriorityForIndex(index)}
                         >
                           <span className="collection-door-log-meta">
                             <span className="collection-door-log-seat">
@@ -505,6 +507,7 @@ export function CollectionDoorLogSheet({
                                   kind={staffProfile?.kind}
                                   src={staffProfile?.avatarUrl ?? null}
                                   size="sm"
+                                  priority={profileAvatarPriorityForIndex(index)}
                                   fallbackInitial={staffLabel}
                                   shellLoading={
                                     !staffProfile?.avatarUrl &&

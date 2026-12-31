@@ -9,6 +9,7 @@ import { markPortfolioOwner } from '@/lib/portfolio-owner-mark';
 import { preloadOwnerPayoutMarks } from '@/lib/owner-payout-marks-cache';
 import {
   closeProfilePlace,
+  profileFaceAccountId,
   profilePlaceClickShouldOpen,
   profilePlaceLeftOpen,
   profilePlaceServerFaceReady,
@@ -94,9 +95,20 @@ export function ProfilePlaceHost() {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-profile-place-settled', 'data-account-not-found'],
+      attributeFilter: [
+        'data-account-not-found',
+        'data-hero-layout',
+        'data-avatar-mode',
+        'data-has-banner',
+        'data-mood',
+        'class',
+      ],
     });
-    return () => observer.disconnect();
+    document.addEventListener('load', maybeClose, true);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('load', maybeClose, true);
+    };
   }, [place]);
 
   useLayoutEffect(() => {
@@ -106,7 +118,15 @@ export function ProfilePlaceHost() {
 
   useEffect(() => {
     if (!place) return;
-    const onPop = () => closeProfilePlace();
+    const onPop = () => {
+      const nextId = profileFaceAccountId(window.location.pathname);
+      if (nextId && nextId !== place.accountId) {
+        requestProfilePlaceOpen(`/@${nextId}`);
+        return;
+      }
+      if (nextId === place.accountId) return;
+      closeProfilePlace();
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [place]);

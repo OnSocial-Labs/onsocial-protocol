@@ -43,7 +43,14 @@ export function ProtocolNameTrailing({
     <>
       {faceKind ? <ProtocolFaceDaoMark accountId={accountId} /> : null}
       {softFillMembership ? (
-        <ProtocolMembershipMarks memberships={memberships} />
+        memberships ? (
+          <ProtocolMembershipMarks memberships={memberships} />
+        ) : (
+          <span
+            className="protocol-membership-marks"
+            data-membership-seat="reserved"
+          />
+        )
       ) : null}
       {showMood && moodId ? <DiscoverMoodDot moodId={moodId} /> : null}
       {extra}

@@ -66,6 +66,8 @@ interface PortfolioIdentityProps {
   pairActiveAccountId?: string | null;
   /** Cookie wallet hint for first HTML — not auth. */
   walletHintAccountId?: string | null;
+  /** Cover keeps the About seat until those fields are known. */
+  aboutKnown?: boolean;
 }
 
 export function PortfolioIdentity({
@@ -91,6 +93,7 @@ export function PortfolioIdentity({
   articlePresence = null,
   pairActiveAccountId = null,
   walletHintAccountId = null,
+  aboutKnown = true,
 }: PortfolioIdentityProps) {
   const ssrFace = useMemo(
     () => ({
@@ -234,6 +237,7 @@ export function PortfolioIdentity({
           accountId={accountId}
           showAbout={showAbout}
           articlePresence={articlePresence}
+          aboutKnown={aboutKnown}
         />
         <PortfolioIdentityGestures
           pageAccountId={accountId}

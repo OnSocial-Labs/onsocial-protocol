@@ -113,6 +113,15 @@ export function PortfolioOffersLine({
     </>
   );
 
+  if (!offersKnown && offers.length === 0) {
+    return (
+      <p
+        className="portfolio-location portfolio-offers-line"
+        data-offers-seat="reserved"
+      />
+    );
+  }
+
   if (offers.length === 0) {
     if (variant === 'inline' || !place) return null;
     return (

@@ -143,35 +143,63 @@ describe('profile place open and close', () => {
     expect(profilePlaceServerFaceReady('missing.testnet', root)).toBe(true);
   });
 
-  it('waits for the settled cover before swapping the server face', () => {
-    const frame = {
+  it('waits for the server hero and face avatar to decode before swapping', () => {
+    const undecoded = {
       closest: () => null,
-      querySelector: (selector: string) =>
-        selector === '.portfolio-identity' ? {} : null,
+      getAttribute: (name: string) =>
+        name === 'data-hero-layout' ? 'known' : null,
+      querySelector: (selector: string) => {
+        if (selector === '.portfolio-identity') return {};
+        if (selector === '.portfolio-avatar') {
+          return {
+            classList: { contains: () => false },
+            querySelector: (inner: string) =>
+              inner === 'img' ? { complete: false } : null,
+          };
+        }
+        return null;
+      },
     };
-    const unsettled = {
+    const waiting = {
       querySelector(selector: string) {
         if (selector === '[data-account-not-found="true"]') return null;
-        if (selector.includes('data-profile-place-settled')) return null;
+        if (selector.includes('data-profile-place')) return null;
         return null;
       },
       querySelectorAll() {
-        return [frame];
+        return [undecoded];
       },
     } as unknown as ParentNode;
-    expect(profilePlaceServerFaceReady('alice.testnet', unsettled)).toBe(false);
+    expect(profilePlaceServerFaceReady('alice.testnet', waiting)).toBe(false);
 
-    const settled = {
+    const decoded = {
+      closest: () => null,
+      getAttribute: (name: string) => {
+        if (name === 'data-hero-layout') return 'known';
+        if (name === 'data-avatar-mode') return 'standard';
+        return null;
+      },
+      querySelector: (selector: string) => {
+        if (selector === '.portfolio-identity') return {};
+        if (selector === '.portfolio-avatar') {
+          return {
+            classList: { contains: (token: string) => token === 'is-loaded' },
+            querySelector: () => null,
+          };
+        }
+        return null;
+      },
+    };
+    const ready = {
       querySelector(selector: string) {
         if (selector === '[data-account-not-found="true"]') return null;
-        if (selector.includes('data-profile-place-settled')) return {};
         return null;
       },
       querySelectorAll() {
-        return [frame];
+        return [decoded];
       },
     } as unknown as ParentNode;
-    expect(profilePlaceServerFaceReady('alice.testnet', settled)).toBe(true);
+    expect(profilePlaceServerFaceReady('alice.testnet', ready)).toBe(true);
   });
 });
 

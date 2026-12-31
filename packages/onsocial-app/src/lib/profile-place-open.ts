@@ -9,6 +9,11 @@ import {
   type PublicProfileFaceSeedInput,
 } from '@/lib/public-profile-face-seed';
 import { peekPostAuthorProfile } from '@/hooks/use-post-author-profiles';
+import {
+  profileFaceLayoutsMatch,
+  profileFaceMediaDecoded,
+} from '@/lib/profile-face-decode';
+import { prefetchProfilePlaceHref } from '@/lib/profile-place-prefetch';
 
 export type ProfilePlaceOpenDetail = {
   href: string;
@@ -104,6 +109,7 @@ export function resolveProfilePlaceSeed(
       avatarUrl: author.avatarUrl,
       bio: author.bio,
       kind: author.kind,
+      industry: author.industry,
     });
   }
   return (
@@ -127,6 +133,7 @@ export function requestProfilePlaceOpen(
   if (typeof document !== 'undefined' && document.documentElement?.dataset) {
     document.documentElement.dataset.profilePlaceOpen = accountId;
   }
+  prefetchProfilePlaceHref(href);
   emitPlace();
   return true;
 }
@@ -189,24 +196,56 @@ export function profilePlaceLeftOpen(input: {
   return true;
 }
 
+function cssEscapeAccount(accountId: string): string {
+  return accountId.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
 export function profilePlaceServerFaceReady(
   accountId: string,
   root: ParentNode = document
 ): boolean {
   if (root.querySelector('[data-account-not-found="true"]')) return true;
   const frames = root.querySelectorAll<HTMLElement>(
-    `.portfolio-frame[data-page-account="${accountId.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`
+    `.portfolio-frame[data-page-account="${cssEscapeAccount(accountId)}"]`
   );
+  let server: HTMLElement | null = null;
   for (const frame of frames) {
     if (frame.closest('[data-profile-place="true"]')) continue;
     if (!frame.querySelector('.portfolio-identity')) continue;
-    const settled = root.querySelector(
-      '[data-profile-place="true"] [data-profile-place-settled="true"]'
-    );
-    if (!settled) return false;
-    return true;
+    server = frame;
+    break;
   }
-  return false;
+  if (!server) return false;
+  const sibling = protocolFacePairSibling(accountId);
+  if (sibling) {
+    const pairFrames = root.querySelectorAll<HTMLElement>(
+      `.portfolio-frame[data-page-account="${cssEscapeAccount(sibling)}"]`
+    );
+    let pairReady = false;
+    for (const frame of pairFrames) {
+      if (frame.closest('[data-profile-place="true"]')) continue;
+      if (frame.querySelector('.portfolio-identity')) {
+        pairReady = true;
+        break;
+      }
+    }
+    if (!pairReady) return false;
+  }
+  if (server.getAttribute('data-hero-layout') === 'unknown') return false;
+  if (
+    server.getAttribute('data-has-banner') === 'true' &&
+    !server.querySelector(
+      '.portfolio-profile-banner, .portfolio-avatar-cover, .portfolio-hero-video'
+    )
+  ) {
+    return false;
+  }
+  if (!profileFaceMediaDecoded(server)) return false;
+  const cover = root.querySelector<HTMLElement>(
+    '[data-profile-place="true"] .portfolio-frame'
+  );
+  if (cover && !profileFaceLayoutsMatch(cover, server)) return false;
+  return true;
 }
 
 export function resetProfilePlaceForTests(): void {

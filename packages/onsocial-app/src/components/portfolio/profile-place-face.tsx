@@ -6,109 +6,31 @@ import { PortfolioLinks } from '@/components/portfolio/portfolio-links';
 import { PortfolioShellRoot } from '@/components/portfolio/portfolio-shell-root';
 import { PortfolioSignalsShell } from '@/components/portfolio/portfolio-signals-shell';
 import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 import type { PageDrawerMeta } from '@/lib/page-drawer-meta';
-import type { PublicPageConfig, PublicPageStats } from '@/lib/page-data';
-import { readPageHeroSourceExplicit } from '@/lib/page-face';
-import { fetchPageConfigFromBrowserProxy } from '@/lib/read-page-config';
+import type { PublicPageStats } from '@/lib/page-data';
 import {
   peekPublicProfileFace,
   profileSignalsFromFaceSeed,
   publicProfileFaceCache,
-  seedPublicProfileFace,
+  publicProfileFaceLayoutKnown,
   type PublicProfileFaceSeed,
 } from '@/lib/public-profile-face-seed';
+import { prefetchProfilePlace } from '@/lib/profile-place-prefetch';
 import { resolvePortfolioMood } from '@/lib/moods/resolve';
 import { displayName } from '@/lib/profile-display';
-import type { ProfileSignals } from '@/lib/profile-signals';
-
-type FaceFill = {
-  config: PublicPageConfig;
-  signals: ProfileSignals | null;
-  settled: boolean;
-};
-
-async function fillProfilePlaceFace(accountId: string): Promise<{
-  config: PublicPageConfig;
-  signals: ProfileSignals | null;
-}> {
-  const [shellResponse, config] = await Promise.all([
-    fetch(
-      `/api/profile/shell?accountId=${encodeURIComponent(accountId)}&face=1`,
-      { cache: 'no-store' }
-    ),
-    fetchPageConfigFromBrowserProxy(accountId).catch(() => ({})),
-  ]);
-  const shell = shellResponse.ok
-    ? ((await shellResponse.json().catch(() => null)) as {
-        displayName?: string;
-        avatarUrl?: string | null;
-        bio?: string | null;
-        kind?: PublicProfileFaceSeed['kind'];
-        bannerUrl?: string | null;
-        bannerMedia?: PublicProfileFaceSeed['bannerMedia'];
-        avatarMedia?: PublicProfileFaceSeed['avatarMedia'];
-        links?: unknown;
-        signals?: ProfileSignals | null;
-      } | null)
-    : null;
-  const pageConfig = (config ?? {}) as PublicPageConfig;
-  if (shell) {
-    seedPublicProfileFace({
-      accountId,
-      displayName: shell.displayName,
-      avatarUrl: shell.avatarUrl,
-      bio: shell.bio,
-      kind: shell.kind,
-      bannerUrl: shell.bannerUrl,
-      bannerMedia: shell.bannerMedia ?? null,
-      avatarMedia: shell.avatarMedia ?? null,
-      links: shell.links,
-      linkNotes: pageConfig.linkNotes ?? null,
-      linkLines: pageConfig.linkLines ?? null,
-      linkImages: pageConfig.linkImages ?? null,
-      moodId: pageConfig.mood?.id as PublicProfileFaceSeed['moodId'],
-      heroSource: readPageHeroSourceExplicit(pageConfig),
-      standingCount: shell.signals?.standingCount,
-      standingWithCount: shell.signals?.standingWithCount,
-      mutualStandingCount: shell.signals?.mutualStandingCount,
-      endorsementsReceivedCount: shell.signals?.endorsementsReceivedCount,
-      endorsementsGivenCount: shell.signals?.endorsementsGivenCount,
-      postCount: shell.signals?.postCount,
-      reputation: shell.signals?.reputation?.reputation ?? null,
-    });
-  }
-  return {
-    config: pageConfig,
-    signals: shell?.signals ?? null,
-  };
-}
 
 export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
   useAppCacheKeys(publicProfileFaceCache(), seed.accountId);
   const liveSeed = peekPublicProfileFace(seed.accountId) ?? seed;
-  const [fill, setFill] = useState<FaceFill>({
-    config: {},
-    signals: liveSeed.countsKnown
-      ? profileSignalsFromFaceSeed(liveSeed)
-      : null,
-    settled: false,
-  });
+  const walletHintAccountId = useKnownWalletAccount();
+  const [fillFailed, setFillFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    void fillProfilePlaceFace(seed.accountId)
-      .then((next) => {
-        if (cancelled) return;
-        setFill({
-          config: next.config,
-          signals: next.signals,
-          settled: true,
-        });
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setFill((current) => ({ ...current, settled: true }));
-      });
+    void prefetchProfilePlace(seed.accountId).catch(() => {
+      if (!cancelled) setFillFailed(true);
+    });
     return () => {
       cancelled = true;
     };
@@ -118,14 +40,14 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
     liveSeed.accountId,
     liveSeed.displayName || undefined
   );
+  const layoutKnown = publicProfileFaceLayoutKnown(liveSeed);
+  const moodKnown = liveSeed.moodId != null;
   const mood = resolvePortfolioMood(
-    liveSeed.moodId
-      ? { ...fill.config, mood: { id: liveSeed.moodId } }
-      : fill.config
+    moodKnown ? { mood: { id: liveSeed.moodId! } } : {}
   );
   const stats: PublicPageStats = {
-    standingCount: liveSeed.standingCount,
-    postCount: liveSeed.postCount,
+    standingCount: liveSeed.standingCount ?? 0,
+    postCount: liveSeed.postCount ?? 0,
     badgeCount: 0,
     groupCount: 0,
   };
@@ -134,25 +56,31 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
     joinedAt: null,
     updatedAt: null,
     updatedFields: [],
-    postCount: liveSeed.postCount,
+    postCount: liveSeed.postCount ?? 0,
     guildCount: 0,
     scarceMintCount: 0,
     daoRoleLabels: [],
-    tags: [],
+    tags: liveSeed.tags ?? [],
   };
-  const signals =
-    fill.signals ??
-    (liveSeed.countsKnown ? profileSignalsFromFaceSeed(liveSeed) : null);
-  const heroSource =
-    liveSeed.heroSource ??
-    (Object.keys(fill.config).length > 0
-      ? readPageHeroSourceExplicit(fill.config)
-      : liveSeed.bannerMedia
-        ? 'banner'
-        : 'none');
+  const signals = profileSignalsFromFaceSeed(liveSeed);
+  const avatarMode = liveSeed.avatarMode ?? 'standard';
+  const heroSource = liveSeed.heroSource ?? 'banner';
+  const config = {
+    ...(moodKnown ? { mood: { id: liveSeed.moodId! } } : {}),
+    ...(layoutKnown
+      ? { face: { avatarMode, heroSource } }
+      : {}),
+    linkNotes: liveSeed.linkNotes ?? undefined,
+    linkLines: liveSeed.linkLines ?? undefined,
+    linkImages: liveSeed.linkImages ?? undefined,
+  };
 
   return (
-    <div data-profile-place-settled={fill.settled ? 'true' : 'false'}>
+    <div
+      className="profile-place-face"
+      data-profile-place-face="true"
+      data-profile-place-fill-failed={fillFailed ? 'true' : undefined}
+    >
       <PortfolioShellRoot
         mood={mood}
         pageAccountId={liveSeed.accountId}
@@ -160,10 +88,14 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
         profileKind={liveSeed.kind}
         avatarMedia={liveSeed.avatarMedia}
         bannerMedia={liveSeed.bannerMedia}
-        committedAvatarMode="standard"
+        committedAvatarMode={avatarMode}
         committedHeroSource={heroSource}
-        initialAvatarMode="standard"
-        config={fill.config}
+        initialAvatarMode={avatarMode}
+        layoutKnown={layoutKnown}
+        moodKnown={moodKnown}
+        skipConfigSoftFill
+        reserveShelf
+        config={config}
         stats={stats}
         profileName={liveSeed.displayName || null}
         drawerMeta={drawerMeta}
@@ -171,12 +103,30 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
         <PortfolioIdentity
           accountId={liveSeed.accountId}
           profileName={liveSeed.displayName || null}
+          location={liveSeed.location}
+          industry={liveSeed.industry}
           bio={liveSeed.bio}
+          aboutBio={liveSeed.about}
+          lead={liveSeed.lead}
+          tags={liveSeed.tags}
+          photoCount={liveSeed.photoCount ?? 0}
+          aboutKnown={
+            liveSeed.about != null ||
+            liveSeed.lead != null ||
+            liveSeed.tags != null ||
+            liveSeed.photoCount != null
+          }
           avatarUrl={liveSeed.avatarUrl}
           mood={mood}
           isDao={liveSeed.isDao}
           profileKind={liveSeed.kind}
-          incomingStandingCount={liveSeed.standingCount}
+          incomingStandingCount={
+            liveSeed.countsKnown ? (liveSeed.standingCount ?? 0) : 0
+          }
+          initialOffers={liveSeed.offers ?? []}
+          offersKnown={liveSeed.offersKnown}
+          articlePresence={liveSeed.articlePresence}
+          walletHintAccountId={walletHintAccountId}
         />
         {liveSeed.isDao ? null : signals ? (
           <PortfolioSignalsShell
@@ -188,9 +138,10 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
         )}
         <PortfolioLinks
           links={liveSeed.links}
-          notes={liveSeed.linkNotes ?? fill.config.linkNotes}
-          lines={liveSeed.linkLines ?? fill.config.linkLines}
-          images={liveSeed.linkImages ?? fill.config.linkImages}
+          notes={liveSeed.linkNotes}
+          lines={liveSeed.linkLines}
+          images={liveSeed.linkImages}
+          known={liveSeed.linksKnown}
         />
       </PortfolioShellRoot>
     </div>

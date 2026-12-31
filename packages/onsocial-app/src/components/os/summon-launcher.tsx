@@ -80,6 +80,7 @@ import { OsDockBackZone } from '@/components/wallet/os-dock-back-zone';
 import { SheetChromeHeader } from '@/components/panels/sheet-chrome-header';
 import { portfolioPath } from '@/lib/overlay-routes';
 import { openProfilePlace } from '@/lib/profile-place-open';
+import { peekPostAuthorProfile } from '@/hooks/use-post-author-profiles';
 import { SHEET_Z } from '@/lib/sheet-z';
 import {
   appShellOsApps,
@@ -838,7 +839,17 @@ export function SummonLauncher({
                               navigateThenDeferClose(
                                 portfolioPath(accountId),
                                 (href) => {
-                                  openProfilePlace(router, href);
+                                  const face = peekPostAuthorProfile(accountId);
+                                  openProfilePlace(router, href, {
+                                    seed: {
+                                      accountId,
+                                      displayName: face?.displayName,
+                                      avatarUrl: face?.avatarUrl,
+                                      bio: face?.bio,
+                                      kind: face?.kind,
+                                      industry: face?.industry,
+                                    },
+                                  });
                                 }
                               );
                             }}

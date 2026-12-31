@@ -166,6 +166,22 @@ export async function PortfolioAccountFace({
         linkLines: data.config.linkLines ?? null,
         linkImages: data.config.linkImages ?? null,
         heroSource: committedHeroSource,
+        avatarMode: committedAvatarMode,
+        location: shell?.location ?? null,
+        industry: shell?.industry ?? daoPage?.branding.industry ?? null,
+        about:
+          daoEntity.isDao
+            ? (daoPage?.branding.about ?? null)
+            : (shell?.about ?? null),
+        lead: shell?.lead ?? daoPage?.branding.lead ?? null,
+        tags: identityTopics,
+        photoCount:
+          daoEntity.isDao
+            ? (daoPage?.branding.photos.length ?? shell?.photos.length ?? 0)
+            : (shell?.photos.length ?? 0),
+        offers: offersResult.offers,
+        offersKnown: offersResult.known,
+        articlePresence,
         standingCount: signals?.standingCount,
         standingWithCount: signals?.standingWithCount,
         mutualStandingCount: signals?.mutualStandingCount,
@@ -173,6 +189,7 @@ export async function PortfolioAccountFace({
         endorsementsGivenCount: signals?.endorsementsGivenCount,
         postCount,
         reputation: signals?.reputation?.reputation ?? null,
+        reputationRank: signals?.reputation?.rank ?? null,
       })}
       <PortfolioShellRoot
         mood={mood}
@@ -192,6 +209,7 @@ export async function PortfolioAccountFace({
         stats={data.stats}
         profileName={shell?.name ?? daoPage?.branding.name}
         drawerMeta={drawerMeta}
+        reserveShelf
         deferredShelf={
           <PortfolioDeferredShelf
             accountId={accountId}

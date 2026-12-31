@@ -1,3 +1,6 @@
+'use client';
+
+import { useState } from 'react';
 import { IpfsImg, ipfsImgSrcSet, ipfsImgVariantUrl } from '@onsocial/ui';
 import type { ResolvedPageHero } from '@/lib/page-data';
 
@@ -12,23 +15,29 @@ const HERO_IMG_SIZES = '(max-width: 640px) 100vw, 576px';
 export function PortfolioHeroTop({ hero, layout }: PortfolioHeroTopProps) {
   const className =
     layout === 'cover' ? 'portfolio-avatar-cover' : 'portfolio-profile-banner';
+  const [ready, setReady] = useState(false);
 
   if (hero.kind === 'video') {
+    const poster = hero.poster
+      ? (ipfsImgVariantUrl(hero.poster, 1080) ?? hero.poster)
+      : undefined;
     return (
-      <video
-        className={`portfolio-hero-video ${className}`}
-        src={hero.url}
-        poster={
-          hero.poster
-            ? (ipfsImgVariantUrl(hero.poster, 1080) ?? hero.poster)
-            : undefined
-        }
-        muted
-        loop
-        playsInline
-        autoPlay
-        aria-hidden
-      />
+      <>
+        {ready ? null : <span className="profile-avatar__shimmer" />}
+        <video
+          className={`portfolio-hero-video ${className}${
+            ready ? ' is-decoded' : ''
+          }`}
+          src={hero.url}
+          poster={poster}
+          muted
+          loop
+          playsInline
+          autoPlay
+          aria-hidden
+          onLoadedData={() => setReady(true)}
+        />
+      </>
     );
   }
 
@@ -36,14 +45,19 @@ export function PortfolioHeroTop({ hero, layout }: PortfolioHeroTopProps) {
    * passes them through byte-identical (IMGPROXY_SKIP_PROCESSING_FORMATS). */
   const srcSet = ipfsImgSrcSet(hero.url, [1080, 1920]);
   return (
-    <IpfsImg
-      className={className}
-      src={hero.url}
-      srcSet={srcSet}
-      sizes={srcSet ? HERO_IMG_SIZES : undefined}
-      alt=""
-      aria-hidden="true"
-      decoding="async"
-    />
+    <>
+      {ready ? null : <span className="profile-avatar__shimmer" />}
+      <IpfsImg
+        className={`${className}${ready ? ' is-decoded' : ''}`}
+        src={hero.url}
+        srcSet={srcSet}
+        sizes={srcSet ? HERO_IMG_SIZES : undefined}
+        alt=""
+        aria-hidden="true"
+        decoding="async"
+        fetchPriority="high"
+        onLoad={() => setReady(true)}
+      />
+    </>
   );
 }

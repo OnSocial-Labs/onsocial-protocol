@@ -13,6 +13,8 @@ interface PortfolioLinksProps {
   notes?: Record<string, string> | null;
   lines?: Record<string, string> | null;
   images?: Record<string, string> | null;
+  /** False while the cover has not learned whether this face has links. */
+  known?: boolean;
 }
 
 export function PortfolioLinks({
@@ -20,9 +22,19 @@ export function PortfolioLinks({
   notes,
   lines,
   images,
+  known = true,
 }: PortfolioLinksProps) {
   const face = resolvePortfolioFaceLinks(links, notes, lines, images);
   const [open, setOpen] = useState(false);
+
+  if (!known) {
+    return (
+      <div
+        className="portfolio-links-scroll os-scrollbar-none"
+        data-links-seat="reserved"
+      />
+    );
+  }
 
   if (face.icons.length === 0 && face.websites.length === 0) {
     return null;

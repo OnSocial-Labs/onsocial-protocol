@@ -5483,11 +5483,14 @@ a.os-surface-row,
     inset: 0;
     display: flex;
     justify-content: center;
+    align-items: stretch;
     background: var(--bg);
   }
 
+  .profile-place-layer .profile-place-face,
   .profile-place-layer .portfolio-frame {
     width: 100%;
+    align-self: stretch;
   }
 
   .portfolio-signals[data-signals-seat='reserved'] {
@@ -5495,6 +5498,48 @@ a.os-surface-row,
       var(--signals-value-size, 0.92rem) +
         var(--signals-caption-size, 0.62rem) + 0.4rem
     );
+  }
+
+  .portfolio-links-scroll[data-links-seat='reserved'] {
+    min-height: 2.75rem;
+  }
+
+  .portfolio-depth-links[data-depth-seat='reserved'] {
+    min-height: 1.15rem;
+  }
+
+  .portfolio-offers-line[data-offers-seat='reserved'],
+  .portfolio-location[data-offers-seat='reserved'] {
+    min-height: 1.15rem;
+  }
+
+  .portfolio-banner-region--reserved .profile-avatar__shimmer,
+  .portfolio-shelf-seat .profile-avatar__shimmer,
+  .portfolio-hero-video:not(.is-decoded) + .profile-avatar__shimmer,
+  .portfolio-banner-region .profile-avatar__shimmer {
+    position: absolute;
+    inset: 0;
+  }
+
+  .portfolio-shelf-seat {
+    position: relative;
+    min-height: var(--portfolio-face-slot-size);
+  }
+
+  .protocol-membership-marks[data-membership-seat='reserved'] {
+    display: inline-block;
+    width: 1.1em;
+    height: 1em;
+  }
+
+  .portfolio-frame[data-hero-layout='unknown'] {
+    --portfolio-hero-height: min(38svh, 19.5rem);
+  }
+
+  .portfolio-banner-region .portfolio-profile-banner:not(.is-decoded),
+  .portfolio-banner-region .portfolio-avatar-cover:not(.is-decoded),
+  .portfolio-banner-region .portfolio-hero-video:not(.is-decoded) {
+    opacity: 0;
   }
 
   .portfolio-frame {
@@ -5680,6 +5725,17 @@ a.os-surface-row,
     background: transparent;
     transition: height var(--mood-transition-duration)
       var(--mood-transition-ease);
+  }
+
+  .portfolio-frame[data-hero-layout='unknown'] .portfolio-banner-region,
+  .portfolio-frame[data-face-preview='true'] .portfolio-banner-region {
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .portfolio-banner-region {
+      transition: none;
+    }
   }
 
   .portfolio-profile-banner,
@@ -11259,7 +11315,7 @@ a.os-surface-row,
     ),
   .portfolio-depth-links[data-articles='unknown']:not(
       :has(> .portfolio-about-link)
-    ) {
+    ):not([data-depth-seat='reserved']) {
     display: none;
   }
 

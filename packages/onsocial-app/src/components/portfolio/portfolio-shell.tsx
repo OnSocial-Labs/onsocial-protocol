@@ -37,6 +37,9 @@ interface PortfolioShellProps {
   bannerMedia?: ResolvedPageHero | null;
   isPreviewing?: boolean;
   isPreviewingMood?: boolean;
+  /** Cover paints a reserved hero until avatarMode and heroSource are known. */
+  layoutKnown?: boolean;
+  moodKnown?: boolean;
   children: ReactNode;
 }
 
@@ -51,6 +54,8 @@ export function PortfolioShell({
   bannerMedia = null,
   isPreviewing = false,
   isPreviewingMood = false,
+  layoutKnown = true,
+  moodKnown = true,
   children,
 }: PortfolioShellProps) {
   const activePairAccount = useProtocolFacePairActiveAccount();
@@ -72,16 +77,19 @@ export function PortfolioShell({
       registerHost(null);
     };
   }, [frame, ownsPortalHost, registerHost]);
-  const { hero, isCoverLayout } = resolvePageFace({
-    config,
-    avatarMode,
-    avatarMedia,
-    bannerMedia,
-  });
-  const hasBanner = Boolean(hero);
-  const isMoodOnly = !hasBanner;
-  const isGlassFinish = mood.id === 'glass';
-  const shellStyle = portfolioMoodShellStyle(mood.cssVars);
+  const resolved = layoutKnown
+    ? resolvePageFace({
+        config,
+        avatarMode,
+        avatarMedia,
+        bannerMedia,
+      })
+    : { hero: null, isCoverLayout: false };
+  const { hero, isCoverLayout } = resolved;
+  const hasBanner = layoutKnown && Boolean(hero);
+  const isMoodOnly = layoutKnown && !hasBanner;
+  const isGlassFinish = moodKnown && mood.id === 'glass';
+  const shellStyle = moodKnown ? portfolioMoodShellStyle(mood.cssVars) : {};
   const swipeOpens = portfolioSwipeOpensPage(
     livePortfolioPathname(usePathname())
   );
@@ -96,12 +104,14 @@ export function PortfolioShell({
         data-page-account={pageAccountId}
         suppressHydrationWarning
         data-profile-kind={resolveDisplayProfileKind(profileKind, isDao)}
-        data-mood={mood.id}
+        data-mood={moodKnown ? mood.id : undefined}
+        data-mood-unknown={moodKnown ? undefined : 'true'}
         data-mood-preview={isPreviewingMood ? 'true' : undefined}
         data-has-banner={hasBanner ? 'true' : undefined}
         data-mood-only={isMoodOnly ? 'true' : undefined}
-        data-avatar-mode={avatarMode}
+        data-avatar-mode={layoutKnown ? avatarMode : undefined}
         data-avatar-cover={isCoverLayout ? 'true' : undefined}
+        data-hero-layout={layoutKnown ? 'known' : 'unknown'}
         data-face-preview={isPreviewing ? 'true' : undefined}
         style={shellStyle as CSSProperties}
       >
@@ -112,12 +122,17 @@ export function PortfolioShell({
 
           <div
             className={
-              hasBanner
-                ? 'portfolio-banner-region'
-                : 'portfolio-banner-region portfolio-banner-region--mood-only'
+              !layoutKnown
+                ? 'portfolio-banner-region portfolio-banner-region--reserved'
+                : hasBanner
+                  ? 'portfolio-banner-region'
+                  : 'portfolio-banner-region portfolio-banner-region--mood-only'
             }
             aria-hidden="true"
           >
+            {!layoutKnown ? (
+              <span className="profile-avatar__shimmer" />
+            ) : null}
             {hero && isCoverLayout ? (
               <PortfolioHeroTop hero={hero} layout="cover" />
             ) : null}

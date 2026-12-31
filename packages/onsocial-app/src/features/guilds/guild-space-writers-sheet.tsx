@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { GroupMemberRow } from '@onsocial/sdk';
-import { CheckIcon, Divider, OsHugSheet, useScrollLock } from '@onsocial/ui';
+import {
+  CheckIcon,
+  Divider,
+  OsHugSheet,
+  profileAvatarPriorityForIndex,
+  useScrollLock,
+} from '@onsocial/ui';
 import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { standingIdentityLabel } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
@@ -262,6 +268,7 @@ export function GuildSpaceWritersSheet({
               accountId={member.memberId}
               profileName={profile?.displayName}
               avatarUrl={profile?.avatarUrl}
+              priority={profileAvatarPriorityForIndex(index)}
               nameRowClassName="guild-member-row-name-row"
               nameTrailing={
                 <>
@@ -367,6 +374,7 @@ export function GuildSpaceWritersSheet({
                             accountId={member.memberId}
                             profileName={profile?.displayName}
                             avatarUrl={profile?.avatarUrl}
+                            priority={profileAvatarPriorityForIndex(rowIndex)}
                             nameRowClassName="guild-member-row-name-row"
                             nameTrailing={
                               <>
@@ -408,6 +416,7 @@ export function GuildSpaceWritersSheet({
                             accountId={member.memberId}
                             profileName={profile?.displayName}
                             avatarUrl={profile?.avatarUrl}
+                            priority={profileAvatarPriorityForIndex(rowIndex)}
                             nameRowClassName="guild-member-row-name-row"
                             nameTrailing={
                               <>

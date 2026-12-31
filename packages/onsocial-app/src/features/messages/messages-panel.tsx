@@ -130,6 +130,7 @@ import {
   rememberDmPeerFace,
   type DmPeerFace,
 } from '@/features/messages/dm-peer-face';
+import { seedPublicProfileFace } from '@/lib/public-profile-face-seed';
 import { emptyCopy, emptyCopyWhenOffline } from '@/lib/empty-copy';
 import { OsChromeWhisper } from '@/components/chrome/os-chrome-whisper';
 import {
@@ -2324,6 +2325,11 @@ function rememberPeerFace(
   profilesRef?: { current: Record<string, DmPeerFace> }
 ) {
   rememberDmPeerFace(peer, face);
+  seedPublicProfileFace({
+    accountId: peer,
+    displayName: face.name,
+    avatarUrl: face.avatarUrl,
+  });
   if (profilesRef) {
     profilesRef.current = capPeerFaces({
       ...profilesRef.current,

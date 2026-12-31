@@ -244,6 +244,7 @@ export function seedPostAuthorProfiles(
       avatarUrl: profile.avatarUrl,
       bio: profile.bio,
       kind: profile.kind,
+      industry: profile.industry,
     })),
     { notify: options?.notify === true }
   );

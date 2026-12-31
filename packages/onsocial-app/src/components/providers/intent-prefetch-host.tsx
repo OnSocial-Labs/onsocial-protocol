@@ -12,6 +12,8 @@ import { prefetchPortfolioHref } from '@/components/portfolio/account-place-link
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
 import { isPlaceLayerHref } from '@/lib/post-routes';
 import { onPressIntent } from '@/lib/press-intent';
+import { prefetchProfilePlaceHref } from '@/lib/profile-place-prefetch';
+import { isProfilePlaceOpenHref } from '@/lib/profile-place-open';
 
 const PROFILE_HOVER_INTENT_MS = 100;
 
@@ -70,6 +72,7 @@ export function IntentPrefetchHost() {
           ) => void,
           href
         );
+        if (isProfilePlaceOpenHref(href)) prefetchProfilePlaceHref(href);
         return;
       }
       routerRef.current.prefetch(href);
@@ -117,6 +120,8 @@ export function IntentPrefetchHost() {
       if (event.pointerType !== 'touch' || !event.isPrimary) return;
       const anchor = linkFromTarget(event.target);
       if (!anchor) return;
+      const href = anchor.getAttribute('href');
+      if (href && isProfilePlaceOpenHref(href)) prefetchProfilePlaceHref(href);
       cancelPress();
       cancelPress = onPressIntent(event, () =>
         request(anchor, 'touchstart', false)

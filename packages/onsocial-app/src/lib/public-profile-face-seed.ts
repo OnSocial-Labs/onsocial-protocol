@@ -1,14 +1,20 @@
-import type { PageMoodId, ProfileKind } from '@onsocial/sdk';
+import type { OfferRecord, PageMoodId, ProfileKind } from '@onsocial/sdk';
 import { createAppCache } from '@/lib/app-cache';
 import { isHeuristicDaoAccountId } from '@/lib/enrich-standing-with-dao';
-import type { PageHeroSource, ResolvedPageHero } from '@/lib/page-data';
+import type {
+  PageAvatarMode,
+  PageHeroSource,
+  ResolvedPageHero,
+} from '@/lib/page-data';
 import type { ProfileListAccount } from '@/lib/profile-list-account';
 import type { ProfileSignals } from '@/lib/profile-signals';
+import type { ProtocolDaoMemberships } from '@/lib/protocol-dao-memberships';
 import { writeViewerRelationship } from '@/lib/viewer-relationship-cache';
 
 /**
  * Viewer-agnostic public face. Lists, feeds, and a previous visit write it.
  * Private messages and drafts never land here.
+ * Unknown layout, counts, and depth stay unknown — never a guessed default.
  */
 export type PublicProfileFaceSeed = {
   accountId: string;
@@ -18,22 +24,35 @@ export type PublicProfileFaceSeed = {
   kind: ProfileKind | null;
   isDao: boolean;
   moodId: PageMoodId | null;
+  avatarMode: PageAvatarMode | null;
+  heroSource: PageHeroSource | null;
   countsKnown: boolean;
-  standingCount: number;
-  standingWithCount: number;
-  mutualStandingCount: number;
-  endorsementsReceivedCount: number;
-  endorsementsGivenCount: number;
-  postCount: number;
+  standingCount: number | null;
+  standingWithCount: number | null;
+  mutualStandingCount: number | null;
+  endorsementsReceivedCount: number | null;
+  endorsementsGivenCount: number | null;
+  postCount: number | null;
   reputation: number | null;
+  reputationRank: number | null;
   bannerUrl: string | null;
   bannerMedia: ResolvedPageHero | null;
   avatarMedia: ResolvedPageHero | null;
   links: unknown;
+  linksKnown: boolean;
   linkNotes: Record<string, string> | null;
   linkLines: Record<string, string> | null;
   linkImages: Record<string, string> | null;
-  heroSource: PageHeroSource | null;
+  location: string | null;
+  industry: string | null;
+  about: string | null;
+  lead: string | null;
+  tags: string[] | null;
+  photoCount: number | null;
+  offers: OfferRecord[] | null;
+  offersKnown: boolean;
+  articlePresence: boolean | null;
+  memberships: ProtocolDaoMemberships | null;
 };
 
 export type PublicProfileFaceSeedInput = {
@@ -44,13 +63,16 @@ export type PublicProfileFaceSeedInput = {
   kind?: ProfileKind | null;
   isDao?: boolean;
   moodId?: PageMoodId | null;
-  standingCount?: number;
-  standingWithCount?: number;
-  mutualStandingCount?: number;
-  endorsementsReceivedCount?: number;
-  endorsementsGivenCount?: number;
-  postCount?: number;
+  avatarMode?: PageAvatarMode | null;
+  heroSource?: PageHeroSource | null;
+  standingCount?: number | null;
+  standingWithCount?: number | null;
+  mutualStandingCount?: number | null;
+  endorsementsReceivedCount?: number | null;
+  endorsementsGivenCount?: number | null;
+  postCount?: number | null;
   reputation?: number | null;
+  reputationRank?: number | null;
   bannerUrl?: string | null;
   bannerMedia?: ResolvedPageHero | null;
   avatarMedia?: ResolvedPageHero | null;
@@ -58,12 +80,22 @@ export type PublicProfileFaceSeedInput = {
   linkNotes?: Record<string, string> | null;
   linkLines?: Record<string, string> | null;
   linkImages?: Record<string, string> | null;
-  heroSource?: PageHeroSource | null;
+  location?: string | null;
+  industry?: string | null;
+  about?: string | null;
+  lead?: string | null;
+  tags?: string[] | null;
+  photoCount?: number | null;
+  offers?: OfferRecord[] | null;
+  offersKnown?: boolean;
+  articlePresence?: boolean | null;
+  memberships?: ProtocolDaoMemberships | null;
 };
 
 const faces = createAppCache<PublicProfileFaceSeed>({
   name: 'public-profile-face',
   max: 400,
+  idleMs: null,
   staleMs: 60_000,
 });
 
@@ -71,8 +103,34 @@ function faceKey(accountId: string): string {
   return accountId.trim().toLowerCase();
 }
 
-function knownCount(value: number | undefined): value is number {
+function knownCount(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value);
+}
+
+function mergeCount(
+  incoming: number | null | undefined,
+  current: number | null | undefined
+): number | null {
+  if (knownCount(incoming)) return Math.max(0, Math.floor(incoming));
+  return current ?? null;
+}
+
+function allCountsKnown(seed: {
+  standingCount: number | null;
+  standingWithCount: number | null;
+  mutualStandingCount: number | null;
+  endorsementsReceivedCount: number | null;
+  endorsementsGivenCount: number | null;
+  postCount: number | null;
+}): boolean {
+  return (
+    knownCount(seed.standingCount) &&
+    knownCount(seed.standingWithCount) &&
+    knownCount(seed.mutualStandingCount) &&
+    knownCount(seed.endorsementsReceivedCount) &&
+    knownCount(seed.endorsementsGivenCount) &&
+    knownCount(seed.postCount)
+  );
 }
 
 /** Keep a richer stored string when a later write is a shorter subset of it. */
@@ -91,6 +149,15 @@ function mergePublicText(
     return prev;
   }
   return next;
+}
+
+function mergeOptionalText(
+  incoming: string | null | undefined,
+  current: string | null | undefined
+): string | null {
+  if (incoming === undefined) return current ?? null;
+  const merged = mergePublicText(incoming, current);
+  return merged || null;
 }
 
 function mergeLinks(incoming: unknown, current: unknown): unknown {
@@ -124,15 +191,32 @@ function mergeFace(
     current?.isDao === true ||
     isHeuristicDaoAccountId(accountId);
   const moodId = input.moodId ?? current?.moodId ?? null;
-  const countsKnown =
-    current?.countsKnown === true ||
-    knownCount(input.standingCount) ||
-    knownCount(input.standingWithCount) ||
-    knownCount(input.mutualStandingCount) ||
-    knownCount(input.endorsementsReceivedCount) ||
-    knownCount(input.endorsementsGivenCount) ||
-    knownCount(input.postCount) ||
-    input.reputation != null;
+  const avatarMode = input.avatarMode ?? current?.avatarMode ?? null;
+  const heroSource = input.heroSource ?? current?.heroSource ?? null;
+  const standingCount = mergeCount(input.standingCount, current?.standingCount);
+  const standingWithCount = mergeCount(
+    input.standingWithCount,
+    current?.standingWithCount
+  );
+  const mutualStandingCount = mergeCount(
+    input.mutualStandingCount,
+    current?.mutualStandingCount
+  );
+  const endorsementsReceivedCount = mergeCount(
+    input.endorsementsReceivedCount,
+    current?.endorsementsReceivedCount
+  );
+  const endorsementsGivenCount = mergeCount(
+    input.endorsementsGivenCount,
+    current?.endorsementsGivenCount
+  );
+  const postCount = mergeCount(input.postCount, current?.postCount);
+  const linksKnown =
+    current?.linksKnown === true || input.links !== undefined;
+  const offersKnown =
+    input.offersKnown === true ||
+    current?.offersKnown === true ||
+    input.offers !== undefined;
   return {
     accountId,
     displayName,
@@ -141,38 +225,54 @@ function mergeFace(
     kind,
     isDao,
     moodId,
-    countsKnown,
-    standingCount: knownCount(input.standingCount)
-      ? Math.max(0, Math.floor(input.standingCount))
-      : (current?.standingCount ?? 0),
-    standingWithCount: knownCount(input.standingWithCount)
-      ? Math.max(0, Math.floor(input.standingWithCount))
-      : (current?.standingWithCount ?? 0),
-    mutualStandingCount: knownCount(input.mutualStandingCount)
-      ? Math.max(0, Math.floor(input.mutualStandingCount))
-      : (current?.mutualStandingCount ?? 0),
-    endorsementsReceivedCount: knownCount(input.endorsementsReceivedCount)
-      ? Math.max(0, Math.floor(input.endorsementsReceivedCount))
-      : (current?.endorsementsReceivedCount ?? 0),
-    endorsementsGivenCount: knownCount(input.endorsementsGivenCount)
-      ? Math.max(0, Math.floor(input.endorsementsGivenCount))
-      : (current?.endorsementsGivenCount ?? 0),
-    postCount: knownCount(input.postCount)
-      ? Math.max(0, Math.floor(input.postCount))
-      : (current?.postCount ?? 0),
+    avatarMode,
+    heroSource,
+    countsKnown: allCountsKnown({
+      standingCount,
+      standingWithCount,
+      mutualStandingCount,
+      endorsementsReceivedCount,
+      endorsementsGivenCount,
+      postCount,
+    }),
+    standingCount,
+    standingWithCount,
+    mutualStandingCount,
+    endorsementsReceivedCount,
+    endorsementsGivenCount,
+    postCount,
     reputation:
       input.reputation !== undefined
         ? input.reputation
         : (current?.reputation ?? null),
-    bannerUrl:
-      mergePublicText(input.bannerUrl, current?.bannerUrl) || null,
+    reputationRank:
+      input.reputationRank !== undefined
+        ? input.reputationRank
+        : (current?.reputationRank ?? null),
+    bannerUrl: mergePublicText(input.bannerUrl, current?.bannerUrl) || null,
     bannerMedia: input.bannerMedia ?? current?.bannerMedia ?? null,
     avatarMedia: input.avatarMedia ?? current?.avatarMedia ?? null,
     links: mergeLinks(input.links, current?.links),
+    linksKnown,
     linkNotes: input.linkNotes ?? current?.linkNotes ?? null,
     linkLines: input.linkLines ?? current?.linkLines ?? null,
     linkImages: input.linkImages ?? current?.linkImages ?? null,
-    heroSource: input.heroSource ?? current?.heroSource ?? null,
+    location: mergeOptionalText(input.location, current?.location),
+    industry: mergeOptionalText(input.industry, current?.industry),
+    about: mergeOptionalText(input.about, current?.about),
+    lead: mergeOptionalText(input.lead, current?.lead),
+    tags: input.tags ?? current?.tags ?? null,
+    photoCount:
+      input.photoCount !== undefined
+        ? input.photoCount
+        : (current?.photoCount ?? null),
+    offers: input.offers ?? current?.offers ?? null,
+    offersKnown,
+    articlePresence:
+      input.articlePresence !== undefined
+        ? input.articlePresence
+        : (current?.articlePresence ?? null),
+    memberships: input.memberships ?? current?.memberships ?? null,
   };
 }
 
@@ -214,6 +314,10 @@ export function readPublicProfileFace(
   return faces.get(faceKey(accountId));
 }
 
+export function publicProfileFaceIsStale(accountId: string): boolean {
+  return faces.stale(faceKey(accountId));
+}
+
 export function publicProfileFaceCache(): typeof faces {
   return faces;
 }
@@ -222,28 +326,35 @@ export function clearPublicProfileFaceCacheForTests(): void {
   faces.clear();
 }
 
+export function publicProfileFaceLayoutKnown(
+  seed: PublicProfileFaceSeed
+): boolean {
+  return seed.avatarMode != null && seed.heroSource != null;
+}
+
 export function profileSignalsFromFaceSeed(
   seed: PublicProfileFaceSeed
-): ProfileSignals {
+): ProfileSignals | null {
+  if (!seed.countsKnown) return null;
   return {
-    standingCount: seed.standingCount,
-    standingWithCount: seed.standingWithCount,
-    mutualStandingCount: seed.mutualStandingCount,
-    endorsementsReceivedCount: seed.endorsementsReceivedCount,
-    endorsementsGivenCount: seed.endorsementsGivenCount,
-    postCount: seed.postCount,
+    standingCount: seed.standingCount ?? 0,
+    standingWithCount: seed.standingWithCount ?? 0,
+    mutualStandingCount: seed.mutualStandingCount ?? 0,
+    endorsementsReceivedCount: seed.endorsementsReceivedCount ?? 0,
+    endorsementsGivenCount: seed.endorsementsGivenCount ?? 0,
+    postCount: seed.postCount ?? 0,
     reputation:
       seed.reputation != null && seed.reputation > 0
         ? {
             reputation: seed.reputation,
-            rank: 0,
+            rank: seed.reputationRank ?? 0,
             socialScore: 0,
             commitmentScore: 0,
             qualityScore: 0,
             consistencyScore: 0,
             scarcesScore: 0,
             confidenceScore: 0,
-            totalPosts: seed.postCount,
+            totalPosts: seed.postCount ?? 0,
             paidSupportSpenders: 0,
             uniqueInboundPeers: 0,
             uniqueScarceFans: 0,
@@ -254,10 +365,23 @@ export function profileSignalsFromFaceSeed(
   };
 }
 
+function listAccountCountsKnown(account: ProfileListAccount): boolean {
+  if (account.rowHydrated === false) return false;
+  return (
+    knownCount(account.standingCount) &&
+    knownCount(account.standingWithCount) &&
+    knownCount(account.mutualStandingCount) &&
+    knownCount(account.endorsementsReceivedCount) &&
+    knownCount(account.endorsementsGivenCount)
+  );
+}
+
+/** One writer for list rows, peeks, messages, and catalog faces. */
 export function seedPublicProfileFaceFromListAccount(
   account: ProfileListAccount,
   viewerAccountId?: string | null
 ): void {
+  const countsKnown = listAccountCountsKnown(account);
   seedPublicProfileFace({
     accountId: account.accountId,
     displayName: account.name,
@@ -266,11 +390,16 @@ export function seedPublicProfileFaceFromListAccount(
     kind: account.kind,
     isDao: account.isDao,
     moodId: account.moodId ?? null,
-    standingCount: account.standingCount,
-    standingWithCount: account.standingWithCount,
-    mutualStandingCount: account.mutualStandingCount,
-    endorsementsReceivedCount: account.endorsementsReceivedCount,
-    endorsementsGivenCount: account.endorsementsGivenCount,
+    industry: account.industry,
+    standingCount: countsKnown ? account.standingCount : undefined,
+    standingWithCount: countsKnown ? account.standingWithCount : undefined,
+    mutualStandingCount: countsKnown ? account.mutualStandingCount : undefined,
+    endorsementsReceivedCount: countsKnown
+      ? account.endorsementsReceivedCount
+      : undefined,
+    endorsementsGivenCount: countsKnown
+      ? account.endorsementsGivenCount
+      : undefined,
     reputation: account.reputation ?? null,
   });
   const viewer = viewerAccountId?.trim() ?? '';
@@ -298,21 +427,34 @@ export function emptyPublicProfileFace(
     kind: null,
     isDao: isHeuristicDaoAccountId(id),
     moodId: null,
+    avatarMode: null,
+    heroSource: null,
     countsKnown: false,
-    standingCount: 0,
-    standingWithCount: 0,
-    mutualStandingCount: 0,
-    endorsementsReceivedCount: 0,
-    endorsementsGivenCount: 0,
-    postCount: 0,
+    standingCount: null,
+    standingWithCount: null,
+    mutualStandingCount: null,
+    endorsementsReceivedCount: null,
+    endorsementsGivenCount: null,
+    postCount: null,
     reputation: null,
+    reputationRank: null,
     bannerUrl: null,
     bannerMedia: null,
     avatarMedia: null,
     links: null,
+    linksKnown: false,
     linkNotes: null,
     linkLines: null,
     linkImages: null,
-    heroSource: null,
+    location: null,
+    industry: null,
+    about: null,
+    lead: null,
+    tags: null,
+    photoCount: null,
+    offers: null,
+    offersKnown: false,
+    articlePresence: null,
+    memberships: null,
   };
 }

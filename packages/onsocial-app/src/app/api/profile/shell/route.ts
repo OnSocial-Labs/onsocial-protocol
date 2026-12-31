@@ -43,6 +43,12 @@ export async function GET(request: NextRequest) {
             bannerMedia: shell?.bannerMedia ?? null,
             avatarMedia: shell?.avatarMedia ?? null,
             links: shell?.links ?? null,
+            location: shell?.location ?? null,
+            industry: shell?.industry ?? null,
+            about: shell?.about ?? null,
+            lead: shell?.lead ?? null,
+            tags: shell?.tags ?? null,
+            photoCount: shell?.photos.length ?? 0,
             signals,
           }
         : {}),
