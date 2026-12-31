@@ -121,6 +121,13 @@ describe('public profile face seed', () => {
       viewerEndorsed: true,
     } as ProfileListAccount;
     seedPublicProfileFaceFromListAccount(account, 'alice.testnet');
+    expect(peekPublicProfileFace('bob.testnet')?.countsKnown).toBe(true);
+    expect(
+      profileSignalsFromFaceSeed(peekPublicProfileFace('bob.testnet')!)
+    ).toMatchObject({
+      standingCount: 2,
+      endorsementsReceivedCount: 5,
+    });
     seedPublicProfileFace({ accountId: 'bob.testnet', postCount: 4 });
     expect(peekPublicProfileFace('bob.testnet')?.bio).toBe('Builder');
     expect(

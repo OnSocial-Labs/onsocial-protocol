@@ -149,9 +149,10 @@ export function PortfolioIdentity({
     photoCount: face.photoCount ?? photoCount,
     tagCount,
   });
-  const handleLabel = moodKnown
-    ? portfolioHandleForMood(accountId, mood.id)
-    : '\u00a0';
+  const handleLabel = portfolioHandleForMood(
+    accountId,
+    moodKnown ? mood.id : null
+  );
 
   useEffect(() => {
     if (!isDao) return;

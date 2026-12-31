@@ -942,11 +942,7 @@ export function e2eProfilePinPostRows(accountId: string) {
   return [row('newer', 20), row('older', 10)];
 }
 
-function e2eProfileFaceRow(
-  accountId: string,
-  field: string,
-  value: string
-) {
+function e2eProfileFaceRow(accountId: string, field: string, value: string) {
   return {
     accountId,
     field,
@@ -1996,6 +1992,69 @@ export function resolveE2eGraphStub(opts: {
   if (parsed.profile === 'banner' && isProfileGetQuery(opts.query)) {
     return { data: { profilesCurrent: e2eProfileBannerRows() } };
   }
+  if (
+    parsed.profile === 'banner' &&
+    opts.query.includes('query StandingCounts(')
+  ) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        standingCounts: [
+          {
+            accountId: id,
+            standingWithCount: 6,
+            lastStandingBlock: 1,
+          },
+        ],
+        standingOutCounts: [],
+      },
+    };
+  }
+  if (
+    parsed.profile === 'banner' &&
+    opts.query.includes('query ProfileLookup(')
+  ) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        profileSearch: [
+          {
+            accountId: id,
+            name: 'Banner E2E',
+            bio: null,
+            avatar: null,
+            banner: `ipfs://${E2E_PROFILE_BANNER_CID}`,
+            standingCount: 6,
+            standingWithCount: 0,
+            mutualStandingCount: 0,
+            endorsementsReceivedCount: 0,
+            endorsementsGivenCount: 0,
+            firstProfileTimestamp: 1_700_000_000_000,
+            lastProfileBlock: 1,
+            lastProfileTimestamp: 1_700_000_000_000,
+            lastActivityBlock: 1,
+          },
+        ],
+        profileKinds: [],
+      },
+    };
+  }
+  if (
+    parsed.profile === 'banner' &&
+    opts.query.includes('query ProfileMutualCount(')
+  ) {
+    return {
+      data: {
+        profileSearch: [{ mutualStandingCount: 0 }],
+      },
+    };
+  }
   if (parsed.profile === 'cover' && isProfileGetQuery(opts.query)) {
     const id =
       typeof variables.id === 'string' && variables.id.trim()
@@ -2032,7 +2091,10 @@ export function resolveE2eGraphStub(opts: {
         : E2E_PROFILE_ACCOUNT;
     return { data: { profilesCurrent: e2eProfileMinimalRows(id) } };
   }
-  if (parsed.profile === 'minimal' && opts.query.includes('query PageConfig(')) {
+  if (
+    parsed.profile === 'minimal' &&
+    opts.query.includes('query PageConfig(')
+  ) {
     const id =
       typeof variables.accountId === 'string' && variables.accountId.trim()
         ? variables.accountId
@@ -2209,6 +2271,33 @@ export function resolveE2eGraphStub(opts: {
             blockHeight: 1,
             blockTimestamp: 1,
             operation: 'set',
+          },
+        ],
+      },
+    };
+  }
+  if (
+    parsed.profile === 'links' &&
+    opts.query.includes('query StandingCounts(')
+  ) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        standingCounts: [
+          {
+            accountId: id,
+            standingWithCount: 12,
+            lastStandingBlock: 1,
+          },
+        ],
+        standingOutCounts: [
+          {
+            accountId: id,
+            standingWithOthersCount: 4,
+            lastStandingBlock: 1,
           },
         ],
       },

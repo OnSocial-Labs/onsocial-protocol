@@ -10135,7 +10135,8 @@ a.os-surface-row,
    */
   .portfolio-frame[data-has-banner='true']:not([data-avatar-cover='true'])
     .portfolio-identity,
-  .portfolio-frame[data-mood-only='true'] .portfolio-identity {
+  .portfolio-frame[data-mood-only='true'] .portfolio-identity,
+  .portfolio-frame[data-hero-layout='unknown'] .portfolio-identity {
     margin-top: calc(
       -1 *
         (

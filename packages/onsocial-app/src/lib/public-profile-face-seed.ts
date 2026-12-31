@@ -121,15 +121,13 @@ function allCountsKnown(seed: {
   mutualStandingCount: number | null;
   endorsementsReceivedCount: number | null;
   endorsementsGivenCount: number | null;
-  postCount: number | null;
 }): boolean {
   return (
     knownCount(seed.standingCount) &&
     knownCount(seed.standingWithCount) &&
     knownCount(seed.mutualStandingCount) &&
     knownCount(seed.endorsementsReceivedCount) &&
-    knownCount(seed.endorsementsGivenCount) &&
-    knownCount(seed.postCount)
+    knownCount(seed.endorsementsGivenCount)
   );
 }
 
@@ -233,7 +231,6 @@ function mergeFace(
       mutualStandingCount,
       endorsementsReceivedCount,
       endorsementsGivenCount,
-      postCount,
     }),
     standingCount,
     standingWithCount,

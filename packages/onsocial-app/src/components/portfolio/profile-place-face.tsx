@@ -118,12 +118,7 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
             lead={liveSeed.lead}
             tags={liveSeed.tags}
             photoCount={liveSeed.photoCount ?? 0}
-            aboutKnown={
-              liveSeed.about != null ||
-              liveSeed.lead != null ||
-              liveSeed.tags != null ||
-              liveSeed.photoCount != null
-            }
+            aboutKnown
             moodKnown={moodKnown}
             avatarUrl={liveSeed.avatarUrl}
             mood={mood}

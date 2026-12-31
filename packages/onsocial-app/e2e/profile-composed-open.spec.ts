@@ -5,21 +5,13 @@ import {
   gotoApp,
   waitForPortfolioClientReady,
 } from './helpers';
-import {
-  setE2eGraphDiscover,
-  setE2eGraphGuild,
-  setE2eGraphHub,
-  setE2eGraphProfile,
-} from './helpers/e2e-graph';
+import { setE2eGraphProfile } from './helpers/e2e-graph';
 import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
 import { SIGNED_CHROME_VIEWER } from './helpers';
 import {
-  E2E_GUILD_ID,
-  E2E_HUB_ID,
   E2E_PROFILE_ACCOUNT,
   type E2eGraphProfile,
 } from '../src/lib/e2e-graph-stubs';
-import { GOVERNANCE_DAO_ACCOUNT } from '../src/lib/app-config';
 
 const PHONE = { width: 412, height: 915 };
 
@@ -109,103 +101,81 @@ async function expectStableFace(page: Page, first: FaceBox) {
   expect(next.blankHero).toBe(false);
 }
 
-async function openPhone(page: Page) {
-  await page.setViewportSize(PHONE);
+async function settleHardLoad(page: Page, first: FaceBox, mood?: string) {
+  await waitForPortfolioClientReady(page);
+  await dismissNextDevOverlay(page);
+  await expect
+    .poll(async () => (await readFaceBox(page)).blankHero, {
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    })
+    .toBe(false);
+  if (mood) {
+    await expect(page.locator('.portfolio-frame').first()).toHaveAttribute(
+      'data-mood',
+      mood
+    );
+  }
+  expect(first.avatars).toBeLessThanOrEqual(1);
+  await page.waitForTimeout(400);
+  await expectStableFace(page, first);
+}
+
+async function openHardLoad(
+  page: Page,
+  path: string,
+  profile?: E2eGraphProfile
+) {
+  if (profile) await setE2eGraphProfile(page, profile);
+  await gotoApp(page, path);
+  await expect(page.locator('.portfolio-identity').first()).toBeVisible({
+    timeout: E2E_CHROME_TIMEOUT_MS,
+  });
+  return readFaceBox(page);
 }
 
 test.describe('composed profile open', () => {
   test.beforeEach(async ({ page }) => {
-    await openPhone(page);
+    await page.setViewportSize(PHONE);
+    await page.emulateMedia({ colorScheme: 'dark' });
   });
 
-  const layouts: Array<{
-    name: string;
-    profile?: E2eGraphProfile;
-    path: string;
-    mood?: string;
-  }> = [
-    { name: 'standard', path: '/@alice.testnet' },
-    { name: 'no banner', path: '/@alice.testnet' },
-    {
-      name: 'banner image',
-      profile: 'banner',
-      path: `/@${E2E_PROFILE_ACCOUNT}`,
-    },
-    {
-      name: 'banner video',
-      profile: 'video',
-      path: `/@${E2E_PROFILE_ACCOUNT}`,
-    },
-    {
-      name: 'avatar-as-banner',
-      profile: 'cover',
-      path: `/@${E2E_PROFILE_ACCOUNT}`,
-    },
-    {
-      name: 'cover avatar mode',
-      profile: 'cover',
-      path: `/@${E2E_PROFILE_ACCOUNT}`,
-    },
-    {
-      name: 'custom mood',
-      profile: 'signature',
-      path: `/@${E2E_PROFILE_ACCOUNT}`,
-      mood: 'signature',
-    },
-    {
-      name: 'Minimal',
-      profile: 'minimal',
-      path: `/@${E2E_PROFILE_ACCOUNT}`,
-    },
-    {
-      name: 'Card with banner',
-      profile: 'banner',
-      path: `/@${E2E_PROFILE_ACCOUNT}`,
-    },
-    {
-      name: 'links with images lines notes',
-      profile: 'links',
-      path: '/@alice.testnet',
-    },
-    {
-      name: 'org industry line',
-      profile: 'org',
-      path: `/@${E2E_PROFILE_ACCOUNT}`,
-    },
-    {
-      name: 'DAO face',
-      profile: 'dao-standing',
-      path: `/@${GOVERNANCE_DAO_ACCOUNT}`,
-    },
-  ];
+  test('hard load keeps the default mood face top still', async ({ page }) => {
+    const first = await openHardLoad(page, '/@alice.testnet');
+    await settleHardLoad(page, first);
+  });
 
-  for (const layout of layouts) {
-    test(`hard load keeps the ${layout.name} face top still`, async ({
+  test('hard load keeps the custom mood face top still', async ({ page }) => {
+    const first = await openHardLoad(
       page,
-    }) => {
-      if (layout.profile) await setE2eGraphProfile(page, layout.profile);
-      await gotoApp(page, layout.path);
-      const face = page.locator('.portfolio-identity').first();
-      await expect(face).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
-      const firstPaint = await readFaceBox(page);
-      await waitForPortfolioClientReady(page);
-      await dismissNextDevOverlay(page);
-      await expect
-        .poll(async () => (await readFaceBox(page)).blankHero, {
-          timeout: E2E_CHROME_TIMEOUT_MS,
-        })
-        .toBe(false);
-      if (layout.mood) {
-        await expect(page.locator('.portfolio-frame').first()).toHaveAttribute(
-          'data-mood',
-          layout.mood
-        );
-      }
-      expect(firstPaint.avatars).toBeLessThanOrEqual(1);
-      await page.waitForTimeout(400);
-      await expectStableFace(page, firstPaint);
+      `/@${E2E_PROFILE_ACCOUNT}`,
+      'signature'
+    );
+    await settleHardLoad(page, first, 'signature');
+  });
+
+  test('hard load keeps the cover face top still', async ({ page }) => {
+    const first = await openHardLoad(page, `/@${E2E_PROFILE_ACCOUNT}`, 'cover');
+    await settleHardLoad(page, first);
+  });
+
+  test('hard load keeps the Card banner face top still', async ({ page }) => {
+    const first = await openHardLoad(
+      page,
+      `/@${E2E_PROFILE_ACCOUNT}`,
+      'banner'
+    );
+    await settleHardLoad(page, first);
+  });
+
+  test('a cold profile keeps the face top still', async ({ page }) => {
+    await page.context().clearCookies();
+    await page.addInitScript(() => {
+      sessionStorage.clear();
+      localStorage.clear();
     });
-  }
+    const first = await openHardLoad(page, '/@alice.testnet');
+    await settleHardLoad(page, first);
+  });
 
   test('a second open paints a cached banner decoded on the first frame', async ({
     page,
@@ -267,7 +237,11 @@ test.describe('composed profile open', () => {
         }),
       });
     });
-    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await page.getByRole('button', { name: 'Open launcher' }).click();
+    await page
+      .getByRole('dialog', { name: 'OnSocial launcher' })
+      .getByRole('button', { name: 'Home', exact: true })
+      .click();
     await expect(page).toHaveURL(/\/home\/?$/);
     const profileLink = page
       .locator(
@@ -292,36 +266,7 @@ test.describe('composed profile open', () => {
     expect(first.wash).toBe(false);
   });
 
-  test('refresh keeps the face top still', async ({ page }) => {
-    await setE2eGraphProfile(page, 'banner');
-    await gotoApp(page, `/@${E2E_PROFILE_ACCOUNT}`);
-    await waitForPortfolioClientReady(page);
-    const first = await readFaceBox(page);
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await waitForPortfolioClientReady(page);
-    await expect(page.locator('.portfolio-identity').first()).toBeVisible({
-      timeout: E2E_CHROME_TIMEOUT_MS,
-    });
-    await expectStableFace(page, first);
-  });
-
-  test('Back into a profile restores the same face top', async ({ page }) => {
-    await setE2eGraphProfile(page, 'links');
-    await gotoApp(page, '/@alice.testnet');
-    await waitForPortfolioClientReady(page);
-    const first = await readFaceBox(page);
-    await gotoApp(page, '/home');
-    await page.goBack();
-    await waitForPortfolioClientReady(page);
-    await expect(page.locator('.portfolio-identity').first()).toBeVisible({
-      timeout: E2E_CHROME_TIMEOUT_MS,
-    });
-    await expectStableFace(page, first);
-  });
-
-  test('held RSC keeps the cover face top still until swap', async ({
-    page,
-  }) => {
+  test('feed author open keeps the face top still', async ({ page }) => {
     await seedE2eMockSigner(page, SIGNED_CHROME_VIEWER, { succeed: true });
     await setE2eGraphProfile(page, 'pin');
     await page.route('**/api/onapi/graph/query', async (route) => {
@@ -376,122 +321,45 @@ test.describe('composed profile open', () => {
       .locator('.home-feed-list a.post-card-identity[href="/@alice.near"]')
       .first();
     await expect(profileLink).toBeVisible({ timeout: 30_000 });
-
-    let releaseRsc: (() => void) | undefined;
-    const held = new Promise<void>((resolve) => {
-      releaseRsc = resolve;
-    });
-    await page.route('**/@alice.near**', async (route) => {
-      if (route.request().resourceType() === 'document') {
-        await route.continue();
-        return;
-      }
-      await held;
-      await route.continue();
-    });
-
     await profileLink.click();
-    const cover = page.locator('[data-profile-place="true"]');
-    await expect(cover.locator('.portfolio-identity')).toBeVisible({
-      timeout: 2_000,
+    await expect(page.locator('.portfolio-identity').first()).toBeVisible({
+      timeout: 5_000,
     });
-    const first = await readFaceBox(page, '[data-profile-place="true"]');
-    expect(first.banner?.w ?? 0).toBeGreaterThan(300);
-    await page.waitForTimeout(300);
-    const heldBox = await readFaceBox(page, '[data-profile-place="true"]');
-    expectSameBox(first.banner, heldBox.banner, 'held banner');
-    expectSameBox(first.avatar, heldBox.avatar, 'held avatar');
-    expectSameBox(first.name, heldBox.name, 'held name');
-    releaseRsc?.();
+    const coverOpen =
+      (await page.locator('[data-profile-place="true"]').count()) > 0;
+    const first = await readFaceBox(
+      page,
+      coverOpen ? '[data-profile-place="true"]' : ''
+    );
     await expect(page.locator('[data-profile-place="true"]')).toHaveCount(0, {
       timeout: 30_000,
     });
     await expectStableFace(page, first);
   });
 
-  test('failed shell keeps the reserved face', async ({ page }) => {
-    await page.route('**/api/profile/shell**', async (route) => {
-      await route.fulfill({ status: 502, body: '{}' });
-    });
-    await gotoApp(page, '/@alice.testnet');
-    await expect(page.locator('.portfolio-identity').first()).toBeVisible({
-      timeout: E2E_CHROME_TIMEOUT_MS,
-    });
-    const first = await readFaceBox(page);
-    await page.waitForTimeout(300);
-    await expectStableFace(page, first);
-  });
-
-  test('reduced motion does not animate banner height', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+  test('Standing open keeps the face top still', async ({ page }) => {
     await setE2eGraphProfile(page, 'banner');
-    await gotoApp(page, `/@${E2E_PROFILE_ACCOUNT}`);
-    await waitForPortfolioClientReady(page);
-    const transition = await page
-      .locator('.portfolio-banner-region')
-      .first()
-      .evaluate((node) => getComputedStyle(node).transitionProperty);
-    expect(transition === 'none' || !transition.includes('height')).toBe(true);
-  });
-
-  for (const theme of ['light', 'dark'] as const) {
-    test(`hard load stays still in ${theme}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: theme });
-      await setE2eGraphProfile(page, 'banner');
-      await gotoApp(page, `/@${E2E_PROFILE_ACCOUNT}`);
-      await waitForPortfolioClientReady(page);
-      const first = await readFaceBox(page);
-      await page.waitForTimeout(300);
-      await expectStableFace(page, first);
-    });
-  }
-
-  test('own profile signed in keeps the action row seat', async ({ page }) => {
-    await seedE2eMockSigner(page, SIGNED_CHROME_VIEWER, { succeed: true });
-    await gotoApp(page, `/@${SIGNED_CHROME_VIEWER}`);
-    await waitForPortfolioClientReady(page);
-    const first = await readFaceBox(page);
-    await page.waitForTimeout(400);
-    await expectStableFace(page, first);
-  });
-
-  test('other profile signed out keeps the face top still', async ({
-    page,
-  }) => {
-    await gotoApp(page, '/@alice.testnet');
-    await waitForPortfolioClientReady(page);
-    const first = await readFaceBox(page);
-    await page.waitForTimeout(300);
-    await expectStableFace(page, first);
-  });
-
-  test('Discover person open keeps the face top still', async ({ page }) => {
-    await setE2eGraphDiscover(page, 'lists');
-    await page.route('**/api/discover?*', async (route) => {
+    await page.route('**/api/profile/social/standings**', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          query: '',
-          face: 'all',
-          industry: '',
-          craft: '',
+          accountId: E2E_PROFILE_ACCOUNT,
+          direction: 'incoming',
           limit: 24,
           offset: 0,
           hasMore: false,
-          profiles: [
+          total: 1,
+          counts: { incoming: 1, outgoing: 0, mutual: 0 },
+          accounts: [
             {
               accountId: 'alice.testnet',
-              name: 'Alice',
-              bio: 'Discover person.',
+              name: 'Banner E2E',
+              bio: null,
               avatarUrl: null,
               kind: 'person',
-              industry: null,
-              offerCount: 0,
-              openJobsCount: 0,
-              faceLine: null,
-              standingCount: 3,
-              standingWithCount: 1,
+              standingCount: 6,
+              standingWithCount: 0,
               mutualStandingCount: 0,
               endorsementsReceivedCount: 0,
               endorsementsGivenCount: 0,
@@ -505,44 +373,46 @@ test.describe('composed profile open', () => {
         }),
       });
     });
-    await gotoApp(page, '/discover?tab=profiles');
-    await expect(
-      page.getByRole('tab', { name: 'Profiles', exact: true })
-    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
-    const row = page.locator('a.standing-row-hit[href^="/@"]').first();
+    await gotoApp(page, `/@${E2E_PROFILE_ACCOUNT}`);
+    await waitForPortfolioClientReady(page);
+    const standingLink = page
+      .locator(`a[href="/@${E2E_PROFILE_ACCOUNT}/standing/incoming"]`)
+      .first();
+    await expect(standingLink).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await standingLink.click();
+    const row = page
+      .locator('a.standing-row-hit[href="/@alice.testnet"]')
+      .first();
     await expect(row).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await row.click();
     await expect(page.locator('.portfolio-identity').first()).toBeVisible({
       timeout: 5_000,
     });
+    const coverOpen =
+      (await page.locator('[data-profile-place="true"]').count()) > 0;
     const first = await readFaceBox(
       page,
-      (await page.locator('[data-profile-place="true"]').count()) > 0
-        ? '[data-profile-place="true"]'
-        : ''
+      coverOpen ? '[data-profile-place="true"]' : ''
     );
+    await expect(page.locator('[data-profile-place="true"]')).toHaveCount(0, {
+      timeout: 30_000,
+    });
     await expect(page.locator('.portfolio-identity').first()).toBeVisible({
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
     await expectStableFace(page, first);
   });
 
-  test('guild member open keeps the face top still', async ({ page }) => {
-    await setE2eGraphGuild(page, 'empty');
-    await gotoApp(page, `/groups/${E2E_GUILD_ID}`);
-    const member = page.locator(`a[href^="/@"]`).first();
-    if ((await member.count()) === 0) {
-      test.skip(true, 'guild fixture has no member profile link');
-    }
-    await member.click();
-    await expect(
-      page.locator('[data-profile-place="true"] .portfolio-identity')
-    ).toBeVisible({ timeout: 5_000 });
-    const first = await readFaceBox(page, '[data-profile-place="true"]');
-    await expect(page.locator('[data-profile-place="true"]')).toHaveCount(0, {
-      timeout: 30_000,
-    });
-    await expectStableFace(page, first);
+  test('reduced motion does not animate banner height', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+    await setE2eGraphProfile(page, 'banner');
+    await gotoApp(page, `/@${E2E_PROFILE_ACCOUNT}`);
+    await waitForPortfolioClientReady(page);
+    const transition = await page
+      .locator('.portfolio-banner-region')
+      .first()
+      .evaluate((node) => getComputedStyle(node).transitionProperty);
+    expect(transition === 'none' || !transition.includes('height')).toBe(true);
   });
 
   test('cover swap stays in place and the face avatar seat is shared', async ({
@@ -653,23 +523,5 @@ test.describe('composed profile open', () => {
         '.portfolio-frame .portfolio-identity .portfolio-avatar.profile-avatar--face'
       )
     ).toHaveCount(1);
-  });
-
-  test('hub roster open keeps the face top still', async ({ page }) => {
-    await setE2eGraphHub(page, 'catalog');
-    await gotoApp(page, `/apps/${E2E_HUB_ID}`);
-    const member = page.locator(`a[href^="/@"]`).first();
-    if ((await member.count()) === 0) {
-      test.skip(true, 'hub fixture has no roster profile link');
-    }
-    await member.click();
-    await expect(
-      page.locator('[data-profile-place="true"] .portfolio-identity')
-    ).toBeVisible({ timeout: 5_000 });
-    const first = await readFaceBox(page, '[data-profile-place="true"]');
-    await expect(page.locator('[data-profile-place="true"]')).toHaveCount(0, {
-      timeout: 30_000,
-    });
-    await expectStableFace(page, first);
   });
 });

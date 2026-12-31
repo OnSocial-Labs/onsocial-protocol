@@ -34,5 +34,10 @@ describe('profile cover stays compatible with the shared page-enter animation', 
     expect(live).toContain('<PortfolioIdentity');
     expect(identity).toContain("'portfolio-avatar'");
     expect(identity).toContain('size="face"');
+    expect(identity).toContain('portfolioHandleForMood');
+    expect(identity).not.toContain("'\\u00a0'");
+    expect(css).toContain(
+      ".portfolio-frame[data-hero-layout='unknown'] .portfolio-identity"
+    );
   });
 });
