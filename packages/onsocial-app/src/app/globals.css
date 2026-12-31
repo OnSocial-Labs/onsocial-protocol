@@ -5485,6 +5485,8 @@ a.os-surface-row,
     justify-content: center;
     align-items: stretch;
     background: var(--bg);
+    animation: none;
+    transition: none;
   }
 
   .profile-place-layer .profile-place-face,

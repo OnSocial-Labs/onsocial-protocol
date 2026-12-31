@@ -1,0 +1,38 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+function read(rel: string): string {
+  return readFileSync(join(root, rel), 'utf8');
+}
+
+describe('profile cover stays compatible with the shared page-enter animation', () => {
+  it('keeps the cover-to-live swap in place with no entrance motion', () => {
+    const css = read('app/globals.css');
+    const host = read('components/portfolio/profile-place-host.tsx');
+    const face = read('components/portfolio/profile-place-face.tsx');
+    const live = read('components/portfolio/portfolio-account-face.tsx');
+    const identity = read('components/portfolio/portfolio-identity.tsx');
+
+    expect(css).toMatch(
+      /\.profile-place-layer \{[^}]*animation:\s*none;[^}]*transition:\s*none;/
+    );
+    expect(host).toContain('if (!place) return null;');
+    expect(host).toContain('className="profile-place-layer"');
+    expect(host).toContain('data-profile-place="true"');
+    expect(host).toContain('key={place.accountId}');
+    expect(host).not.toMatch(
+      /OsRouteSettle|startViewTransition|view-transition/
+    );
+    expect(face).not.toMatch(
+      /OsRouteSettle|startViewTransition|view-transition/
+    );
+    expect(face).toContain('<PortfolioIdentity');
+    expect(live).toContain('<PortfolioIdentity');
+    expect(identity).toContain("'portfolio-avatar'");
+    expect(identity).toContain('size="face"');
+  });
+});

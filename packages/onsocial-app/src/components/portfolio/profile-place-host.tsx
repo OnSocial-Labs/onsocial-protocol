@@ -1,6 +1,11 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { ProfilePlaceFace } from '@/components/portfolio/profile-place-face';
@@ -161,7 +166,7 @@ export function ProfilePlaceHost() {
       aria-label="Profile"
       style={{ zIndex: SHEET_Z.overlayHost }}
     >
-      <ProfilePlaceFace seed={place.seed} />
+      <ProfilePlaceFace key={place.accountId} seed={place.seed} />
     </div>
   );
 }

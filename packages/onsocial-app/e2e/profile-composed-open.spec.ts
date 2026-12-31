@@ -64,7 +64,9 @@ async function readFaceBox(page: Page, root = ''): Promise<FaceBox> {
       handle: box('.portfolio-handle'),
       counts: box('.portfolio-signals'),
       actions: box('.portfolio-identity-gestures'),
-      buttons: [...(host?.querySelectorAll('.portfolio-identity-gesture') ?? [])]
+      buttons: [
+        ...(host?.querySelectorAll('.portfolio-identity-gesture') ?? []),
+      ]
         .filter((node): node is HTMLElement => node instanceof HTMLElement)
         .map((node) => {
           const rect = node.getBoundingClientRect();
@@ -448,6 +450,116 @@ test.describe('composed profile open', () => {
       timeout: 30_000,
     });
     await expectStableFace(page, first);
+  });
+
+  test('cover swap stays in place and the face avatar seat is shared', async ({
+    page,
+  }) => {
+    await seedE2eMockSigner(page, SIGNED_CHROME_VIEWER, { succeed: true });
+    await setE2eGraphProfile(page, 'pin');
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      const body = JSON.parse(route.request().postData() ?? '{}') as {
+        query?: string;
+      };
+      const query = body.query ?? '';
+      if (!query.includes('postsFeed') && !query.includes('postsCurrent')) {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            [query.includes('postsFeed') ? 'postsFeed' : 'postsCurrent']: [
+              {
+                accountId: 'alice.near',
+                postId: 'composed-profile-cover-seat',
+                value: JSON.stringify({ v: 1, text: 'Open this author.' }),
+                blockHeight: 200,
+                blockTimestamp: 1_700_000_000,
+                receiptId: 'receipt-composed-profile-cover-seat',
+                parentPath: '',
+                parentAuthor: '',
+                parentType: '',
+                refPath: '',
+                refAuthor: '',
+                refType: '',
+                channel: '',
+                kind: 'post',
+                audiences: '',
+                groupId: '',
+                isGroupContent: false,
+                authorName: 'Alice',
+                authorAvatar: null,
+                groupName: null,
+                amplifyHeat: 1,
+              },
+            ],
+          },
+        }),
+      });
+    });
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    const globalTab = page.getByRole('tab', { name: 'Global' });
+    await expect(globalTab).toBeVisible({ timeout: 15_000 });
+    await globalTab.click();
+    const profileLink = page
+      .locator('.home-feed-list a.post-card-identity[href="/@alice.near"]')
+      .first();
+    await expect(profileLink).toBeVisible({ timeout: 30_000 });
+
+    let releaseRsc: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      releaseRsc = resolve;
+    });
+    await page.route('**/@alice.near**', async (route) => {
+      if (route.request().resourceType() === 'document') {
+        await route.continue();
+        return;
+      }
+      await held;
+      await route.continue();
+    });
+
+    await profileLink.click();
+    const cover = page.locator('[data-profile-place="true"]');
+    await expect(cover.locator('.portfolio-identity')).toBeVisible({
+      timeout: 2_000,
+    });
+    const coverMotion = await cover.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        animation: style.animationName,
+        transition: style.transitionProperty,
+        duration: style.transitionDuration,
+      };
+    });
+    expect(
+      coverMotion.animation === 'none' || coverMotion.animation === ''
+    ).toBe(true);
+    expect(
+      coverMotion.transition === 'none' ||
+        coverMotion.transition === 'all' ||
+        coverMotion.duration === '0s'
+    ).toBe(true);
+    await expect(
+      cover.locator(
+        '.portfolio-identity .portfolio-avatar.profile-avatar--face'
+      )
+    ).toHaveCount(1);
+    const coverRoot = await cover.elementHandle();
+    releaseRsc?.();
+    await expect(page.locator('[data-profile-place="true"]')).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    expect(await coverRoot?.evaluate((node) => node.isConnected)).toBe(false);
+    await expect(
+      page.locator(
+        '.portfolio-frame .portfolio-identity .portfolio-avatar.profile-avatar--face'
+      )
+    ).toHaveCount(1);
   });
 
   test('hub roster open keeps the face top still', async ({ page }) => {
