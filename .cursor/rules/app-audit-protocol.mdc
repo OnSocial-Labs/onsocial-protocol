@@ -46,7 +46,7 @@ Judge the surface against all of these. The investigation is how you check them.
 1. **Performance** — fast first paint, taps that respond, a feed that stays smooth, little memory that settles back after repeat use. Cheapest indexer path. See investigation: reads, performance, and memory.
 2. **Architecture** — read the code and its callers. Fix the cause. Shared-piece cause gets a shared-piece fix.
 3. **Layout and loading** — no layout jump. Screen shows only what this moment is. See investigation: handoff, loading gates, scroll and window pass, visual pass.
-4. **Consistency** — tokens, shared components, one state path. No second copy of a screen.
+4. **Consistency** — tokens, shared components, one state path. No second copy of a screen. Every avatar or identity uses the shared `ProfileAvatar` component; an avatar that loads any other way is a finding.
 5. **Data** — optimistic update, pending, confirm, and rollback match the chain and the indexer.
 6. **NEAR** — wallet, transaction, failure, and indexer lag are part of the screen. What the screen lets a person submit, the contract accepts.
 7. **Copy** — one short line a person can say. See investigation: copy/state table.

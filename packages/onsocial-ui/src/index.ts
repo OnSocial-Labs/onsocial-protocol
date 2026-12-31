@@ -618,7 +618,23 @@ export {
   type ProfileAvatarProps,
   type ProfileAvatarSize,
   type ProfileAvatarShape,
+  type ProfileAvatarPriority,
+  type ProfileAvatarRung,
 } from './profile-avatar.js';
+export {
+  PROFILE_AVATAR_CACHE_MAX,
+  PROFILE_AVATAR_EAGER_ROWS,
+  PROFILE_AVATAR_FACE_WIDTH,
+  PROFILE_AVATAR_LIST_WIDTH,
+  clearProfileAvatarCacheForTests,
+  markProfileAvatarSrcLoaded,
+  profileAvatarPriorityForIndex,
+  profileAvatarPriorityForOrbitRing,
+  profileAvatarRequestIsLoaded,
+  profileAvatarRequestUrl,
+  profileAvatarSrcIsLoaded,
+  profileAvatarUrlIsLoaded,
+} from './profile-avatar-cache.js';
 export {
   IPFS_IMG_OUTPUT_FORMATS,
   IPFS_IMG_VARIANT_WIDTHS,

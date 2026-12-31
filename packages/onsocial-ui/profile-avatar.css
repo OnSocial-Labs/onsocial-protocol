@@ -32,6 +32,11 @@
   height: 2.5rem;
 }
 
+.profile-avatar--face {
+  width: var(--portfolio-avatar-size, 5rem);
+  height: var(--portfolio-avatar-size, 5rem);
+}
+
 .profile-avatar__img {
   position: relative;
   z-index: 2;
@@ -43,8 +48,13 @@
   transition: opacity 180ms ease;
 }
 
-.profile-avatar.is-loaded .profile-avatar__img {
+.profile-avatar.is-loaded .profile-avatar__img,
+.profile-avatar.is-cached .profile-avatar__img {
   opacity: 1;
+}
+
+.profile-avatar.is-cached .profile-avatar__img {
+  transition: none;
 }
 
 .profile-avatar.is-shell-loading .profile-avatar__img,
@@ -84,6 +94,10 @@
 
 .profile-avatar--sm .profile-avatar__initial {
   font-size: 0.62rem;
+}
+
+.profile-avatar--face .profile-avatar__initial {
+  font-size: calc(var(--portfolio-avatar-size, 5rem) * 0.28);
 }
 
 .profile-avatar__shimmer {

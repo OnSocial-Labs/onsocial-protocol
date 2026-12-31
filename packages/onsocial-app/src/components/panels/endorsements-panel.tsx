@@ -22,6 +22,7 @@ import {
   EndorsementListRow,
   EndorsementListSkeleton,
 } from '@/components/panels/endorsement-list-row';
+import { profileAvatarPriorityForIndex } from '@onsocial/ui';
 import { EndorsementFocusSheet } from '@/components/panels/endorsement-focus-sheet';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
@@ -640,6 +641,7 @@ export function EndorsementsPanel({
                     item={item}
                     pageAccountId={accountId}
                     mode={mode}
+                    priority={profileAvatarPriorityForIndex(start + index)}
                     onOpen={() => {
                       setFocusItem(item);
                       setFocusOpen(true);

@@ -26,7 +26,12 @@ export function OsDockAccountZone({ pageAccountId }: OsDockAccountZoneProps) {
     if (isLoading) {
       return (
         <span className="portfolio-summon-account" aria-hidden>
-          <AccountAvatar className="os-nav-face" size="sm" shellLoading />
+          <AccountAvatar
+            className="os-nav-face"
+            size="sm"
+            shellLoading
+            priority="eager"
+          />
         </span>
       );
     }
@@ -73,6 +78,7 @@ export function OsDockAccountZone({ pageAccountId }: OsDockAccountZoneProps) {
         shellLoading={shellLoading}
         size="sm"
         className="os-nav-face"
+        priority="eager"
       />
     </button>
   );

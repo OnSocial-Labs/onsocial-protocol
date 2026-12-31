@@ -1702,6 +1702,7 @@ export function LiveGuildPanel({
                           />
                           <FeedThreadBlock
                             block={posts}
+                            blockIndex={blockIndex}
                             groupId={groupId}
                             showChannel={selectedFeedFilterId === 'all'}
                             sheetContext={{

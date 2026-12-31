@@ -153,10 +153,7 @@ export function EndorsementFocusSheet({
       })
     : null;
   const supporterCount = item?.supporterCount ?? 0;
-  const hasSupporters =
-    supporterCount > 0 ||
-    supportersKnown ||
-    supportersOpen;
+  const hasSupporters = supporterCount > 0 || supportersKnown || supportersOpen;
   // Warm the supporters list while the vouch is open — the meta-line facepile
   // peeks at it, and the supporters sheet reads the same cached promise.
   const supporterPeekEnabled =
@@ -340,6 +337,7 @@ export function EndorsementFocusSheet({
                   accountId={issuerAccountId}
                   profileName={item.issuerName ?? undefined}
                   avatarUrl={item.issuerAvatarUrl ?? null}
+                  priority="eager"
                 >
                   <span className="endorsement-focus-target">{underName}</span>
                 </StandingIdentity>

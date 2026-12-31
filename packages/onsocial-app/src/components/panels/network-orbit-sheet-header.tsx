@@ -236,6 +236,7 @@ export function NetworkOrbitSheetHeader() {
             src={avatarUrl}
             fallbackInitial={displayName}
             size="md"
+            priority="eager"
           />
           <span className="standing-sheet-subject-copy">
             <span className="standing-sheet-subject-name">{label}</span>

@@ -9,6 +9,7 @@ import {
   LauncherSocialPeekSkeleton,
   LAUNCHER_PEEK_DISPLAY_LIMIT,
 } from '@/components/launcher-home';
+import { profileAvatarPriorityForIndex } from '@onsocial/ui';
 import {
   fetchProtocolProposalPeeks,
   type ProtocolProposalPeek,
@@ -278,6 +279,7 @@ export function DaosExplorePanel({
             }
             excerpt={peek.label}
             showDivider={index > 0}
+            priority={profileAvatarPriorityForIndex(index)}
           />
         );
       })}

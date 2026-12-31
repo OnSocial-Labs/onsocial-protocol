@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { cn } from './cn.js';
 import {
   ProfileAvatar,
+  type ProfileAvatarPriority,
   type ProfileAvatarShape,
   type ProfileAvatarSize,
 } from './profile-avatar.js';
@@ -37,6 +38,7 @@ export function OsChromeSubject({
   shape = 'circle',
   /** Default `md` for primary nav peers; use `sm` under compact search chrome. */
   avatarSize = 'md',
+  priority = 'eager',
   className,
   avatarClassName,
   /** Omit root — parent supplies `osChromeSubjectClassName` (e.g. Next.js Link). */
@@ -58,6 +60,7 @@ export function OsChromeSubject({
   shellLoading?: boolean;
   shape?: ProfileAvatarShape;
   avatarSize?: ProfileAvatarSize;
+  priority?: ProfileAvatarPriority;
   className?: string;
   avatarClassName?: string;
   unstyled?: boolean;
@@ -79,6 +82,7 @@ export function OsChromeSubject({
         size={avatarSize}
         shape={shape}
         shellLoading={shellLoading}
+        priority={priority}
         className={cn('os-chrome-subject__avatar', avatarClassName)}
       />
       <span className="os-chrome-subject__copy">

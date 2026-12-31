@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { postContentPath, type PostRow, type ThreadNode } from '@onsocial/sdk';
-import { Divider } from '@onsocial/ui';
+import { Divider, profileAvatarPriorityForIndex } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsHeaderBack } from '@/components/app/os-header-back';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
@@ -1346,6 +1346,7 @@ export function PostThreadPanel({
           <ResolvedFeedPostCard
             {...cardProps}
             post={row.post}
+            avatarPriority={profileAvatarPriorityForIndex(index)}
             // Position under the root already says "reply".
             showRelationBadge={false}
             className={
@@ -1507,6 +1508,7 @@ export function PostThreadPanel({
                       <ResolvedFeedPostCard
                         {...cardProps}
                         post={ancestor}
+                        avatarPriority="eager"
                         returnToPost
                         // Top of chain keeps its context line if truncated.
                         showRelationBadge={index === 0}
@@ -1543,6 +1545,7 @@ export function PostThreadPanel({
                     {...cardProps}
                     {...surface.rootCard}
                     post={root}
+                    avatarPriority="eager"
                     mediaFocused
                     hideMedia={hideRootMedia}
                     mediaUnmuted={mediaUnmuted}

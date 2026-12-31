@@ -10,6 +10,7 @@ describe('profileAvatarSizeClassName', () => {
     expect(profileAvatarSizeClassName('sm')).toBe('profile-avatar--sm');
     expect(profileAvatarSizeClassName('md')).toBe('profile-avatar--md');
     expect(profileAvatarSizeClassName('lg')).toBe('profile-avatar--lg');
+    expect(profileAvatarSizeClassName('face')).toBe('profile-avatar--face');
   });
 });
 

@@ -346,6 +346,8 @@ interface PostCardProps
    * Passed through on open so the sheet first frame matches the list.
    */
   openThreadSeedReplies?: PostRow[] | null;
+  /** Opening-viewport rows load the avatar eagerly. */
+  avatarPriority?: 'eager' | 'lazy';
 }
 
 export {
@@ -427,6 +429,7 @@ function PostCardImpl({
   returnToPost = false,
   openThreadSeedReplies = null,
   sheetContext = null,
+  avatarPriority = 'lazy',
 }: PostCardProps) {
   const { accountId: viewerAccountId, isConnected } = useAppWallet();
   const { getClient } = useAppOnSocialClient();
@@ -1656,6 +1659,7 @@ function PostCardImpl({
           fallbackInitial={name}
           size="lg"
           className="post-card-avatar"
+          priority={avatarPriority}
         />
         <span className="os-media-face-identity-copy">
           <span className="os-media-face-identity-name-row">
@@ -1733,6 +1737,7 @@ function PostCardImpl({
                     fallbackInitial={name}
                     size="lg"
                     className="post-card-avatar"
+                    priority={avatarPriority}
                   />
                 </span>
               }

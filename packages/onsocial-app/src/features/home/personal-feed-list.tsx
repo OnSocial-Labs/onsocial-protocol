@@ -364,6 +364,7 @@ export function PersonalFeedList({
                   block={posts}
                   standingPeek={standingPeek}
                   standingHidden={standingHidden}
+                  blockIndex={blockIndex}
                   postAuthorProfiles={postAuthorProfiles}
                   quotedPosts={quotedPosts}
                   quoteSettled={quoteSettled}

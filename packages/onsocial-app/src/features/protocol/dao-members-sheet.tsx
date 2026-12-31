@@ -2,7 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Divider, OsSheetAction, OsSheetActions, OsSheetFooter } from '@onsocial/ui';
+import {
+  Divider,
+  OsSheetAction,
+  OsSheetActions,
+  OsSheetFooter,
+  profileAvatarPriorityForIndex,
+} from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { DaoOrgHugSheet } from '@/features/protocol/dao-org-hug-sheet';
 import { useMatchingDaoFaceEligibility } from '@/contexts/dao-face-eligibility-context';
@@ -207,7 +213,8 @@ export function DaoMembersSheet({
       ) : null}
 
       {sections.map((section) => {
-        const roleLabel = formatDaoRoleLabel(section.roleName) || section.roleName;
+        const roleLabel =
+          formatDaoRoleLabel(section.roleName) || section.roleName;
         return section.kind === 'group' ? (
           <section
             key={`group:${section.roleName}`}
@@ -236,6 +243,7 @@ export function DaoMembersSheet({
                           accountId={memberId}
                           profileName={profile?.displayName}
                           avatarUrl={profile?.avatarUrl}
+                          priority={profileAvatarPriorityForIndex(index)}
                           nameTrailing={
                             showProtocolRoleMarks ? (
                               <ProtocolNameTrailing accountId={memberId} />
@@ -257,7 +265,9 @@ export function DaoMembersSheet({
           >
             <h2 className="dao-members-role-title">
               {roleLabel}
-              <span className="dao-members-role-meta">{DAO_STAKE_ROLE_META}</span>
+              <span className="dao-members-role-meta">
+                {DAO_STAKE_ROLE_META}
+              </span>
             </h2>
             <div className="dao-members-stake-block">
               <p className="dao-members-threshold">

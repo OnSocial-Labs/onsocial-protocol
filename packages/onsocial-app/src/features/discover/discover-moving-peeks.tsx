@@ -12,6 +12,7 @@ import {
   LauncherSocialPeekRow,
   LauncherSocialPeekSkeleton,
 } from '@/components/launcher-home/launcher-peek-row';
+import { profileAvatarPriorityForIndex } from '@onsocial/ui';
 import {
   DiscoverCoverPeekSectionSkeleton,
   DiscoverTrendingChipSectionSkeleton,
@@ -200,6 +201,7 @@ export function MovingPostPeekSection({
               overlayRoot={open.overlayRoot}
               seedReplies={open.seedReplies}
               showDivider={index > 0}
+              priority={profileAvatarPriorityForIndex(index)}
             />
           );
         })}
@@ -268,6 +270,7 @@ export function MovingFacePeekSection({
               timeDateTime={stamp?.dateTime ?? null}
               reserveTime
               showDivider={index > 0}
+              priority={profileAvatarPriorityForIndex(index)}
             />
           );
         })}

@@ -314,6 +314,7 @@ export function ThreadDiscoverPeek({
           quotedPosts={quotedPosts}
           postAuthorProfiles={postAuthorProfiles}
           hrefForPost={hrefForPost}
+          avatarPriority="eager"
           preferActionHref
           showRelationBadge={false}
           authorProfiles={postAuthorProfiles}

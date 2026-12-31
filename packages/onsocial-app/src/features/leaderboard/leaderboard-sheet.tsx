@@ -31,7 +31,9 @@ import {
   OsPageSheet,
   SheetBackButton,
   osIconActionGlyphClassName,
+  profileAvatarPriorityForIndex,
   useScrollLock,
+  type ProfileAvatarPriority,
 } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { OsAppScreen } from '@/components/app/os-app-screen';
@@ -124,6 +126,7 @@ function BoardRow({
   onOpenFacts,
   isViewer = false,
   rowRef,
+  priority = 'lazy',
 }: {
   accountId: string;
   rank: number;
@@ -139,6 +142,7 @@ function BoardRow({
   onOpenFacts?: () => void;
   isViewer?: boolean;
   rowRef?: Ref<HTMLDivElement>;
+  priority?: ProfileAvatarPriority;
 }) {
   const who = displayName(accountId, profile?.displayName);
   const positionHint = rankTied ? `, position ${denseIndex}` : '';
@@ -171,6 +175,7 @@ function BoardRow({
         avatarUrl={profile?.avatarUrl}
         size="sm"
         showHandle={false}
+        priority={priority}
         nameTrailing={<ProtocolNameTrailing accountId={accountId} />}
       />
     </>
@@ -226,7 +231,7 @@ function BoardWindowedList<T extends { accountId: string }>({
   renderRow,
 }: {
   rows: readonly T[];
-  renderRow: (row: T) => React.ReactNode;
+  renderRow: (row: T, index: number) => React.ReactNode;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const keys = useMemo(() => rows.map((row) => row.accountId), [rows]);
@@ -246,14 +251,14 @@ function BoardWindowedList<T extends { accountId: string }>({
           data-feed-window-spacer="top"
         />
       ) : null}
-      {rows.slice(start, end).map((row) => (
+      {rows.slice(start, end).map((row, sliceIndex) => (
         <div
           key={row.accountId}
           role="listitem"
           ref={registerRow(row.accountId)}
           data-secondary-key={row.accountId}
         >
-          {renderRow(row)}
+          {renderRow(row, start + sliceIndex)}
         </div>
       ))}
       {windowed && bottomSpacer > 0 ? (
@@ -285,7 +290,7 @@ function InfluenceRows({
   return (
     <BoardWindowedList
       rows={presented}
-      renderRow={(entry) => {
+      renderRow={(entry, index) => {
         const isViewer = Boolean(findViewerEntry([entry], viewerAccountId));
         return (
           <BoardRow
@@ -301,6 +306,7 @@ function InfluenceRows({
             onNavigate={onNavigate}
             isViewer={isViewer}
             rowRef={isViewer ? viewerRowRef : undefined}
+            priority={profileAvatarPriorityForIndex(index)}
           />
         );
       }}
@@ -328,7 +334,7 @@ function ReputationRows({
   return (
     <BoardWindowedList
       rows={presented}
-      renderRow={(entry) => {
+      renderRow={(entry, index) => {
         const isViewer = Boolean(findViewerEntry([entry], viewerAccountId));
         return (
           <BoardRow
@@ -345,6 +351,7 @@ function ReputationRows({
             onOpenFacts={() => onOpenFacts(entry)}
             isViewer={isViewer}
             rowRef={isViewer ? viewerRowRef : undefined}
+            priority={profileAvatarPriorityForIndex(index)}
           />
         );
       }}
@@ -370,7 +377,7 @@ function EarnerRows({
   return (
     <BoardWindowedList
       rows={presented}
-      renderRow={(entry) => {
+      renderRow={(entry, index) => {
         const isViewer = Boolean(findViewerEntry([entry], viewerAccountId));
         return (
           <BoardRow
@@ -386,6 +393,7 @@ function EarnerRows({
             onNavigate={onNavigate}
             isViewer={isViewer}
             rowRef={isViewer ? viewerRowRef : undefined}
+            priority={profileAvatarPriorityForIndex(index)}
           />
         );
       }}
@@ -453,6 +461,7 @@ function ViewerFooter({
           profile={profile}
           onNavigate={onNavigate}
           isViewer
+          priority="eager"
         />
       </div>
     );
@@ -474,6 +483,7 @@ function ViewerFooter({
           onNavigate={onNavigate}
           onOpenFacts={onOpenFacts ? () => onOpenFacts(row) : undefined}
           isViewer
+          priority="eager"
         />
       </div>
     );
@@ -493,6 +503,7 @@ function ViewerFooter({
         profile={profile}
         onNavigate={onNavigate}
         isViewer
+        priority="eager"
       />
     </div>
   );

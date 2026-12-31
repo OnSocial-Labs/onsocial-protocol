@@ -35,6 +35,7 @@ function SubjectAvatar({
       fallbackInitial={fallbackInitial}
       shellLoading={shellLoading}
       size="md"
+      priority="eager"
     />
   );
 }

@@ -1,13 +1,28 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { cn } from './cn.js';
-import { IpfsBlurPreview } from './ipfs-blur-preview.js';
 import { IpfsImg } from './ipfs-img.js';
-import { ipfsImgSrcSet } from './ipfs-img-variants.js';
+import { ipfsImgOriginalUrl, ipfsImgVariantUrl } from './ipfs-img-variants.js';
+import {
+  markProfileAvatarSrcLoaded,
+  profileAvatarCacheServerSnapshot,
+  profileAvatarRequestIsLoaded,
+  profileAvatarRequestUrl,
+  subscribeProfileAvatarCache,
+  type ProfileAvatarPriority,
+  type ProfileAvatarRung,
+} from './profile-avatar-cache.js';
 
-export type ProfileAvatarSize = 'sm' | 'md' | 'lg';
+export type ProfileAvatarSize = 'sm' | 'md' | 'lg' | 'face';
 export type ProfileAvatarShape = 'circle' | 'squircle' | 'square';
+export type { ProfileAvatarPriority, ProfileAvatarRung };
 
 export const profileAvatarClassName = 'profile-avatar';
 
@@ -22,36 +37,6 @@ export function profileAvatarShapeClassName(
   return `profile-avatar--${shape}`;
 }
 
-/** Two rungs cover every avatar slot: ≤40px base sizes and ~96px heroes at 3x. */
-const AVATAR_VARIANT_WIDTHS = [128, 384] as const;
-
-/** Rendered width per base size — profile-avatar--sm/md/lg at a 16px root. */
-const AVATAR_IMG_SIZES: Record<ProfileAvatarSize, string> = {
-  sm: '22px',
-  md: '32px',
-  lg: '40px',
-};
-
-/**
- * Nav / dock faces paint at `--os-avatar-nav` (~1.85rem) on every viewport,
- * even when the component still passes size="sm". Match the image request.
- */
-function avatarImgSizes(
-  size: ProfileAvatarSize,
-  className: string | undefined,
-  imgSizes: string | undefined
-): string {
-  if (imgSizes) return imgSizes;
-  if (
-    className?.includes('os-nav-face') ||
-    className?.includes('account-drawer-avatar') ||
-    className?.includes('os-chrome-subject__avatar')
-  ) {
-    return '30px';
-  }
-  return AVATAR_IMG_SIZES[size];
-}
-
 export interface ProfileAvatarProps {
   src?: string | null;
   fallbackInitial?: string;
@@ -60,8 +45,13 @@ export interface ProfileAvatarProps {
   size?: ProfileAvatarSize;
   /** Omit / circle keeps today’s look for renderers that do not know kind. */
   shape?: ProfileAvatarShape;
-  /** `sizes` override for CSS-enlarged avatars (e.g. a 96px profile hero). */
-  imgSizes?: string;
+  /**
+   * `list` requests the 128px rung. `face` requests 384px, and paints a
+   * cached 128px first when that list image is already in this session.
+   */
+  rung?: ProfileAvatarRung;
+  /** Eager + high fetch priority for the opening viewport. */
+  priority?: ProfileAvatarPriority;
   className?: string;
 }
 
@@ -69,11 +59,55 @@ function imageReady(img: HTMLImageElement | null): boolean {
   return Boolean(img?.complete && img.naturalWidth > 0);
 }
 
-/** URLs that have painted once this session — skip shimmer on remount/re-rank. */
-const loadedAvatarSrcs = new Set<string>();
+function rungForSize(
+  size: ProfileAvatarSize,
+  rung: ProfileAvatarRung | undefined
+): ProfileAvatarRung {
+  if (rung) return rung;
+  return size === 'face' ? 'face' : 'list';
+}
 
-function markAvatarSrcLoaded(src: string | null | undefined): void {
-  if (src) loadedAvatarSrcs.add(src);
+function decodeImageUrl(url: string): Promise<void> {
+  const image = new Image();
+  image.decoding = 'async';
+  image.src = url;
+  if (typeof image.decode === 'function') return image.decode();
+  return new Promise((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error('avatar decode failed'));
+  });
+}
+
+/** Decode the URL the face will paint, preferring the avif the picture asks for. */
+export async function decodeProfileAvatarUrl(url: string): Promise<string> {
+  const original = ipfsImgOriginalUrl(url);
+  const widthMatch = /\/img\/(128|384)(?:\/(?:avif|webp))?\/ipfs\//.exec(url);
+  const width =
+    widthMatch?.[1] === '384' ? 384 : widthMatch?.[1] === '128' ? 128 : null;
+  const candidates = [
+    original && width
+      ? ipfsImgVariantUrl(original, width, undefined, 'avif')
+      : null,
+    original && width
+      ? ipfsImgVariantUrl(original, width, undefined, 'webp')
+      : null,
+    url,
+  ].filter(
+    (candidate, index, all): candidate is string =>
+      Boolean(candidate) && all.indexOf(candidate) === index
+  );
+  let lastError: unknown;
+  for (const candidate of candidates) {
+    try {
+      await decodeImageUrl(candidate);
+      return candidate;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('avatar decode failed');
 }
 
 export function ProfileAvatar({
@@ -82,40 +116,89 @@ export function ProfileAvatar({
   shellLoading = false,
   size = 'md',
   shape = 'circle',
-  imgSizes,
+  rung,
+  priority = 'lazy',
   className,
 }: ProfileAvatarProps) {
   const imgRef = useRef<HTMLImageElement>(null);
-  const [mediaLoaded, setMediaLoaded] = useState(() =>
-    Boolean(src && loadedAvatarSrcs.has(src))
+  const resolvedRung = rungForSize(size, rung);
+  const listSrc = profileAvatarRequestUrl(src, 'list');
+  const targetSrc = profileAvatarRequestUrl(src, resolvedRung);
+  const listCached = useSyncExternalStore(
+    subscribeProfileAvatarCache,
+    () => profileAvatarRequestIsLoaded(src, 'list'),
+    profileAvatarCacheServerSnapshot
   );
+  const targetCached = useSyncExternalStore(
+    subscribeProfileAvatarCache,
+    () => profileAvatarRequestIsLoaded(src, resolvedRung),
+    profileAvatarCacheServerSnapshot
+  );
+  const [mediaLoaded, setMediaLoaded] = useState(false);
   const [mediaError, setMediaError] = useState(false);
+  const [faceUpgradeReady, setFaceUpgradeReady] = useState(false);
   const prevSrcRef = useRef(src);
 
-  // Only reset when the URL actually changes — remounts/reorders with the same
-  // cached src should not flash the shimmer (Hot amplify re-rank).
   useLayoutEffect(() => {
     const srcChanged = prevSrcRef.current !== src;
     prevSrcRef.current = src;
     if (srcChanged) {
       setMediaError(false);
-      setMediaLoaded(Boolean(src && loadedAvatarSrcs.has(src)));
+      setMediaLoaded(false);
+      setFaceUpgradeReady(false);
     }
     if (imageReady(imgRef.current)) {
-      markAvatarSrcLoaded(src);
+      markProfileAvatarSrcLoaded(imgRef.current?.currentSrc || src);
       setMediaLoaded(true);
+      if (
+        resolvedRung === 'face' &&
+        profileAvatarRequestIsLoaded(src, 'face')
+      ) {
+        setFaceUpgradeReady(true);
+      }
     }
-  }, [src]);
+  }, [resolvedRung, src]);
+
+  const reuseListOnFace =
+    resolvedRung === 'face' &&
+    Boolean(listSrc) &&
+    listSrc !== targetSrc &&
+    listCached &&
+    !targetCached &&
+    !faceUpgradeReady;
+  const paintedSrc = reuseListOnFace ? listSrc : targetSrc;
+  const paintedCached = reuseListOnFace ? listCached : targetCached;
+
+  useEffect(() => {
+    if (!reuseListOnFace || !targetSrc) return;
+    let cancelled = false;
+    void decodeProfileAvatarUrl(targetSrc).then(
+      (loadedUrl) => {
+        if (cancelled) return;
+        markProfileAvatarSrcLoaded(loadedUrl);
+        markProfileAvatarSrcLoaded(targetSrc);
+        setFaceUpgradeReady(true);
+        setMediaLoaded(true);
+      },
+      () => {
+        /* Keep the sharp 128 until a later visit can load 384. */
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [reuseListOnFace, targetSrc]);
 
   const hasSrc = Boolean(src) && !mediaError;
-  const srcSet = hasSrc ? ipfsImgSrcSet(src, AVATAR_VARIANT_WIDTHS) : undefined;
+  const showCached = paintedCached && hasSrc;
   const showShellLoading = shellLoading && !hasSrc;
-  const showMediaLoading = hasSrc && !mediaLoaded;
+  const showMediaLoading = hasSrc && !mediaLoaded && !showCached;
   const showShimmer = showShellLoading || showMediaLoading;
   const showFallback =
     !showShellLoading && !hasSrc && Boolean(fallbackInitial?.trim());
   const showEmptyFallback =
     !showShellLoading && !hasSrc && !showFallback && !shellLoading;
+  const eager = priority === 'eager' || reuseListOnFace;
 
   return (
     <span
@@ -125,26 +208,34 @@ export function ProfileAvatar({
         profileAvatarShapeClassName(shape),
         showShimmer && 'is-media-loading',
         showShellLoading && 'is-shell-loading',
-        mediaLoaded && 'is-loaded',
+        (mediaLoaded || showCached) && 'is-loaded',
+        showCached && 'is-cached',
+        faceUpgradeReady && 'is-face-ready',
         className
       )}
       aria-hidden
+      data-avatar-rung={resolvedRung}
+      data-avatar-priority={priority}
+      data-avatar-painted={reuseListOnFace ? 'list' : resolvedRung}
     >
       {showShimmer ? <span className="profile-avatar__shimmer" /> : null}
-      {hasSrc ? <IpfsBlurPreview src={src} /> : null}
-      {hasSrc ? (
+      {hasSrc && paintedSrc ? (
         <IpfsImg
           ref={imgRef}
-          src={src ?? undefined}
-          srcSet={srcSet}
-          sizes={srcSet ? avatarImgSizes(size, className, imgSizes) : undefined}
+          src={paintedSrc}
           alt=""
           className="profile-avatar__img"
-          loading="lazy"
+          loading={eager ? 'eager' : 'lazy'}
           decoding="async"
-          onLoad={() => {
-            markAvatarSrcLoaded(src);
+          fetchPriority={eager ? 'high' : 'low'}
+          onLoad={(event) => {
+            markProfileAvatarSrcLoaded(
+              event.currentTarget.currentSrc || paintedSrc || src
+            );
             setMediaLoaded(true);
+            if (!reuseListOnFace && resolvedRung === 'face') {
+              setFaceUpgradeReady(true);
+            }
           }}
           onError={() => setMediaError(true)}
         />

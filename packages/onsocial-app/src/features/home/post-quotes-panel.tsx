@@ -12,7 +12,12 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { PostRow, ReposterRow } from '@onsocial/sdk';
-import { Divider, PulsingDots, RepeatIcon } from '@onsocial/ui';
+import {
+  Divider,
+  PulsingDots,
+  RepeatIcon,
+  profileAvatarPriorityForIndex,
+} from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
@@ -662,6 +667,7 @@ export function PostQuotesPanel({
                 quotedPosts={quotedPosts}
                 postAuthorProfiles={postAuthorProfiles}
                 hrefForPost={hrefForPost}
+                avatarPriority="eager"
                 showRelationBadge={false}
                 authorProfiles={postAuthorProfiles}
                 engagement={engagement}
@@ -726,6 +732,9 @@ export function PostQuotesPanel({
                               quotedPosts={quotedPosts}
                               postAuthorProfiles={postAuthorProfiles}
                               hrefForPost={hrefForPost}
+                              avatarPriority={profileAvatarPriorityForIndex(
+                                index
+                              )}
                               showRelationBadge={false}
                               authorProfiles={postAuthorProfiles}
                               engagement={engagement}
@@ -845,6 +854,7 @@ export function PostQuotesPanel({
                                 fallbackInitial={name}
                                 size="lg"
                                 className="post-card-avatar"
+                                priority={profileAvatarPriorityForIndex(index)}
                               />
                               <PostIdentityMeta
                                 name={name}

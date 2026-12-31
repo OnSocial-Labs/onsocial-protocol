@@ -5,6 +5,7 @@ import { cn } from './cn.js';
 import { formatNearAccountDisplayName } from './governance-account-subject.js';
 import {
   ProfileAvatar,
+  type ProfileAvatarPriority,
   type ProfileAvatarShape,
   type ProfileAvatarSize,
 } from './profile-avatar.js';
@@ -57,6 +58,7 @@ export function StandingIdentity({
   nameRowClassName,
   avatarClassName = 'standing-row-avatar-slot',
   shellLoading = false,
+  priority = 'lazy',
 }: {
   accountId: string;
   profileName?: string | null;
@@ -77,6 +79,7 @@ export function StandingIdentity({
   nameRowClassName?: string;
   avatarClassName?: string;
   shellLoading?: boolean;
+  priority?: ProfileAvatarPriority;
 }) {
   const { name, label, handle } = standingIdentityLabel(accountId, profileName);
   const handleVisible =
@@ -90,6 +93,7 @@ export function StandingIdentity({
       shape={shape}
       className={avatarClassName}
       shellLoading={shellLoading}
+      priority={priority}
     />
   );
 

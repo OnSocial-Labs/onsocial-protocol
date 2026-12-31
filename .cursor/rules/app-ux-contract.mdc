@@ -78,6 +78,13 @@ Summon dock auto-hide follows the top screen's scroller. A covered screen's scro
 
 Owned by `app-loading-contract.mdc` (+ `app-loading-contract.ts`, `app-loading-matrix.ts`). Do not restate it here.
 
+## Identity
+
+- Every avatar and person identity in the app uses `ProfileAvatar` (`AccountAvatar`, `StandingIdentity`, `OsChromeSubject`, `MediaFaceIdentity`, portfolio face, network map). No page loads an avatar its own way.
+- List, row, nav, and chip faces request the locked **128** rung. Profile face, person peek, and network center request **384**, and paint a cached 128 first when that list image is already in the session. A seat is cached only when the exact URL it is about to paint has loaded.
+- One shimmer (`.profile-avatar__shimmer`) while the photo is unknown, then one opacity fade. Cached URLs paint immediately with no shimmer. A 128→384 upgrade keeps the 128 visible until the 384 decode resolves, then swaps that one image. Reduced motion skips the fade and the shimmer animation. Geometry is reserved so the seat does not shift.
+- Opening-viewport faces use `profileAvatarPriorityForIndex` (first 8 rows) or `priority="eager"` for a hero seat (profile header, opened post, nav, new-posts chip). Network orbit eagers the center and first ring only. Rows below that stay lazy. Fallback is the shared initial, or the empty plate when there is no name.
+
 ## Layout stability
 
 - Every image/video has a reserved height or `aspect-ratio` before decode.

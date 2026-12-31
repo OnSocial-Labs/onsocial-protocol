@@ -12,6 +12,7 @@ import {
   launcherPeekHasOverflow,
   LAUNCHER_PEEK_DISPLAY_LIMIT,
 } from '@/components/launcher-home';
+import { profileAvatarPriorityForIndex } from '@onsocial/ui';
 import type { GuildSummaryCardModel } from '@/features/guilds/guild-summary-card';
 import { guildDisplayName } from '@/features/guilds/guild-card-display';
 import { useWithoutHiddenAuthors } from '@/hooks/use-hidden-authors';
@@ -309,6 +310,7 @@ export function GuildsLatestPostsPanel({
             overlayRoot={open.overlayRoot}
             seedReplies={open.seedReplies}
             showDivider={index > 0}
+            priority={profileAvatarPriorityForIndex(index)}
           />
         );
       })}
