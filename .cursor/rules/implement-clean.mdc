@@ -26,6 +26,7 @@ An explicit audit request (`@app-audit-protocol: [screen]`, "app audit", "page a
 - **Dismiss stays reachable.** Covering a surface keeps a labeled close and the drag handle. Do not trap the page.
 - **Same-change cleanup.** Delete what this change orphaned: unused exports, duplicate markup, CSS for a class nothing renders, helpers with no callers.
 - **Locked decisions.** When the user changes a product rule, update that rule in the same change.
+- **Plan status.** Any PR that completes a plan item updates `docs/plans/performance.md` in the same PR.
 - **Root cause first.** Reproduce the failure or trace it in code before changing anything. No speculative fixes. If the cause cannot be confirmed, add instrumentation instead of guessing.
 - **Performance.** No needless rerenders, memory leaks, or main-thread work that can freeze the UI. Weigh that cost before building.
 - **Deprecated and unused.** In the code you touch, replace deprecated APIs and outdated patterns, remove dead code already there (unused imports, variables, exports and unreachable branches), and remove unused dependencies this change leaves behind. Stay inside the files this change already edits.

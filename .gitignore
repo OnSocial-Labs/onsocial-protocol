@@ -145,9 +145,10 @@ examples/
 !deployment/governance-dao/SELF_UPGRADE_STATUS.md
 !deployment/governance-dao/TREASURY_LP_RUNBOOK.md
 
-# Keep shipped briefs and the social glossary (the rest of *.md stays ignored)
+# Keep shipped briefs, the social glossary, and living plans (the rest of *.md stays ignored)
 !docs/briefs/*.md
 !docs/glossary.md
+!docs/plans/*.md
 
 # Ignore contract internal docs
 contracts/**/*.md
