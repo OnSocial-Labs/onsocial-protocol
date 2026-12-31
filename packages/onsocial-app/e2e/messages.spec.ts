@@ -1058,6 +1058,17 @@ test.describe('DM v1 messages and devices', () => {
       'href',
       `/@${BOB}`
     );
+    await page.getByRole('button', { name: 'About private messages' }).click();
+    const info = page.getByRole('dialog', { name: 'Private messages' });
+    await expect(info).toBeVisible();
+    await page.goBack();
+    await expect(info).toBeHidden();
+    const ready = page.getByRole('textbox', { name: 'Message' });
+    await expect(ready).toBeEnabled();
+    await ready.fill('Still here.');
+    await expect(
+      page.getByRole('button', { name: 'Send', exact: true })
+    ).toBeEnabled();
     await expect(
       page.getByRole('link', { name: /Ada Lovelace/ })
     ).toBeVisible();

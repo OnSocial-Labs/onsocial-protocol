@@ -657,6 +657,36 @@ describe('MessagesPanel deep links', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 
+  it('keeps Send ready when Back lands on the same thread', async () => {
+    dm.local = { id: DEVICE_ID } as DmDeviceKeys;
+    dm.devices[ALICE] = [liveRecord(DEVICE_ID)];
+    dm.devices[BOB] = [liveRecord('cd'.repeat(32))];
+    window.history.replaceState(
+      null,
+      '',
+      `/messages?thread=${encodeURIComponent(`${ALICE}::${BOB}`)}`
+    );
+    renderPanel(<MessagesPanel initialThreadId={`${ALICE}::${BOB}`} />);
+    const field = await screen.findByRole('textbox', { name: 'Message' });
+    await waitFor(() => {
+      expect((field as HTMLTextAreaElement).disabled).toBe(false);
+    });
+    fireEvent.change(field, { target: { value: 'hello there' } });
+    await waitFor(() => {
+      expect(
+        (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
+          .disabled
+      ).toBe(false);
+    });
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect((field as HTMLTextAreaElement).disabled).toBe(false);
+    expect(
+      (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+    window.history.replaceState(null, '', '/');
+  });
+
   it('keeps the viewer mood on a thread until the peer mood loads', async () => {
     dm.local = { id: DEVICE_ID } as DmDeviceKeys;
     dm.devices[ALICE] = [liveRecord(DEVICE_ID)];

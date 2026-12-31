@@ -838,7 +838,14 @@ export function MessagesPanel({
       const viewer = accountId ?? viewerAccountId;
       const nextPeer =
         thread && viewer ? dmPeerAccountId(thread, viewer) : peer;
-      setPeerReach(reachForPeer(nextPeer));
+      const currentPeer =
+        threadId && viewer ? dmPeerAccountId(threadId, viewer) : peerQuery;
+      // A sheet dummy peel fires popstate on this same thread. The peer
+      // lookup does not re-run when the peer stays put, so keep the reach
+      // that check already settled.
+      if ((nextPeer ?? null) !== (currentPeer ?? null)) {
+        setPeerReach(nextPeer ? reachForPeer(nextPeer) : 'pending');
+      }
       setActionMessageId(null);
       setCopyFailed(false);
       if (thread && thread === threadId) {
@@ -851,7 +858,7 @@ export function MessagesPanel({
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [accountId, reachForPeer, threadId, viewerAccountId]);
+  }, [accountId, peerQuery, reachForPeer, threadId, viewerAccountId]);
 
   const register = async () => {
     setRegistering(true);
