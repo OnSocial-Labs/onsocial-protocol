@@ -9884,6 +9884,7 @@ a.os-surface-row,
   .portfolio-avatar-fallback {
     position: relative;
     z-index: 1;
+    display: block;
     width: var(--portfolio-avatar-size);
     height: var(--portfolio-avatar-size);
     flex-shrink: 0;

@@ -51,7 +51,8 @@ export type E2eGraphProfile =
   | 'book'
   | 'dao-standing'
   | 'signature'
-  | 'pin';
+  | 'pin'
+  | 'cover';
 export type E2eDropCollectionId =
   | 'night-drive'
   | 'chapter-one'
@@ -182,7 +183,8 @@ export function parseE2eGraphCookie(
     profile === 'book' ||
     profile === 'dao-standing' ||
     profile === 'signature' ||
-    profile === 'pin'
+    profile === 'pin' ||
+    profile === 'cover'
   ) {
     parsed.profile = profile;
   }
@@ -860,6 +862,22 @@ export function e2eProfileLinkRows(accountId: string) {
   ];
 }
 
+/** Cover face — avatar is the hero, and the identity circle stays hidden. */
+export function e2eProfileCoverRows(accountId: string) {
+  const row = (field: string, value: string) => ({
+    accountId,
+    field,
+    value,
+    blockHeight: 1,
+    blockTimestamp: 1,
+    operation: 'add' as const,
+  });
+  return [
+    row('name', 'Cover Face'),
+    row('avatar', `ipfs://${E2E_PROFILE_BANNER_CID}`),
+  ];
+}
+
 /** Banner face with `page/main.face.bookId` so the dock book mark can open. */
 export function e2eProfileBookRows(accountId: string) {
   const row = (field: string, value: string) => ({
@@ -931,6 +949,14 @@ export function e2eProfileBannerRows() {
     {
       accountId: E2E_PROFILE_ACCOUNT,
       field: 'banner',
+      value: `ipfs://${E2E_PROFILE_BANNER_CID}`,
+      blockHeight: 1,
+      blockTimestamp: 1,
+      operation: 'add',
+    },
+    {
+      accountId: E2E_PROFILE_ACCOUNT,
+      field: 'avatar',
       value: `ipfs://${E2E_PROFILE_BANNER_CID}`,
       blockHeight: 1,
       blockTimestamp: 1,
@@ -2000,6 +2026,36 @@ export function resolveE2eGraphStub(opts: {
   }
   if (parsed.profile === 'links' && opts.query.includes('query PageConfig(')) {
     return { data: { pagesCurrent: [] } };
+  }
+  if (parsed.profile === 'cover' && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return { data: { profilesCurrent: e2eProfileCoverRows(id) } };
+  }
+  if (parsed.profile === 'cover' && opts.query.includes('query PageConfig(')) {
+    const id =
+      typeof variables.accountId === 'string' && variables.accountId.trim()
+        ? variables.accountId
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        pagesCurrent: [
+          {
+            accountId: id,
+            dataId: 'main',
+            value: JSON.stringify({
+              template: 'creator',
+              face: { avatarMode: 'cover', heroSource: 'avatar' },
+            }),
+            blockHeight: 1,
+            blockTimestamp: 1,
+            operation: 'set',
+          },
+        ],
+      },
+    };
   }
   if (
     parsed.profile === 'signature' &&

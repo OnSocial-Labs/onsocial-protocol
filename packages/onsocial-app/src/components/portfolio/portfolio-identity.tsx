@@ -21,7 +21,11 @@ import {
   type OfferRecord,
   type ProfileKind,
 } from '@onsocial/sdk';
-import { displayName, portfolioHandleForMood } from '@/lib/profile-display';
+import {
+  displayName,
+  initials,
+  portfolioHandleForMood,
+} from '@/lib/profile-display';
 import { profileAboutHasMoreThanFace } from '@/lib/profile-bio-face';
 import { profileIdentityTopics } from '@/lib/profile-identity-topics';
 import type { ResolvedMood } from '@/lib/moods/types';
@@ -150,9 +154,11 @@ export function PortfolioIdentity({
         isDao={isDao}
         src={face.avatarUrl}
         fallbackInitial={titleLabel}
+        fallbackText={initials(titleLabel)}
         size="face"
         rung="face"
         priority="eager"
+        seat="host"
         className={
           face.avatarUrl
             ? 'portfolio-avatar'

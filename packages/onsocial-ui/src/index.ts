@@ -618,6 +618,7 @@ export {
   type ProfileAvatarProps,
   type ProfileAvatarSize,
   type ProfileAvatarShape,
+  type ProfileAvatarSeat,
   type ProfileAvatarPriority,
   type ProfileAvatarRung,
 } from './profile-avatar.js';
