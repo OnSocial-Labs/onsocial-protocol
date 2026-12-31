@@ -953,13 +953,6 @@ function e2eProfileFaceRow(accountId: string, field: string, value: string) {
   };
 }
 
-export function e2eProfileCoverRows(accountId = E2E_PROFILE_ACCOUNT) {
-  return [
-    e2eProfileFaceRow(accountId, 'name', 'Cover Face'),
-    e2eProfileFaceRow(accountId, 'avatar', `ipfs://${E2E_PROFILE_BANNER_CID}`),
-  ];
-}
-
 export function e2eProfileMinimalRows(accountId = E2E_PROFILE_ACCOUNT) {
   return [
     e2eProfileFaceRow(accountId, 'name', 'Minimal Face'),
@@ -2074,6 +2067,7 @@ export function resolveE2eGraphStub(opts: {
             accountId: id,
             dataId: 'main',
             value: JSON.stringify({
+              template: 'creator',
               face: { avatarMode: 'cover', heroSource: 'avatar' },
             }),
             blockHeight: 1,
@@ -2219,36 +2213,6 @@ export function resolveE2eGraphStub(opts: {
   }
   if (parsed.profile === 'links' && opts.query.includes('query PageConfig(')) {
     return { data: { pagesCurrent: [] } };
-  }
-  if (parsed.profile === 'cover' && isProfileGetQuery(opts.query)) {
-    const id =
-      typeof variables.id === 'string' && variables.id.trim()
-        ? variables.id
-        : E2E_PROFILE_ACCOUNT;
-    return { data: { profilesCurrent: e2eProfileCoverRows(id) } };
-  }
-  if (parsed.profile === 'cover' && opts.query.includes('query PageConfig(')) {
-    const id =
-      typeof variables.accountId === 'string' && variables.accountId.trim()
-        ? variables.accountId
-        : E2E_PROFILE_ACCOUNT;
-    return {
-      data: {
-        pagesCurrent: [
-          {
-            accountId: id,
-            dataId: 'main',
-            value: JSON.stringify({
-              template: 'creator',
-              face: { avatarMode: 'cover', heroSource: 'avatar' },
-            }),
-            blockHeight: 1,
-            blockTimestamp: 1,
-            operation: 'set',
-          },
-        ],
-      },
-    };
   }
   if (
     parsed.profile === 'signature' &&
