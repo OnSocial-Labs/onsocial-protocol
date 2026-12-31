@@ -41,7 +41,7 @@ describe('profile face decode gate', () => {
     expect(profileFaceMediaDecoded(frame)).toBe(false);
   });
 
-  it('refuses a layout swap while the cover hero is still unknown', () => {
+  it('lets a decoded server face replace a cover that still has unknown layout', () => {
     const cover = {
       getAttribute: (name: string) =>
         name === 'data-hero-layout' ? 'unknown' : null,
@@ -49,6 +49,26 @@ describe('profile face decode gate', () => {
     const server = {
       getAttribute: (name: string) =>
         name === 'data-hero-layout' ? 'known' : 'standard',
+    } as unknown as Element;
+    expect(profileFaceLayoutsMatch(cover, server)).toBe(true);
+  });
+
+  it('refuses a layout swap when a known cover does not match the server', () => {
+    const cover = {
+      getAttribute: (name: string) =>
+        name === 'data-hero-layout'
+          ? 'known'
+          : name === 'data-avatar-mode'
+            ? 'standard'
+            : null,
+    } as unknown as Element;
+    const server = {
+      getAttribute: (name: string) =>
+        name === 'data-hero-layout'
+          ? 'known'
+          : name === 'data-avatar-mode'
+            ? 'cover'
+            : null,
     } as unknown as Element;
     expect(profileFaceLayoutsMatch(cover, server)).toBe(false);
   });

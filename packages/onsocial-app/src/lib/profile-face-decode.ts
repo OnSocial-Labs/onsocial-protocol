@@ -60,20 +60,21 @@ export function profileFaceMediaDecoded(frame: ParentNode): boolean {
     const loaded =
       avatar.classList.contains('is-loaded') ||
       avatar.classList.contains('is-cached') ||
-      Boolean(fallback);
+      Boolean(fallback) ||
+      Boolean(img && 'complete' in img && img.complete);
     if (img && !loaded) return false;
   }
   const hero = frame.querySelector<HTMLImageElement | HTMLVideoElement>(
     '.portfolio-profile-banner, .portfolio-avatar-cover, .portfolio-hero-video'
   );
   if (!hero) return true;
-  if (hero instanceof HTMLVideoElement) {
+  if ('readyState' in hero && typeof hero.readyState === 'number') {
     if (hero.poster) {
       return hero.readyState >= 1 || Boolean(hero.poster);
     }
     return hero.readyState >= 2;
   }
-  return hero.complete && hero.naturalWidth > 0;
+  return Boolean((hero as HTMLImageElement).complete);
 }
 
 export function profileFaceLayoutSignature(frame: Element): string {
@@ -92,7 +93,9 @@ export function profileFaceLayoutsMatch(
   server: Element | null
 ): boolean {
   if (!cover || !server) return false;
-  if (cover.getAttribute('data-hero-layout') === 'unknown') return false;
   if (server.getAttribute('data-hero-layout') === 'unknown') return false;
+  // A thin cover has not learned layout yet. The decoded server face is the
+  // complete screen; holding for a match that cannot happen leaves two faces.
+  if (cover.getAttribute('data-hero-layout') === 'unknown') return true;
   return profileFaceLayoutSignature(cover) === profileFaceLayoutSignature(server);
 }
