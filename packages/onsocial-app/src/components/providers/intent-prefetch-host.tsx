@@ -117,11 +117,12 @@ export function IntentPrefetchHost() {
     };
     let cancelPress = () => {};
     const onTouchStart = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch' || !event.isPrimary) return;
+      if (!event.isPrimary) return;
       const anchor = linkFromTarget(event.target);
       if (!anchor) return;
       const href = anchor.getAttribute('href');
       if (href && isProfilePlaceOpenHref(href)) prefetchProfilePlaceHref(href);
+      if (event.pointerType !== 'touch') return;
       cancelPress();
       cancelPress = onPressIntent(event, () =>
         request(anchor, 'touchstart', false)

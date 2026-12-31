@@ -3,7 +3,6 @@ import {
   E2E_CHROME_TIMEOUT_MS,
   dismissNextDevOverlay,
   gotoApp,
-  softOpenPortfolioOverlay,
   waitForPortfolioClientReady,
 } from './helpers';
 import {
@@ -222,8 +221,18 @@ test.describe('composed profile open', () => {
           .evaluate((node) => node.classList.contains('is-decoded'))
       )
       .toBe(true);
-    await softOpenPortfolioOverlay(page, '/home');
-    await softOpenPortfolioOverlay(page, `/@${E2E_PROFILE_ACCOUNT}`);
+    await page.evaluate(() => {
+      const push = window.__onsocialE2ePush;
+      if (!push) throw new Error('E2E router missing');
+      push('/home');
+    });
+    await expect(page).toHaveURL(/\/home\/?$/);
+    await page.evaluate((href) => {
+      const push = window.__onsocialE2ePush;
+      if (!push) throw new Error('E2E router missing');
+      push(href);
+    }, `/@${E2E_PROFILE_ACCOUNT}`);
+    await expect(page).toHaveURL(new RegExp(`/@${E2E_PROFILE_ACCOUNT}`));
     const banner = page
       .locator(
         '.portfolio-frame .portfolio-profile-banner, .portfolio-frame .portfolio-avatar-cover'
@@ -416,7 +425,10 @@ test.describe('composed profile open', () => {
   test('Discover person open keeps the face top still', async ({ page }) => {
     await setE2eGraphDiscover(page, 'lists');
     await gotoApp(page, '/discover?tab=profiles');
-    const row = page.locator('a[href^="/@"]').first();
+    await expect(
+      page.getByRole('tab', { name: 'Profiles', exact: true })
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const row = page.locator('a.standing-row-hit[href^="/@"]').first();
     await expect(row).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
     await row.click();
     await expect(page.locator('.portfolio-identity').first()).toBeVisible({
