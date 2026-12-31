@@ -19660,6 +19660,7 @@ a.os-surface-row,
   .account-drawer-identity {
     display: grid;
     grid-template-columns: 2rem minmax(0, 1fr);
+    grid-template-rows: minmax(var(--os-avatar-nav, 1.85rem), auto) auto;
     column-gap: 0.45rem;
     row-gap: 2px;
     align-items: center;
@@ -19667,31 +19668,41 @@ a.os-surface-row,
     flex: 1;
   }
 
-  /* Avatar + name are one profile control, same as a shared account in the feed.
-     A real box so the sheet trap and Tab can land here — contents cannot take focus. */
+  /* Avatar sits on both rows so it can center on the name and handle.
+     The name link stays on row 1, so a face-center tap does not hit Copy. */
+  .account-drawer-avatar-link {
+    position: relative;
+    z-index: 1;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* Name stays the row-1 profile control. A real box so the sheet trap and
+     Tab can land here — contents cannot take focus. The empty first column
+     keeps the name on the same left edge as before. */
   .account-drawer-face {
     display: grid;
     grid-column: 1 / -1;
     grid-row: 1;
     grid-template-columns: 2rem minmax(0, 1fr);
     column-gap: 0.45rem;
-    row-gap: 2px;
-    align-items: center;
+    align-self: stretch;
+    align-items: end;
     min-width: 0;
     color: inherit;
     text-decoration: none;
-  }
-
-  .account-drawer-avatar {
-    grid-column: 1;
-    grid-row: 1;
-    align-self: center;
+    pointer-events: none;
   }
 
   .account-drawer-name {
     grid-column: 2;
-    grid-row: 1;
-    align-self: end;
+    pointer-events: auto;
     min-width: 0;
     overflow: hidden;
     color: inherit;
@@ -19709,7 +19720,7 @@ a.os-surface-row,
     text-decoration: none;
   }
 
-  .account-drawer-face:focus-visible .account-drawer-avatar {
+  .account-drawer-avatar-link:focus-visible .account-drawer-avatar {
     outline: 1px solid var(--os-surface-ring);
     outline-offset: 3px;
     border-radius: 9999px;
