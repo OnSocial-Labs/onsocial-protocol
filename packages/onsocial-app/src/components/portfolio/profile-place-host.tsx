@@ -6,12 +6,10 @@ import { usePathname } from 'next/navigation';
 import { ProfilePlaceFace } from '@/components/portfolio/profile-place-face';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { markPortfolioOwner } from '@/lib/portfolio-owner-mark';
-import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
 import { preloadOwnerPayoutMarks } from '@/lib/owner-payout-marks-cache';
 import {
   closeProfilePlace,
-  isProfilePlaceOpenHref,
-  profileFaceAccountId,
+  profilePlaceClickShouldOpen,
   profilePlaceLeftOpen,
   profilePlaceServerFaceReady,
   readProfilePlace,
@@ -75,15 +73,8 @@ export function ProfilePlaceHost() {
       if (!(anchor instanceof HTMLAnchorElement)) return;
       if (anchor.target === '_blank' || anchor.hasAttribute('download')) return;
       const href = anchor.getAttribute('href');
-      if (!href || !isProfilePlaceOpenHref(href)) return;
-      const accountId = profileFaceAccountId(href);
-      if (!accountId) return;
-      if (
-        portfolioSwipeOpensPage(pathname) &&
-        profileFaceAccountId(pathname) === accountId
-      ) {
-        return;
-      }
+      if (!href || !profilePlaceClickShouldOpen(pathname, href)) return;
+      if (anchor.closest('.protocol-face-pair-switch')) return;
       flushSync(() => {
         requestProfilePlaceOpen(href);
       });
@@ -147,7 +138,6 @@ export function ProfilePlaceHost() {
     <div
       className="profile-place-layer"
       data-profile-place="true"
-      role="main"
       aria-label="Profile"
       style={{ zIndex: SHEET_Z.overlayHost }}
     >

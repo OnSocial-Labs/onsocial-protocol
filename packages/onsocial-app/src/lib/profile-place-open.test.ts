@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearViewerAppCaches } from '@/lib/app-cache';
 import {
+  GOVERNANCE_DAO_ACCOUNT,
+  TREASURY_DAO_ACCOUNT,
+} from '@/lib/app-config';
+import {
   peekOwnerPayoutMarks,
   writeOwnerPayoutMarks,
   emptyOwnerPayoutMarks,
@@ -9,6 +13,7 @@ import {
   closeProfilePlace,
   isProfilePlaceOpenHref,
   navigateAppHref,
+  profilePlaceClickShouldOpen,
   openProfilePlace,
   profileFaceAccountId,
   profilePlaceLeftOpen,
@@ -56,6 +61,19 @@ describe('profile place open href', () => {
       false
     );
     expect(isProfilePlaceOpenHref('/home')).toBe(false);
+  });
+
+  it('skips the cover for the same face and the protocol pair switch', () => {
+    expect(profilePlaceClickShouldOpen('/home', '/@alice.testnet')).toBe(true);
+    expect(
+      profilePlaceClickShouldOpen('/@alice.testnet', '/@alice.testnet')
+    ).toBe(false);
+    expect(
+      profilePlaceClickShouldOpen(
+        `/@${GOVERNANCE_DAO_ACCOUNT}`,
+        `/@${TREASURY_DAO_ACCOUNT}`
+      )
+    ).toBe(false);
   });
 });
 

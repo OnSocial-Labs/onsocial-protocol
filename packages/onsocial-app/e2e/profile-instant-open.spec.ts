@@ -71,13 +71,20 @@ test.describe('instant profile open', () => {
     await gotoApp(page, '/home');
     await dismissNextDevOverlay(page);
     const globalTab = page.getByRole('tab', { name: 'Global' });
-    if ((await globalTab.count()) > 0) await globalTab.click();
+    await expect(globalTab).toBeVisible({ timeout: 15_000 });
+    await globalTab.click();
+    await expect(page.locator('.home-feed-block').first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     const profileLink = page
-      .locator('.home-feed-list')
-      .getByRole('link', { name: "View Alice's profile" })
+      .locator('.home-feed-list a.post-card-identity[href="/@alice.near"]')
       .first();
     await expect(profileLink).toBeVisible({ timeout: 30_000 });
+    await expect(profileLink).toHaveAttribute(
+      'aria-label',
+      'View Alice, @alice.near'
+    );
     const href = await profileLink.getAttribute('href');
     expect(href).toBeTruthy();
     const path = (href ?? '').split('?')[0] ?? '';

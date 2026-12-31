@@ -1,4 +1,5 @@
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
+import { protocolFacePairSibling } from '@/lib/protocol-face-pair';
 import {
   emptyPublicProfileFace,
   peekPublicProfileFace,
@@ -60,6 +61,23 @@ export function profileFaceAccountId(
   } catch {
     return match[1].trim().toLowerCase() || null;
   }
+}
+
+/**
+ * Pair switches stay on the protocol pager. Same-face taps stay put.
+ * Every other in-app profile href opens the cover.
+ */
+export function profilePlaceClickShouldOpen(
+  pathname: string,
+  href: string
+): boolean {
+  if (!isProfilePlaceOpenHref(href)) return false;
+  const nextId = profileFaceAccountId(href);
+  if (!nextId) return false;
+  const currentId = profileFaceAccountId(pathname);
+  if (currentId && currentId === nextId) return false;
+  if (currentId && protocolFacePairSibling(currentId) === nextId) return false;
+  return true;
 }
 
 /** Writing hops land on the face with `shelf=`; that is not a profile tap. */
