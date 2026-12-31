@@ -31,8 +31,7 @@ describe('profile cover stays compatible with the shared page-enter animation', 
       /OsRouteSettle|startViewTransition|view-transition/
     );
     expect(face).toContain('<PortfolioIdentity');
-    expect(face).toContain('aboutKnown');
-    expect(face).not.toContain('aboutKnown={aboutKnown}');
+    expect(face).toContain('aboutKnown={aboutKnown}');
     expect(face).toContain('peekOwnerPayoutMarks(liveSeed.accountId)');
     expect(face).not.toContain('() => null');
     expect(live).toContain('<PortfolioIdentity');

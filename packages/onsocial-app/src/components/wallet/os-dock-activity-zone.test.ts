@@ -12,7 +12,8 @@ describe('dock Activity seat', () => {
   it('paints Activity from the known wallet and drops the seat when signed out', () => {
     expect(src).toContain('useKnownWalletAccount');
     expect(src).toContain('if (!viewer)');
-    expect(src).toContain('return null');
+    expect(src).toContain('portfolio-summon-activity-seat');
+    expect(src).not.toContain('return null');
     expect(src).not.toContain('if (!isLoading) return null');
     expect(src).toContain('portfolio-summon-activity');
     expect(src).toContain('NotificationBellFillIcon');

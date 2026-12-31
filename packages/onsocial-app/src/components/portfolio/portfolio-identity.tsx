@@ -66,7 +66,7 @@ interface PortfolioIdentityProps {
   pairActiveAccountId?: string | null;
   /** Cookie wallet hint for first HTML — not auth. */
   walletHintAccountId?: string | null;
-  /** Cover keeps the About seat until those fields are known. */
+  /** About seat stays until those fields are known, and while the doors are absent. */
   aboutKnown?: boolean;
   ownerPayoutMarks?:
     | import('@/lib/owner-payout-marks-cache').OwnerPayoutMarksSnapshot

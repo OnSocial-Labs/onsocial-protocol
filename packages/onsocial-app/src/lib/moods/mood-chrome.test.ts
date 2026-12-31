@@ -751,6 +751,19 @@ describe('mood chrome map', () => {
     expect(globalsCss).toMatch(
       /\.portfolio-writing-slot\[data-articles='false'\],\s*\.portfolio-writing-slot\[data-articles='unknown'\] \{\s*display: none;/
     );
+    expect(globalsCss).toMatch(
+      /\.portfolio-depth-links\[data-depth-seat='reserved'\] \{\s*display: flex;\s*min-height: calc\(var\(--os-control-label-compact-size, 0\.8125rem\) \* 1\.3\);/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-depth-links\[data-articles='false'\]:not\(\s*:has\(> \.portfolio-about-link\)\s*\):not\(\[data-depth-seat='reserved'\]\)/
+    );
+    expect(globalsCss).toMatch(
+      /\.portfolio-depth-links\[data-articles='unknown'\]:not\(\s*:has\(> \.portfolio-about-link\)\s*\):not\(\[data-depth-seat='reserved'\]\)/
+    );
+    expect(globalsCss).toContain('portfolio-summon-activity-seat');
+    expect(globalsCss).toMatch(
+      /html\[data-portfolio-owner='1'\][\s\S]*?\.portfolio-summon-activity-seat \{\s*display: inline-flex;/
+    );
     expect(globalsCss).not.toMatch(
       /html:not\(\[data-portfolio-owner='1'\]\)\s*\.portfolio-writing-slot\[data-articles='false'\]/
     );

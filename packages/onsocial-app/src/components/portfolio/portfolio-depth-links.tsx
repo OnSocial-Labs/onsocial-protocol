@@ -18,14 +18,19 @@ export function PortfolioDepthLinks({
   aboutKnown?: boolean;
 }) {
   const articles = writingArticlesAttr(articlePresence);
-  const reserved = !aboutKnown;
+  const lineEmpty = !showAbout && articles !== 'true';
+  // Keep the About-line seat when the doors are unknown or absent so counts
+  // below the handle do not move after the first frame.
+  const seat = !aboutKnown || lineEmpty;
+  const visible = showAbout || articles === 'true';
 
   return (
     <nav
       className="portfolio-depth-links"
       data-articles={articles}
-      data-depth-seat={reserved ? 'reserved' : undefined}
-      aria-label="More"
+      data-depth-seat={seat ? 'reserved' : undefined}
+      aria-hidden={visible ? undefined : true}
+      aria-label={visible ? 'More' : undefined}
     >
       {showAbout ? <PortfolioAboutLink accountId={accountId} /> : null}
       <span className="portfolio-writing-slot" data-articles={articles}>

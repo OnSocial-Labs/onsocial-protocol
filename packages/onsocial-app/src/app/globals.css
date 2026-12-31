@@ -5507,7 +5507,8 @@ a.os-surface-row,
   }
 
   .portfolio-depth-links[data-depth-seat='reserved'] {
-    min-height: 1.15rem;
+    display: flex;
+    min-height: calc(var(--os-control-label-compact-size, 0.8125rem) * 1.3);
   }
 
   .portfolio-offers-line[data-offers-seat='reserved'],
@@ -11388,7 +11389,7 @@ a.os-surface-row,
 
   .portfolio-depth-links[data-articles='false']:not(
       :has(> .portfolio-about-link)
-    ),
+    ):not([data-depth-seat='reserved']),
   .portfolio-depth-links[data-articles='unknown']:not(
       :has(> .portfolio-about-link)
     ):not([data-depth-seat='reserved']) {
@@ -16919,6 +16920,11 @@ a.os-surface-row,
     .portfolio-summon[data-os-chrome~='summon-back'] .portfolio-summon-activity,
     .portfolio-summon[data-os-chrome~='summon-back']
       .portfolio-summon-activity
+      + .portfolio-summon-divider,
+    .portfolio-summon[data-os-chrome~='summon-back']
+      .portfolio-summon-activity-seat,
+    .portfolio-summon[data-os-chrome~='summon-back']
+      .portfolio-summon-activity-seat
       + .portfolio-summon-divider {
       display: none;
     }
@@ -16929,6 +16935,44 @@ a.os-surface-row,
     align-self: stretch;
     margin-block: 0.45rem;
     opacity: 0.9;
+  }
+
+  /* Own page knows the owner before the wallet hint. Hold Activity so the
+     dock does not widen when the bell arrives. */
+  .portfolio-summon-activity-seat,
+  .portfolio-summon-activity-seat + .portfolio-summon-divider {
+    display: none;
+  }
+
+  html[data-portfolio-owner='1']
+    .portfolio-summon-dock
+    .os-dock-pill.portfolio-summon:not(.is-writing)
+    .portfolio-summon-activity-seat {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-self: stretch;
+    min-width: var(--os-dock-height, 3.25rem);
+    padding: 0 0.7rem;
+  }
+
+  html[data-portfolio-owner='1']
+    .portfolio-summon-dock
+    .os-dock-pill.portfolio-summon:not(.is-writing)
+    .portfolio-summon-activity-seat
+    + .portfolio-summon-divider {
+    display: revert;
+  }
+
+  @media (max-width: 380px) {
+    html[data-portfolio-owner='1']
+      .portfolio-summon[data-os-chrome~='summon-back']
+      .portfolio-summon-activity-seat,
+    html[data-portfolio-owner='1']
+      .portfolio-summon[data-os-chrome~='summon-back']
+      .portfolio-summon-activity-seat
+      + .portfolio-summon-divider {
+      display: none;
+    }
   }
 
   /* Dock activity — twin of compose (icon brighten only). */

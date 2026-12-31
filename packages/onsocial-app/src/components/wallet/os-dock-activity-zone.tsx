@@ -28,9 +28,19 @@ export function OsDockActivityZone() {
     !isLoading && isConnected && accountId ? accountId : knownAccount;
 
   // A known wallet paints Activity on the first frame. No hint means signed
-  // out: drop the seat now so Connect is the first HTML, not a reserved bell.
+  // out: keep an Activity-sized seat that only the own-page owner mark shows,
+  // so the dock does not widen when Activity arrives after the wallet hint.
   if (!viewer) {
-    return null;
+    return (
+      <>
+        <span className="portfolio-summon-activity-seat" aria-hidden />
+        <Divider
+          orientation="vertical"
+          variant="detail"
+          className="portfolio-summon-divider portfolio-summon-activity-seat-divider"
+        />
+      </>
+    );
   }
 
   const hasUnread = unread > 0;

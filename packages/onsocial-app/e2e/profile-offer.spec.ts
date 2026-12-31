@@ -76,6 +76,9 @@ test('one offer sits on the meta line and opens Message', async ({ page }) => {
   await expect(
     sheet.getByRole('link', { name: 'studio.example' })
   ).toBeVisible();
+  await expect(
+    sheet.getByRole('button', { name: 'Message', exact: true })
+  ).toBeVisible();
   await sheet.getByRole('button', { name: 'Message', exact: true }).click();
 
   await expect(page).toHaveURL(new RegExp(`/@${ACCOUNT}`));
