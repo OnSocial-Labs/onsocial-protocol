@@ -39,10 +39,7 @@ export function HomeFeedNewPostsChip({
           aria-label={ariaLabel}
           onClick={onClick}
         >
-          <ChevronUpIcon
-            className="home-feed-new-posts-chevron"
-            aria-hidden
-          />
+          <ChevronUpIcon className="home-feed-new-posts-chevron" aria-hidden />
           {faces.length > 0 ? (
             <span className="home-feed-new-posts-faces" aria-hidden>
               {faces.map((accountId) => {
@@ -57,6 +54,7 @@ export function HomeFeedNewPostsChip({
                     size="sm"
                     fallbackInitial={name.slice(0, 1)}
                     className="home-feed-new-posts-face"
+                    priority="eager"
                   />
                 );
               })}

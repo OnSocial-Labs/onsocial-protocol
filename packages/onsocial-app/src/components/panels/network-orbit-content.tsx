@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState, type CSSProperties, type MouseEvent } from 'react';
 import { AccountAvatar } from '@/components/profile/account-avatar';
+import { profileAvatarPriorityForOrbitRing } from '@onsocial/ui';
 import { useNetworkOrbit } from '@/components/panels/network-orbit-context';
 import { useOpenNetworkStandingList } from '@/components/panels/network-orbit-sheet-header';
 import { usePersonPeekPress } from '@/components/profile/person-peek-host';
@@ -341,7 +342,7 @@ function OrbitNode({
           src={node.account.avatarUrl}
           fallbackInitial={label}
           size="lg"
-          priority="eager"
+          priority={profileAvatarPriorityForOrbitRing(node.ring)}
           className="network-orbit-node-avatar"
         />
       </span>
@@ -408,7 +409,7 @@ function OrbitCenter({ stageSize }: { stageSize: number }) {
           fallbackInitial={displayName}
           size="face"
           rung="face"
-          priority="eager"
+          priority={profileAvatarPriorityForOrbitRing('center')}
           className="network-orbit-center-avatar-face"
         />
       </span>

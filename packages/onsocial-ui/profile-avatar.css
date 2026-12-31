@@ -62,16 +62,6 @@
   opacity: 0;
 }
 
-.profile-avatar__img--upgrade {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-}
-
-.profile-avatar.is-face-ready .profile-avatar__img--upgrade {
-  opacity: 1;
-}
-
 .profile-avatar__fallback {
   position: relative;
   z-index: 2;

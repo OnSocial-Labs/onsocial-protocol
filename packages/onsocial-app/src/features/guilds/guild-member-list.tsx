@@ -2,8 +2,11 @@
 
 import Link from 'next/link';
 import type { GroupMemberRow } from '@onsocial/sdk';
-import { Divider } from '@onsocial/ui';
-import { standingIdentityLabel } from '@onsocial/ui';
+import {
+  Divider,
+  profileAvatarPriorityForIndex,
+  standingIdentityLabel,
+} from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { GuildMemberRoleBadge } from '@/features/guilds/guild-member-role-badge';
 import { guildMemberRoleBucket } from '@/features/guilds/guild-member-filter';
@@ -88,7 +91,7 @@ export function GuildMemberList({
                   accountId={member.memberId}
                   profileName={profile?.displayName}
                   avatarUrl={profile?.avatarUrl}
-                  priority={index < 8 ? 'eager' : 'lazy'}
+                  priority={profileAvatarPriorityForIndex(index)}
                   nameRowClassName="guild-member-row-name-row"
                   nameTrailing={
                     <ProtocolNameTrailing

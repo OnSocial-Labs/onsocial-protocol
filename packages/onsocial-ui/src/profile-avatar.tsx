@@ -1,14 +1,20 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { cn } from './cn.js';
 import { IpfsImg } from './ipfs-img.js';
+import { ipfsImgOriginalUrl, ipfsImgVariantUrl } from './ipfs-img-variants.js';
 import {
   markProfileAvatarSrcLoaded,
   profileAvatarCacheServerSnapshot,
+  profileAvatarRequestIsLoaded,
   profileAvatarRequestUrl,
-  profileAvatarListSrcIsLoaded,
-  profileAvatarSrcIsLoaded,
   subscribeProfileAvatarCache,
   type ProfileAvatarPriority,
   type ProfileAvatarRung,
@@ -61,6 +67,49 @@ function rungForSize(
   return size === 'face' ? 'face' : 'list';
 }
 
+function decodeImageUrl(url: string): Promise<void> {
+  const image = new Image();
+  image.decoding = 'async';
+  image.src = url;
+  if (typeof image.decode === 'function') return image.decode();
+  return new Promise((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error('avatar decode failed'));
+  });
+}
+
+/** Decode the URL the face will paint, preferring the avif the picture asks for. */
+export async function decodeProfileAvatarUrl(url: string): Promise<string> {
+  const original = ipfsImgOriginalUrl(url);
+  const widthMatch = /\/img\/(128|384)(?:\/(?:avif|webp))?\/ipfs\//.exec(url);
+  const width =
+    widthMatch?.[1] === '384' ? 384 : widthMatch?.[1] === '128' ? 128 : null;
+  const candidates = [
+    original && width
+      ? ipfsImgVariantUrl(original, width, undefined, 'avif')
+      : null,
+    original && width
+      ? ipfsImgVariantUrl(original, width, undefined, 'webp')
+      : null,
+    url,
+  ].filter(
+    (candidate, index, all): candidate is string =>
+      Boolean(candidate) && all.indexOf(candidate) === index
+  );
+  let lastError: unknown;
+  for (const candidate of candidates) {
+    try {
+      await decodeImageUrl(candidate);
+      return candidate;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('avatar decode failed');
+}
+
 export function ProfileAvatar({
   src = null,
   fallbackInitial,
@@ -75,9 +124,14 @@ export function ProfileAvatar({
   const resolvedRung = rungForSize(size, rung);
   const listSrc = profileAvatarRequestUrl(src, 'list');
   const targetSrc = profileAvatarRequestUrl(src, resolvedRung);
-  const cached = useSyncExternalStore(
+  const listCached = useSyncExternalStore(
     subscribeProfileAvatarCache,
-    () => profileAvatarSrcIsLoaded(src),
+    () => profileAvatarRequestIsLoaded(src, 'list'),
+    profileAvatarCacheServerSnapshot
+  );
+  const targetCached = useSyncExternalStore(
+    subscribeProfileAvatarCache,
+    () => profileAvatarRequestIsLoaded(src, resolvedRung),
     profileAvatarCacheServerSnapshot
   );
   const [mediaLoaded, setMediaLoaded] = useState(false);
@@ -96,24 +150,47 @@ export function ProfileAvatar({
     if (imageReady(imgRef.current)) {
       markProfileAvatarSrcLoaded(imgRef.current?.currentSrc || src);
       setMediaLoaded(true);
-      if (resolvedRung === 'face') setFaceUpgradeReady(true);
+      if (
+        resolvedRung === 'face' &&
+        profileAvatarRequestIsLoaded(src, 'face')
+      ) {
+        setFaceUpgradeReady(true);
+      }
     }
   }, [resolvedRung, src]);
 
-  const hasSrc = Boolean(src) && !mediaError;
-  const listCached = useSyncExternalStore(
-    subscribeProfileAvatarCache,
-    () => profileAvatarListSrcIsLoaded(src),
-    profileAvatarCacheServerSnapshot
-  );
   const reuseListOnFace =
     resolvedRung === 'face' &&
     Boolean(listSrc) &&
     listSrc !== targetSrc &&
     listCached &&
+    !targetCached &&
     !faceUpgradeReady;
   const paintedSrc = reuseListOnFace ? listSrc : targetSrc;
-  const showCached = cached && hasSrc;
+  const paintedCached = reuseListOnFace ? listCached : targetCached;
+
+  useEffect(() => {
+    if (!reuseListOnFace || !targetSrc) return;
+    let cancelled = false;
+    void decodeProfileAvatarUrl(targetSrc).then(
+      (loadedUrl) => {
+        if (cancelled) return;
+        markProfileAvatarSrcLoaded(loadedUrl);
+        markProfileAvatarSrcLoaded(targetSrc);
+        setFaceUpgradeReady(true);
+        setMediaLoaded(true);
+      },
+      () => {
+        /* Keep the sharp 128 until a later visit can load 384. */
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [reuseListOnFace, targetSrc]);
+
+  const hasSrc = Boolean(src) && !mediaError;
+  const showCached = paintedCached && hasSrc;
   const showShellLoading = shellLoading && !hasSrc;
   const showMediaLoading = hasSrc && !mediaLoaded && !showCached;
   const showShimmer = showShellLoading || showMediaLoading;
@@ -121,7 +198,7 @@ export function ProfileAvatar({
     !showShellLoading && !hasSrc && Boolean(fallbackInitial?.trim());
   const showEmptyFallback =
     !showShellLoading && !hasSrc && !showFallback && !shellLoading;
-  const eager = priority === 'eager';
+  const eager = priority === 'eager' || reuseListOnFace;
 
   return (
     <span
@@ -139,25 +216,10 @@ export function ProfileAvatar({
       aria-hidden
       data-avatar-rung={resolvedRung}
       data-avatar-priority={priority}
+      data-avatar-painted={reuseListOnFace ? 'list' : resolvedRung}
     >
       {showShimmer ? <span className="profile-avatar__shimmer" /> : null}
-      {hasSrc && reuseListOnFace ? (
-        <IpfsImg
-          src={listSrc ?? undefined}
-          alt=""
-          className="profile-avatar__img"
-          loading="eager"
-          decoding="async"
-          fetchPriority="high"
-          onLoad={(event) => {
-            markProfileAvatarSrcLoaded(
-              event.currentTarget.currentSrc || listSrc || src
-            );
-            setMediaLoaded(true);
-          }}
-        />
-      ) : null}
-      {hasSrc && paintedSrc && !reuseListOnFace ? (
+      {hasSrc && paintedSrc ? (
         <IpfsImg
           ref={imgRef}
           src={paintedSrc}
@@ -171,31 +233,11 @@ export function ProfileAvatar({
               event.currentTarget.currentSrc || paintedSrc || src
             );
             setMediaLoaded(true);
-            if (resolvedRung === 'face') setFaceUpgradeReady(true);
+            if (!reuseListOnFace && resolvedRung === 'face') {
+              setFaceUpgradeReady(true);
+            }
           }}
           onError={() => setMediaError(true)}
-        />
-      ) : null}
-      {hasSrc && reuseListOnFace && targetSrc ? (
-        <IpfsImg
-          ref={imgRef}
-          src={targetSrc}
-          alt=""
-          className="profile-avatar__img profile-avatar__img--upgrade"
-          loading="eager"
-          decoding="async"
-          fetchPriority="high"
-          onLoad={(event) => {
-            markProfileAvatarSrcLoaded(
-              event.currentTarget.currentSrc || targetSrc || src
-            );
-            setMediaLoaded(true);
-            setFaceUpgradeReady(true);
-          }}
-          onError={() => {
-            setFaceUpgradeReady(true);
-            setMediaLoaded(true);
-          }}
         />
       ) : null}
       {showFallback ? (

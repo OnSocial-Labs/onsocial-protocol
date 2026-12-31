@@ -2,7 +2,12 @@
 
 import { useEffect, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
-import { IpfsImg, ipfsImgSrcSet } from '@onsocial/ui';
+import {
+  IpfsImg,
+  ipfsImgSrcSet,
+  profileAvatarPriorityForIndex,
+  type ProfileAvatarPriority,
+} from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { OsChromeListAlert } from '@/components/chrome/os-chrome-whisper';
 import { ListLoadError } from '@/components/panels/list-load-error';
@@ -66,10 +71,12 @@ function CatalogFace({
   accountId,
   name,
   avatarUrl,
+  priority = 'lazy',
 }: {
   accountId: string;
   name: string;
   avatarUrl?: string | null;
+  priority?: ProfileAvatarPriority;
 }) {
   return (
     <AccountAvatar
@@ -77,6 +84,7 @@ function CatalogFace({
       src={avatarUrl}
       fallbackInitial={faceInitial(name)}
       size="lg"
+      priority={priority}
     />
   );
 }
@@ -110,6 +118,7 @@ function CatalogRow({
   title,
   meta,
   face,
+  facePriority,
   coverUrl,
   saleSeed,
   onOpen,
@@ -122,6 +131,7 @@ function CatalogRow({
     name?: string;
     avatarUrl?: string | null;
   };
+  facePriority?: ProfileAvatarPriority;
   coverUrl?: string | null;
   saleSeed?: {
     startTimeMs: number | null;
@@ -184,6 +194,7 @@ function CatalogRow({
           accountId={face.accountId}
           name={face.name?.trim() || title}
           avatarUrl={face.avatarUrl}
+          priority={facePriority}
         />
       ) : (
         <CatalogCover src={coverUrl ?? null} />
@@ -405,7 +416,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
               </h2>
               <div role="list">
                 {id === 'people'
-                  ? results.people.map((person) => (
+                  ? results.people.map((person, index) => (
                       <CatalogRow
                         key={person.accountId}
                         href={portfolioPath(person.accountId)}
@@ -420,6 +431,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
                           name: person.name,
                           avatarUrl: person.avatarUrl,
                         }}
+                        facePriority={profileAvatarPriorityForIndex(index)}
                       />
                     ))
                   : null}

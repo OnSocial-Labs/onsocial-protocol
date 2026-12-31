@@ -2,7 +2,12 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Divider, OsHugSheet, useScrollLock } from '@onsocial/ui';
+import {
+  Divider,
+  OsHugSheet,
+  profileAvatarPriorityForIndex,
+  useScrollLock,
+} from '@onsocial/ui';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { EndorsementListSkeleton } from '@/components/panels/endorsement-list-row';
@@ -139,6 +144,9 @@ export function EndorsementSupportersSheet({
                           accountId={row.accountId}
                           profileName={row.name}
                           avatarUrl={row.avatarUrl}
+                          priority={profileAvatarPriorityForIndex(
+                            start + index
+                          )}
                         />
                       </Link>
                       <div className="standing-row-aside">

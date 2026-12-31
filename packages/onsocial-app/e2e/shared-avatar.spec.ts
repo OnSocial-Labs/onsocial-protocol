@@ -135,14 +135,30 @@ test.describe('shared avatar', () => {
   test('a cached list avatar paints on the profile with no shimmer', async ({
     page,
   }) => {
+    let releaseFace = () => {};
+    const heldFace = new Promise<void>((resolve) => {
+      releaseFace = resolve;
+    });
     await stubFeed(page);
     await stubCdn(page);
+    await page.route(`${CDN}/img/384/**`, async (route) => {
+      await heldFace;
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/svg+xml',
+        body: PREVIEW_SVG,
+      });
+    });
     const feed = await openFeed(page);
     const listAvatar = feed.locator('.post-card-avatar').first();
     await expect(listAvatar).toHaveClass(/is-loaded/, { timeout: 15_000 });
     await expect(listAvatar.locator('.profile-avatar__img')).toHaveAttribute(
       'src',
       LIST_AVATAR
+    );
+    await expect(listAvatar.locator('.profile-avatar__img')).toHaveAttribute(
+      'fetchpriority',
+      'high'
     );
 
     await feed
@@ -151,20 +167,28 @@ test.describe('shared avatar', () => {
       .click();
     const face = page.locator('.portfolio-identity .profile-avatar').first();
     await expect(face).toBeVisible({ timeout: 15_000 });
-    await expect(face).toHaveClass(/is-cached|is-loaded/);
+    await expect(face).toHaveClass(/is-cached/);
     await expect(face.locator('.profile-avatar__shimmer')).toHaveCount(0);
     await expect(face).toHaveAttribute('data-avatar-rung', 'face');
+    await expect(face.locator('.profile-avatar__img')).toHaveCount(1);
+    await expect(face.locator('.profile-avatar__img')).toHaveAttribute(
+      'src',
+      LIST_AVATAR
+    );
+
+    releaseFace();
+    await expect(face.locator('.profile-avatar__img')).toHaveAttribute(
+      'src',
+      FACE_AVATAR,
+      { timeout: 15_000 }
+    );
+    await expect(face.locator('.profile-avatar__img')).toHaveCount(1);
     await expect
-      .poll(async () => {
-        const srcs = await face
+      .poll(() =>
+        face
           .locator('.profile-avatar__img')
-          .evaluateAll((nodes) =>
-            nodes.map((node) => (node as HTMLImageElement).src)
-          );
-        return srcs.some(
-          (src) => src.includes(LIST_AVATAR) || src.includes(FACE_AVATAR)
-        );
-      })
-      .toBe(true);
+          .evaluate((el) => getComputedStyle(el).opacity)
+      )
+      .toBe('1');
   });
 });

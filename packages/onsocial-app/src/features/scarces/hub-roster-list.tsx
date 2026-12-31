@@ -1,8 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { Divider } from '@onsocial/ui';
-import { standingIdentityLabel } from '@onsocial/ui';
+import {
+  Divider,
+  profileAvatarPriorityForIndex,
+  standingIdentityLabel,
+} from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { RosterRoleBadge } from '@/features/guilds/roster-role-badge';
 import type { HubDaoOwnerPropose } from '@/features/scarces/hub-dao-owner';
@@ -54,9 +57,7 @@ export function HubRosterList({
         const href = portfolioPath(row.accountId);
         const timeMeta = hubRosterTimeMeta(row.addedAtNs, row.role);
         const rowActions =
-          manageContext != null
-            ? hubRosterRowActions(row, manageContext)
-            : [];
+          manageContext != null ? hubRosterRowActions(row, manageContext) : [];
         const showRowMenu = rowActions.length > 0;
         const asideEmpty = !timeMeta && !showRowMenu;
 
@@ -74,7 +75,7 @@ export function HubRosterList({
                   accountId={row.accountId}
                   profileName={profile?.displayName}
                   avatarUrl={profile?.avatarUrl}
-                  priority={index < 8 ? 'eager' : 'lazy'}
+                  priority={profileAvatarPriorityForIndex(index)}
                   kind={profile?.kind}
                   nameRowClassName="guild-member-row-name-row"
                   nameTrailing={

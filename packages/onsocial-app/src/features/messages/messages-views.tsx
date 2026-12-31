@@ -15,6 +15,7 @@ import {
   OsSheetAction,
   OsSheetActions,
   PulsingDots,
+  profileAvatarPriorityForIndex,
 } from '@onsocial/ui';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { OsMediaFaceShell } from '@/components/os/os-media-face-shell';
@@ -252,7 +253,7 @@ export function DmInbox({
                   profileName={named}
                   avatarUrl={row.avatarUrl}
                   shellLoading={row.facePending === true}
-                  priority={index < 8 ? 'eager' : 'lazy'}
+                  priority={profileAvatarPriorityForIndex(index)}
                 >
                   {preview ? (
                     <span className="standing-row-bio">{preview}</span>

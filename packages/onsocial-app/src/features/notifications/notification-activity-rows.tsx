@@ -19,6 +19,7 @@ import {
   UserFillIcon,
   UsersFillIcon,
   standingIdentityLabel,
+  profileAvatarPriorityForIndex,
 } from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import type { Notification } from '@onsocial/sdk';
@@ -384,7 +385,7 @@ export function NotificationActivityRows({
               profileName={profile?.displayName}
               avatarUrl={profile?.avatarUrl}
               showHandle={false}
-              priority={index < 8 ? 'eager' : 'lazy'}
+              priority={profileAvatarPriorityForIndex(index)}
               avatarBadge={
                 badgeKind ? <ActivityTypeBadge kind={badgeKind} /> : null
               }

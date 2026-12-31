@@ -9896,8 +9896,7 @@ a.os-surface-row,
     border-radius: 50%;
   }
 
-  .portfolio-avatar .profile-avatar__img,
-  .portfolio-avatar-img {
+  .portfolio-avatar .profile-avatar__img {
     position: relative;
     z-index: 1;
     display: block;

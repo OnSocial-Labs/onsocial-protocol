@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, type RefObject } from 'react';
-import { Divider } from '@onsocial/ui';
+import { Divider, profileAvatarPriorityForIndex } from '@onsocial/ui';
 import { StandingListLoadMoreFooter } from '@/components/panels/standing-list-load-more-footer';
 import {
   ProfileSocialListRow,
@@ -86,7 +86,7 @@ export function ProfileSocialList({
               {index > 0 ? <Divider variant="item" /> : null}
               <ProfileSocialListRow
                 account={account}
-                avatarPriority={index < 8 ? 'eager' : 'lazy'}
+                avatarPriority={profileAvatarPriorityForIndex(index)}
                 showSolidarityBadge={showSolidarityBadge}
                 standingTimeMode={standingTimeMode}
                 viewerAccountId={viewerAccountId}

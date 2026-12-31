@@ -1,7 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { standingIdentityLabel } from '@onsocial/ui';
+import {
+  standingIdentityLabel,
+  type ProfileAvatarPriority,
+} from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { EndorsementMediaStrip } from '@/components/panels/endorsement-media-strip';
 import { ProtocolNameTrailing } from '@/features/protocol/protocol-name-trailing';
@@ -20,6 +23,7 @@ interface EndorsementListRowProps {
   mode: 'received' | 'given';
   /** Open the shareable focus sheet (row tap). Actions live on that sheet. */
   onOpen?: () => void;
+  priority?: ProfileAvatarPriority;
 }
 
 /**
@@ -31,6 +35,7 @@ export function EndorsementListRow({
   pageAccountId,
   mode,
   onOpen,
+  priority = 'lazy',
 }: EndorsementListRowProps) {
   const otherAccountId = mode === 'received' ? item.issuer : item.target;
   const otherName = mode === 'received' ? item.issuerName : item.targetName;
@@ -72,6 +77,7 @@ export function EndorsementListRow({
           accountId={otherAccountId}
           profileName={otherName}
           avatarUrl={otherAvatar}
+          priority={priority}
           nameTrailing={
             <ProtocolNameTrailing
               accountId={otherAccountId}

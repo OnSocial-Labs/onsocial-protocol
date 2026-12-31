@@ -2,7 +2,12 @@
 
 import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeftIcon, Divider, OsHugSheet } from '@onsocial/ui';
+import {
+  ChevronLeftIcon,
+  Divider,
+  OsHugSheet,
+  profileAvatarPriorityForIndex,
+} from '@onsocial/ui';
 import { OsAppChromeNavSearch } from '@/components/app/os-app-chrome-nav-search';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import { OsSlideOverScreen } from '@/components/app/os-slide-over-screen';
@@ -267,7 +272,7 @@ export function ScarceFansSheet({
                 {index > 0 ? <Divider variant="item" /> : null}
                 <ProfileSocialListRow
                   account={account}
-                  avatarPriority={index < 8 ? 'eager' : 'lazy'}
+                  avatarPriority={profileAvatarPriorityForIndex(index)}
                   density="person"
                   standingTimeMode="never"
                   viewerAccountId={viewerAccountId}

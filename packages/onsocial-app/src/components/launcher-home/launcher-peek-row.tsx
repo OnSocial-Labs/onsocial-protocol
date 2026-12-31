@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 import type { PostRow } from '@onsocial/sdk';
-import { Divider, RepeatIcon, standingIdentityLabel } from '@onsocial/ui';
+import {
+  Divider,
+  RepeatIcon,
+  standingIdentityLabel,
+  type ProfileAvatarPriority,
+} from '@onsocial/ui';
 import { StandingIdentity } from '@/components/profile/standing-identity';
 import { usePersonPeekPress } from '@/components/profile/person-peek-host';
 import {
@@ -169,6 +174,7 @@ export function LauncherSocialPeekRow({
   seedReplies = null,
   dropInitial = null,
   showDivider = false,
+  priority = 'lazy',
 }: {
   href: string;
   accountId: string;
@@ -192,6 +198,7 @@ export function LauncherSocialPeekRow({
   /** Seed the drop place when this row opens a collection. */
   dropInitial?: CollectionView | null;
   showDivider?: boolean;
+  priority?: ProfileAvatarPriority;
 }) {
   const dropCreator = collectionCreatorFaceSeed({
     displayName: profileName,
@@ -291,6 +298,7 @@ export function LauncherSocialPeekRow({
             avatarUrl={avatarUrl}
             size="sm"
             showHandle={false}
+            priority={priority}
             nameTrailing={<ProtocolNameTrailing accountId={accountId} />}
             copyLeading={
               repostAttribution ? (
