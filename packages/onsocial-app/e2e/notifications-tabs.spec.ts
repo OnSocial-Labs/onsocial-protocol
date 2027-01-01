@@ -610,7 +610,9 @@ test.describe('grouped stands sheet', () => {
 
     const sheet = page.getByRole('dialog', { name: /Stood with you/ });
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByText('Thu, Sep 10')).toBeVisible();
+    const expectedDay =
+      new Date().getFullYear() === 2026 ? 'Thu, Sep 10' : 'Sep 10, 2026';
+    await expect(sheet.getByText(expectedDay)).toBeVisible();
     await expect(sheet.getByText('@carol.testnet')).toBeVisible();
     await expect(sheet.getByText('@dave.testnet')).toBeVisible();
     await expect(sheet.getByText('@erin.testnet')).toBeVisible();
