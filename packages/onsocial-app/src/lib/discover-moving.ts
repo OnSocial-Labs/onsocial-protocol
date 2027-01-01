@@ -101,6 +101,35 @@ export function preferStandingPosters<T extends { accountId: string }>(
   return [...mine, ...rest].slice(0, limit);
 }
 
+/**
+ * Keep painted Active order for surviving accounts across standing loads,
+ * soft polls, and profile back-navigation. Ranks the full pool before
+ * intersecting with `lockedIds` so standing bias from later slots never
+ * evicts rows the user is already looking at.
+ */
+export function resolveLockedActiveProfiles<T extends { accountId: string }>(
+  profiles: readonly T[],
+  standingIds: Iterable<string>,
+  lockedIds: readonly string[] | null,
+  limit = MOVING_SECTION_LIMIT
+): T[] {
+  const ranked = preferStandingPosters(profiles, standingIds, profiles.length);
+  if (!lockedIds || lockedIds.length === 0) return ranked.slice(0, limit);
+  const byId = new Map(ranked.map((row) => [row.accountId, row]));
+  const locked: T[] = [];
+  for (const id of lockedIds) {
+    const hit = byId.get(id);
+    if (hit) {
+      locked.push(hit);
+      byId.delete(id);
+    }
+  }
+  for (const row of ranked) {
+    if (byId.has(row.accountId)) locked.push(row);
+  }
+  return locked.slice(0, limit);
+}
+
 /** Distinct authors in recency order — Moving Active is who just posted. */
 export function recentPosterIds(
   items: Array<Pick<PostRow, 'accountId'>>,

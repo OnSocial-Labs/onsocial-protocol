@@ -29,6 +29,12 @@ import {
   movingBoardFromSeed,
   type MovingBoard,
 } from '@/lib/discover-moving-board';
+import {
+  clearDiscoverMovingSession,
+  isDiscoverMovingSessionStale,
+  readDiscoverMovingSession,
+  writeDiscoverMovingSession,
+} from '@/lib/discover-moving-session';
 import type { DiscoverTrendingSeed } from '@/lib/discover-trending-server';
 import {
   excludeMovingHubsAlreadySold,
@@ -36,7 +42,7 @@ import {
   mergeMovingMentions,
   MOVING_SECTION_LIMIT,
   movingPostedCountLabel,
-  preferStandingPosters,
+  resolveLockedActiveProfiles,
 } from '@/lib/discover-moving';
 import {
   canRefreshMovingBoard,
@@ -75,16 +81,36 @@ export function DiscoverTrendingPanel({
   active?: boolean;
 }) {
   const { viewerAccountId } = useDiscoverPanel();
-  const paintedSeed = isMovingLandingPainted(initial);
-  const [board, setBoard] = useState<MovingBoard | null>(() =>
-    paintedSeed ? movingBoardFromSeed(initial) : null
-  );
+  const viewer = viewerAccountId?.trim() || '';
+  const [mountSeed] = useState(() => {
+    const cached = readDiscoverMovingSession(viewer);
+    const seeded = isMovingLandingPainted(initial)
+      ? movingBoardFromSeed(initial)
+      : null;
+    const initialBoard = cached
+      ? seeded
+        ? mergeMovingBoardSoft(cached.board, seeded).board
+        : cached.board
+      : seeded;
+    return {
+      board: initialBoard,
+      painted: initialBoard != null,
+      lockedActiveIds: cached?.lockedActiveIds ?? null,
+      standingIds: cached?.standingIds ?? null,
+    };
+  });
+  const paintedSeed = mountSeed.painted;
+  const [board, setBoard] = useState<MovingBoard | null>(() => mountSeed.board);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [softRefreshing, setSoftRefreshing] = useState(false);
   const [standing, setStanding] = useState<{
     viewer: string;
     ids: string[];
-  } | null>(null);
+  } | null>(() =>
+    mountSeed.standingIds != null
+      ? { viewer, ids: mountSeed.standingIds }
+      : null
+  );
   const [talkRetrying, setTalkRetrying] = useState(false);
   const [standingLedgerVersion, setStandingLedgerVersion] = useState(
     getGlobalViewerStandingLedgerVersion
@@ -134,6 +160,12 @@ export function DiscoverTrendingPanel({
 
     const run = async () => {
       if (cancelled || inFlightRef.current) return;
+      if (paintedSeed && viewer) {
+        const cached = readDiscoverMovingSession(viewer);
+        if (cached?.standingIds != null && !isDiscoverMovingSessionStale(viewer)) {
+          return;
+        }
+      }
       inFlightRef.current = true;
       try {
         const standingPromise = viewer
@@ -244,34 +276,23 @@ export function DiscoverTrendingPanel({
     void standingLedgerVersion;
     return ids;
   }, [standingLedgerVersion]);
-  const viewer = viewerAccountId?.trim() || '';
   const standingReady = !viewer || standing?.viewer === viewer;
-  const [lockedActiveIds, setLockedActiveIds] = useState<string[] | null>(null);
+  const [lockedActiveIds, setLockedActiveIds] = useState<string[] | null>(
+    () => mountSeed.lockedActiveIds
+  );
   const visibleProfiles = useMemo(() => {
     if (board == null) return null;
     // Cold path lands board + standing together — first lock includes bias.
-    // Painted seed locks SSR order; later standing soft-appends only.
-    const ranked = preferStandingPosters(
+    // Painted seed locks SSR order; later standing soft-appends only without
+    // evicting locked rows from the full active pool.
+    return resolveLockedActiveProfiles(
       board.profiles,
       standingReady
         ? [...(viewer ? (standing?.ids ?? []) : []), ...standingFromLedger]
         : [],
+      lockedActiveIds,
       MOVING_SECTION_LIMIT
     );
-    if (lockedActiveIds == null) return ranked;
-    const byId = new Map(ranked.map((row) => [row.accountId, row]));
-    const locked: typeof ranked = [];
-    for (const id of lockedActiveIds) {
-      const hit = byId.get(id);
-      if (hit) {
-        locked.push(hit);
-        byId.delete(id);
-      }
-    }
-    for (const row of ranked) {
-      if (byId.has(row.accountId)) locked.push(row);
-    }
-    return locked.slice(0, MOVING_SECTION_LIMIT);
   }, [
     board,
     lockedActiveIds,
@@ -290,6 +311,14 @@ export function DiscoverTrendingPanel({
       setLockedActiveIds(ids);
     }
   }
+  useEffect(() => {
+    if (!board) return;
+    writeDiscoverMovingSession(viewer, {
+      board,
+      lockedActiveIds,
+      standingIds: standing?.viewer === viewer ? standing.ids : null,
+    });
+  }, [board, lockedActiveIds, standing, viewer]);
   /** One Moving clock — every strip stamp formats against this instant. */
   const boardNow = useMemo(() => {
     void clockTick;
@@ -376,6 +405,7 @@ export function DiscoverTrendingPanel({
     setLoadError(null);
     setBoard(null);
     setLockedActiveIds(null);
+    clearDiscoverMovingSession(viewer);
     emptyStreaksRef.current = emptyMovingStripStreaks();
     void (async () => {
       const os = createReadOnlyOnSocialClient();

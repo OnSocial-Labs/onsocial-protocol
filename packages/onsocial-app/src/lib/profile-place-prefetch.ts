@@ -47,6 +47,16 @@ const pinPrefetchInflight = createAppCache<true>({
   idleMs: null,
 });
 
+const articlePresenceChecked = createAppCache<true>({
+  name: 'profile-article-presence-checked',
+  max: 256,
+  ttlMs: 60_000,
+});
+
+export function clearProfileArticlePresenceCheckedForTests(): void {
+  articlePresenceChecked.clear();
+}
+
 type ShellFacePayload = {
   displayName?: string;
   avatarUrl?: string | null;
@@ -129,9 +139,11 @@ async function fetchPrefetchOffers(
 async function fetchPrefetchArticlePresence(
   accountId: string
 ): Promise<boolean | null> {
+  const id = accountId.trim().toLowerCase();
   try {
     const os = createReadOnlyOnSocialClient();
     const page = await fetchAuthorArticleWindow(os, accountId);
+    articlePresenceChecked.set(id, true);
     if (page.articles.length > 0) return true;
     if (page.hasMore) return null;
     return false;
@@ -347,14 +359,16 @@ async function fillProfilePlace(id: string): Promise<void> {
     !publicProfileFaceIsStale(id) &&
     !aboutPhotosMissing
   ) {
-    if (!seed.offersKnown || seed.articlePresence == null) {
+    const needsArticlePresence =
+      seed.articlePresence == null && !articlePresenceChecked.has(id);
+    if (!seed.offersKnown || needsArticlePresence) {
       const [offers, articlePresence] = await Promise.all([
         seed.offersKnown
           ? Promise.resolve(null)
           : fetchPrefetchOffers(id).catch(() => null),
-        seed.articlePresence != null
-          ? Promise.resolve(null)
-          : fetchPrefetchArticlePresence(id),
+        needsArticlePresence
+          ? fetchPrefetchArticlePresence(id)
+          : Promise.resolve(null),
       ]);
       seedFromFill(id, null, {}, { offers, articlePresence });
     }
