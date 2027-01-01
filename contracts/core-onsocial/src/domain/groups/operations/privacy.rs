@@ -24,6 +24,11 @@ impl crate::domain::groups::core::GroupStorage {
         };
 
         let cfg = GroupConfig::try_from_value(&config_data)?;
+        if cfg.member_driven {
+            return Err(invalid_input!(
+                "Member-driven groups must change privacy through governance proposals"
+            ));
+        }
         let current_privacy = cfg.is_private.unwrap_or(false);
 
         if current_privacy == is_private {

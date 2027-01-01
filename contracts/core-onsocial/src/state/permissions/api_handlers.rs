@@ -29,11 +29,17 @@ impl SocialPlatform {
             .and_then(|v| v.as_str())
             .ok_or_else(|| crate::invalid_input!("path required for permission grant"))?;
 
-        let level: u8 = value
-            .get("level")
-            .and_then(|v| v.as_u64())
-            .map(|v| v as u8)
-            .unwrap_or(1); // WRITE
+        let level: u8 = match value.get("level") {
+            None => 1, // WRITE
+            Some(raw) => {
+                let parsed = raw
+                    .as_u64()
+                    .ok_or_else(|| crate::invalid_input!("level required for permission grant"))?;
+                u8::try_from(parsed).map_err(|_| {
+                    crate::invalid_input!("permission level must be between 0 and 255")
+                })?
+            }
+        };
 
         let expires_at = crate::validation::parse_optional_u64_field(value, "expires_at")?;
         let byte_cap = crate::validation::parse_optional_u64_field(value, "byte_cap")?;

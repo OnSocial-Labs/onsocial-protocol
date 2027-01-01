@@ -1,13 +1,13 @@
-//! Sandbox coverage for core-onsocial finding g Step 1.
+//! Sandbox coverage for core-onsocial Step 2 and wNEAR platform-pool refunds.
 //!
-//! Legacy STATE (0x00..0x04 + raw DataEntry + b"w" + 0x02/0x05)
-//! -> update_contract/migrate() -> enter_read_only() -> batch migrate
-//! -> wNEAR ReadOnly refunds.
+//! Step 2 upgrades from Step 1 STATE that already contains `key_index` entries.
+//! `migrate()` must leave key_index lookups, pagination, V1 records, and the
+//! hash-key count unchanged. No legacy migrator remains.
 
 use anyhow::{anyhow, Result};
-use base64::Engine;
 use near_workspaces::types::{Gas, NearToken};
 use serde_json::json;
+
 use crate::utils::{get_wasm_path, setup_sandbox};
 
 const ONE_YOCTO: NearToken = NearToken::from_yoctonear(1);
@@ -17,12 +17,13 @@ fn workspace_root() -> std::path::PathBuf {
 }
 
 fn first_existing(candidates: &[std::path::PathBuf]) -> Option<String> {
-    candidates.iter().find(|path| path.exists()).map(|path| {
-        path.to_string_lossy().into_owned()
-    })
+    candidates
+        .iter()
+        .find(|path| path.exists())
+        .map(|path| path.to_string_lossy().into_owned())
 }
 
-fn old_wasm_path() -> Result<String> {
+fn step1_wasm_path() -> Result<String> {
     if let Ok(path) = std::env::var("CORE_ONSOCIAL_OLD_WASM") {
         if !path.is_empty() {
             return Ok(path);
@@ -30,12 +31,12 @@ fn old_wasm_path() -> Result<String> {
     }
     let root = workspace_root();
     first_existing(&[
-        root.join("target/core-onsocial-pre-step1/core_onsocial.wasm"),
-        root.join("target/wasm32-unknown-unknown/release/core_onsocial_pre_step1.wasm"),
+        root.join("target/core-onsocial-step1/core_onsocial.wasm"),
+        root.join("target/wasm32-unknown-unknown/release/core_onsocial_step1.wasm"),
     ])
     .ok_or_else(|| {
         anyhow!(
-            "pre-Step-1 core-onsocial wasm not found; set CORE_ONSOCIAL_OLD_WASM or build into target/core-onsocial-pre-step1/"
+            "Step 1 core-onsocial wasm not found; set CORE_ONSOCIAL_OLD_WASM or build into target/core-onsocial-step1/"
         )
     })
 }
@@ -73,7 +74,7 @@ fn mock_wnear_wasm_path() -> Result<Vec<u8>> {
             return Ok(std::fs::read(path)?);
         }
     }
-    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = workspace_root();
     let candidates = [
         root.join("target/wasm32-unknown-unknown/release/mock_wnear_sandbox.wasm"),
         root.join("tests/mock-wnear/target/wasm32-unknown-unknown/release/mock_wnear_sandbox.wasm"),
@@ -83,14 +84,16 @@ fn mock_wnear_wasm_path() -> Result<Vec<u8>> {
             return Ok(std::fs::read(path)?);
         }
     }
-    Err(anyhow!("MOCK_WNEAR_WASM or built mock_wnear_sandbox.wasm is required"))
+    Err(anyhow!(
+        "MOCK_WNEAR_WASM or built mock_wnear_sandbox.wasm is required"
+    ))
 }
 
-async fn deploy_old_live(
+async fn deploy_live(
     worker: &near_workspaces::Worker<near_workspaces::network::Sandbox>,
+    wasm: &[u8],
 ) -> Result<near_workspaces::Contract> {
-    let wasm = std::fs::read(old_wasm_path()?)?;
-    let contract = worker.dev_deploy(&wasm).await?;
+    let contract = worker.dev_deploy(wasm).await?;
     contract
         .call("new")
         .args_json(json!({}))
@@ -106,44 +109,373 @@ async fn deploy_old_live(
     Ok(contract)
 }
 
-fn classify_legacy(key: &[u8]) -> bool {
-    if key == b"STATE" || key == b"w" || key.is_empty() {
-        return false;
-    }
-    if matches!(
-        key[0],
-        0x02 | 0x05 | 0x10 | 0x11 | 0x13 | 0x14 | 0x20
-    ) {
-        return false;
-    }
-    matches!(key[0], 0x00 | 0x01 | 0x03 | 0x04)
-        || std::str::from_utf8(key)
-            .map(|text| text.contains('/'))
-            .unwrap_or(false)
-}
-
 async fn view_keys(contract: &near_workspaces::Contract) -> Result<Vec<Vec<u8>>> {
     let state = contract.view_state().await?;
     Ok(state.into_keys().collect())
 }
 
-fn has_prefix(keys: &[Vec<u8>], prefix: u8) -> bool {
-    keys.iter().any(|key| key.first() == Some(&prefix))
-}
-
-fn leftover_legacy(keys: &[Vec<u8>]) -> Vec<Vec<u8>> {
+fn hash_key_count(keys: &[Vec<u8>]) -> usize {
     keys.iter()
-        .filter(|key| classify_legacy(key))
-        .cloned()
-        .collect()
+        .filter(|key| {
+            key.first() == Some(&0x05)
+                || key.first() == Some(&0x10)
+                || key.first() == Some(&0x11)
+                || key.first() == Some(&0x13)
+                || key.first() == Some(&0x14)
+                || key.first() == Some(&0x20)
+        })
+        .count()
 }
 
-async fn run_step1_proof(new_wasm: Vec<u8>) -> Result<()> {
-    let worker = setup_sandbox().await?;
-    let contract = deploy_old_live(&worker).await?;
-    eprintln!("deployed old core {}", contract.id());
-    let alice = worker.dev_create_account().await?;
+async fn seed_step1_state(
+    contract: &near_workspaces::Contract,
+    alice: &near_workspaces::Account,
+) -> Result<()> {
+    alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/deposit": { "amount": NearToken::from_near(10).as_yoctonear().to_string() }
+                }}
+            }
+        }))
+        .deposit(NearToken::from_near(10))
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?
+        .into_result()?;
+    alice
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "profile/name": "Alice",
+                    "profile/bio": "step1"
+                }}
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(100))
+        .transact()
+        .await?
+        .into_result()?;
+    alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/shared_pool_deposit": {
+                        "pool_id": alice.id(),
+                        "amount": NearToken::from_near(1).as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+    alice
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "create_group", "group_id": "step1pool", "config": { "is_private": false } }
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+    alice
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/group_pool_deposit": {
+                        "group_id": "step1pool",
+                        "amount": NearToken::from_near(1).as_yoctonear().to_string()
+                    },
+                    "storage/group_sponsor_default_set": {
+                        "group_id": "step1pool",
+                        "enabled": true,
+                        "daily_refill_bytes": 0,
+                        "allowance_max_bytes": 10_000
+                    },
+                    "storage/group_sponsor_quota_set": {
+                        "group_id": "step1pool",
+                        "target_id": alice.id(),
+                        "enabled": true,
+                        "daily_refill_bytes": 0,
+                        "allowance_max_bytes": 10_000
+                    }
+                }}
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(120))
+        .transact()
+        .await?
+        .into_result()?;
+    Ok(())
+}
 
+async fn run_step2_upgrade(new_wasm: Vec<u8>) -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let old_wasm = std::fs::read(step1_wasm_path()?)?;
+    let contract = deploy_live(&worker, &old_wasm).await?;
+    let alice = worker.dev_create_account().await?;
+    seed_step1_state(&contract, &alice).await?;
+
+    let keys_before = view_keys(&contract).await?;
+    let hash_before = hash_key_count(&keys_before);
+    assert!(
+        keys_before.iter().any(|key| key.first() == Some(&0x05)),
+        "Step 1 state must contain key_index TreeMap entries"
+    );
+    assert!(
+        keys_before.iter().any(|key| key.first() == Some(&0x20)),
+        "Step 1 state must contain V1 DataEntry records"
+    );
+
+    let listed_before: serde_json::Value = contract
+        .view("list_keys")
+        .args_json(json!({
+            "prefix": alice.id(),
+            "from_key": null,
+            "limit": 20,
+            "with_values": false
+        }))
+        .await?
+        .json()?;
+    let page_before: serde_json::Value = contract
+        .view("list_keys")
+        .args_json(json!({
+            "prefix": alice.id(),
+            "from_key": format!("{}/profile/bio", alice.id()),
+            "limit": 1,
+            "with_values": false
+        }))
+        .await?
+        .json()?;
+    let count_before: u32 = contract
+        .view("count_keys")
+        .args_json(json!({ "prefix": alice.id() }))
+        .await?
+        .json()?;
+    let name_before: serde_json::Value = contract
+        .view("get")
+        .args_json(json!({ "keys": [format!("{}/profile/name", alice.id())] }))
+        .await?
+        .json()?;
+    let storage_before: serde_json::Value = contract
+        .view("get_storage_balance")
+        .args_json(json!({ "account_id": alice.id() }))
+        .await?
+        .json()?;
+    let shared_pool_before: serde_json::Value = contract
+        .view("get_shared_pool")
+        .args_json(json!({ "pool_id": alice.id() }))
+        .await?
+        .json()?;
+    let group_pool_before: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({ "group_id": "step1pool" }))
+        .await?
+        .json()?;
+    let sponsor_quota_before: serde_json::Value = contract
+        .view("get_group_sponsor_quota")
+        .args_json(json!({ "group_id": "step1pool", "target_id": alice.id() }))
+        .await?
+        .json()?;
+    let sponsor_default_before: serde_json::Value = contract
+        .view("get_group_sponsor_default")
+        .args_json(json!({ "group_id": "step1pool" }))
+        .await?
+        .json()?;
+    assert!(
+        pool_balance(&shared_pool_before) > 0,
+        "Step 1 seed must create a shared pool, got {shared_pool_before}"
+    );
+    assert!(
+        pool_balance(&group_pool_before) > 0,
+        "Step 1 seed must create a group pool, got {group_pool_before}"
+    );
+    assert!(
+        !sponsor_quota_before.is_null(),
+        "Step 1 seed must create a sponsor quota"
+    );
+    assert!(
+        !sponsor_default_before.is_null(),
+        "Step 1 seed must create a sponsor default"
+    );
+
+    let upgrade = contract
+        .as_account()
+        .call(contract.id(), "update_contract")
+        .args(new_wasm)
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(300))
+        .transact()
+        .await?;
+    if upgrade.is_failure() {
+        return Err(anyhow!("update_contract/migrate failed: {upgrade:?}"));
+    }
+
+    let keys_after = view_keys(&contract).await?;
+    assert_eq!(
+        hash_key_count(&keys_after),
+        hash_before,
+        "hash-key count must stay unchanged after Step 2 upgrade"
+    );
+    assert!(
+        keys_after.iter().any(|key| key.first() == Some(&0x05)),
+        "key_index entries must survive migrate()"
+    );
+
+    let listed_after: serde_json::Value = contract
+        .view("list_keys")
+        .args_json(json!({
+            "prefix": alice.id(),
+            "from_key": null,
+            "limit": 20,
+            "with_values": false
+        }))
+        .await?
+        .json()?;
+    let page_after: serde_json::Value = contract
+        .view("list_keys")
+        .args_json(json!({
+            "prefix": alice.id(),
+            "from_key": format!("{}/profile/bio", alice.id()),
+            "limit": 1,
+            "with_values": false
+        }))
+        .await?
+        .json()?;
+    let count_after: u32 = contract
+        .view("count_keys")
+        .args_json(json!({ "prefix": alice.id() }))
+        .await?
+        .json()?;
+    let name_after: serde_json::Value = contract
+        .view("get")
+        .args_json(json!({ "keys": [format!("{}/profile/name", alice.id())] }))
+        .await?
+        .json()?;
+    let storage_after: serde_json::Value = contract
+        .view("get_storage_balance")
+        .args_json(json!({ "account_id": alice.id() }))
+        .await?
+        .json()?;
+    let shared_pool_after: serde_json::Value = contract
+        .view("get_shared_pool")
+        .args_json(json!({ "pool_id": alice.id() }))
+        .await?
+        .json()?;
+    let group_pool_after: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({ "group_id": "step1pool" }))
+        .await?
+        .json()?;
+    let sponsor_quota_after: serde_json::Value = contract
+        .view("get_group_sponsor_quota")
+        .args_json(json!({ "group_id": "step1pool", "target_id": alice.id() }))
+        .await?
+        .json()?;
+    let sponsor_default_after: serde_json::Value = contract
+        .view("get_group_sponsor_default")
+        .args_json(json!({ "group_id": "step1pool" }))
+        .await?
+        .json()?;
+
+    assert_eq!(
+        listed_before, listed_after,
+        "key_index listing must be unchanged"
+    );
+    assert_eq!(
+        page_before, page_after,
+        "key_index pagination must be unchanged"
+    );
+    assert_eq!(
+        count_before, count_after,
+        "key_index count must be unchanged"
+    );
+    assert_eq!(name_before, name_after, "V1 DataEntry must stay readable");
+    assert_eq!(
+        storage_before, storage_after,
+        "V1 user_storage must stay readable"
+    );
+    assert_eq!(
+        shared_pool_before, shared_pool_after,
+        "shared pool view must stay unchanged"
+    );
+    assert_eq!(
+        group_pool_before, group_pool_after,
+        "group pool view must stay unchanged"
+    );
+    assert_eq!(
+        sponsor_quota_before, sponsor_quota_after,
+        "sponsor quota view must stay unchanged"
+    );
+    assert_eq!(
+        sponsor_default_before, sponsor_default_after,
+        "sponsor default view must stay unchanged"
+    );
+    Ok(())
+}
+
+fn v1_user_storage_key(account_id: &str) -> Vec<u8> {
+    let mut key = vec![0x11];
+    // Borsh AccountId is a length-prefixed UTF-8 string.
+    key.extend_from_slice(&(account_id.len() as u32).to_le_bytes());
+    key.extend_from_slice(account_id.as_bytes());
+    key
+}
+
+fn uncovered_platform_storage_v1() -> Vec<u8> {
+    // StorageV1::V1(Storage { used_bytes: 1_000_000, balance: 0, ... })
+    let mut value = vec![0x00]; // V1 discriminant
+    value.extend_from_slice(&0u128.to_le_bytes()); // balance
+    value.extend_from_slice(&1_000_000u64.to_le_bytes()); // used_bytes
+    value.push(0); // shared_storage = None
+    value.extend_from_slice(&0u64.to_le_bytes()); // group_pool_used_bytes
+    value.extend_from_slice(&0u64.to_le_bytes()); // platform_pool_used_bytes
+    value.push(0); // platform_sponsored
+    value.push(0); // platform_first_write_ns = None
+    value.extend_from_slice(&0u64.to_le_bytes()); // platform_allowance
+    value.extend_from_slice(&0u64.to_le_bytes()); // platform_last_refill_ns
+    value.extend_from_slice(&0u128.to_le_bytes()); // locked_balance
+    value
+}
+
+async fn run_wnear_platform_pool_refund(new_wasm: Vec<u8>) -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let contract = deploy_live(&worker, &new_wasm).await?;
+    let wrap_wasm = mock_wnear_wasm_path()?;
+    let wrap = worker.dev_deploy(&wrap_wasm).await?;
+    wrap.call("new")
+        .args_json(json!({}))
+        .transact()
+        .await?
+        .into_result()?;
+    wrap.as_account()
+        .transfer_near(wrap.id(), NearToken::from_near(8))
+        .await?
+        .into_result()?;
+
+    contract
+        .as_account()
+        .call(contract.id(), "set_wnear_account")
+        .args_json(json!({ "wnear_account_id": wrap.id() }))
+        .deposit(ONE_YOCTO)
+        .transact()
+        .await?
+        .into_result()?;
+
+    let alice = worker.dev_create_account().await?;
     alice
         .call(contract.id(), "execute_admin")
         .args_json(json!({
@@ -158,189 +490,9 @@ async fn run_step1_proof(new_wasm: Vec<u8>) -> Result<()> {
         .transact()
         .await?
         .into_result()?;
-    eprintln!("deposited storage");
 
-    let write = alice
-        .call(contract.id(), "execute")
-        .args_json(json!({
-            "request": {
-                "action": { "type": "set", "data": { "profile/name": "Alice" } }
-            }
-        }))
-        .deposit(ONE_YOCTO)
-        .gas(Gas::from_tgas(100))
-        .transact()
-        .await?;
-    if write.is_failure() {
-        return Err(anyhow!("legacy execute failed: {write:?}"));
-    }
-    eprintln!("wrote profile");
-
-    let wrap_wasm = mock_wnear_wasm_path()?;
-    let wrap = worker.dev_deploy(&wrap_wasm).await?;
-    eprintln!("deployed wrap {}", wrap.id());
-    let wrap_init = wrap.call("new").args_json(json!({})).transact().await?;
-    if wrap_init.is_failure() {
-        return Err(anyhow!("mock wrap new failed: {wrap_init:?}"));
-    }
-    eprintln!("initialized wrap");
-
-    let set_wnear = contract
-        .as_account()
-        .call(contract.id(), "set_wnear_account")
-        .args_json(json!({ "wnear_account_id": wrap.id() }))
-        .deposit(ONE_YOCTO)
-        .transact()
-        .await?;
-    if set_wnear.is_failure() {
-        return Err(anyhow!("set_wnear_account failed: {set_wnear:?}"));
-    }
-    eprintln!("set wnear");
-
-    let pool_amount = NearToken::from_near(1).as_yoctonear().to_string();
-    alice
-        .call(contract.id(), "execute_admin")
-        .args_json(json!({
-            "request": {
-                "action": { "type": "set", "data": {
-                    "storage/shared_pool_deposit": {
-                        "pool_id": alice.id(),
-                        "amount": pool_amount
-                    }
-                }}
-            }
-        }))
-        .deposit(NearToken::from_near(1))
-        .gas(Gas::from_tgas(80))
-        .transact()
-        .await?
-        .into_result()?;
-    alice
-        .call(contract.id(), "execute")
-        .args_json(json!({
-            "request": {
-                "action": { "type": "create_group", "group_id": "g1", "config": { "is_private": false } }
-            }
-        }))
-        .deposit(ONE_YOCTO)
-        .gas(Gas::from_tgas(80))
-        .transact()
-        .await?
-        .into_result()?;
-    alice
-        .call(contract.id(), "execute_admin")
-        .args_json(json!({
-            "request": {
-                "action": { "type": "set", "data": {
-                    "storage/group_pool_deposit": {
-                        "group_id": "g1",
-                        "amount": pool_amount
-                    },
-                    "storage/group_sponsor_default_set": {
-                        "group_id": "g1",
-                        "enabled": true,
-                        "daily_refill_bytes": 0,
-                        "allowance_max_bytes": 10_000
-                    },
-                    "storage/group_sponsor_quota_set": {
-                        "group_id": "g1",
-                        "target_id": alice.id(),
-                        "enabled": true,
-                        "daily_refill_bytes": 0,
-                        "allowance_max_bytes": 10_000
-                    }
-                }}
-            }
-        }))
-        .deposit(NearToken::from_near(1))
-        .gas(Gas::from_tgas(100))
-        .transact()
-        .await?
-        .into_result()?;
-    alice
-        .call(contract.id(), "execute_admin")
-        .args_json(json!({
-            "request": {
-                "action": { "type": "set", "data": {
-                    "storage/platform_pool_deposit": { "amount": pool_amount }
-                }}
-            }
-        }))
-        .deposit(NearToken::from_near(1))
-        .gas(Gas::from_tgas(80))
-        .transact()
-        .await?
-        .into_result()?;
-    eprintln!("seeded pool and group sponsor records");
-
-    let before = view_keys(&contract).await?;
-    eprintln!("legacy keys={}", before.len());
-    assert!(has_prefix(&before, 0x00), "legacy shared_storage_pools prefix 0x00");
-    assert!(has_prefix(&before, 0x01), "legacy user_storage prefix 0x01");
-    assert!(has_prefix(&before, 0x03), "legacy group_sponsor_quotas prefix 0x03");
-    assert!(has_prefix(&before, 0x04), "legacy group_sponsor_defaults prefix 0x04");
-    assert!(
-        before.iter().any(|key| key == b"w"),
-        "wNEAR account key must be present"
-    );
-    assert!(
-        before.iter().any(|key| {
-            std::str::from_utf8(key)
-                .map(|text| text.contains('/'))
-                .unwrap_or(false)
-        }),
-        "raw DataEntry key must be present"
-    );
-
-    let upgrade = contract
-        .as_account()
-        .call(contract.id(), "update_contract")
-        .args(new_wasm)
-        .deposit(ONE_YOCTO)
-        .gas(Gas::from_tgas(300))
-        .transact()
-        .await?;
-    if upgrade.is_failure() {
-        return Err(anyhow!("update_contract/migrate failed: {upgrade:?}"));
-    }
-    eprintln!("upgraded and migrated");
-    let version: String = contract.view("get_version").await?.json()?;
-    eprintln!("version={version}");
-
-    let storage_view = contract
-        .view("get_storage_balance")
-        .args_json(json!({ "account_id": alice.id() }))
-        .await?;
-    eprintln!("get_storage_balance view={storage_view:?}");
-    let storage: Option<serde_json::Value> = storage_view.json()?;
-    assert!(
-        storage
-            .as_ref()
-            .and_then(|value| value.get("balance"))
-            .is_some(),
-        "dual-read must keep get_storage_balance working after migrate()"
-    );
-
-    let name_view = contract
-        .view("get")
-        .args_json(json!({ "keys": [format!("{}/profile/name", alice.id())] }))
-        .await?;
-    eprintln!("get view={name_view:?}");
-    let name: serde_json::Value = name_view.json()?;
-    assert!(
-        name.to_string().contains("Alice"),
-        "dual-read must keep DataEntry readable after migrate(), got {name}"
-    );
-
-    wrap.as_account()
-        .transfer_near(wrap.id(), NearToken::from_near(5))
-        .await?
-        .into_result()?;
-    let pool_before: serde_json::Value = contract
-        .view("get_platform_pool")
-        .await?
-        .json()?;
-    let wnear_pool = wrap
+    // First successful platform-pool deposit so a later uncovered write can fail.
+    let seed = wrap
         .call("ft_transfer_call")
         .args_json(json!({
             "receiver_id": contract.id(),
@@ -351,395 +503,558 @@ async fn run_step1_proof(new_wasm: Vec<u8>) -> Result<()> {
         .gas(Gas::from_tgas(250))
         .transact()
         .await?;
-    if wnear_pool.is_failure() {
-        return Err(anyhow!(
-            "wNEAR platform_pool deposit into legacy pool failed: {wnear_pool:?}"
-        ));
+    if seed.is_failure() {
+        return Err(anyhow!("seed platform_pool deposit failed: {seed:?}"));
     }
-    let logs: Vec<String> = wnear_pool.logs().iter().map(|s| s.to_string()).collect();
-    assert!(
-        logs.iter().any(|log| log.contains("platform_pool_deposit")),
-        "wNEAR platform_pool deposit must emit platform_pool_deposit, logs={logs:?}"
-    );
-    let pool_after: serde_json::Value = contract
-        .view("get_platform_pool")
-        .await?
-        .json()?;
-    assert_ne!(
-        pool_before, pool_after,
-        "wNEAR platform_pool deposit must credit the legacy platform pool"
-    );
-    eprintln!("wnear platform_pool deposit into legacy pool completed");
 
-    let pause = contract
-        .as_account()
-        .call(contract.id(), "enter_read_only")
-        .deposit(ONE_YOCTO)
-        .transact()
+    worker
+        .patch_state(
+            contract.id(),
+            &v1_user_storage_key(contract.id().as_str()),
+            &uncovered_platform_storage_v1(),
+        )
         .await?;
-    if pause.is_failure() {
-        return Err(anyhow!("enter_read_only failed: {pause:?}"));
-    }
-    eprintln!("entered read only");
-
-    let after_upgrade = view_keys(&contract).await?;
-    let migratable: Vec<String> = after_upgrade
-        .iter()
-        .filter(|key| classify_legacy(key))
-        .map(|key| base64::engine::general_purpose::STANDARD.encode(key))
-        .collect();
-    eprintln!("migratable={}", migratable.len());
-    assert!(
-        !migratable.is_empty(),
-        "legacy keys must remain until the batch migrator runs"
-    );
-
-    let first_batch: Vec<String> = migratable.iter().take(32).cloned().collect();
-    let migrate = contract
-        .as_account()
-        .call(contract.id(), "migrate_legacy_keys")
-        .args_json(json!({ "args": { "keys": first_batch } }))
-        .deposit(ONE_YOCTO)
-        .gas(Gas::from_tgas(300))
-        .transact()
-        .await?;
-    if migrate.is_failure() {
-        return Err(anyhow!("migrate_legacy_keys failed: {migrate:?}"));
-    }
-    eprintln!("migrated first batch");
-
-    // Retry the same batch: destination-wins / already-migrated keys stay idempotent.
-    let retry = contract
-        .as_account()
-        .call(contract.id(), "migrate_legacy_keys")
-        .args_json(json!({ "args": { "keys": first_batch } }))
-        .deposit(ONE_YOCTO)
-        .gas(Gas::from_tgas(300))
-        .transact()
-        .await?;
-    if retry.is_failure() {
-        return Err(anyhow!("migrate_legacy_keys retry failed: {retry:?}"));
-    }
-    eprintln!("retried first batch");
-
-    let remaining: Vec<String> = view_keys(&contract)
-        .await?
-        .iter()
-        .filter(|key| classify_legacy(key))
-        .map(|key| base64::engine::general_purpose::STANDARD.encode(key))
-        .collect();
-    eprintln!("remaining={}", remaining.len());
-    for chunk in remaining.chunks(32) {
-        let more = contract
-            .as_account()
-            .call(contract.id(), "migrate_legacy_keys")
-            .args_json(json!({ "args": { "keys": chunk } }))
-            .deposit(ONE_YOCTO)
-            .gas(Gas::from_tgas(300))
-            .transact()
-            .await?;
-        if more.is_failure() {
-            return Err(anyhow!("migrate remaining failed: {more:?}"));
-        }
-    }
-    eprintln!("migrated remaining");
-
-    let rejected = [
-        base64::engine::general_purpose::STANDARD.encode(b"STATE"),
-        base64::engine::general_purpose::STANDARD.encode(b"w"),
-        base64::engine::general_purpose::STANDARD.encode([0x02u8, 1, 2, 3]),
-        base64::engine::general_purpose::STANDARD.encode([0x05u8, 1, 2, 3]),
-        base64::engine::general_purpose::STANDARD.encode([0x10u8, 1]),
-        base64::engine::general_purpose::STANDARD.encode([0x20u8, b'a', b'/', b'b']),
-    ];
-    for key in rejected {
-        let result = contract
-            .as_account()
-            .call(contract.id(), "migrate_legacy_keys")
-            .args_json(json!({ "args": { "keys": [key] } }))
-            .deposit(ONE_YOCTO)
-            .gas(Gas::from_tgas(50))
-            .transact()
-            .await?;
-        assert!(
-            result.is_failure(),
-            "migrator must reject protected or V1 keys"
-        );
-    }
-    eprintln!("rejected protected keys");
-
-    let final_keys = view_keys(&contract).await?;
-    let leftover = leftover_legacy(&final_keys);
-    assert!(
-        leftover.is_empty(),
-        "0 legacy source keys must remain, leftover={leftover:?}"
-    );
-    assert!(has_prefix(&final_keys, 0x10), "V1 shared_storage_pools prefix 0x10");
-    assert!(has_prefix(&final_keys, 0x11), "V1 user_storage prefix 0x11");
-    assert!(has_prefix(&final_keys, 0x13), "V1 group_sponsor_quotas prefix 0x13");
-    assert!(has_prefix(&final_keys, 0x14), "V1 group_sponsor_defaults prefix 0x14");
-    assert!(has_prefix(&final_keys, 0x20), "V1 DataEntry prefix 0x20");
-    assert!(
-        final_keys.iter().any(|key| key == b"w"),
-        "wNEAR key must survive migration"
-    );
-    let storage_after: Option<serde_json::Value> = contract
+    let platform_storage: Option<serde_json::Value> = contract
         .view("get_storage_balance")
-        .args_json(json!({ "account_id": alice.id() }))
+        .args_json(json!({ "account_id": contract.id() }))
         .await?
         .json()?;
-    assert!(storage_after
-        .as_ref()
-        .and_then(|value| value.get("balance"))
-        .is_some());
+    assert_eq!(
+        platform_storage
+            .as_ref()
+            .and_then(|s| s.get("used_bytes"))
+            .and_then(|v| v.as_u64()),
+        Some(1_000_000),
+        "patched platform storage must be uncovered, got {platform_storage:?}"
+    );
 
-    // ReadOnly ft_on_transfer must refund the unused wNEAR amount (no storage credit).
-    let storage_before: Option<serde_json::Value> = contract
-        .view("get_storage_balance")
-        .args_json(json!({ "account_id": alice.id() }))
-        .await?
-        .json()?;
-    let refund = wrap
+    let pool_before: serde_json::Value = contract.view("get_platform_pool").await?.json()?;
+    let refund_before = alice.view_account().await?.balance;
+    let amount = NearToken::from_millinear(250);
+
+    let failed = wrap
         .call("ft_transfer_call")
         .args_json(json!({
             "receiver_id": contract.id(),
-            "amount": "1000",
-            "msg": "",
-            "sender_id": alice.id()
-        }))
-        .gas(Gas::from_tgas(200))
-        .transact()
-        .await?;
-    if refund.is_failure() {
-        return Err(anyhow!("ReadOnly ft_on_transfer path failed: {refund:?}"));
-    }
-    let refund_return: String = refund.json()?;
-    assert_eq!(
-        refund_return, "1000",
-        "ReadOnly ft_on_transfer must return the unused amount, not 0"
-    );
-    eprintln!("readonly wnear refund path completed");
-    let storage_after_refund: Option<serde_json::Value> = contract
-        .view("get_storage_balance")
-        .args_json(json!({ "account_id": alice.id() }))
-        .await?
-        .json()?;
-    assert_eq!(
-        storage_before, storage_after_refund,
-        "ReadOnly ft_on_transfer must not credit storage"
-    );
-
-    Ok(())
-}
-
-async fn run_legacy_callback_refund_proof(new_wasm: Vec<u8>) -> Result<()> {
-    let worker = setup_sandbox().await?;
-    let wasm = std::fs::read(old_wasm_path()?)?;
-    let contract = worker.dev_deploy(&wasm).await?;
-    contract
-        .call("new")
-        .args_json(json!({}))
-        .transact()
-        .await?
-        .into_result()?;
-    contract
-        .call("activate_contract")
-        .deposit(ONE_YOCTO)
-        .transact()
-        .await?
-        .into_result()?;
-    contract
-        .as_account()
-        .call(contract.id(), "update_contract")
-        .args(new_wasm.clone())
-        .deposit(ONE_YOCTO)
-        .gas(Gas::from_tgas(300))
-        .transact()
-        .await?
-        .into_result()?;
-
-    let wrap_wasm = mock_wnear_wasm_path()?;
-    let wrap = worker.dev_deploy(&wrap_wasm).await?;
-    wrap.call("new")
-        .args_json(json!({}))
-        .transact()
-        .await?
-        .into_result()?;
-    wrap.as_account()
-        .transfer_near(wrap.id(), NearToken::from_near(5))
-        .await?
-        .into_result()?;
-    contract
-        .as_account()
-        .call(contract.id(), "set_wnear_account")
-        .args_json(json!({ "wnear_account_id": wrap.id() }))
-        .deposit(ONE_YOCTO)
-        .transact()
-        .await?
-        .into_result()?;
-    let paused = contract
-        .as_account()
-        .call(contract.id(), "enter_read_only")
-        .deposit(ONE_YOCTO)
-        .transact()
-        .await?;
-    if paused.is_failure() {
-        return Err(anyhow!("legacy callback pause failed: {paused:?}"));
-    }
-
-    let alice = worker.dev_create_account().await?;
-    let amount = NearToken::from_millinear(50);
-    let decoded = contract
-        .as_account()
-        .call(contract.id(), "on_wnear_unwrapped")
-        .args_json(json!({
-            "target": format!("user:{}", alice.id()),
-            "amount": amount.as_yoctonear().to_string()
-        }))
-        .gas(Gas::from_tgas(40))
-        .transact()
-        .await?;
-    if decoded.is_failure() {
-        return Err(anyhow!(
-            "pre-upgrade callback JSON without refund_account failed to deserialize: {decoded:?}"
-        ));
-    }
-    let returned: String = decoded.json()?;
-    assert_eq!(
-        returned,
-        amount.as_yoctonear().to_string(),
-        "callback without promise success returns the unused amount"
-    );
-
-    let decoded_some = contract
-        .as_account()
-        .call(contract.id(), "on_wnear_unwrapped")
-        .args_json(json!({
-            "target": format!("user:{}", alice.id()),
             "amount": amount.as_yoctonear().to_string(),
-            "refund_account": alice.id()
-        }))
-        .gas(Gas::from_tgas(40))
-        .transact()
-        .await?;
-    if decoded_some.is_failure() {
-        return Err(anyhow!(
-            "callback JSON with refund_account failed to deserialize: {decoded_some:?}"
-        ));
-    }
-    Ok(())
-}
-
-async fn run_wnear_midflight_proof(new_wasm: Vec<u8>) -> Result<()> {
-    let worker = setup_sandbox().await?;
-    let wasm = std::fs::read(old_wasm_path()?)?;
-    let contract = worker.dev_deploy(&wasm).await?;
-    contract
-        .call("new")
-        .args_json(json!({}))
-        .transact()
-        .await?
-        .into_result()?;
-    contract
-        .call("activate_contract")
-        .deposit(ONE_YOCTO)
-        .transact()
-        .await?
-        .into_result()?;
-
-    contract
-        .as_account()
-        .call(contract.id(), "update_contract")
-        .args(new_wasm)
-        .deposit(ONE_YOCTO)
-        .gas(Gas::from_tgas(300))
-        .transact()
-        .await?
-        .into_result()?;
-
-    let wrap_wasm = mock_wnear_wasm_path()?;
-    let wrap = worker.dev_deploy(&wrap_wasm).await?;
-    wrap.call("new")
-        .args_json(json!({}))
-        .transact()
-        .await?
-        .into_result()?;
-    wrap.as_account()
-        .transfer_near(wrap.id(), NearToken::from_near(5))
-        .await?
-        .into_result()?;
-
-    contract
-        .as_account()
-        .call(contract.id(), "set_wnear_account")
-        .args_json(json!({ "wnear_account_id": wrap.id() }))
-        .deposit(ONE_YOCTO)
-        .transact()
-        .await?
-        .into_result()?;
-    contract
-        .as_account()
-        .call(contract.id(), "update_manager")
-        .args_json(json!({ "new_manager": wrap.id() }))
-        .deposit(ONE_YOCTO)
-        .transact()
-        .await?
-        .into_result()?;
-
-    wrap.call("set_pause_on_withdraw")
-        .args_json(json!({ "pause": true }))
-        .transact()
-        .await?
-        .into_result()?;
-
-    let alice = worker.dev_create_account().await?;
-    let before = alice.view_account().await?.balance;
-    wrap.call("ft_transfer_call")
-        .args_json(json!({
-            "receiver_id": contract.id(),
-            "amount": NearToken::from_millinear(100).as_yoctonear().to_string(),
-            "msg": "",
+            "msg": "platform_pool",
             "sender_id": alice.id()
         }))
         .gas(Gas::from_tgas(250))
         .transact()
+        .await?;
+    if failed.is_failure() {
+        return Err(anyhow!("platform_pool unwrap receipt failed: {failed:?}"));
+    }
+
+    let logs: Vec<String> = failed.logs().iter().map(|s| s.to_string()).collect();
+    let pool_after: serde_json::Value = contract.view("get_platform_pool").await?.json()?;
+    let refund_after = alice.view_account().await?.balance;
+
+    assert_eq!(
+        pool_before, pool_after,
+        "failed deposit must leave pool balance unchanged"
+    );
+    assert!(
+        refund_after.as_yoctonear() > refund_before.as_yoctonear(),
+        "refund_to balance must increase by the unwrapped amount minus gas"
+    );
+    let gained = refund_after
+        .as_yoctonear()
+        .saturating_sub(refund_before.as_yoctonear());
+    assert!(
+        gained <= amount.as_yoctonear()
+            && gained + NearToken::from_millinear(10).as_yoctonear() >= amount.as_yoctonear(),
+        "refund_to must receive the amount minus gas, gained={gained}"
+    );
+    assert!(
+        logs.iter()
+            .any(|log| log.contains("wnear_platform_pool_deposit_failed")),
+        "failure event must be present, logs={logs:?}"
+    );
+    assert!(
+        !logs
+            .iter()
+            .any(|log| log.contains("\"operation\":\"platform_pool_deposit\"")),
+        "deposit event must not fire, logs={logs:?}"
+    );
+    Ok(())
+}
+
+fn pool_balance(view: &serde_json::Value) -> u128 {
+    view.get("storage_balance")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse().ok())
+        .or_else(|| {
+            view.get("storage_balance")
+                .and_then(|v| v.get("0"))
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.parse().ok())
+        })
+        .unwrap_or(0)
+}
+
+async fn run_pool_withdraw_moves_near(new_wasm: Vec<u8>) -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let contract = deploy_live(&worker, &new_wasm).await?;
+    let owner = worker.dev_create_account().await?;
+    let deposit = NearToken::from_near(1);
+
+    owner
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "create_group", "group_id": "poolwd", "config": { "is_private": false } }
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(80))
+        .transact()
         .await?
         .into_result()?;
 
-    let status: String = contract.view("get_contract_status").await?.json()?;
-    assert_eq!(status, "ReadOnly");
-    let after = alice.view_account().await?.balance;
-    let amount = NearToken::from_millinear(100).as_yoctonear();
-    assert_eq!(
-        after.as_yoctonear().saturating_sub(before.as_yoctonear()),
-        amount,
-        "mid-flight ReadOnly unwrap must refund the exact native NEAR amount"
-    );
-    let storage: Option<serde_json::Value> = contract
-        .view("get_storage_balance")
-        .args_json(json!({ "account_id": alice.id() }))
+    owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/group_pool_deposit": {
+                        "group_id": "poolwd",
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(deposit)
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let group_pool_before: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({ "group_id": "poolwd" }))
         .await?
         .json()?;
+    let owner_before = owner.view_account().await?.balance;
+    let group_withdraw = owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/group_pool_withdraw": {
+                        "group_id": "poolwd",
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(150))
+        .transact()
+        .await?;
+    if group_withdraw.is_failure() {
+        return Err(anyhow!("group_pool_withdraw failed: {group_withdraw:?}"));
+    }
+    let group_pool_after: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({ "group_id": "poolwd" }))
+        .await?
+        .json()?;
+    let owner_after_group = owner.view_account().await?.balance;
     assert!(
-        storage.is_none(),
-        "mid-flight ReadOnly unwrap must not credit storage"
+        pool_balance(&group_pool_after) < pool_balance(&group_pool_before),
+        "group_pool_withdraw must lower the pool, before={group_pool_before} after={group_pool_after}"
+    );
+    assert!(
+        owner_after_group.as_yoctonear() > owner_before.as_yoctonear(),
+        "group_pool_withdraw must move NEAR to the group owner"
+    );
+
+    owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/shared_pool_deposit": {
+                        "pool_id": owner.id(),
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(deposit)
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+    let shared_before: serde_json::Value = contract
+        .view("get_shared_pool")
+        .args_json(json!({ "pool_id": owner.id() }))
+        .await?
+        .json()?;
+    let owner_before_shared = owner.view_account().await?.balance;
+    let shared_withdraw = owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/shared_pool_withdraw": {
+                        "pool_id": owner.id(),
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(150))
+        .transact()
+        .await?;
+    if shared_withdraw.is_failure() {
+        return Err(anyhow!("shared_pool_withdraw failed: {shared_withdraw:?}"));
+    }
+    let shared_after: serde_json::Value = contract
+        .view("get_shared_pool")
+        .args_json(json!({ "pool_id": owner.id() }))
+        .await?
+        .json()?;
+    let owner_after_shared = owner.view_account().await?.balance;
+    assert!(
+        pool_balance(&shared_after) < pool_balance(&shared_before),
+        "shared_pool_withdraw must lower the pool, before={shared_before} after={shared_after}"
+    );
+    assert!(
+        owner_after_shared.as_yoctonear() > owner_before_shared.as_yoctonear(),
+        "shared_pool_withdraw must move NEAR to the pool owner"
     );
     Ok(())
 }
 
 #[tokio::test]
-async fn g_sandbox_step1_cargo_wasm() -> Result<()> {
-    let wasm = std::fs::read(new_wasm_path())?;
-    run_step1_proof(wasm.clone()).await?;
-    run_wnear_midflight_proof(wasm.clone()).await?;
-    run_legacy_callback_refund_proof(wasm).await
+async fn g_sandbox_step2_cargo_wasm() -> Result<()> {
+    run_step2_upgrade(std::fs::read(new_wasm_path())?).await
 }
 
 #[tokio::test]
-async fn g_sandbox_step1_near_wasm() -> Result<()> {
-    let path = near_wasm_path();
-    let wasm = std::fs::read(&path)?;
-    run_step1_proof(wasm.clone()).await?;
-    run_wnear_midflight_proof(wasm.clone()).await?;
-    run_legacy_callback_refund_proof(wasm).await
+async fn g_sandbox_step2_near_wasm() -> Result<()> {
+    run_step2_upgrade(std::fs::read(near_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_wnear_platform_pool_refund_cargo_wasm() -> Result<()> {
+    run_wnear_platform_pool_refund(std::fs::read(new_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_wnear_platform_pool_refund_near_wasm() -> Result<()> {
+    run_wnear_platform_pool_refund(std::fs::read(near_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_pool_withdraw_cargo_wasm() -> Result<()> {
+    run_pool_withdraw_moves_near(std::fs::read(new_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_pool_withdraw_near_wasm() -> Result<()> {
+    run_pool_withdraw_moves_near(std::fs::read(near_wasm_path())?).await
+}
+
+#[derive(borsh::BorshDeserialize, borsh::BorshSerialize)]
+enum DataValue {
+    Value(Vec<u8>),
+    Deleted(u64),
+}
+
+#[derive(borsh::BorshDeserialize, borsh::BorshSerialize)]
+struct DataEntry {
+    value: DataValue,
+    block_height: u64,
+}
+
+#[derive(borsh::BorshDeserialize, borsh::BorshSerialize)]
+enum DataEntryV1 {
+    V1(DataEntry),
+}
+
+fn group_config_v1_key(group_id: &str) -> Vec<u8> {
+    let mut key = vec![0x20];
+    key.extend_from_slice(format!("groups/{group_id}/config").as_bytes());
+    key
+}
+
+async fn patch_group_owner(
+    worker: &near_workspaces::Worker<near_workspaces::network::Sandbox>,
+    contract: &near_workspaces::Contract,
+    group_id: &str,
+    new_owner: &str,
+) -> Result<()> {
+    let key = group_config_v1_key(group_id);
+    let state = contract.view_state().await?;
+    let raw = state
+        .get(&key)
+        .ok_or_else(|| anyhow!("group config key missing for {group_id}"))?;
+    let mut entry: DataEntryV1 = borsh::from_slice(raw)?;
+    let DataEntryV1::V1(inner) = &mut entry;
+    let DataValue::Value(bytes) = &mut inner.value else {
+        return Err(anyhow!("group config is deleted"));
+    };
+    let mut config: serde_json::Value = serde_json::from_slice(bytes)?;
+    config["owner"] = json!(new_owner);
+    *bytes = serde_json::to_vec(&config)?;
+    let encoded = borsh::to_vec(&entry)?;
+    worker.patch_state(contract.id(), &key, &encoded).await?;
+    let patched: serde_json::Value = contract
+        .view("get_group_config")
+        .args_json(json!({ "group_id": group_id }))
+        .await?
+        .json()?;
+    assert_eq!(
+        patched.get("owner").and_then(|v| v.as_str()),
+        Some(new_owner),
+        "patched owner must be visible, got {patched}"
+    );
+    Ok(())
+}
+
+async fn run_governance_pool_withdraw(new_wasm: Vec<u8>) -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let contract = deploy_live(&worker, &new_wasm).await?;
+    let owner = worker.dev_create_account().await?;
+    let deposit = NearToken::from_near(1);
+
+    owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/deposit": { "amount": NearToken::from_near(3).as_yoctonear().to_string() }
+                }}
+            }
+        }))
+        .deposit(NearToken::from_near(3))
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?
+        .into_result()?;
+    owner
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "create_group",
+                    "group_id": "govwd",
+                    "config": { "member_driven": true, "is_private": true }
+                }
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+    owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/group_pool_deposit": {
+                        "group_id": "govwd",
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(deposit)
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let pool_before: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({ "group_id": "govwd" }))
+        .await?
+        .json()?;
+    let owner_before = owner.view_account().await?.balance;
+    let executed = owner
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "create_proposal",
+                    "group_id": "govwd",
+                    "proposal_type": "group_update",
+                    "changes": {
+                        "update_type": "group_pool_withdraw",
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }
+            }
+        }))
+        .deposit(NearToken::from_millinear(100))
+        .gas(Gas::from_tgas(200))
+        .transact()
+        .await?;
+    if executed.is_failure() {
+        return Err(anyhow!("governance pool withdraw failed: {executed:?}"));
+    }
+    let pool_after: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({ "group_id": "govwd" }))
+        .await?
+        .json()?;
+    let owner_after = owner.view_account().await?.balance;
+    assert!(
+        pool_balance(&pool_after) < pool_balance(&pool_before),
+        "governance withdraw must lower the pool, before={pool_before} after={pool_after}"
+    );
+    assert!(
+        owner_after.as_yoctonear() > owner_before.as_yoctonear(),
+        "governance withdraw must move NEAR to the group owner"
+    );
+    Ok(())
+}
+
+async fn run_pool_withdraw_failed_transfer_restores(new_wasm: Vec<u8>) -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let contract = deploy_live(&worker, &new_wasm).await?;
+    let owner = worker.dev_create_account().await?;
+    let deposit = NearToken::from_near(1);
+
+    owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/deposit": { "amount": NearToken::from_near(3).as_yoctonear().to_string() }
+                }}
+            }
+        }))
+        .deposit(NearToken::from_near(3))
+        .gas(Gas::from_tgas(50))
+        .transact()
+        .await?
+        .into_result()?;
+    owner
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "create_group",
+                    "group_id": "cbwd",
+                    "config": { "member_driven": true, "is_private": true }
+                }
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+    owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/group_pool_deposit": {
+                        "group_id": "cbwd",
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(deposit)
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let created = owner
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "create_proposal",
+                    "group_id": "cbwd",
+                    "proposal_type": "group_update",
+                    "auto_vote": false,
+                    "changes": {
+                        "update_type": "group_pool_withdraw",
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }
+            }
+        }))
+        .deposit(NearToken::from_millinear(100))
+        .gas(Gas::from_tgas(150))
+        .transact()
+        .await?;
+    if created.is_failure() {
+        return Err(anyhow!("withdraw proposal create failed: {created:?}"));
+    }
+    let proposal_id: String = created.json()?;
+    patch_group_owner(&worker, &contract, "cbwd", "deleted-pool-owner.invalid").await?;
+
+    let pool_before: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({ "group_id": "cbwd" }))
+        .await?
+        .json()?;
+    let voted = owner
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "vote_on_proposal",
+                    "group_id": "cbwd",
+                    "proposal_id": proposal_id,
+                    "approve": true
+                }
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(200))
+        .transact()
+        .await?;
+    if voted.is_failure() {
+        return Err(anyhow!("vote to execute withdraw failed: {voted:?}"));
+    }
+    let logs: Vec<String> = voted.logs().iter().map(|s| s.to_string()).collect();
+    let pool_after: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({ "group_id": "cbwd" }))
+        .await?
+        .json()?;
+    assert_eq!(
+        pool_balance(&pool_before),
+        pool_balance(&pool_after),
+        "failed transfer must restore the pool, before={pool_before} after={pool_after}"
+    );
+    assert!(
+        logs.iter()
+            .any(|log| log.contains("pool_withdraw_transfer_failed")),
+        "callback failure event must be present, logs={logs:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn g_sandbox_governance_pool_withdraw_cargo_wasm() -> Result<()> {
+    run_governance_pool_withdraw(std::fs::read(new_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_governance_pool_withdraw_near_wasm() -> Result<()> {
+    run_governance_pool_withdraw(std::fs::read(near_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_pool_withdraw_callback_cargo_wasm() -> Result<()> {
+    run_pool_withdraw_failed_transfer_restores(std::fs::read(new_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_pool_withdraw_callback_near_wasm() -> Result<()> {
+    run_pool_withdraw_failed_transfer_restores(std::fs::read(near_wasm_path())?).await
 }

@@ -69,7 +69,6 @@ impl SocialPlatform {
 
         // Track recipient insert overhead — sender pays for new map entry if recipient is unregistered
         self.flush_accounting_maps();
-        self.ensure_v1_before_track(&[account_id, &target_id], &[]);
         sender_storage.storage_tracker.start_tracking();
 
         let mut recipient_storage = self.user_storage_get(&target_id).unwrap_or_default();

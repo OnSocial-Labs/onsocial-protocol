@@ -32,6 +32,19 @@ impl SocialPlatform {
         self.platform_pool_deposit_internal(amount, account_id, ctx.event_batch)
     }
 
+    fn restore_platform_pool(
+        &mut self,
+        platform_account: AccountId,
+        pool_before: Option<crate::state::models::SharedStoragePool>,
+        storage_before: &crate::storage::Storage,
+    ) {
+        match pool_before {
+            Some(previous) => self.shared_pool_insert(platform_account.clone(), previous),
+            None => self.shared_pool_remove(&platform_account),
+        }
+        self.persist_user_storage(platform_account, storage_before);
+    }
+
     pub(crate) fn platform_pool_deposit_internal(
         &mut self,
         amount: u128,
@@ -41,11 +54,19 @@ impl SocialPlatform {
         let platform_account = Self::platform_pool_account();
 
         self.flush_accounting_maps();
-        self.ensure_v1_before_track(&[&platform_account], &[&platform_account]);
         let mut storage = self.user_storage_get(&platform_account).unwrap_or_default();
+        // Reject uncovered platform storage before crediting the pool. A zero
+        // used_bytes record keeps the bounded subsidy for the first deposit.
+        if storage.used_bytes > 0 {
+            storage.assert_storage_covered()?;
+        }
+
+        let pool_before = self.shared_pool_get(&platform_account);
+        let storage_before = storage.clone();
+
         storage.storage_tracker.start_tracking();
 
-        let mut pool = self.shared_pool_get(&platform_account).unwrap_or_default();
+        let mut pool = pool_before.clone().unwrap_or_default();
         let previous_pool_balance = pool.storage_balance;
         pool.storage_balance = pool.storage_balance.saturating_add(amount);
         let new_pool_balance = pool.storage_balance;
@@ -55,18 +76,27 @@ impl SocialPlatform {
         let delta = storage.storage_tracker.delta();
         storage.storage_tracker.reset();
 
-        match delta.cmp(&0) {
-            std::cmp::Ordering::Greater => {
-                storage.used_bytes = storage.used_bytes.saturating_add(delta as u64);
-                storage.assert_storage_covered()?;
+        let measured = (|| {
+            match delta.cmp(&0) {
+                std::cmp::Ordering::Greater => {
+                    storage.used_bytes = storage.used_bytes.saturating_add(delta as u64);
+                    storage.assert_storage_covered()?;
+                }
+                std::cmp::Ordering::Less => {
+                    storage.used_bytes = storage
+                        .used_bytes
+                        .saturating_sub(delta.unsigned_abs() as u64);
+                }
+                std::cmp::Ordering::Equal => {}
             }
-            std::cmp::Ordering::Less => {
-                storage.used_bytes = storage
-                    .used_bytes
-                    .saturating_sub(delta.unsigned_abs() as u64);
-            }
-            std::cmp::Ordering::Equal => {}
+            Ok(())
+        })();
+
+        if let Err(err) = measured {
+            self.restore_platform_pool(platform_account, pool_before, &storage_before);
+            return Err(err);
         }
+
         // Bounded subsidy: the platform account has no personal storage balance,
         // and `assert_storage_covered` would reject billing its own user_storage
         // record. Persist that 1 record per platform pool after the tracker window.

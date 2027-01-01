@@ -30,6 +30,7 @@ pub mod unit {
     pub mod membership_test;
     pub mod onboarding_grant_upgrade_test;
     pub mod path_permission_grant_expiry_test;
+    pub mod pre_mainnet_fixes_test;
     pub mod proposal_index_test;
     pub mod sdk_parity_test;
     pub mod stats_test;

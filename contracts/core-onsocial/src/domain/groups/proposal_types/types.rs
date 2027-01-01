@@ -89,6 +89,9 @@ impl ProposalType {
                     "ban" => "Ban Member",
                     "unban" => "Unban Member",
                     "transfer_ownership" => "Transfer Ownership",
+                    "group_pool_withdraw" => "Withdraw Group Pool",
+                    "group_sponsor_quota_set" => "Set Group Sponsor Quota",
+                    "group_sponsor_default_set" => "Set Group Sponsor Default",
                     other => return format!("Update Group: {}", other),
                 };
                 format!("Update Group: {}", label)
