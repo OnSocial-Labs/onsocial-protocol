@@ -172,7 +172,12 @@ impl SocialPlatform {
                 byte_cap,
             } => {
                 self.execute_action_set_permission(
-                    grantee, path, *level, *expires_at, *byte_cap, ctx,
+                    grantee,
+                    path,
+                    *level,
+                    *expires_at,
+                    *byte_cap,
+                    ctx,
                 )?;
                 Ok(Value::Null)
             }
@@ -185,7 +190,12 @@ impl SocialPlatform {
                 byte_cap,
             } => {
                 self.execute_action_set_key_permission(
-                    public_key, path, *level, *expires_at, *byte_cap, ctx,
+                    public_key,
+                    path,
+                    *level,
+                    *expires_at,
+                    *byte_cap,
+                    ctx,
                 )?;
                 Ok(Value::Null)
             }

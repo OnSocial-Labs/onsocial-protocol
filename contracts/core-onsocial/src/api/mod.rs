@@ -6,4 +6,5 @@ pub(crate) mod guards;
 mod key_index_views;
 mod kv;
 mod permission_api;
+mod pool_withdraw;
 pub(crate) mod wnear;

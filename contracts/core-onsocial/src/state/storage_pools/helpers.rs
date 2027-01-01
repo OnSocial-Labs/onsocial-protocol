@@ -65,4 +65,34 @@ impl SocialPlatform {
 
         Ok(())
     }
+
+    pub(super) fn group_is_member_driven(&self, group_id: &str) -> Result<bool, SocialError> {
+        let group_config_path = format!("groups/{}/config", group_id);
+        let group_entry = self
+            .get_entry(&group_config_path)
+            .ok_or_else(|| crate::invalid_input!("Group not found"))?;
+        let crate::state::models::DataValue::Value(bytes) = &group_entry.value else {
+            return Err(crate::invalid_input!("Group config corrupted"));
+        };
+        let config: Value = serde_json::from_slice(bytes)
+            .map_err(|_| crate::invalid_input!("Invalid group config"))?;
+        Ok(GroupConfig::try_from_value(&config)
+            .map_err(|_| crate::invalid_input!("Group has no valid owner"))?
+            .member_driven)
+    }
+
+    pub(super) fn require_group_owner_or_manage_unless_member_driven(
+        &self,
+        group_id: &str,
+        account_id: &AccountId,
+        action: &'static str,
+    ) -> Result<(), SocialError> {
+        self.require_group_owner_or_manage(group_id, account_id, action)?;
+        if self.group_is_member_driven(group_id)? {
+            return Err(crate::invalid_input!(
+                "Member-driven groups require governance proposals for this action"
+            ));
+        }
+        Ok(())
+    }
 }

@@ -254,10 +254,9 @@ mod storage_flush_upgrade_tests {
             "account grant revoke must refund key_index: after_grant={after_grant} after_revoke={after_revoke}"
         );
 
-        let pk = near_sdk::PublicKey::from_str(
-            "ed25519:DcA2MzgpJbrUATQLLceocVckhhAqrkingax4oJ9kZ847",
-        )
-        .unwrap();
+        let pk =
+            near_sdk::PublicKey::from_str("ed25519:DcA2MzgpJbrUATQLLceocVckhhAqrkingax4oJ9kZ847")
+                .unwrap();
         testing_env!(get_context_with_deposit(alice.clone(), 1).build());
         contract
             .execute_admin(crate::protocol::Request {
@@ -406,8 +405,7 @@ mod storage_flush_upgrade_tests {
         let pool_key =
             crate::state::models::SharedStoragePool::group_pool_key("poolcharge").unwrap();
         testing_env!(
-            get_context_with_deposit(owner.clone(), NearToken::from_near(1).as_yoctonear())
-                .build()
+            get_context_with_deposit(owner.clone(), NearToken::from_near(1).as_yoctonear()).build()
         );
         contract
             .execute_admin(set_request(json!({

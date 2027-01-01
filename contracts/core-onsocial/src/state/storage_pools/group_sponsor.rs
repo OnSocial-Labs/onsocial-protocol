@@ -20,44 +20,58 @@ impl SocialPlatform {
                 crate::invalid_input!("group_id required for group_sponsor_quota_set")
             })?;
 
+        self.require_group_owner_or_manage_unless_member_driven(
+            &group_id,
+            account_id,
+            "group_sponsor_quota_set",
+        )?;
+        self.apply_group_sponsor_quota_set(value, account_id, ctx.event_batch)
+    }
+
+    pub(crate) fn apply_group_sponsor_quota_set(
+        &mut self,
+        value: &Value,
+        account_id: &AccountId,
+        event_batch: &mut crate::events::EventBatch,
+    ) -> Result<(), SocialError> {
+        let group_id: String = value
+            .get("group_id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .ok_or_else(|| {
+                crate::invalid_input!("group_id required for group_sponsor_quota_set")
+            })?;
         let target_id_str = value
             .get("target_id")
             .and_then(|v| v.as_str())
             .ok_or_else(|| {
                 crate::invalid_input!("target_id required for group_sponsor_quota_set")
             })?;
-
         let target_id: AccountId = crate::validation::parse_account_id_str(
             target_id_str,
             crate::invalid_input!("Invalid target_id account ID"),
         )?;
-
         let enabled: bool = value
             .get("enabled")
             .and_then(|v| v.as_bool())
             .ok_or_else(|| crate::invalid_input!("enabled required for group_sponsor_quota_set"))?;
-
         let daily_refill_bytes: u64 = value
             .get("daily_refill_bytes")
             .and_then(|v| v.as_u64())
             .ok_or_else(|| {
                 crate::invalid_input!("daily_refill_bytes required for group_sponsor_quota_set")
             })?;
-
         let allowance_max_bytes: u64 = value
             .get("allowance_max_bytes")
             .and_then(|v| v.as_u64())
             .ok_or_else(|| {
                 crate::invalid_input!("allowance_max_bytes required for group_sponsor_quota_set")
             })?;
-
         if enabled && allowance_max_bytes == 0 {
             return Err(crate::invalid_input!(
                 "allowance_max_bytes must be greater than zero"
             ));
         }
-
-        self.require_group_owner_or_manage(&group_id, account_id, "group_sponsor_quota_set")?;
 
         let now = near_sdk::env::block_timestamp();
         let quota_key =
@@ -91,7 +105,7 @@ impl SocialPlatform {
         .with_field("daily_refill_bytes", daily_refill_bytes.to_string())
         .with_field("allowance_max_bytes", allowance_max_bytes.to_string())
         .with_field("previously_enabled", was_enabled.to_string())
-        .emit(ctx.event_batch);
+        .emit(event_batch);
 
         Ok(())
     }
@@ -110,34 +124,50 @@ impl SocialPlatform {
                 crate::invalid_input!("group_id required for group_sponsor_default_set")
             })?;
 
+        self.require_group_owner_or_manage_unless_member_driven(
+            &group_id,
+            account_id,
+            "group_sponsor_default_set",
+        )?;
+        self.apply_group_sponsor_default_set(value, account_id, ctx.event_batch)
+    }
+
+    pub(crate) fn apply_group_sponsor_default_set(
+        &mut self,
+        value: &Value,
+        account_id: &AccountId,
+        event_batch: &mut crate::events::EventBatch,
+    ) -> Result<(), SocialError> {
+        let group_id: String = value
+            .get("group_id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .ok_or_else(|| {
+                crate::invalid_input!("group_id required for group_sponsor_default_set")
+            })?;
         let enabled: bool = value
             .get("enabled")
             .and_then(|v| v.as_bool())
             .ok_or_else(|| {
                 crate::invalid_input!("enabled required for group_sponsor_default_set")
             })?;
-
         let daily_refill_bytes: u64 = value
             .get("daily_refill_bytes")
             .and_then(|v| v.as_u64())
             .ok_or_else(|| {
                 crate::invalid_input!("daily_refill_bytes required for group_sponsor_default_set")
             })?;
-
         let allowance_max_bytes: u64 = value
             .get("allowance_max_bytes")
             .and_then(|v| v.as_u64())
             .ok_or_else(|| {
                 crate::invalid_input!("allowance_max_bytes required for group_sponsor_default_set")
             })?;
-
         if enabled && allowance_max_bytes == 0 {
             return Err(crate::invalid_input!(
                 "allowance_max_bytes must be greater than zero"
             ));
         }
-
-        self.require_group_owner_or_manage(&group_id, account_id, "group_sponsor_default_set")?;
 
         let previous = self
             .group_sponsor_default_get(&group_id)
@@ -160,7 +190,7 @@ impl SocialPlatform {
         .with_field("daily_refill_bytes", daily_refill_bytes.to_string())
         .with_field("allowance_max_bytes", allowance_max_bytes.to_string())
         .with_field("previously_enabled", previous.enabled.to_string())
-        .emit(ctx.event_batch);
+        .emit(event_batch);
 
         Ok(())
     }

@@ -25,9 +25,9 @@ export const MAINNET_CONTRACT_SNAPSHOT = {
     'onsocial.near',
     'scarces.onsocial.near',
     'relayer.onsocial.near',
+    'core.onsocial.near',
   ],
   missing: [
-    'core.onsocial.near',
     'boost.onsocial.near',
     'social-spend.onsocial.near',
     'founder-vesting.onsocial.near',

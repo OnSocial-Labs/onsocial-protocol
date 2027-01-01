@@ -195,14 +195,24 @@ mod wnear_tests {
             vec![near_sdk::PromiseResult::Successful(vec![])]
         );
 
-        let refund = contract.on_wnear_unwrapped(
-            format!("user:{}", user_a()),
-            U128(amount),
-            refund_account,
+        let refund =
+            contract.on_wnear_unwrapped(format!("user:{}", user_a()), U128(amount), refund_account);
+        assert_eq!(
+            refund.0, 0,
+            "ReadOnly unwrap must return 0 after native refund"
         );
-        assert_eq!(refund.0, 0, "ReadOnly unwrap must return 0 after native refund");
         let storage = contract.platform.user_storage_get(&user_a());
         assert!(storage.is_none() || storage.unwrap().balance.0 == 0);
+        let logs = near_sdk::test_utils::get_logs();
+        assert!(
+            logs.iter()
+                .any(|log| log.contains("wnear_refunded_not_live")),
+            "non-Live refund must emit wnear_refunded_not_live, logs={logs:?}"
+        );
+        assert!(
+            logs.iter().any(|log| log.contains(&amount.to_string())),
+            "non-Live refund event must include amount, logs={logs:?}"
+        );
     }
 
     #[test]
@@ -340,5 +350,105 @@ mod wnear_tests {
             .shared_pool_get(&platform_account)
             .unwrap();
         assert_eq!(pool.storage_balance, first + second);
+    }
+
+    fn seed_uncovered_platform_storage(contract: &mut Contract) -> u128 {
+        let platform = crate::state::models::SocialPlatform::platform_pool_account();
+        let pool_before = 1_000u128;
+        contract.platform.shared_pool_insert(
+            platform.clone(),
+            crate::state::models::SharedStoragePool {
+                storage_balance: pool_before,
+                used_bytes: 0,
+                shared_bytes: 0,
+            },
+        );
+        contract.platform.shared_storage_pools.flush();
+        contract.platform.user_storage_insert(
+            platform.clone(),
+            crate::storage::Storage {
+                used_bytes: 1_000_000,
+                ..Default::default()
+            },
+        );
+        contract.platform.user_storage.flush();
+        pool_before
+    }
+
+    #[test]
+    fn platform_pool_deposit_error_does_not_credit_pool() {
+        let mut contract = setup_with_wnear();
+        let pool_before = seed_uncovered_platform_storage(&mut contract);
+        let platform = crate::state::models::SocialPlatform::platform_pool_account();
+        let amount = 5_000_000_000_000_000_000_000_000u128;
+
+        let mut batch = crate::events::EventBatch::new();
+        let result =
+            contract
+                .platform
+                .platform_pool_deposit_internal(amount, &user_a(), &mut batch);
+        assert!(
+            result.is_err(),
+            "uncovered platform storage must reject the deposit, got {result:?}"
+        );
+        let pool_after = contract
+            .platform
+            .shared_pool_get(&platform)
+            .map(|p| p.storage_balance)
+            .unwrap_or(0);
+        assert_eq!(
+            pool_after, pool_before,
+            "failed deposit must leave pool.storage_balance unchanged"
+        );
+        let logs = near_sdk::test_utils::get_logs();
+        assert!(
+            !logs.iter().any(|log| log.contains("platform_pool_deposit")),
+            "failed deposit must not emit platform_pool_deposit, logs={logs:?}"
+        );
+    }
+
+    #[test]
+    fn on_wnear_unwrapped_platform_pool_error_refunds_once_without_credit() {
+        let mut contract = setup_with_wnear();
+        let pool_before = seed_uncovered_platform_storage(&mut contract);
+        let platform = crate::state::models::SocialPlatform::platform_pool_account();
+        let amount = 5_000_000_000_000_000_000_000_000u128;
+        let current = near_sdk::env::current_account_id();
+        testing_env!(
+            get_context(current).build(),
+            near_sdk::test_vm_config(),
+            near_sdk::RuntimeFeesConfig::test(),
+            Default::default(),
+            vec![near_sdk::PromiseResult::Successful(vec![])]
+        );
+
+        let refund = contract.on_wnear_unwrapped(
+            format!("platform_pool:{}", user_a()),
+            U128(amount),
+            Some(user_b()),
+        );
+        assert_eq!(refund.0, 0, "native refund path must return 0 to wNEAR");
+        let pool_after = contract
+            .platform
+            .shared_pool_get(&platform)
+            .map(|p| p.storage_balance)
+            .unwrap_or(0);
+        assert_eq!(
+            pool_after, pool_before,
+            "failed unwrap deposit must not credit the platform pool"
+        );
+        let logs = near_sdk::test_utils::get_logs();
+        assert!(
+            logs.iter()
+                .any(|log| log.contains("wnear_platform_pool_deposit_failed")
+                    || log.contains("platform_pool_deposit_failed")),
+            "failure event must be emitted, logs={logs:?}"
+        );
+        assert!(
+            !logs
+                .iter()
+                .any(|log| log.contains("\"operation\":\"platform_pool_deposit\"")),
+            "deposit event must not fire on failure, logs={logs:?}"
+        );
     }
 }

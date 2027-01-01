@@ -84,11 +84,17 @@ impl SocialPlatform {
             ApiOperationKey::StorageSharedPoolDeposit => {
                 self.handle_api_shared_pool_deposit(value, account_id, ctx)
             }
+            ApiOperationKey::StorageSharedPoolWithdraw => {
+                self.handle_api_shared_pool_withdraw(value, account_id, ctx)
+            }
             ApiOperationKey::StoragePlatformPoolDeposit => {
                 self.handle_api_platform_pool_deposit(value, account_id, ctx)
             }
             ApiOperationKey::StorageGroupPoolDeposit => {
                 self.handle_api_group_pool_deposit(value, account_id, ctx)
+            }
+            ApiOperationKey::StorageGroupPoolWithdraw => {
+                self.handle_api_group_pool_withdraw(value, account_id, ctx)
             }
             ApiOperationKey::StorageGroupSponsorQuotaSet => {
                 self.handle_api_group_sponsor_quota_set(value, account_id, ctx)

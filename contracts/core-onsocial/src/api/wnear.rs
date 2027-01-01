@@ -116,6 +116,16 @@ impl Contract {
             if self.platform.status != crate::state::models::ContractStatus::Live {
                 // Unwrap already converted wNEAR to native NEAR. Refund native NEAR
                 // and return 0 so the FT contract does not attempt a wNEAR refund.
+                let mut batch = EventBatch::new();
+                EventBuilder::new(
+                    crate::constants::EVENT_TYPE_STORAGE_UPDATE,
+                    "wnear_refunded_not_live",
+                    refund_to.clone(),
+                )
+                .with_field("amount", amount.0.to_string())
+                .with_field("refund_to", refund_to.to_string())
+                .emit(&mut batch);
+                let _ = batch.emit();
                 near_sdk::Promise::new(refund_to)
                     .transfer(near_sdk::NearToken::from_yoctonear(amount.0))
                     .detach();
@@ -126,11 +136,26 @@ impl Contract {
 
             match kind {
                 "platform_pool" => {
-                    let _ = self.platform.platform_pool_deposit_internal(
+                    if let Err(err) = self.platform.platform_pool_deposit_internal(
                         amount.0,
                         &account_id,
                         &mut batch,
-                    );
+                    ) {
+                        near_sdk::Promise::new(refund_to.clone())
+                            .transfer(near_sdk::NearToken::from_yoctonear(amount.0))
+                            .detach();
+                        EventBuilder::new(
+                            crate::constants::EVENT_TYPE_STORAGE_UPDATE,
+                            "wnear_platform_pool_deposit_failed",
+                            account_id.clone(),
+                        )
+                        .with_field("amount", amount.0.to_string())
+                        .with_field("refund_to", refund_to.to_string())
+                        .with_field("error", err.to_string())
+                        .emit(&mut batch);
+                        let _ = batch.emit();
+                        return U128(0);
+                    }
                 }
                 _ => {
                     self.platform.credit_storage_balance(&account_id, amount.0);

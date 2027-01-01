@@ -83,6 +83,15 @@ impl crate::domain::groups::core::GroupStorage {
                     "voting_period": DEFAULT_VOTING_PERIOD.to_string()
                 });
                 obj.insert("voting_config".to_string(), default_voting_config);
+            } else {
+                let parsed = crate::domain::groups::governance::VotingConfig::validate_stored(
+                    obj.get("voting_config").expect("voting_config"),
+                )?;
+                obj.insert(
+                    "voting_config".to_string(),
+                    serde_json::to_value(parsed)
+                        .map_err(|_| invalid_input!("Invalid voting_config format"))?,
+                );
             }
         }
 

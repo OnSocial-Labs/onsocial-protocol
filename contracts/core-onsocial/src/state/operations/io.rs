@@ -82,24 +82,6 @@ impl SocialPlatform {
         let account_id = self.resolve_payer_account(full_path)?;
         // Persist earlier buffered writes so they are not billed to this payer.
         self.flush_accounting_maps();
-        let platform_account = Self::platform_pool_account();
-        let shared_pool_id = self
-            .user_storage_get(&account_id)
-            .and_then(|storage| storage.shared_storage.map(|shared| shared.pool_id));
-        let group_pool_id = crate::state::models::SharedStoragePool::extract_group_id_from_path(
-            full_path,
-        )
-        .and_then(|group_id| {
-            crate::state::models::SharedStoragePool::group_pool_key(&group_id).ok()
-        });
-        self.ensure_user_storage_v1(&account_id);
-        self.ensure_shared_pool_v1(&platform_account);
-        if let Some(pool_id) = shared_pool_id.as_ref() {
-            self.ensure_shared_pool_v1(pool_id);
-        }
-        if let Some(pool_id) = group_pool_id.as_ref() {
-            self.ensure_shared_pool_v1(pool_id);
-        }
         let mut storage = self.user_storage_get(&account_id).unwrap_or_default();
 
         storage.storage_tracker.start_tracking();
