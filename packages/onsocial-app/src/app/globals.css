@@ -3843,8 +3843,10 @@ a.os-surface-row,
   html[data-os-nav-ready='1']
     .os-page-enter:not([data-enter='settled'])
     .os-app-screen:not(.os-slide-over):not(.os-app-screen--embedded)
-    > .os-app-screen-column
-    > .os-app-screen-body:not(:has(> [aria-busy='true'])) {
+    > .os-app-screen-column:not(
+      :has(> .os-app-screen-body > [aria-busy='true'])
+    )
+    > .os-app-screen-body {
     transform-origin: 50% 0%;
     animation: os-content-focus-in var(--os-motion-appear, 280ms)
       var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
@@ -3859,8 +3861,8 @@ a.os-surface-row,
   html[data-os-nav-ready='1']
     .os-page-enter:not([data-enter='settled'])
     .os-app-screen:not(.os-slide-over):not(.os-app-screen--embedded)
-    > .os-app-screen-column
-    > .os-app-screen-body:has(> [aria-busy='true']) {
+    > .os-app-screen-column:has(> .os-app-screen-body > [aria-busy='true'])
+    > .os-app-screen-body {
     animation: glass-sheet-appear var(--os-motion-appear, 280ms)
       var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
   }

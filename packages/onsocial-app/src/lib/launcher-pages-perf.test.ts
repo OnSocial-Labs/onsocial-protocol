@@ -116,7 +116,10 @@ describe('Build Order #5 launcher pages performance contracts', () => {
     expect(css).toContain('transform: scale(0.98)');
     expect(css).toContain('animation: glass-sheet-appear var(--os-motion-appear');
     expect(css).toContain('animation: os-content-focus-in var(--os-motion-appear');
-    expect(css).toContain("> .os-app-screen-body:not(:has(> [aria-busy='true']))");
+    expect(css).toContain(
+      "> .os-app-screen-column:not(\n      :has(> .os-app-screen-body > [aria-busy='true'])\n    )"
+    );
+    expect(css).not.toMatch(/\.os-app-screen-body:has\(/);
     expect(css).toContain('.portfolio-frame\n    > .portfolio-page');
     expect(css).not.toContain('@keyframes os-page-expand-in');
     expect(css).toContain(
