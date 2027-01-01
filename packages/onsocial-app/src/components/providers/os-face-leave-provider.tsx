@@ -8,42 +8,32 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   type ReactNode,
 } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { APP_HOME_PATH } from '@/lib/app-routes';
+import {
+  ensureBrowserHistoryPatch,
+  getBrowserHistoryAction,
+} from '@/lib/browser-path';
 import { closePlaceLayerIfOpen } from '@/lib/place-history';
-import {
-  EMPTY_OS_FACE_LEAVE_STATE,
-  peekOsFaceLeaveHref,
-  reduceOsFaceLeaveConsume,
-  reduceOsFaceLeaveHop,
-  reduceOsFaceLeaveRememberOrigin,
-  type OsFaceLeaveState,
-} from '@/lib/os-face-leave';
-import {
-  loadOsFaceLeaveState,
-  persistOsFaceLeaveState,
-} from '@/lib/os-face-leave-store';
 import {
   loadOsInAppTrail,
   persistOsInAppTrail,
   previousOsInAppHref,
   reduceOsInAppTrail,
   restoreOsInAppTrail,
+  type OsInAppTrailMode,
 } from '@/lib/os-in-app-trail';
+import {
+  closeProfilePlace,
+  navigateAppHref,
+  profileFaceAccountId,
+  readProfilePlace,
+} from '@/lib/profile-place-open';
 
-export type OsFaceLeaveContextValue = {
-  leaveHref: string;
-  consumeLeave: () => string;
-};
-
-type OsFaceLeaveInternalValue = OsFaceLeaveContextValue & {
-  trackHref: (href: string) => void;
-  rememberOrigin: (href: string) => void;
+type OsInAppTrailContextValue = {
   noteArrival: (href: string) => void;
-  /** True once, and arms the face stack so the return is not a new origin. */
+  /** True once when a previous in-tab screen exists, arming the next arrival as a pop. */
   beginPop: () => boolean;
   /** Screen under the current one in this tab. Null on a cold open. */
   previousInAppHref: () => string | null;
@@ -51,53 +41,33 @@ type OsFaceLeaveInternalValue = OsFaceLeaveContextValue & {
   inAppHrefs: () => readonly string[];
 };
 
-const FALLBACK_LEAVE: OsFaceLeaveContextValue = {
-  leaveHref: APP_HOME_PATH,
-  consumeLeave: () => APP_HOME_PATH,
-};
-
-const OsFaceLeaveContext = createContext<OsFaceLeaveInternalValue | null>(null);
+const OsInAppTrailContext = createContext<OsInAppTrailContextValue | null>(
+  null
+);
 
 function currentOsHref(pathname: string, search: string): string {
   return search ? `${pathname}?${search}` : pathname;
 }
 
-/** Path hops live in layout so the dock is not one frame behind; consume is sync for router.push. */
+/**
+ * Single canonical in-tab navigation trail (`onsocial.os.in-app-trail`).
+ * Every screen with dock Back pops one step via `router.back()` when a
+ * previous in-tab screen exists, and falls back to its canonical parent
+ * only on a cold deep-link. Plain `/home` resets the trail as the daily root.
+ */
 export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<OsFaceLeaveState>(
-    EMPTY_OS_FACE_LEAVE_STATE
-  );
-  const stateRef = useRef(state);
-  const sessionLoadedRef = useRef(false);
   const depthRef = useRef(0);
   const armedRef = useRef(false);
   const popPendingRef = useRef(false);
   const lastNotedRef = useRef<string | null>(null);
   const trailRef = useRef<string[]>([]);
 
-  const trackHref = useCallback((href: string) => {
-    const base = sessionLoadedRef.current
-      ? stateRef.current
-      : loadOsFaceLeaveState();
-    sessionLoadedRef.current = true;
-    const next = reduceOsFaceLeaveHop(base, href);
-    stateRef.current = next;
-    persistOsFaceLeaveState(next);
-    setState(next);
-  }, []);
-
-  const rememberOrigin = useCallback((href: string) => {
-    const base = sessionLoadedRef.current
-      ? stateRef.current
-      : loadOsFaceLeaveState();
-    sessionLoadedRef.current = true;
-    const next = reduceOsFaceLeaveRememberOrigin(base, href);
-    stateRef.current = next;
-    persistOsFaceLeaveState(next);
-    setState(next);
+  useLayoutEffect(() => {
+    ensureBrowserHistoryPatch();
   }, []);
 
   const noteArrival = useCallback((href: string) => {
+    ensureBrowserHistoryPatch();
     const popping = popPendingRef.current;
     if (lastNotedRef.current === href && !popping) return;
     if (!armedRef.current) {
@@ -110,16 +80,18 @@ export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
       persistOsInAppTrail(trailRef.current);
       return;
     }
+    const historyAction = getBrowserHistoryAction(href);
+    const mode: OsInAppTrailMode =
+      popping || historyAction === 'pop'
+        ? 'pop'
+        : historyAction === 'replace'
+          ? 'replace'
+          : 'push';
     if (popping) {
       popPendingRef.current = false;
-      lastNotedRef.current = href;
-      trailRef.current = reduceOsInAppTrail(trailRef.current, href, true);
-      depthRef.current = Math.max(1, trailRef.current.length);
-      persistOsInAppTrail(trailRef.current);
-      return;
     }
     lastNotedRef.current = href;
-    trailRef.current = reduceOsInAppTrail(trailRef.current, href, false);
+    trailRef.current = reduceOsInAppTrail(trailRef.current, href, mode);
     depthRef.current = Math.max(1, trailRef.current.length);
     persistOsInAppTrail(trailRef.current);
   }, []);
@@ -145,112 +117,93 @@ export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
     }
     if (depthRef.current <= 1) return false;
     popPendingRef.current = true;
-    const next = { ...stateRef.current, popping: true };
-    stateRef.current = next;
-    persistOsFaceLeaveState(next);
-    setState(next);
     return true;
   }, []);
 
-  const consumeLeave = useCallback(() => {
-    const next = reduceOsFaceLeaveConsume(stateRef.current);
-    stateRef.current = next.state;
-    persistOsFaceLeaveState(next.state);
-    setState(next.state);
-    return next.href;
-  }, []);
-
-  const value = useMemo<OsFaceLeaveInternalValue>(
+  const value = useMemo<OsInAppTrailContextValue>(
     () => ({
-      leaveHref: peekOsFaceLeaveHref(state),
-      consumeLeave,
-      trackHref,
-      rememberOrigin,
       noteArrival,
       beginPop,
       previousInAppHref,
       inAppHrefs,
     }),
-    [
-      beginPop,
-      consumeLeave,
-      inAppHrefs,
-      noteArrival,
-      previousInAppHref,
-      rememberOrigin,
-      state,
-      trackHref,
-    ]
+    [beginPop, inAppHrefs, noteArrival, previousInAppHref]
   );
 
   return (
-    <OsFaceLeaveContext.Provider value={value}>
+    <OsInAppTrailContext.Provider value={value}>
       <Suspense fallback={null}>
-        <OsFaceLeavePathTracker />
+        <OsInAppPathTracker />
       </Suspense>
       {children}
-    </OsFaceLeaveContext.Provider>
+    </OsInAppTrailContext.Provider>
   );
 }
 
-function OsFaceLeavePathTracker() {
+function OsInAppPathTracker() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const href = currentOsHref(pathname, searchParams.toString());
-  const trackHref = useContext(OsFaceLeaveContext)?.trackHref;
-  const noteArrival = useContext(OsFaceLeaveContext)?.noteArrival;
+  const noteArrival = useContext(OsInAppTrailContext)?.noteArrival;
 
   useLayoutEffect(() => {
-    trackHref?.(href);
     noteArrival?.(href);
-  }, [href, noteArrival, trackHref]);
+  }, [href, noteArrival]);
 
   return null;
 }
 
 /** Screens opened in this tab, oldest first. */
 export function useOsInAppHrefs(): () => readonly string[] {
-  const read = useContext(OsFaceLeaveContext)?.inAppHrefs;
+  const read = useContext(OsInAppTrailContext)?.inAppHrefs;
   return useCallback(() => read?.() ?? [], [read]);
 }
 
 /** Screen under the current one. Null when this tab opened here. */
 export function useOsPreviousInAppHref(): () => string | null {
-  const read = useContext(OsFaceLeaveContext)?.previousInAppHref;
+  const read = useContext(OsInAppTrailContext)?.previousInAppHref;
   return useCallback(() => read?.() ?? null, [read]);
 }
 
 /**
  * Record a screen the tap already painted, before Next's pathname catches up.
- * Dock Back can pop it while the collection RSC is still in flight.
+ * Dock Back can pop it while the destination RSC is still in flight.
  * A later note of the same href does not push a second trail entry.
  */
 export function useArmOsInAppScreen(): (href: string) => void {
-  const trackHref = useContext(OsFaceLeaveContext)?.trackHref;
-  const noteArrival = useContext(OsFaceLeaveContext)?.noteArrival;
+  const noteArrival = useContext(OsInAppTrailContext)?.noteArrival;
   return useCallback(
     (href: string) => {
-      trackHref?.(href);
       noteArrival?.(href);
     },
-    [noteArrival, trackHref]
+    [noteArrival]
   );
 }
 
 /** Pop one in-tab screen. False on a cold open, so the caller uses the parent. */
 export function useOsInAppPop(): () => boolean {
   const router = useRouter();
-  const beginPop = useContext(OsFaceLeaveContext)?.beginPop;
-  const noteArrival = useContext(OsFaceLeaveContext)?.noteArrival;
+  const beginPop = useContext(OsInAppTrailContext)?.beginPop;
+  const noteArrival = useContext(OsInAppTrailContext)?.noteArrival;
 
   return useCallback(() => {
     if (closePlaceLayerIfOpen()) return true;
+    // Guard against tapping dock Back on the instant ProfilePlaceHost cover
+    // before Next commits the new profile pathname: dismiss the cover cleanly
+    // instead of popping the still-active underlying route.
+    const activeCover = readProfilePlace();
+    if (activeCover && typeof window !== 'undefined') {
+      const liveAccount = profileFaceAccountId(window.location.pathname);
+      if (liveAccount !== activeCover.accountId) {
+        closeProfilePlace();
+        return true;
+      }
+      closeProfilePlace();
+    }
     // The address bar can land before the path tracker notes the hop.
-    // Record this screen so Back pops the catalog that opened it.
+    // Record this screen so Back pops the screen that opened it.
     if (typeof window !== 'undefined') {
-      noteArrival?.(
-        `${window.location.pathname}${window.location.search}`
-      );
+      noteArrival?.(`${window.location.pathname}${window.location.search}`);
     }
     if (!beginPop?.()) return false;
     router.back();
@@ -264,23 +217,37 @@ export function useOsInAppPop(): () => boolean {
  * No-ops on a cold open (depth ≤ 1); the caller still pushes the parent.
  */
 export function useOsInAppBeginPop(): () => boolean {
-  const beginPop = useContext(OsFaceLeaveContext)?.beginPop;
+  const beginPop = useContext(OsInAppTrailContext)?.beginPop;
   return useCallback(() => beginPop?.() ?? false, [beginPop]);
 }
 
-export function useOsFaceLeave(): OsFaceLeaveContextValue {
-  const value = useContext(OsFaceLeaveContext);
-  if (!value) return FALLBACK_LEAVE;
-  return { leaveHref: value.leaveHref, consumeLeave: value.consumeLeave };
-}
+/**
+ * Unified dock Back handler: pop one screen from the in-tab trail via
+ * `router.back()` when this tab has a previous screen; otherwise navigate
+ * to the canonical parent fallback (cold deep-link).
+ */
+export function useOsDockBack(fallbackHref: string): () => void {
+  const router = useRouter();
+  const popInApp = useOsInAppPop();
+  const fallbackRef = useRef(fallbackHref);
 
-/** Name the screen Back should reopen after this tap leaves for a person. */
-export function useRememberOsFaceLeaveOrigin(): (href: string) => void {
-  const rememberOrigin = useContext(OsFaceLeaveContext)?.rememberOrigin;
-  return useCallback(
-    (href: string) => {
-      rememberOrigin?.(href);
-    },
-    [rememberOrigin]
-  );
+  useLayoutEffect(() => {
+    fallbackRef.current = fallbackHref;
+  }, [fallbackHref]);
+
+  return useCallback(() => {
+    if (popInApp()) return;
+    // After a provider remount the session trail can still name the opener
+    // before in-memory depth catches up. Pop that screen instead of pushing.
+    if (typeof window !== 'undefined') {
+      const live = `${window.location.pathname}${window.location.search}`;
+      const trail = restoreOsInAppTrail(loadOsInAppTrail(), live);
+      if (previousOsInAppHref(trail)) {
+        router.back();
+        return;
+      }
+    }
+    const href = fallbackRef.current.trim();
+    if (href) navigateAppHref(router, href);
+  }, [popInApp, router]);
 }

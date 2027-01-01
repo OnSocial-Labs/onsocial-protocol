@@ -122,14 +122,15 @@ describe('home feed loading contract', () => {
     expect(source).toContain('sessionPinSettleEpoch');
   });
 
-  it('keeps the last visible Home row when leave persist runs after the scroller unmounts', () => {
+  it('keeps the live or last visible Home row when leave persist runs', () => {
     const source = readFileSync(join(homeSrc, 'home-feed.tsx'), 'utf8');
     expect(source).toContain('lastFeedAnchorRef');
+    expect(source).toContain('const nodeConnected = Boolean(node && node.isConnected)');
     expect(source).toContain(
-      'node.isConnected ? captureVisibleFeedAnchor(node)'
+      'nodeConnected && node ? captureVisibleFeedAnchor(node) : null'
     );
     expect(source).toContain(
-      'reRankAnchorRef.current ?? liveAnchor ?? lastFeedAnchorRef.current'
+      'liveAnchor ?? lastFeedAnchorRef.current ?? reRankAnchorRef.current'
     );
   });
 

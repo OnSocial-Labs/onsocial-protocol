@@ -595,16 +595,21 @@ export const HomePagePanel = memo(function HomePagePanel({
     }
     const node = scrollRootRef.current;
     const memory = scrollMemoryRef.current;
-    const live = node?.scrollTop ?? 0;
-    const lenisTop = node ? (getAppLenis(node)?.scroll ?? 0) : 0;
-    const line = memory.userAdjusted
-      ? memory.landed
-      : scrollLineOnLeave(Math.max(live, lenisTop), memory.landed);
+    const nodeConnected = Boolean(node && node.isConnected);
+    const live = nodeConnected ? (node?.scrollTop ?? 0) : 0;
+    const lenisTop =
+      nodeConnected && node ? (getAppLenis(node)?.scroll ?? 0) : 0;
+    const line =
+      nodeConnected && memory.pending == null
+        ? live
+        : memory.userAdjusted
+          ? memory.landed
+          : scrollLineOnLeave(Math.max(live, lenisTop), memory.landed);
     const liveAnchor =
-      node && node.isConnected ? captureVisibleFeedAnchor(node) : null;
+      nodeConnected && node ? captureVisibleFeedAnchor(node) : null;
     if (liveAnchor) lastFeedAnchorRef.current = liveAnchor;
     const scrollAnchor =
-      reRankAnchorRef.current ?? liveAnchor ?? lastFeedAnchorRef.current;
+      liveAnchor ?? lastFeedAnchorRef.current ?? reRankAnchorRef.current;
     writeHomeFeedSession({
       sessionKey: feedSessionKeyRef.current,
       posts: postsRef.current,
@@ -635,7 +640,9 @@ export const HomePagePanel = memo(function HomePagePanel({
     persistFeedSession();
   }, [persistFeedSession]);
 
-  useEffect(
+  // Layout cleanup runs before React detaches the scroller so live scrollTop
+  // and the visible row anchor are still readable on leave.
+  useLayoutEffect(
     () => () => persistFeedSessionToStorage(),
     [persistFeedSessionToStorage]
   );
@@ -680,6 +687,19 @@ export const HomePagePanel = memo(function HomePagePanel({
     paintedViewerAccountIdRef.current =
       snap.viewerAccountId ?? connectedViewerRef.current;
     scrollMemoryRef.current = createListScrollMemory(snap.scrollTop);
+    const hydratedAnchorKey = snap.scrollAnchorKey?.trim();
+    if (hydratedAnchorKey) {
+      const hydratedAnchor: FeedScrollAnchor = {
+        key: hydratedAnchorKey,
+        top:
+          typeof snap.scrollAnchorTop === 'number' &&
+          Number.isFinite(snap.scrollAnchorTop)
+            ? snap.scrollAnchorTop
+            : 0,
+      };
+      reRankAnchorRef.current = hydratedAnchor;
+      setReRankAnchor(hydratedAnchor);
+    }
     if (snap.scrollTop > 2) setFeedWindowReady(false);
     ssrBootstrapDoneRef.current = true;
     isLoadingRef.current = false;
@@ -1324,8 +1344,8 @@ export const HomePagePanel = memo(function HomePagePanel({
         setStandingNetworkIds(result.standingSources);
         const items = result.page.items;
         let insertedCount = 0;
-        if (mergeHead && sort === 'hot' && postsLengthRef.current > 0) {
-          // Keep the visible card glued while Hot reorders above/below.
+        if (mergeHead && postsLengthRef.current > 0) {
+          // Keep the visible card glued while Hot reorders or Recent prepends.
           holdFeedScrollAnchor();
         }
         // Rows + public count seed first. Quotes/tallies/DAO and the full

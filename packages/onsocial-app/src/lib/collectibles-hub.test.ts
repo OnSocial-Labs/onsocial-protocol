@@ -152,15 +152,15 @@ describe('collectibles os apps', () => {
     expect(visitor[dropsIdx + 3]?.id).toBe('groups');
   });
 
-  it('opens Discover nested under the portfolio so leave returns there', () => {
+  it('routes Discover to canonical /discover from every rail', () => {
     expect(
       ownerPortfolioOsApps('alice.near').find((app) => app.id === 'discover')
         ?.href
-    ).toBe('/@alice.near/discover');
+    ).toBe('/discover');
     expect(
       visitorPortfolioOsApps('bob.near').find((app) => app.id === 'discover')
         ?.href
-    ).toBe('/@bob.near/discover');
+    ).toBe('/discover');
     expect(
       appShellOsApps('alice.near').find((app) => app.id === 'discover')?.href
     ).toBe('/discover');

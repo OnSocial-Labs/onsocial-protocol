@@ -4,10 +4,15 @@ import {
   Suspense,
   useEffect,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  readProfilePlace,
+  subscribeProfilePlace,
+} from '@/lib/profile-place-open';
 import { DaoFaceEligibilityProvider } from '@/contexts/dao-face-eligibility-context';
 import { PortfolioFacePreviewProvider } from '@/contexts/portfolio-face-preview-context';
 import {
@@ -166,6 +171,12 @@ function PortfolioShellPreviewBridge({
   const hasBanner = Boolean(hero);
   const songId = readPinnedSongId(previewConfig);
   const bookId = readPinnedBookId(previewConfig);
+  const openProfilePlace = useSyncExternalStore(
+    subscribeProfilePlace,
+    readProfilePlace,
+    () => null
+  );
+  const occludedByProfilePlace = !isCover && Boolean(openProfilePlace);
 
   return (
     <PortfolioPostPeeksProvider initialPostPeeks={[]}>
@@ -218,6 +229,8 @@ function PortfolioShellPreviewBridge({
                   data-mood-preview={isPreviewingMood ? 'true' : undefined}
                   data-has-banner={hasBanner ? 'true' : undefined}
                   data-mood-only={hasBanner ? undefined : 'true'}
+                  aria-hidden={occludedByProfilePlace || undefined}
+                  inert={occludedByProfilePlace}
                   style={
                     portfolioMoodShellStyle(
                       effectiveMood.cssVars

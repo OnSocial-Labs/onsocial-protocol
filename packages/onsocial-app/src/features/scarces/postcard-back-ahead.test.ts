@@ -134,9 +134,6 @@ describe('Postcard back ahead', () => {
     expect(face).toContain('prefetchPostcardBack');
     expect(face).toContain('rememberHeldPostcardReturn');
     expect(face).toContain('armHeldPostcardReturn');
-    expect(face).toContain('useRememberOsFaceLeaveOrigin');
-    expect(face).toContain('rememberFaceLeaveOrigin(pathname)');
-    expect(face).not.toContain('rememberFaceLeaveOrigin(path)');
     const rememberAt = face.indexOf('rememberHeldPostcardReturn(');
     const leaveAt = face.indexOf('leaveToProfile(href)');
     expect(rememberAt).toBeGreaterThan(-1);

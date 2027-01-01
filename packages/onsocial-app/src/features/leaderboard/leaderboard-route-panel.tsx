@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { OsAppScreen } from '@/components/app/os-app-screen';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { LeaderboardSheet } from '@/features/leaderboard/leaderboard-sheet';
 import { APP_HOME_PATH, leaderboardPath } from '@/lib/app-routes';
 import type { LeaderboardTrack } from '@/lib/leaderboard';
@@ -11,14 +11,15 @@ import type { LeaderboardTrack } from '@/lib/leaderboard';
  * First-class `/leaderboard` destination — same appear page sheet as chart entries.
  * Track lives here so a chip does not suspend the page (that remounted the sheet
  * and snapped the pager after the next list loaded). The URL still updates.
- * Underlay registers the OS portal host; close leaves to Home.
+ * Underlay registers the OS portal host; close pops the previous in-tab screen
+ * or falls back to Home on a cold deep-link.
  */
 export function LeaderboardRoutePanel({
   initialTrack,
 }: {
   initialTrack: LeaderboardTrack;
 }) {
-  const router = useRouter();
+  const leaveLeaderboard = useOsDockBack(APP_HOME_PATH);
   const [open, setOpen] = useState(true);
   const [track, setTrack] = useState(initialTrack);
   const rowNavigateRef = useRef(false);
@@ -39,8 +40,8 @@ export function LeaderboardRoutePanel({
       rowNavigateRef.current = false;
       return;
     }
-    router.push(APP_HOME_PATH);
-  }, [router]);
+    leaveLeaderboard();
+  }, [leaveLeaderboard]);
 
   return (
     <>

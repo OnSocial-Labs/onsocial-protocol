@@ -12,6 +12,7 @@ import {
 import Link from 'next/link';
 import { AppShellLauncher } from '@/components/os/summon-launcher';
 import { guardCoveredFeedColumn } from '@/components/providers/feed-column-session';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { useRegisterOsPortalHost } from '@/contexts/os-portal-host-context';
 import {
   useRegisterDockBack,
@@ -229,6 +230,8 @@ export function OsAppScreen({
   const resolvedMoodStyle =
     moodStyle !== undefined ? moodStyle : viewerMood.style;
   const hasMood = Boolean(resolvedMoodId);
+  const defaultDockBack = useOsDockBack(backFallbackHref);
+  const effectiveDockBack = onDockBack ?? defaultDockBack;
   const dockBackEntry = useMemo(
     () =>
       dockBack
@@ -236,10 +239,10 @@ export function OsAppScreen({
             fallbackHref: backFallbackHref,
             ariaLabel: 'Back',
             ...(dockBackHidden ? { hidden: true } : {}),
-            ...(onDockBack ? { onBack: onDockBack } : {}),
+            onBack: effectiveDockBack,
           }
         : null,
-    [backFallbackHref, dockBack, dockBackHidden, onDockBack]
+    [backFallbackHref, dockBack, dockBackHidden, effectiveDockBack]
   );
   useRegisterDockBack(dockBackEntry);
   useRegisterHeaderOwnsConnect(headerOwnsConnect);

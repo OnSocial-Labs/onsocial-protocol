@@ -14,7 +14,7 @@ interface OsDockBackZoneProps {
   variant?: 'segment' | 'stacked';
 }
 
-/** Leading summon segment — leave this place (parent), not browser history. */
+/** Leading summon segment — unified dock Back (in-tab pop via `onBack`, else cold parent). */
 export function OsDockBackZone({
   fallbackHref,
   ariaLabel = 'Back',

@@ -4989,14 +4989,19 @@ a.os-surface-row,
   .gate {
     --gate-dapp-row: 2.75rem;
     --gate-dapp-window: calc(var(--gate-dapp-row) * 5);
+    --gate-connect-reserve: calc(
+      var(--os-dock-clearance-gap) + var(--os-dock-height, 3.25rem) +
+        var(--os-gutter) + var(--os-icon-hit) +
+        max(var(--os-dock-bottom-offset), env(safe-area-inset-bottom, 0px))
+    );
     position: fixed;
     inset-inline: 0;
     top: var(--gate-viewport-offset, 0px);
     height: var(--gate-viewport-height, 100dvh);
     max-height: var(--gate-viewport-height, 100dvh);
     bottom: auto;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) minmax(var(--gate-connect-reserve), auto);
     overflow: hidden;
     overscroll-behavior: none;
     touch-action: manipulation;
@@ -5004,8 +5009,8 @@ a.os-surface-row,
   }
 
   .gate-scroll {
-    flex: 1 1 auto;
     min-height: 0;
+    height: 100%;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -5220,9 +5225,23 @@ a.os-surface-row,
   }
 
   @media (display-mode: standalone), (display-mode: fullscreen) {
+    .gate {
+      --gate-connect-reserve: calc(
+        var(--os-dock-clearance-gap) + var(--os-dock-height, 3.25rem) +
+          max(var(--os-dock-bottom-offset), env(safe-area-inset-bottom, 0px))
+      );
+    }
+
     .gate-install-slot {
       display: none;
     }
+  }
+
+  html[data-pwa-standalone] .gate {
+    --gate-connect-reserve: calc(
+      var(--os-dock-clearance-gap) + var(--os-dock-height, 3.25rem) +
+        max(var(--os-dock-bottom-offset), env(safe-area-inset-bottom, 0px))
+    );
   }
 
   html[data-pwa-standalone] .gate-install-slot {

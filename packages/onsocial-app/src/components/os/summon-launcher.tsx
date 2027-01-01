@@ -42,6 +42,7 @@ import {
   usePrefersReducedTransparency,
   sheetPullPointerCanDrag,
   useScrollLock,
+  useSheetFocusTrap,
   useSheetSurfacePull,
   useSheetStackEntry,
 } from '@onsocial/ui';
@@ -323,12 +324,17 @@ export function SummonLauncher({
     summonDockRef,
     !hideTrigger && (!dockHidden || writing)
   );
-  const sheetRef = useRef<HTMLElement>(null);
-  const [sheetNode, setSheetNode] = useState<HTMLElement | null>(null);
-  const setSheetRef = useCallback((node: HTMLElement | null) => {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const [sheetNode, setSheetNode] = useState<HTMLDivElement | null>(null);
+  const setSheetRef = useCallback((node: HTMLDivElement | null) => {
     sheetRef.current = node;
     setSheetNode(node);
   }, []);
+  useSheetFocusTrap(
+    Boolean(open && portalTarget && !rallyHandoff && overlay.top),
+    sheetRef,
+    Boolean(rallyHandoff || !overlay.top)
+  );
   const dragStateRef = useRef<{
     startY: number;
     baseY: number;
@@ -725,11 +731,12 @@ export function SummonLauncher({
                 style={backdropStyle}
                 onClick={closeLauncher}
               />
-              <section
+              <div
                 ref={setSheetRef}
                 role={rallyHandoff ? 'presentation' : 'dialog'}
                 aria-modal={rallyHandoff ? undefined : true}
                 aria-label="OnSocial launcher"
+                tabIndex={-1}
                 className={`${osLauncherSheetClassName}${
                   showEnterAnimation ? ' is-enter' : ''
                 }${dragging ? ' is-dragging' : ''}`}
@@ -743,6 +750,7 @@ export function SummonLauncher({
                 />
                 <button
                   type="button"
+                  data-sheet-initial-focus-skip=""
                   className={osLauncherDragClassName}
                   aria-label="Drag down to close"
                   onPointerDown={handleDragPointerDown}
@@ -924,7 +932,7 @@ export function SummonLauncher({
                 <div className={osLauncherFooterClassName}>
                   <ThemeToggle />
                 </div>
-              </section>
+              </div>
             </div>,
             portalTarget
           )
