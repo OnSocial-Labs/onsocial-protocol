@@ -132,6 +132,7 @@ vi.mock('@/lib/thread-first-page', async (importOriginal) => {
 });
 
 vi.mock('@/hooks/use-post-author-profiles', () => ({
+  prefetchPublicProfileFaceSummaries: () => Promise.resolve(),
   seedPostAuthorProfilesFromFeed: () => undefined,
   seedPostAuthorProfiles: () => undefined,
   peekPostAuthorKind: () => undefined,

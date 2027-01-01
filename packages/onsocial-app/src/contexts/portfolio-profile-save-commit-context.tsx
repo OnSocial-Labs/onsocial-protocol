@@ -17,6 +17,7 @@ import {
   type PortfolioProfileSaveCommitFields,
   type PortfolioProfileSsrShellFields,
 } from '@/lib/portfolio-profile-save-commit';
+import { revalidateProfileEdgeCache } from '@/lib/public-edge-cache';
 
 type CommitMap = Record<string, PortfolioProfileSaveCommitFields>;
 
@@ -66,6 +67,7 @@ export function PortfolioProfileSaveCommitProvider({
         ...current,
         [accountId]: fields,
       }));
+      revalidateProfileEdgeCache(accountId);
     },
     []
   );

@@ -6,6 +6,12 @@ import type {
 } from '@onsocial/sdk';
 import { createAppCache } from '@/lib/app-cache';
 import { isHeuristicDaoAccountId } from '@/lib/enrich-standing-with-dao';
+import {
+  queuePublicProfileFacePersist,
+  queuePublicProfileFacesPersist,
+  readPersistedPublicProfileFaces,
+  resetPublicProfileFaceIdbForTests,
+} from '@/lib/public-profile-face-idb';
 import type {
   PageAvatarMode,
   PageHeroSource,
@@ -346,6 +352,37 @@ function mergePinHold(
   return current ?? null;
 }
 
+let idbHydrationStarted = false;
+
+/**
+ * Hydrate previously visited public profile faces from IndexedDB on browser
+ * boot. Existing in-memory entries (e.g. fresher SSR/feed seeds) always win.
+ */
+export function hydratePublicProfileFacesFromIdb(): Promise<number> {
+  if (idbHydrationStarted) return Promise.resolve(0);
+  idbHydrationStarted = true;
+  return readPersistedPublicProfileFaces()
+    .then((persisted) => {
+      if (persisted.length === 0) return 0;
+      const writes: Record<string, PublicProfileFaceSeed> = {};
+      for (const seed of persisted) {
+        const key = faceKey(seed.accountId);
+        if (!key || faces.peek(key)) continue;
+        writes[key] = seed;
+      }
+      const count = Object.keys(writes).length;
+      if (count > 0) {
+        faces.setMany(writes, { notify: false });
+      }
+      return count;
+    })
+    .catch(() => 0);
+}
+
+if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
+  void hydratePublicProfileFacesFromIdb();
+}
+
 export function seedPublicProfileFace(
   input: PublicProfileFaceSeedInput,
   options?: { notify?: boolean }
@@ -355,6 +392,7 @@ export function seedPublicProfileFace(
   const next = mergeFace(faces.peek(key), input);
   if (!next) return;
   faces.set(key, next, { notify: options?.notify === true });
+  queuePublicProfileFacePersist(next);
 }
 
 export function seedPublicProfileFaces(
@@ -368,8 +406,10 @@ export function seedPublicProfileFaces(
     const next = mergeFace(writes[key] ?? faces.peek(key), input);
     if (next) writes[key] = next;
   }
-  if (Object.keys(writes).length === 0) return;
+  const values = Object.values(writes);
+  if (values.length === 0) return;
   faces.setMany(writes, { notify: options?.notify === true });
+  queuePublicProfileFacesPersist(values);
 }
 
 export function peekPublicProfileFace(
@@ -394,12 +434,19 @@ export function publicProfileFaceCache(): typeof faces {
 
 export function clearPublicProfileFaceCacheForTests(): void {
   faces.clear();
+  idbHydrationStarted = false;
+  resetPublicProfileFaceIdbForTests();
 }
 
 export function publicProfileFaceLayoutKnown(
   seed: PublicProfileFaceSeed
 ): boolean {
-  return seed.avatarMode != null && seed.heroSource != null;
+  if (seed.avatarMode == null || seed.heroSource == null) return false;
+  if (seed.heroSource === 'none') return true;
+  if (seed.heroSource === 'avatar' || seed.avatarMode === 'cover') {
+    return seed.avatarMedia != null || seed.aboutKnown === true;
+  }
+  return seed.bannerMedia != null || seed.aboutKnown === true;
 }
 
 export function publicProfileFaceAboutKnown(

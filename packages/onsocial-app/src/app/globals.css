@@ -3805,28 +3805,86 @@ a.os-surface-row,
 }
 
 /*
- * Shared route-enter animation over `--os-motion-appear`.
- * Opacity-only fade (`glass-sheet-appear`) on the page content column and the
- * instant profile cover face once on tap — no `transform` on the page column,
- * so first-frame geometry never shifts and `position: fixed` descendants
- * (dock, sheets, photo zoom) keep their viewport containing block.
- * Cold loads and settled profile cover handoffs do not replay.
- * Reduced motion = none.
+ * Shared two-layer route-enter animation over `--os-motion-appear`.
+ * Dock, portal hosts (`.portfolio-frame`, `.os-app-screen`), and
+ * `.os-app-screen-column` / `.profile-place-face` never receive `transform`,
+ * so `position: fixed` descendants keep their viewport containing block.
+ * Settled inner content (`.portfolio-page`, plus `.os-app-screen-header` +
+ * `.os-app-screen-body` locked at their shared seam) plays a unified
+ * `os-content-focus-in` (`opacity` + `scale(0.98 -> 1)`) with `backwards` fill
+ * so `transform` reverts cleanly to `none` on settle. Loading skeletons
+ * (`aria-busy="true"`) keep an opacity-only `glass-sheet-appear` so the
+ * settled page owns the focus-in. Cold loads and settled profile cover
+ * handoffs do not replay. Reduced motion = none.
  */
+@keyframes os-content-focus-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   html[data-os-nav-ready='1']
     .os-page-enter:not([data-enter='settled'])
-    .os-app-screen-column,
+    .os-app-screen:not(.os-slide-over):not(.os-app-screen--embedded)
+    > .os-app-screen-column:not(:has(> .os-app-screen-body > [aria-busy='true']))
+    > .os-app-screen-header {
+    transform-origin: 50% 100%;
+    animation: os-content-focus-in var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
+  }
+
   html[data-os-nav-ready='1']
     .os-page-enter:not([data-enter='settled'])
-    .portfolio-frame,
-  html[data-os-nav-ready='1'] .profile-place-layer .profile-place-face {
+    .os-app-screen:not(.os-slide-over):not(.os-app-screen--embedded)
+    > .os-app-screen-column
+    > .os-app-screen-body:not(:has(> [aria-busy='true'])) {
+    transform-origin: 50% 0%;
+    animation: os-content-focus-in var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
+  }
+
+  /* Loading skeletons keep a quiet opacity fade so the settled screen owns focus-in. */
+  html[data-os-nav-ready='1']
+    .os-page-enter:not([data-enter='settled'])
+    .os-app-screen:not(.os-slide-over):not(.os-app-screen--embedded)
+    > .os-app-screen-column:has(> .os-app-screen-body > [aria-busy='true'])
+    > .os-app-screen-header,
+  html[data-os-nav-ready='1']
+    .os-page-enter:not([data-enter='settled'])
+    .os-app-screen:not(.os-slide-over):not(.os-app-screen--embedded)
+    > .os-app-screen-column
+    > .os-app-screen-body:has(> [aria-busy='true']) {
     animation: glass-sheet-appear var(--os-motion-appear, 280ms)
       var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
   }
 
+  html[data-os-nav-ready='1']
+    .os-page-enter:not([data-enter='settled'])
+    .portfolio-frame
+    > .portfolio-page,
+  html[data-os-nav-ready='1']
+    .profile-place-layer
+    .profile-place-face
+    .portfolio-frame
+    > .portfolio-page {
+    transform-origin: 50% 32%;
+    animation: os-content-focus-in var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
+  }
+
   /* Cover already played the enter animation; live route under it swaps silently. */
-  html[data-profile-place-open] .os-page-enter .portfolio-frame {
+  html[data-profile-place-open] .os-page-enter .portfolio-frame,
+  html[data-profile-place-open]
+    .os-page-enter
+    .portfolio-frame
+    > .portfolio-page {
     animation: none;
   }
 }
@@ -32459,7 +32517,7 @@ a.os-surface-row,
     min-height: 0;
     opacity: 0;
     transition: opacity var(--os-motion-appear, 280ms)
-      var(--os-page-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+      var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
   }
 
   .ticket-show-pass-qr-code.is-revealed {
@@ -32497,7 +32555,7 @@ a.os-surface-row,
     min-height: 0;
     opacity: 0;
     transition: opacity var(--os-motion-appear, 280ms)
-      var(--os-page-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+      var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
   }
 
   .ticket-show-pass-qr-zoom-code.is-revealed {

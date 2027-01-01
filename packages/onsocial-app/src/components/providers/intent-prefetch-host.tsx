@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { createAppCache } from '@/lib/app-cache';
 import {
   createIntentPrefetchSession,
   noteDocumentLeftEntry,
@@ -23,6 +24,19 @@ import {
 import { peekPublicProfileFace } from '@/lib/public-profile-face-seed';
 
 const PROFILE_HOVER_INTENT_MS = 100;
+const IDLE_FACE_WARM_BUDGET = 2;
+
+const warmedProfilePins = createAppCache<true>({
+  name: 'intent-warmed-profile-pins',
+  max: 128,
+});
+
+function connectionSavesData(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean } })
+    .connection;
+  return Boolean(conn?.saveData);
+}
 
 function linkFromTarget(target: EventTarget | null): HTMLAnchorElement | null {
   if (!(target instanceof Element)) return null;
@@ -131,6 +145,7 @@ export function IntentPrefetchHost() {
       if (event.pointerType !== 'touch') {
         if (href && isProfilePlaceOpenHref(href)) {
           prefetchProfilePlaceHref(href);
+          request(anchor, 'touchstart', false);
         }
         return;
       }
@@ -153,7 +168,26 @@ export function IntentPrefetchHost() {
     document.addEventListener('pointerdown', onTouchStart, true);
     document.addEventListener('focusin', onFocusIn, true);
 
-    const warmedPins = new Set<string>();
+    const idleFaceTimers: Array<() => void> = [];
+    let idleFaceWarmed = 0;
+    const scheduleIdleFaceWarm = (href: string, accountId: string) => {
+      if (idleFaceWarmed >= IDLE_FACE_WARM_BUDGET || connectionSavesData()) {
+        return;
+      }
+      if (peekPublicProfileFace(accountId)?.aboutKnown) return;
+      idleFaceWarmed += 1;
+      const run = () => {
+        if (peekPublicProfileFace(accountId)?.aboutKnown) return;
+        prefetchProfilePlaceHref(href);
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        const id = window.requestIdleCallback(run, { timeout: 1_500 });
+        idleFaceTimers.push(() => window.cancelIdleCallback(id));
+      } else {
+        const id = window.setTimeout(run, 300);
+        idleFaceTimers.push(() => window.clearTimeout(id));
+      }
+    };
     const pinObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -163,10 +197,12 @@ export function IntentPrefetchHost() {
           const href = anchor.getAttribute('href');
           if (!href || !isProfilePlaceOpenHref(href)) continue;
           const accountId = profileFaceAccountId(href);
-          if (!accountId || warmedPins.has(accountId)) continue;
-          warmedPins.add(accountId);
-          if (peekPublicProfileFace(accountId)?.pinsKnown) continue;
-          prefetchProfilePlacePinsHref(href);
+          if (!accountId || warmedProfilePins.has(accountId)) continue;
+          warmedProfilePins.set(accountId, true);
+          if (!peekPublicProfileFace(accountId)?.pinsKnown) {
+            prefetchProfilePlacePinsHref(href);
+          }
+          scheduleIdleFaceWarm(href, accountId);
         }
       },
       { rootMargin: '80px 0px', threshold: 0.01 }
@@ -194,6 +230,7 @@ export function IntentPrefetchHost() {
     return () => {
       cancelPress();
       window.clearTimeout(hoverTimer);
+      for (const cancel of idleFaceTimers) cancel();
       pinObserver.disconnect();
       linkWatcher.disconnect();
       document.removeEventListener('scroll', onScroll, true);

@@ -51,10 +51,10 @@ interface PageMoodSourceRow {
   operation: string;
 }
 
-function moodIdsFromPageRows(
+function configsFromPageRows(
   rows: PageMoodSourceRow[]
-): Partial<Record<string, PageMoodId>> {
-  const moodIds: Partial<Record<string, PageMoodId>> = {};
+): Partial<Record<string, PageConfig>> {
+  const configs: Partial<Record<string, PageConfig>> = {};
   const seen = new Set<string>();
 
   for (const row of rows) {
@@ -66,11 +66,22 @@ function moodIdsFromPageRows(
       continue;
     }
 
-    moodIds[row.accountId] = moodIdFromPageConfig(
-      parsePageConfigValue(row.value)
-    );
+    configs[row.accountId] = parsePageConfigValue(row.value);
   }
 
+  return configs;
+}
+
+function moodIdsFromPageRows(
+  rows: PageMoodSourceRow[]
+): Partial<Record<string, PageMoodId>> {
+  const moodIds: Partial<Record<string, PageMoodId>> = {};
+  const configs = configsFromPageRows(rows);
+  for (const [accountId, config] of Object.entries(configs)) {
+    if (config) {
+      moodIds[accountId] = moodIdFromPageConfig(config);
+    }
+  }
   return moodIds;
 }
 
@@ -107,6 +118,58 @@ export class PagesQuery {
     }
 
     return parsePageConfigValue(row.value);
+  }
+
+  /**
+   * Batch-read parsed `page/main` configs from indexed rows.
+   * Accounts without an active page row are omitted — callers should treat
+   * omitted accounts as empty `{}` defaults.
+   */
+  async getConfigsForAccounts(
+    accountIds: string[],
+    dataId = 'main'
+  ): Promise<Partial<Record<string, PageConfig>>> {
+    const ids = [...new Set(accountIds.map((id) => id.trim()).filter(Boolean))];
+    if (ids.length === 0) {
+      return {};
+    }
+
+    try {
+      const res = await this._q.graphql<{ pagesCurrent: PageCurrentRow[] }>({
+        query: `query PageConfigs($ids: [String!]!, $dataId: String!) {
+          pagesCurrent(
+            where: {accountId: {_in: $ids}, dataId: {_eq: $dataId}}
+          ) {
+            accountId dataId value operation
+          }
+        }`,
+        variables: { ids, dataId },
+      });
+      return configsFromPageRows(res.data?.pagesCurrent ?? []);
+    } catch (error) {
+      if (!isPagesCurrentGraphQLError(error)) {
+        throw error;
+      }
+      const res = await this._q.graphql<{ dataUpdates: PageMoodSourceRow[] }>({
+        query: `query PageConfigsFallback($ids: [String!]!, $dataId: String!) {
+          dataUpdates(
+            where: {
+              _and: [
+                {dataType: {_eq: "page"}},
+                {dataId: {_eq: $dataId}},
+                {accountId: {_in: $ids}}
+              ]
+            },
+            orderBy: [{blockHeight: DESC}],
+            limit: ${Math.min(Math.max(ids.length * 4, ids.length), 200)}
+          ) {
+            accountId value operation
+          }
+        }`,
+        variables: { ids, dataId },
+      });
+      return configsFromPageRows(res.data?.dataUpdates ?? []);
+    }
   }
 
   /**

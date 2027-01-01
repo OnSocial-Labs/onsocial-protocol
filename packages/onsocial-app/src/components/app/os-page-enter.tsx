@@ -75,9 +75,10 @@ export function OsPageEnterHost() {
 
 /**
  * Shared route-enter surface across `(app)` and `[accountId]` routes.
- * Plays one opacity fade over `--os-motion-appear` on in-app hops, skips cold
- * loads and settled profile cover handoffs, and disables motion under
- * `prefers-reduced-motion: reduce`.
+ * Plays the unified `os-content-focus-in` enter over `--os-motion-appear` on
+ * settled inner content (keeping dock/portal ancestors transform-free and
+ * loading skeletons opacity-only), skips cold loads and settled profile cover
+ * handoffs, and disables motion under `prefers-reduced-motion: reduce`.
  * Pass `remountOnPathname={false}` inside streaming layouts (like `[accountId]`)
  * so child Suspense boundaries never remount during SSR hydration.
  */
@@ -101,6 +102,9 @@ export function OsPageEnter({
     ) {
       node.dataset.enter = 'settled';
       return;
+    }
+    if (node && node.dataset.enter === 'settled') {
+      delete node.dataset.enter;
     }
     const morph = consumePendingAvatarMorph(pathname);
     if (!morph) return;

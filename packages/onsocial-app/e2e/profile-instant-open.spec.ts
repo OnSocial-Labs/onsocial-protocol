@@ -261,4 +261,69 @@ test.describe('instant profile open', () => {
     await expect(page.locator('[data-profile-place="true"]')).toHaveCount(0);
     await expect(page.locator('.home-feed-block').first()).toBeVisible();
   });
+
+  test('keeps fixed dock pinned with zero transform on dock ancestors and honors reduced motion', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, SIGNED_CHROME_VIEWER, { succeed: true });
+    await setE2eGraphProfile(page, 'pin');
+    await stubHomeFeed(page);
+    await page.addInitScript(`(() => {
+      window.__osFocusCls = 0;
+      try {
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            if (!entry.hadRecentInput) window.__osFocusCls += entry.value || 0;
+          }
+        }).observe({ type: 'layout-shift', buffered: true });
+      } catch (error) {}
+    })();`);
+
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await page.getByRole('tab', { name: 'Global' }).click();
+    const profileLink = page
+      .locator('.home-feed-list a.post-card-identity[href="/@alice.near"]')
+      .first();
+    await expect(profileLink).toBeVisible({ timeout: 30_000 });
+
+    await profileLink.click();
+    await expect(page.locator('[data-profile-place="true"]')).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    await expect(page).toHaveURL(/\/@alice\.near/);
+    await page.waitForTimeout(350);
+
+    const settled = await page.evaluate(() => {
+      const frame = document.querySelector<HTMLElement>('.portfolio-frame');
+      const inner = document.querySelector<HTMLElement>('.portfolio-page');
+      const dock = document.querySelector<HTMLElement>('.portfolio-summon-dock');
+      const dockRect = dock?.getBoundingClientRect() ?? null;
+      return {
+        frameTransform: frame ? getComputedStyle(frame).transform : null,
+        innerTransform: inner ? getComputedStyle(inner).transform : null,
+        dockBottomDelta: dockRect ? Math.abs(window.innerHeight - dockRect.bottom) : null,
+        cls: (window as unknown as { __osFocusCls?: number }).__osFocusCls ?? 0,
+      };
+    });
+    expect(settled.frameTransform).toBe('none');
+    expect(settled.innerTransform).toBe('none');
+    expect(settled.dockBottomDelta).not.toBeNull();
+    expect(settled.dockBottomDelta!).toBeLessThan(80);
+    expect(settled.cls).toBeLessThan(0.01);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goBack();
+    await expect(page).toHaveURL(/\/home(?:\?|$)/);
+    await expect(profileLink).toBeVisible({ timeout: 15_000 });
+    await profileLink.click();
+    const reducedAnim = await page.evaluate(() => {
+      const inner = document.querySelector<HTMLElement>(
+        '[data-profile-place="true"] .portfolio-page, .portfolio-page'
+      );
+      return inner ? getComputedStyle(inner).animationName : null;
+    });
+    expect(reducedAnim).toBe('none');
+  });
 });

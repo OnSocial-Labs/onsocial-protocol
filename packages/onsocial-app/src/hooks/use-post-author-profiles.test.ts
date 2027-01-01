@@ -15,14 +15,21 @@ import {
   clearPostAuthorProfileCache,
   postAuthorProfileCacheSize,
   prefetchPostAuthorProfiles,
+  prefetchPublicProfileFaceSummaries,
   seedPostAuthorProfile,
   seedPostAuthorProfilesFromFeed,
   selectPostAuthorProfiles,
   subscribePostAuthorProfiles,
 } from './use-post-author-profiles';
+import {
+  clearPublicProfileFaceCacheForTests,
+  peekPublicProfileFace,
+  publicProfileFaceLayoutKnown,
+} from '@/lib/public-profile-face-seed';
 
 afterEach(() => {
   clearPostAuthorProfileCache();
+  clearPublicProfileFaceCacheForTests();
   statsForAccounts.mockReset();
 });
 
@@ -243,5 +250,48 @@ describe('post author profile seeding', () => {
         bio: null,
       })
     );
+  });
+
+  it('warms public face seed (banner, mood, avatarMode, heroSource, signals) via prefetchPublicProfileFaceSummaries', async () => {
+    seedPostAuthorProfilesFromFeed([
+      {
+        accountId: 'berry.testnet',
+        authorName: 'Berry',
+        authorAvatar: 'https://cdn.example/berry.png',
+      },
+    ]);
+    statsForAccounts.mockResolvedValueOnce([
+      {
+        accountId: 'berry.testnet',
+        name: 'Berry',
+        bio: 'Maker',
+        avatar: 'https://cdn.example/berry.png',
+        banner: 'https://cdn.example/berry-banner.png',
+        standingCount: 9,
+        standingWithCount: 4,
+        mutualStandingCount: 2,
+        endorsementsReceivedCount: 1,
+        endorsementsGivenCount: 0,
+        reputation: 42,
+        pageConfig: {
+          mood: { id: 'broadsheet' },
+          face: { avatarMode: 'cover', heroSource: 'avatar' },
+        },
+      },
+    ]);
+
+    await prefetchPublicProfileFaceSummaries(['berry.testnet']);
+
+    const face = peekPublicProfileFace('berry.testnet')!;
+    expect(face).toMatchObject({
+      moodId: 'broadsheet',
+      avatarMode: 'cover',
+      heroSource: 'avatar',
+      bannerUrl: 'https://cdn.example/berry-banner.png',
+      standingCount: 9,
+      reputation: 42,
+      pinsKnown: true,
+    });
+    expect(publicProfileFaceLayoutKnown(face)).toBe(true);
   });
 });

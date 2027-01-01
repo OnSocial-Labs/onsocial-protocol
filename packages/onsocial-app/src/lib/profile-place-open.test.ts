@@ -218,6 +218,44 @@ describe('profile place open and close', () => {
     expect(profilePlaceServerFaceReady('alice.testnet', ready)).toBe(true);
   });
 
+  it('lets a decoded known server face drop an unknown-layout cover immediately', () => {
+    const coverUnknown = {
+      getAttribute: (name: string) =>
+        name === 'data-hero-layout' ? 'unknown' : null,
+      querySelector: () => null,
+    };
+    const decodedServer = {
+      closest: () => null,
+      getAttribute: (name: string) => {
+        if (name === 'data-hero-layout') return 'known';
+        if (name === 'data-face-media') return 'ready';
+        if (name === 'data-avatar-mode') return 'standard';
+        return null;
+      },
+      querySelector: (selector: string) => {
+        if (selector === '.portfolio-identity') return {};
+        if (selector === '.portfolio-avatar') {
+          return {
+            classList: { contains: (token: string) => token === 'is-loaded' },
+            querySelector: () => null,
+          };
+        }
+        return null;
+      },
+    };
+    const root = {
+      querySelector(selector: string) {
+        if (selector === '[data-account-not-found="true"]') return null;
+        if (selector.includes('data-profile-place')) return coverUnknown;
+        return null;
+      },
+      querySelectorAll() {
+        return [decodedServer];
+      },
+    } as unknown as ParentNode;
+    expect(profilePlaceServerFaceReady('alice.testnet', root)).toBe(true);
+  });
+
   it('swaps after the 300ms decode cap even if the server face is still waiting on media', () => {
     const late = {
       closest: () => null,

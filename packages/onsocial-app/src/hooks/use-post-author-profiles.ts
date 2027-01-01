@@ -5,8 +5,24 @@ import type { ProfileKind, ProfileSearchRow } from '@onsocial/sdk';
 import { useAppCacheKeys } from '@/hooks/use-app-cache-keys';
 import { createAppCache } from '@/lib/app-cache';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { resolvePortfolioMood } from '@/lib/moods/resolve';
+import {
+  resolvePageAvatarMode,
+  type PublicPageConfig,
+  type ResolvedPageHero,
+} from '@/lib/page-data';
+import {
+  readPageHeroSourceExplicit,
+  readPinnedBookId,
+  readPinnedSongId,
+  readPinnedSongStart,
+} from '@/lib/page-face';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
-import { seedPublicProfileFaces } from '@/lib/public-profile-face-seed';
+import {
+  peekPublicProfileFace,
+  seedPublicProfileFaces,
+  type PublicProfileFaceSeedInput,
+} from '@/lib/public-profile-face-seed';
 
 export interface PostAuthorProfile {
   accountId: string;
@@ -47,11 +63,17 @@ const profileCache = createAppCache<PostAuthorProfile | null>({
   name: 'post-author-profiles',
   max: POST_AUTHOR_PROFILE_CACHE_LIMIT,
 });
+const faceSummaryCache = createAppCache<true>({
+  name: 'post-author-face-summaries',
+  max: POST_AUTHOR_PROFILE_CACHE_LIMIT,
+  ttlMs: 5 * 60_000,
+});
 const EMPTY_PROFILE_RECORD: Record<string, PostAuthorProfile> = {};
 
 /** Test hook — module state must not leak between specs. */
 export function clearPostAuthorProfileCache(): void {
   profileCache.clear();
+  faceSummaryCache.clear();
 }
 
 export function postAuthorProfileCacheSize(): number {
@@ -334,6 +356,97 @@ function storeFetchedAuthors(
   return next;
 }
 
+function resolveSearchRowHeroMedia(
+  client: ReturnType<typeof createReadOnlyOnSocialClient>,
+  accountId: string,
+  field: 'avatar' | 'banner',
+  raw: string | null | undefined
+): ResolvedPageHero | null {
+  if (!raw) return null;
+  if (field === 'avatar' && typeof client.profiles?.avatarMedia === 'function') {
+    return client.profiles.avatarMedia({
+      accountId,
+      avatar: raw,
+      extra: {},
+    });
+  }
+  if (field === 'banner' && typeof client.profiles?.bannerMedia === 'function') {
+    return client.profiles.bannerMedia({
+      accountId,
+      banner: raw,
+      extra: {},
+    });
+  }
+  const url = resolveProfileMediaUrl(raw);
+  return url ? { kind: 'image', url } : null;
+}
+
+function faceSeedFromSearchRow(
+  client: ReturnType<typeof createReadOnlyOnSocialClient>,
+  row: ProfileSearchRow
+): PublicProfileFaceSeedInput {
+  const avatarMedia = resolveSearchRowHeroMedia(
+    client,
+    row.accountId,
+    'avatar',
+    row.avatar
+  );
+  const bannerMedia = resolveSearchRowHeroMedia(
+    client,
+    row.accountId,
+    'banner',
+    row.banner
+  );
+  const avatarUrl =
+    avatarMedia?.kind === 'image'
+      ? avatarMedia.url
+      : resolveProfileMediaUrl(row.avatar);
+  const bannerUrl =
+    bannerMedia?.kind === 'image'
+      ? bannerMedia.url
+      : resolveProfileMediaUrl(row.banner);
+  const config =
+    row.pageConfig && typeof row.pageConfig === 'object'
+      ? (row.pageConfig as PublicPageConfig)
+      : null;
+
+  return {
+    accountId: row.accountId,
+    displayName: row.name?.trim() || null,
+    avatarUrl,
+    bannerUrl,
+    avatarMedia,
+    bannerMedia,
+    bio: row.bio?.trim() || null,
+    kind: row.kind ?? null,
+    industry: row.industry?.trim() || null,
+    standingCount: row.standingCount,
+    standingWithCount: row.standingWithCount,
+    mutualStandingCount: row.mutualStandingCount,
+    endorsementsReceivedCount: row.endorsementsReceivedCount,
+    endorsementsGivenCount: row.endorsementsGivenCount,
+    reputation:
+      typeof row.reputation === 'number' && row.reputation > 0
+        ? row.reputation
+        : null,
+    ...(config != null
+      ? {
+          moodId: resolvePortfolioMood(config)
+            .id as PublicProfileFaceSeedInput['moodId'],
+          avatarMode: resolvePageAvatarMode(config, null),
+          heroSource: readPageHeroSourceExplicit(config),
+          linkNotes: config.linkNotes ?? null,
+          linkLines: config.linkLines ?? null,
+          linkImages: config.linkImages ?? null,
+          songId: readPinnedSongId(config),
+          songStart: readPinnedSongStart(config),
+          bookId: readPinnedBookId(config),
+          pinsKnown: true,
+        }
+      : {}),
+  };
+}
+
 async function fetchMissingPostAuthorProfiles(
   missing: string[]
 ): Promise<Record<string, PostAuthorProfile | null>> {
@@ -360,9 +473,14 @@ async function fetchMissingPostAuthorProfiles(
     return storeFetchedAuthors(found);
   }
   const byId = new Map(rows.map((row) => [row.accountId, row] as const));
+  const faceSeeds: PublicProfileFaceSeedInput[] = [];
 
   for (const accountId of missing) {
     const row = byId.get(accountId);
+    faceSummaryCache.set(accountId, true);
+    if (row) {
+      faceSeeds.push(faceSeedFromSearchRow(client, row));
+    }
     found[accountId] = row
       ? toPostAuthorProfile(
           accountId,
@@ -374,7 +492,40 @@ async function fetchMissingPostAuthorProfiles(
         )
       : null;
   }
+  if (faceSeeds.length > 0) {
+    seedPublicProfileFaces(faceSeeds, { notify: true });
+  }
   return storeFetchedAuthors(found);
+}
+
+/**
+ * Warm portfolio face summaries (banner, mood, avatarMode, heroSource, signals)
+ * for authors that were already seeded by name/avatar only (e.g. feed SSR).
+ * One batched `statsForAccounts` call per unseen set.
+ */
+export function prefetchPublicProfileFaceSummaries(
+  accountIds: string[]
+): Promise<void> {
+  const missing = Array.from(
+    new Set(
+      accountIds.filter((id) => {
+        if (!id) return false;
+        if (faceSummaryCache.has(id)) return false;
+        const seed = peekPublicProfileFace(id);
+        return !(seed?.pinsKnown === true && seed.moodId != null);
+      })
+    )
+  ).sort();
+  if (missing.length === 0) return Promise.resolve();
+  return faceSummaryCache
+    .loadMany(missing, async (ids) => {
+      await fetchMissingPostAuthorProfiles(ids);
+      const done: Record<string, true> = {};
+      for (const id of ids) done[id] = true;
+      return done;
+    })
+    .then(() => undefined)
+    .catch(() => undefined);
 }
 
 /** Warm the author cache before a reader opens. Joins the feed's batch. */

@@ -5,7 +5,9 @@
 
 import type { QueryModule } from './index.js';
 import { hasuraFloat, hasuraTimestamp } from './hasura-numeric.js';
+import { parsePageConfigValue } from './pages.js';
 import type { StandingListItem } from './standings.js';
+import type { PageConfig } from '../types.js';
 import {
   parseProfileKind,
   type ProfileKind,
@@ -36,6 +38,8 @@ export interface ProfileSearchRow {
   discoverScore?: number;
   reputation?: number;
   confidenceScore?: number;
+  /** Parsed `page/main` config when fetched alongside profile search rows. */
+  pageConfig?: PageConfig | null;
 }
 
 export type DiscoverFaceKind = 'person' | 'org' | 'dao';
@@ -513,10 +517,22 @@ export class ProfilesQuery {
     const ids = [...new Set(accountIds.map((id) => id.trim()).filter(Boolean))];
     if (ids.length === 0) return [];
 
-    const load = async (includeOfferCount: boolean) => {
+    const load = async (
+      includeOfferCount: boolean,
+      includePageConfigs: boolean
+    ) => {
       const fields = includeOfferCount
         ? PROFILE_SEARCH_FIELDS
         : PROFILE_SEARCH_FIELDS_WITHOUT_OFFERS;
+      const pageConfigsSelection = includePageConfigs
+        ? `pageConfigs: pagesCurrent(
+            where: {accountId: {_in: $ids}, dataId: {_eq: "main"}, operation: {_eq: "set"}}
+            limit: $limit
+          ) {
+            accountId
+            value
+          }`
+        : '';
       const res = await this._q.graphql<{
         profileSearch: ProfileSearchRow[];
         profileKinds: Array<{ accountId: string; value: string }>;
@@ -524,6 +540,7 @@ export class ProfilesQuery {
           accountId?: string | null;
           reputation?: number | string | null;
         }>;
+        pageConfigs?: Array<{ accountId: string; value: string }>;
       }>({
         query: `query ProfileStatsBatch($ids: [String!]!, $limit: Int!) {
           profileSearch(where: {accountId: {_in: $ids}}, limit: $limit) {
@@ -534,22 +551,53 @@ export class ProfilesQuery {
             accountId
             reputation
           }
+          ${pageConfigsSelection}
         }`,
         variables: { ids, limit: ids.length },
       });
-      return withPositiveReputation(
+      const base = withPositiveReputation(
         applyProfileSearchKinds(
           res.data?.profileSearch ?? [],
           profileKindsFromCurrentRows(res.data?.profileKinds)
         ),
         positiveReputationByAccount(res.data?.reputationScores)
       );
+      if (!includePageConfigs) return base;
+      const configByAccount = new Map<string, PageConfig>();
+      for (const row of res.data?.pageConfigs ?? []) {
+        if (!configByAccount.has(row.accountId)) {
+          configByAccount.set(row.accountId, parsePageConfigValue(row.value));
+        }
+      }
+      return base.map((row) => ({
+        ...row,
+        pageConfig: configByAccount.get(row.accountId) ?? {},
+      }));
+    };
+    const isMissingPagesCurrent = (error: unknown): boolean => {
+      const msg =
+        error instanceof Error
+          ? error.message.toLowerCase()
+          : String(error).toLowerCase();
+      return msg.includes('pagescurrent') || msg.includes('pages_current');
     };
     try {
-      return await load(true);
+      return await load(true, true);
     } catch (error) {
-      if (!missingOfferCountField(error)) throw error;
-      return load(false);
+      const noOffers = missingOfferCountField(error);
+      const noPages = isMissingPagesCurrent(error);
+      if (!noOffers && !noPages) throw error;
+      try {
+        return await load(!noOffers, !noPages);
+      } catch (secondError) {
+        if (
+          missingOfferCountField(secondError) ||
+          isMissingPagesCurrent(secondError)
+        ) {
+          return load(false, false);
+        }
+        throw secondError;
+      }
     }
   }
 

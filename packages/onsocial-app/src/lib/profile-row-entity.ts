@@ -1,10 +1,15 @@
-import type { PageMoodId, ProfileKind } from '@onsocial/sdk';
+import type {
+  PageMoodId,
+  ProfileKind,
+  ResolvedProfileMedia,
+} from '@onsocial/sdk';
 import {
   isProfileEntityPinned,
   peekPostAuthorProfile,
   seedPostAuthorProfiles,
 } from '@/hooks/use-post-author-profiles';
 import { peekViewerCommittedMoodId } from '@/hooks/use-viewer-wallet-mood-vars';
+import type { PageAvatarMode, PageHeroSource } from '@/lib/page-data';
 import { seedPublicProfileFaces } from '@/lib/public-profile-face-seed';
 
 /*
@@ -28,6 +33,18 @@ export interface ProfileRow extends ProfileFaceRow {
   kind?: ProfileKind | null;
   industry?: string | null;
   moodId?: PageMoodId;
+  bannerUrl?: string | null;
+  avatarMedia?: ResolvedProfileMedia | null;
+  bannerMedia?: ResolvedProfileMedia | null;
+  avatarMode?: PageAvatarMode | null;
+  heroSource?: PageHeroSource | null;
+  linkNotes?: Record<string, string> | null;
+  linkLines?: Record<string, string> | null;
+  linkImages?: Record<string, string> | null;
+  songId?: string | null;
+  songStart?: number | null;
+  bookId?: string | null;
+  pinsKnown?: boolean;
   standingCount?: number;
   standingWithCount?: number;
   mutualStandingCount?: number;
@@ -74,6 +91,18 @@ export function seedProfileEntityRows(rows: readonly ProfileRow[]): void {
       accountId: row.accountId,
       displayName: row.name,
       avatarUrl: row.avatarUrl,
+      bannerUrl: row.bannerUrl,
+      avatarMedia: row.avatarMedia,
+      bannerMedia: row.bannerMedia,
+      avatarMode: row.avatarMode,
+      heroSource: row.heroSource,
+      linkNotes: row.linkNotes,
+      linkLines: row.linkLines,
+      linkImages: row.linkImages,
+      songId: row.songId,
+      songStart: row.songStart,
+      bookId: row.bookId,
+      pinsKnown: row.pinsKnown,
       bio: row.bio,
       kind: row.kind,
       moodId: row.moodId ?? null,

@@ -73,7 +73,9 @@ export function PortfolioOffersLine({
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<{ accountId?: string }>).detail;
       if (detail?.accountId && detail.accountId !== accountId) return;
-      void fetchAccountOffers(accountId).then(setOffers);
+      void fetchAccountOffers(accountId, undefined, { force: true }).then(
+        setOffers
+      );
     };
     window.addEventListener(OFFERS_CHANGED_EVENT, onChange);
     return () => window.removeEventListener(OFFERS_CHANGED_EVENT, onChange);

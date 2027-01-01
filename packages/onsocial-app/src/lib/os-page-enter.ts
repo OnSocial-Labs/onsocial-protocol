@@ -1,5 +1,6 @@
 'use client';
 
+import { readMotionAppearMs } from '@/lib/os-motion-appear';
 import { profileFaceAccountId } from '@/lib/profile-place-open';
 
 const MORPH_AVATAR_SELECTOR =
@@ -124,19 +125,17 @@ export function morphTargetAvatarFromRect(
   if (typeof target.animate !== 'function') return null;
   const dest = target.getBoundingClientRect();
   if (dest.width <= 0 || dest.height <= 0) return null;
+  // Use unscaled layout dimensions when an ancestor (`.portfolio-page`) is
+  // mid-`os-content-focus-in` scale so the FLIP ratio matches settled geometry.
+  const destWidth = target.offsetWidth > 0 ? target.offsetWidth : dest.width;
+  const destHeight = target.offsetHeight > 0 ? target.offsetHeight : dest.height;
   const dx =
     sourceRect.left + sourceRect.width / 2 - (dest.left + dest.width / 2);
   const dy =
     sourceRect.top + sourceRect.height / 2 - (dest.top + dest.height / 2);
-  const scaleX = Math.max(0.25, Math.min(2.5, sourceRect.width / dest.width));
-  const scaleY = Math.max(0.25, Math.min(2.5, sourceRect.height / dest.height));
-  const durationRaw =
-    typeof window !== 'undefined'
-      ? getComputedStyle(document.documentElement)
-          .getPropertyValue('--os-motion-appear')
-          .trim()
-      : '';
-  const durationMs = Number.parseFloat(durationRaw) || 280;
+  const scaleX = Math.max(0.25, Math.min(2.5, sourceRect.width / destWidth));
+  const scaleY = Math.max(0.25, Math.min(2.5, sourceRect.height / destHeight));
+  const durationMs = readMotionAppearMs();
   const anim = target.animate(
     [
       {

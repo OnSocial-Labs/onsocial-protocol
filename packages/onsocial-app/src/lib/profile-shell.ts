@@ -1,23 +1,16 @@
 import { cache } from 'react';
-import {
-  profileIndustryFromMaterialised,
-  profileKindFromMaterialised,
-  profileLeadFromMaterialised,
-  profileAboutAlignFromMaterialised,
-  profileLocationFromMaterialised,
-  type MaterialisedProfile,
-  type ProfileAboutAlign,
-  type ProfileKind,
-  type ResolvedProfileMedia,
+import type {
+  MaterialisedProfile,
+  ProfileAboutAlign,
+  ProfileKind,
+  ResolvedProfileMedia,
 } from '@onsocial/sdk';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
-import { profileIdentityTopics } from '@/lib/profile-identity-topics';
 import {
-  profileAboutPhotosFromStored,
-  type ProfileAboutPhoto,
-} from '@/lib/profile-about-photos';
-import { resolveStoredProfileFaceAbout } from '@/lib/profile-bio-face';
-import { profilePinnedPostFromExtra } from '@/lib/profile-pinned-post';
+  buildProfileShellFromMaterialised,
+  loadPortfolioFaceBatch,
+} from '@/lib/load-portfolio-face-batch';
+import type { ProfileAboutPhoto } from '@/lib/profile-about-photos';
 
 /** Indexed profile shell for SSR — mirrors Portal's `loadPortalProfileShell`. */
 export interface AppProfileShell {
@@ -56,46 +49,16 @@ export interface AppProfileShell {
 export const loadProfileShell = cache(
   async (accountId: string): Promise<AppProfileShell | null> => {
     try {
+      const batch = await loadPortfolioFaceBatch(accountId);
+      if (batch) {
+        return batch.shell;
+      }
       const os = createServerOnSocialClient();
       const profile = await os.profiles.get(accountId);
       if (!profile) {
         return null;
       }
-
-      const location = profileLocationFromMaterialised(profile);
-      const industry = profileIndustryFromMaterialised(profile);
-      const kind = profileKindFromMaterialised(profile) ?? null;
-      const lead = profileLeadFromMaterialised(profile);
-      const aboutAlign = profileAboutAlignFromMaterialised(profile);
-      const { face, about } = resolveStoredProfileFaceAbout(
-        profile.bio,
-        profile.about
-      );
-      return {
-        accountId,
-        name: profile.name ?? null,
-        location: location || null,
-        industry: industry || null,
-        kind,
-        bio: face.trim() || null,
-        about: about.trim() || null,
-        lead: lead || null,
-        aboutAlign,
-        avatarUrl: os.profiles.avatarUrl(profile),
-        bannerUrl: os.profiles.bannerUrl(profile),
-        avatarMedia: os.profiles.avatarMedia(profile),
-        bannerMedia: os.profiles.bannerMedia(profile),
-        links: profile.links,
-        tags: profileIdentityTopics(profile.tags),
-        photos: profileAboutPhotosFromStored(
-          profile.photos,
-          profile.extra.photos
-        ),
-        hashtags: profile.hashtags ?? [],
-        tickers: profile.tickers ?? [],
-        mentions: profile.mentions ?? [],
-        pinnedPost: profilePinnedPostFromExtra(profile.extra),
-      };
+      return buildProfileShellFromMaterialised(os, accountId, profile);
     } catch {
       return null;
     }
