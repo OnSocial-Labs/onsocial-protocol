@@ -323,6 +323,9 @@ test.describe('discover articles', () => {
     await expect(list).toBeVisible();
     const scroller = list.locator('.os-app-screen-body');
     const marker = list.getByRole('link', { name: 'Quiet print' });
+    const harbor = list.getByRole('link', { name: 'Harbor light' });
+    await expect(marker).toBeVisible();
+    await expect(harbor).toBeVisible();
     await scroller.evaluate((node) => {
       const max = Math.max(0, node.scrollHeight - node.clientHeight);
       node.scrollTop = Math.max(1, Math.floor(max / 2));
@@ -334,7 +337,7 @@ test.describe('discover articles', () => {
     expect(before!.y).toBeGreaterThan(0);
     await expect.poll(() => placeDepth(page)).toBe(1);
 
-    await list.getByRole('link', { name: 'Harbor light' }).click();
+    await harbor.click();
     const essay = page.getByRole('dialog', { name: 'Harbor light' });
     await expect(essay).toBeVisible();
     await expect(page.locator('.discover-articles-list')).toHaveCount(1);
