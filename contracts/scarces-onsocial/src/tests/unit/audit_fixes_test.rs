@@ -204,6 +204,41 @@ fn legacy_sale_bytes_deserialize() {
     assert_eq!(legacy_wrapped.sale_conditions, U128(42));
 }
 
+#[test]
+fn legacy_user_storage_balance_starting_with_magic_reads_unchanged() {
+    let mut balance_bytes = [0u8; 16];
+    balance_bytes[..8].copy_from_slice(crate::stored_codec::MAGIC_USER_STORAGE);
+    balance_bytes[8..].copy_from_slice(&7u64.to_le_bytes());
+    let balance = u128::from_le_bytes(balance_bytes);
+    let user = UserStorageBalance {
+        balance: U128(balance),
+        used_bytes: 11,
+        tier2_used_bytes: 5,
+        spending_cap: Some(U128(99)),
+    };
+    let legacy = borsh_to_vec(&user);
+    assert!(legacy.starts_with(crate::stored_codec::MAGIC_USER_STORAGE));
+
+    let decoded =
+        crate::stored_codec::Stored::<UserStorageBalance>::try_from_slice(&legacy).unwrap();
+    assert_eq!(decoded.balance, U128(balance));
+    assert_eq!(decoded.used_bytes, 11);
+    assert_eq!(decoded.tier2_used_bytes, 5);
+    assert_eq!(decoded.spending_cap, Some(U128(99)));
+
+    let wrapped = borsh_to_vec(&crate::stored_codec::Stored(user.clone()));
+    assert!(wrapped.starts_with(crate::stored_codec::MAGIC_USER_STORAGE));
+    assert!(
+        wrapped[crate::stored_codec::MAGIC_USER_STORAGE.len()..]
+            .starts_with(crate::stored_codec::MAGIC_USER_STORAGE)
+    );
+    let decoded_wrapped =
+        crate::stored_codec::Stored::<UserStorageBalance>::try_from_slice(&wrapped).unwrap();
+    assert_eq!(decoded_wrapped.balance, U128(balance));
+    assert_eq!(decoded_wrapped.used_bytes, 11);
+    assert_eq!(decoded_wrapped.spending_cap, Some(U128(99)));
+}
+
 fn borsh_to_vec<T: BorshSerialize>(value: &T) -> Vec<u8> {
     let mut buf = Vec::new();
     value.serialize(&mut buf).unwrap();

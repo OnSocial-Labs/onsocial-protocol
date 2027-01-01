@@ -147,13 +147,20 @@ impl<T: StoredRecord> BorshDeserialize for Stored<T> {
                 }
                 buf.extend_from_slice(&chunk[..n]);
             }
-            let payload = if buf.starts_with(T::MAGIC) {
-                &buf[T::MAGIC.len()..]
-            } else {
-                buf.as_slice()
-            };
-            let value = T::try_from_slice(payload)?;
-            return Ok(Self(value));
+            // LookupMap values are the whole buffer. A legacy UserStorageBalance
+            // starts with a caller-chosen u128, so a prefix match is not proof of
+            // an envelope. Accept the legacy layout only when it consumes every byte.
+            if let Ok(value) = T::try_from_slice(&buf) {
+                return Ok(Self(value));
+            }
+            if buf.starts_with(T::MAGIC) {
+                let value = T::try_from_slice(&buf[T::MAGIC.len()..])?;
+                return Ok(Self(value));
+            }
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                "stored record is neither the legacy layout nor a versioned envelope",
+            ));
         }
 
         let mut peek = [0u8; 8];
