@@ -131,7 +131,30 @@ export function ProfilePlaceHost() {
     const layer = layerRef.current;
     const host = layer?.parentElement;
     if (!isOpen || !layer || !host) return;
-    const marked: HTMLElement[] = [];
+    const marked: {
+      node: HTMLElement;
+      inert: boolean;
+      hidden: string | null;
+    }[] = [];
+    const hideNode = (node: HTMLElement) => {
+      const already = marked.find((entry) => entry.node === node);
+      if (!already) {
+        marked.push({
+          node,
+          inert: node.inert,
+          hidden: node.getAttribute('aria-hidden'),
+        });
+      }
+      // Playwright's role queries ignore aria-hidden, not inert alone.
+      node.inert = true;
+      node.setAttribute('aria-hidden', 'true');
+      // display:contents does not hide descendants from role queries.
+      if (getComputedStyle(node).display === 'contents') {
+        for (const child of Array.from(node.children)) {
+          if (child instanceof HTMLElement) hideNode(child);
+        }
+      }
+    };
     const hideCovered = () => {
       const faceZ = Number(getComputedStyle(layer).zIndex);
       for (const child of Array.from(host.children)) {
@@ -159,17 +182,19 @@ export function ProfilePlaceHost() {
             continue;
           }
         }
-        if (child.inert) continue;
-        child.inert = true;
-        marked.push(child);
+        hideNode(child);
       }
     };
     hideCovered();
     const observer = new MutationObserver(hideCovered);
-    observer.observe(host, { childList: true });
+    observer.observe(host, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
-      for (const node of marked) node.inert = false;
+      for (const entry of marked) {
+        entry.node.inert = entry.inert;
+        if (entry.hidden == null) entry.node.removeAttribute('aria-hidden');
+        else entry.node.setAttribute('aria-hidden', entry.hidden);
+      }
     };
   }, [isOpen]);
 

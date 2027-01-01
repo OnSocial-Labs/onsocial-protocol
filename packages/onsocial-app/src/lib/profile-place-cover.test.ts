@@ -61,8 +61,10 @@ describe('profile cover stays compatible with the shared page-enter animation', 
   it('occludes covered sibling underlays while the profile cover is open', () => {
     const host = read('components/portfolio/profile-place-host.tsx');
     expect(host).toContain('ref={layerRef}');
-    expect(host).toContain('child.inert = true');
-    expect(host).toContain('node.inert = false');
+    expect(host).toContain('node.inert = true');
+    expect(host).toContain("node.setAttribute('aria-hidden', 'true')");
+    expect(host).toContain("display === 'contents'");
+    expect(host).toContain('entry.node.inert = entry.inert');
     expect(host).toContain('childZ > faceZ');
   });
 
