@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import {
   capturePendingAvatarMorph,
   consumePendingAvatarMorph,
-  consumeProfilePlaceCoverEntered,
+  hasProfilePlaceCoverEntered,
   markOsPageEnterReady,
   morphTargetAvatarFromRect,
   noteProfilePlaceCoverEntered,
@@ -85,7 +85,7 @@ export function OsPageEnter({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     const node = rootRef.current;
-    if (node && consumeProfilePlaceCoverEntered(pathname)) {
+    if (node && hasProfilePlaceCoverEntered(pathname)) {
       node.dataset.enter = 'settled';
       return;
     }

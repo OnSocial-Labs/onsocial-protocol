@@ -47,16 +47,21 @@ export function noteProfilePlaceCoverEntered(accountId: string): void {
   lastCoverEnter = { accountId: normalized, at: Date.now() };
 }
 
-export function consumeProfilePlaceCoverEntered(
+export function hasProfilePlaceCoverEntered(
   pathname: string | null | undefined
 ): boolean {
   if (!lastCoverEnter) return false;
   const targetAccountId = profileFaceAccountId(pathname);
-  if (!targetAccountId) return false;
+  if (!targetAccountId) {
+    lastCoverEnter = null;
+    return false;
+  }
   const fresh = Date.now() - lastCoverEnter.at <= COVER_ENTER_MAX_AGE_MS;
-  const matches = fresh && lastCoverEnter.accountId === targetAccountId;
-  if (matches || !fresh) lastCoverEnter = null;
-  return matches;
+  if (!fresh) {
+    lastCoverEnter = null;
+    return false;
+  }
+  return lastCoverEnter.accountId === targetAccountId;
 }
 
 /** Locate the closest visible avatar inside or alongside a tapped profile trigger. */

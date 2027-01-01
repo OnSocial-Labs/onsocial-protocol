@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   consumePendingAvatarMorph,
-  consumeProfilePlaceCoverEntered,
   hasOsPageEnterSettled,
+  hasProfilePlaceCoverEntered,
   markOsPageEnterReady,
   noteProfilePlaceCoverEntered,
   resetOsPageEnterForTests,
@@ -122,8 +122,12 @@ describe('Build Order #5 launcher pages performance contracts', () => {
     expect(hasOsPageEnterSettled()).toBe(true);
 
     noteProfilePlaceCoverEntered('Alice.Near');
-    expect(consumeProfilePlaceCoverEntered('/@alice.near')).toBe(true);
-    expect(consumeProfilePlaceCoverEntered('/@alice.near')).toBe(false);
+    expect(hasProfilePlaceCoverEntered('/@alice.near')).toBe(true);
+    // Non-destructive across parallel route slots mounting for the same account.
+    expect(hasProfilePlaceCoverEntered('/@alice.near')).toBe(true);
+    // Clears when navigating to a non-profile route.
+    expect(hasProfilePlaceCoverEntered('/home')).toBe(false);
+    expect(hasProfilePlaceCoverEntered('/@alice.near')).toBe(false);
     expect(consumePendingAvatarMorph('/@alice.near')).toBeNull();
   });
 
