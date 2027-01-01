@@ -26,6 +26,7 @@ mod storage;
 
 mod admin;
 mod dollar;
+mod stored_codec;
 pub(crate) use dollar::{DOLLAR_SCOPE_COLLECTION, DOLLAR_SCOPE_LAZY, DOLLAR_SCOPE_SALE};
 mod dispatch;
 mod execute;
@@ -65,7 +66,8 @@ pub use validation::{
     deserialize_trailing_commission_bps, deserialize_trailing_creator_access,
     deserialize_trailing_option_account_id, deserialize_trailing_option_u64,
     deserialize_trailing_publish_request_accounts, deserialize_trailing_publish_requests,
-    deserialize_trailing_u16_or, deserialize_trailing_u32_or,
+    deserialize_trailing_state_bool, deserialize_trailing_u16_or, deserialize_trailing_u32_or,
+    deserialize_trailing_u32_or_zero,
 };
 
 #[near(
@@ -143,6 +145,14 @@ pub struct Contract {
     /// Accounts with a publish-request row, per app, so the inbox can be listed.
     #[borsh(deserialize_with = "crate::deserialize_trailing_publish_request_accounts")]
     pub(crate) publish_request_accounts: LookupMap<String, IterableSet<AccountId>>,
+
+    /// Schema version written by `migrate`. Absent on the current on-chain layout.
+    #[borsh(deserialize_with = "crate::deserialize_trailing_u32_or_zero")]
+    pub state_version: u32,
+
+    /// True after `migrate` rebuilds the per-token offer index.
+    #[borsh(deserialize_with = "crate::deserialize_trailing_state_bool")]
+    pub offer_index_ready: bool,
 
     // Persistence invariant: transient execution balance is non-persistent and excluded from serialization.
     #[borsh(skip)]

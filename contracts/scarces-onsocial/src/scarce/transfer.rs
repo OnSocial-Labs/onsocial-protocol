@@ -164,6 +164,12 @@ impl Contract {
             ));
         }
 
+        if self.native_auction_has_bids(token_id) {
+            return Err(MarketplaceError::InvalidState(
+                "Cannot transfer a token with active auction bids".into(),
+            ));
+        }
+
         self.check_transferable(&token, token_id, "transfer")?;
 
         // State/indexing invariant: delist uses pre-transfer owner context.

@@ -106,14 +106,13 @@ fn settle_auction_unsold_expired_token_fails() {
             .block_timestamp(1_700_000_000_000_000_000 + 120_000_000_000)
             .build()
     );
-    let err = contract
+    contract
         .execute(make_request(Action::SettleAuction {
             token_id: tid.clone(),
         }))
-        .unwrap_err();
-    assert!(matches!(err, MarketplaceError::InvalidState(_)));
+        .unwrap();
     let sale_id = Contract::make_sale_id(&"marketplace.near".parse().unwrap(), &tid);
-    assert!(contract.sales.contains_key(&sale_id));
+    assert!(!contract.sales.contains_key(&sale_id));
     assert_eq!(contract.scarces_by_id.get(&tid).unwrap().owner_id, owner());
 }
 

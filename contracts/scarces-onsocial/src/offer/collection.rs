@@ -143,9 +143,9 @@ impl Contract {
         {
             let _ =
                 Promise::new(offer.buyer_id).transfer(NearToken::from_yoctonear(offer.amount.0));
-            return Err(MarketplaceError::InvalidState(
-                "Collection offer has expired".into(),
-            ));
+            events::emit_collection_offer_cancelled(buyer_id, collection_id, offer.amount.0);
+            // Persist cleanup: returning Err would roll the refund and removal back.
+            return Ok(());
         }
 
         let amount = offer.amount.0;

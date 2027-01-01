@@ -146,6 +146,10 @@ fn transfer_clears_approvals() {
     let mut contract = new_contract();
     mint_token(&mut contract, &owner(), "t1");
 
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
+    contract
+        .storage_deposit(&owner(), 5_000_000_000_000_000_000_000_000)
+        .unwrap();
     contract.approve(&owner(), "t1", &buyer(), None).unwrap();
     let token = contract.scarces_by_id.get("t1").unwrap();
     assert!(!token.approved_account_ids.is_empty());
@@ -198,6 +202,10 @@ fn approved_account_can_transfer() {
     let mut contract = new_contract();
     mint_token(&mut contract, &owner(), "t1");
 
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
+    contract
+        .storage_deposit(&owner(), 5_000_000_000_000_000_000_000_000)
+        .unwrap();
     contract.approve(&owner(), "t1", &buyer(), None).unwrap();
     let approval_id = *contract
         .scarces_by_id
@@ -219,6 +227,10 @@ fn invalid_approval_id_fails() {
     let mut contract = new_contract();
     mint_token(&mut contract, &owner(), "t1");
 
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
+    contract
+        .storage_deposit(&owner(), 5_000_000_000_000_000_000_000_000)
+        .unwrap();
     contract.approve(&owner(), "t1", &buyer(), None).unwrap();
 
     let err = contract

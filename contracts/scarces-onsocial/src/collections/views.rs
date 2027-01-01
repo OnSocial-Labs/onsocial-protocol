@@ -117,12 +117,15 @@ impl Contract {
             let current = crate::fees::compute_dutch_price(collection);
             let total_revenue = collection.total_revenue.0;
             let marketplace_fees =
-                (total_revenue * self.fee_config.total_fee_bps as u128) / BASIS_POINTS as u128;
-            let app_commission = self.calculate_app_commission(
-                total_revenue,
-                collection.app_id.as_deref(),
-                Some(collection.app_commission_bps),
-            );
+                Contract::bps_amount(total_revenue, self.fee_config.total_fee_bps)
+                    .unwrap_or_else(|err| env::panic_str(&err.to_string()));
+            let app_commission = self
+                .calculate_app_commission(
+                    total_revenue,
+                    collection.app_id.as_deref(),
+                    Some(collection.app_commission_bps),
+                )
+                .unwrap_or_else(|err| env::panic_str(&err.to_string()));
             let creator_revenue = total_revenue
                 .saturating_sub(marketplace_fees)
                 .saturating_sub(app_commission);

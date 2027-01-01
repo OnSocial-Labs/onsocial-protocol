@@ -43,12 +43,16 @@ impl Contract {
             .as_return())
     }
 
-    /// Standard upgrade entrypoint: bump version / NEP-177 spec and emit.
+    /// Standard upgrade entrypoint: read the current on-chain layout, rebuild
+    /// the per-token offer index, bump version / NEP-177 spec, and emit.
     #[private]
     #[init(ignore_state)]
     pub fn migrate() -> Self {
         let mut contract: Self = env::state_read().expect("State read failed");
         let old_version = contract.version.clone();
+        contract.rebuild_token_offer_index();
+        contract.state_version = crate::stored_codec::STATE_VERSION;
+        contract.offer_index_ready = true;
         contract.version = env!("CARGO_PKG_VERSION").to_string();
         contract.contract_metadata.spec = NFT_METADATA_SPEC.to_string();
 

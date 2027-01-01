@@ -185,6 +185,29 @@ fn iterable_map_key_index_only<R: near_sdk::borsh::io::Read>(reader: &mut R) -> 
     )
 }
 
+/// Trailing bool on contract state: EOF → false. Unlike map values, a final
+/// byte is the field itself, not an IterableMap key index.
+pub fn deserialize_trailing_state_bool<R: near_sdk::borsh::io::Read>(
+    reader: &mut R,
+) -> Result<bool, near_sdk::borsh::io::Error> {
+    let mut buf = [0u8; 1];
+    match near_sdk::borsh::io::Read::read(reader, &mut buf)? {
+        0 => Ok(false),
+        1 => match buf[0] {
+            0 => Ok(false),
+            1 => Ok(true),
+            other => Err(near_sdk::borsh::io::Error::new(
+                near_sdk::borsh::io::ErrorKind::InvalidData,
+                format!("unexpected trailing bool {other}"),
+            )),
+        },
+        n => Err(near_sdk::borsh::io::Error::new(
+            near_sdk::borsh::io::ErrorKind::InvalidData,
+            format!("unexpected trailing bool length {n}"),
+        )),
+    }
+}
+
 /// Append-compatible Borsh read for trailing `u32` (EOF → `default`).
 pub fn deserialize_trailing_u32_or<R: near_sdk::borsh::io::Read>(
     reader: &mut R,
@@ -202,6 +225,12 @@ pub fn deserialize_trailing_u32_or<R: near_sdk::borsh::io::Read>(
             format!("unexpected trailing u32 length {n}"),
         )),
     }
+}
+
+pub fn deserialize_trailing_u32_or_zero<R: near_sdk::borsh::io::Read>(
+    reader: &mut R,
+) -> Result<u32, near_sdk::borsh::io::Error> {
+    deserialize_trailing_u32_or(reader, 0)
 }
 
 pub fn deserialize_max_per_purchase_collection<R: near_sdk::borsh::io::Read>(

@@ -40,12 +40,20 @@ impl Contract {
         let after = self.storage_usage_flushed();
         let bytes_used = after.saturating_sub(before);
 
-        // Storage/accounting invariant: direct approvals charge storage without app context.
-        if bytes_used > 0 {
-            self.charge_storage_waterfall(&owner_id, bytes_used, None)?;
+        // NEP-178: approval storage is paid from the attached deposit, never the platform pool.
+        let attached = env::attached_deposit().as_yoctonear();
+        let storage_cost = (bytes_used as u128).saturating_mul(crate::storage::storage_byte_cost());
+        let keep = storage_cost.max(1);
+        if attached < keep {
+            return Err(MarketplaceError::InsufficientDeposit(format!(
+                "Attached deposit {} is less than approval storage cost {}",
+                attached, keep
+            )));
         }
-
-        crate::fees::refund_excess(&owner_id, env::attached_deposit().as_yoctonear(), 1);
+        if bytes_used > 0 {
+            self.credit_approval_storage(&owner_id, bytes_used, storage_cost);
+        }
+        crate::fees::refund_excess(&owner_id, attached, keep);
 
         events::emit_approval_granted(&owner_id, &token_id, &account_id, approval_id);
 
@@ -88,7 +96,7 @@ impl Contract {
         let after = self.storage_usage_flushed();
         let bytes_freed = before.saturating_sub(after);
         if bytes_freed > 0 {
-            self.release_storage_waterfall(&owner_id, bytes_freed, None);
+            self.release_approval_storage(&owner_id, bytes_freed);
         }
 
         events::emit_approval_revoked(&owner_id, &token_id, &account_id);
@@ -119,7 +127,7 @@ impl Contract {
         let after = self.storage_usage_flushed();
         let bytes_freed = before.saturating_sub(after);
         if bytes_freed > 0 {
-            self.release_storage_waterfall(&owner_id, bytes_freed, None);
+            self.release_approval_storage(&owner_id, bytes_freed);
         }
 
         events::emit_all_approvals_revoked(&owner_id, &token_id);
@@ -204,7 +212,7 @@ impl Contract {
         let bytes_used = after.saturating_sub(before);
 
         if bytes_used > 0 {
-            self.charge_storage_waterfall(actor_id, bytes_used, None)?;
+            self.charge_user_storage(actor_id, bytes_used)?;
         }
         events::emit_approval_granted(actor_id, token_id, account_id, approval_id);
         if let Some(msg_str) = msg {
@@ -237,7 +245,7 @@ impl Contract {
         let after = self.storage_usage_flushed();
         let bytes_freed = before.saturating_sub(after);
         if bytes_freed > 0 {
-            self.release_storage_waterfall(actor_id, bytes_freed, None);
+            self.release_approval_storage(actor_id, bytes_freed);
         }
         events::emit_approval_revoked(actor_id, token_id, account_id);
         Ok(())
@@ -264,7 +272,7 @@ impl Contract {
         let after = self.storage_usage_flushed();
         let bytes_freed = before.saturating_sub(after);
         if bytes_freed > 0 {
-            self.release_storage_waterfall(actor_id, bytes_freed, None);
+            self.release_approval_storage(actor_id, bytes_freed);
         }
         events::emit_all_approvals_revoked(actor_id, token_id);
         Ok(())

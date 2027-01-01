@@ -357,11 +357,15 @@ fn create_collection_snapshots_commission_bps() {
     let col = contract.collections.get("snap-col").unwrap();
     assert_eq!(col.app_commission_bps, 400);
     assert_eq!(
-        contract.calculate_app_commission(10_000, Some("snap"), Some(col.app_commission_bps)),
+        contract
+            .calculate_app_commission(10_000, Some("snap"), Some(col.app_commission_bps))
+            .unwrap(),
         400
     );
     assert_eq!(
-        contract.calculate_app_commission(10_000, Some("snap"), None),
+        contract
+            .calculate_app_commission(10_000, Some("snap"), None)
+            .unwrap(),
         900,
         "live pool fallback uses updated bps"
     );

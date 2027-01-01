@@ -234,8 +234,8 @@ fn migrate_defaults_missing_fee_recipient_secondary() {
 
     let contract = new_contract();
     let mut bytes = near_sdk::borsh::to_vec(&contract).unwrap();
-    // Fresh state ends with the publish-request maps. Drop them to recover the
-    // pre-inbox layout, then drop the secondary-recipient None tag.
+    // Fresh state ends with schema flags, then the publish-request maps.
+    bytes.truncate(bytes.len() - 5);
     strip_suffix(
         &mut bytes,
         &lookup_map_bytes(StorageKey::PublishRequestAccounts),

@@ -48,7 +48,7 @@ pub struct ScarceOverrides {
     pub paid_price: u128,
 }
 
-#[near(serializers = [borsh, json])]
+#[near(serializers = [json])]
 #[derive(Clone)]
 pub struct Scarce {
     pub owner_id: AccountId,

@@ -167,7 +167,9 @@ fn create_lazy_listing_snapshots_commission_and_emits_app_id() {
     pool.primary_sale_bps = 900;
     contract.app_pools.insert("snap".to_string(), pool);
     assert_eq!(
-        contract.calculate_app_commission(10_000, Some("snap"), Some(listing.app_commission_bps)),
+        contract
+            .calculate_app_commission(10_000, Some("snap"), Some(listing.app_commission_bps))
+            .unwrap(),
         350
     );
 }

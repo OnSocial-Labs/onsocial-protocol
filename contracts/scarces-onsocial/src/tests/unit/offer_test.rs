@@ -251,13 +251,16 @@ fn accept_expired_offer_fails() {
     ctx.block_timestamp(future + 1);
     testing_env!(ctx.build());
 
-    let err = contract
+    contract
         .execute(make_request(Action::AcceptOffer {
             token_id: "t1".to_string(),
             buyer_id: buyer(),
         }))
-        .unwrap_err();
-    assert!(matches!(err, MarketplaceError::InvalidState(_)));
+        .unwrap();
+    assert!(
+        contract.get_offer("t1".to_string(), buyer()).is_none(),
+        "expired offer is removed and refunded"
+    );
 }
 
 #[test]

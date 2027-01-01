@@ -1,0 +1,208 @@
+use crate::tests::test_utils::*;
+use crate::*;
+use near_sdk::borsh::{BorshDeserialize, BorshSerialize};
+use near_sdk::json_types::U128;
+use near_sdk::testing_env;
+
+fn mint_owned(contract: &mut Contract, token_owner: &AccountId) -> String {
+    testing_env!(context(token_owner.clone()).build());
+    let metadata = TokenMetadata {
+        title: Some("Audit".into()),
+        description: None,
+        media: None,
+        media_hash: None,
+        copies: None,
+        issued_at: None,
+        expires_at: None,
+        starts_at: None,
+        updated_at: None,
+        extra: None,
+        reference: None,
+        reference_hash: None,
+    };
+    contract
+        .execute(make_request(Action::QuickMint {
+            metadata,
+            options: ScarceOptions {
+                royalty: None,
+                app_id: None,
+                transferable: true,
+                burnable: true,
+            },
+        }))
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn purchase_gas_override_below_floor_is_refused() {
+    let mut contract = new_contract();
+    contract.add_sale(Sale {
+        owner_id: owner(),
+        sale_conditions: U128(1_000),
+        sale_type: SaleType::External {
+            scarce_contract_id: "ext.near".parse().unwrap(),
+            token_id: "tok".into(),
+            approval_id: 1,
+        },
+        expires_at: None,
+        auction: None,
+    });
+    testing_env!(context_with_deposit(buyer(), 1_000).build());
+    let err = contract
+        .offer(
+            "ext.near".parse().unwrap(),
+            "tok".into(),
+            None,
+            Some(1),
+            Some(MIN_RESOLVE_PURCHASE_GAS),
+        )
+        .err()
+        .expect("below-floor transfer gas must fail");
+    assert!(matches!(err, MarketplaceError::InvalidInput(_)));
+
+    let err = contract
+        .offer(
+            "ext.near".parse().unwrap(),
+            "tok".into(),
+            None,
+            Some(MIN_SCARCE_TRANSFER_GAS),
+            Some(1),
+        )
+        .err()
+        .expect("below-floor resolve gas must fail");
+    assert!(matches!(err, MarketplaceError::InvalidInput(_)));
+}
+
+#[test]
+fn fee_split_u128_extremes_error() {
+    let contract = new_contract();
+    let err = contract.calculate_fee_split(u128::MAX, None).unwrap_err();
+    assert!(matches!(err, MarketplaceError::InvalidInput(_)));
+    let err = contract
+        .calculate_app_commission(u128::MAX, None, Some(500))
+        .unwrap_err();
+    assert!(matches!(err, MarketplaceError::InvalidInput(_)));
+}
+
+#[test]
+fn approval_churn_does_not_touch_platform_storage() {
+    let mut contract = new_contract();
+    let tid = mint_owned(&mut contract, &owner());
+    let before = contract.platform_storage_balance;
+
+    for _ in 0..3 {
+        testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
+        contract.nft_approve(tid.clone(), buyer(), None).unwrap();
+        testing_env!(context_with_deposit(owner(), 1).build());
+        contract.nft_revoke(tid.clone(), buyer()).unwrap();
+    }
+
+    assert_eq!(contract.platform_storage_balance, before);
+}
+
+#[test]
+fn nft_transfer_blocked_when_auction_has_bids() {
+    let mut contract = new_contract();
+    let tid = mint_owned(&mut contract, &owner());
+    testing_env!(context(owner()).build());
+    contract
+        .execute(make_request(Action::ListNativeScarceAuction {
+            token_id: tid.clone(),
+            params: AuctionListing {
+                reserve_price: U128(1_000),
+                min_bid_increment: U128(100),
+                expires_at: None,
+                auction_duration_ns: Some(60_000_000_000),
+                anti_snipe_extension_ns: 0,
+                buy_now_price: None,
+            },
+        }))
+        .unwrap();
+    testing_env!(context_with_deposit(buyer(), 1_000).build());
+    contract
+        .execute(make_request(Action::PlaceBid {
+            token_id: tid.clone(),
+            amount: U128(1_000),
+        }))
+        .unwrap();
+
+    testing_env!(context_with_deposit(owner(), 1).build());
+    let err = contract
+        .nft_transfer(creator(), tid.clone(), None, None)
+        .unwrap_err();
+    assert!(matches!(err, MarketplaceError::InvalidState(_)));
+    assert_eq!(contract.scarces_by_id.get(&tid).unwrap().owner_id, owner());
+}
+
+#[test]
+fn expired_auction_with_bids_refunds_on_settle() {
+    let mut contract = new_contract();
+    let tid = mint_owned(&mut contract, &owner());
+    testing_env!(context(owner()).build());
+    contract
+        .execute(make_request(Action::ListNativeScarceAuction {
+            token_id: tid.clone(),
+            params: AuctionListing {
+                reserve_price: U128(1_000),
+                min_bid_increment: U128(100),
+                expires_at: None,
+                auction_duration_ns: Some(60_000_000_000),
+                anti_snipe_extension_ns: 0,
+                buy_now_price: None,
+            },
+        }))
+        .unwrap();
+    testing_env!(context_with_deposit(buyer(), 1_000).build());
+    contract
+        .execute(make_request(Action::PlaceBid {
+            token_id: tid.clone(),
+            amount: U128(1_000),
+        }))
+        .unwrap();
+
+    let mut token = contract.scarces_by_id.get(&tid).unwrap().clone();
+    token.metadata.expires_at = Some(1_600_000_000_000);
+    contract.scarces_by_id.insert(tid.clone(), token);
+
+    testing_env!(
+        context_with_deposit(owner(), 1)
+            .block_timestamp(1_700_000_000_000_000_000 + 120_000_000_000)
+            .build()
+    );
+    contract
+        .execute(make_request(Action::SettleAuction {
+            token_id: tid.clone(),
+        }))
+        .unwrap();
+    let sale_id = Contract::make_sale_id(&"marketplace.near".parse().unwrap(), &tid);
+    assert!(!contract.sales.contains_key(&sale_id));
+}
+
+#[test]
+fn legacy_sale_bytes_deserialize() {
+    let sale = Sale {
+        owner_id: owner(),
+        sale_conditions: U128(42),
+        sale_type: SaleType::NativeScarce {
+            token_id: "t1".into(),
+        },
+        expires_at: None,
+        auction: None,
+    };
+    let enveloped = borsh_to_vec(&sale);
+    assert!(enveloped.starts_with(crate::stored_codec::MAGIC_SALE));
+    let legacy = &enveloped[crate::stored_codec::MAGIC_SALE.len()..];
+    let decoded = Sale::try_from_slice(legacy).unwrap();
+    assert_eq!(decoded.sale_conditions, U128(42));
+    let roundtrip = Sale::try_from_slice(&enveloped).unwrap();
+    assert_eq!(roundtrip.owner_id, owner());
+}
+
+fn borsh_to_vec<T: BorshSerialize>(value: &T) -> Vec<u8> {
+    let mut buf = Vec::new();
+    value.serialize(&mut buf).unwrap();
+    buf
+}

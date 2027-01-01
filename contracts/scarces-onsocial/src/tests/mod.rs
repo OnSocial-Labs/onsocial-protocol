@@ -32,6 +32,7 @@ pub mod unit {
 
     pub mod app_pool_views_test;
     pub mod app_relations_test;
+    pub mod audit_fixes_test;
     pub mod collection_views_test;
     pub mod enumeration_test;
     pub mod ft_receiver_test;

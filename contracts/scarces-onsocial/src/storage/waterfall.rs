@@ -123,7 +123,7 @@ impl Contract {
         self.platform_storage_balance = self.platform_storage_balance.saturating_add(cost);
     }
 
-    fn charge_user_storage(
+    pub(crate) fn charge_user_storage(
         &mut self,
         account_id: &AccountId,
         bytes_used: u64,
@@ -155,5 +155,33 @@ impl Contract {
         user.used_bytes += bytes_used;
         self.user_storage.insert(account_id.clone(), user);
         Ok(())
+    }
+
+    /// Record approval bytes against the caller without touching `platform_storage_balance`.
+    pub(crate) fn credit_approval_storage(
+        &mut self,
+        account_id: &AccountId,
+        bytes_used: u64,
+        cost: u128,
+    ) {
+        let mut user = self
+            .user_storage
+            .get(account_id)
+            .cloned()
+            .unwrap_or_default();
+        user.balance.0 = user.balance.0.saturating_add(cost);
+        user.used_bytes = user.used_bytes.saturating_add(bytes_used);
+        self.user_storage.insert(account_id.clone(), user);
+    }
+
+    /// Return approval bytes to the caller's user storage without crediting the platform pool.
+    pub(crate) fn release_approval_storage(&mut self, account_id: &AccountId, bytes_freed: u64) {
+        if bytes_freed == 0 {
+            return;
+        }
+        if let Some(mut user) = self.user_storage.remove(account_id) {
+            user.used_bytes = user.used_bytes.saturating_sub(bytes_freed);
+            self.user_storage.insert(account_id.clone(), user);
+        }
     }
 }

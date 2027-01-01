@@ -37,7 +37,7 @@ pub enum TransferStayAs {
     ApprovedCreator,
 }
 
-#[near(serializers = [borsh, json])]
+#[near(serializers = [json])]
 #[derive(Clone)]
 pub struct AppPool {
     pub owner_id: AccountId,
@@ -56,11 +56,9 @@ pub struct AppPool {
     /// Explicit creator access mode. Trailing for upgrade; EOF → Open, then
     /// [`AppPool::effective_creator_access`] may map legacy `curated`.
     #[serde(default)]
-    #[borsh(deserialize_with = "crate::deserialize_trailing_creator_access")]
     pub creator_access: CreatorAccess,
     /// Accounts allowed to create when `creator_access` is `approval`.
     #[serde(default)]
-    #[borsh(deserialize_with = "crate::deserialize_trailing_account_vec")]
     pub approved_creators: Vec<AccountId>,
 }
 

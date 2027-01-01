@@ -181,30 +181,19 @@ impl Contract {
             let winner_id = winner.clone().ok_or_else(|| {
                 MarketplaceError::InternalError("highest_bid > 0 but no bidder".into())
             })?;
-            let token = self
-                .scarces_by_id
-                .get(token_id)
-                .ok_or_else(|| MarketplaceError::NotFound("Token no longer exists".into()))?
-                .clone();
-            if token.owner_id != seller_id {
-                return Err(MarketplaceError::InvalidState(
-                    "Token ownership changed — auction is stale".into(),
-                ));
+            match self.scarces_by_id.get(token_id).cloned() {
+                Some(token) if !self.auction_token_undeliverable(&token, token_id, &seller_id) => {
+                    let (total_fee, _, _, _) = self.calculate_fee_split(
+                        winning_bid,
+                        self.resolve_token_app_id(token_id, token.app_id.as_deref())
+                            .as_deref(),
+                    )?;
+                    let amount_after_fee = winning_bid.saturating_sub(total_fee);
+                    let _ = self.compute_payout(&token, &seller_id, amount_after_fee, Some(10))?;
+                    Some(winner_id)
+                }
+                _ => None,
             }
-            if self.token_door_closed(&token, token_id) && !Contract::held_before_door(&token) {
-                return Err(MarketplaceError::InvalidState(
-                    "Cannot purchase an expired token".into(),
-                ));
-            }
-            self.check_transferable(&token, token_id, "auction settle")?;
-            let (total_fee, _, _, _) = self.calculate_fee_split(
-                winning_bid,
-                self.resolve_token_app_id(token_id, token.app_id.as_deref())
-                    .as_deref(),
-            );
-            let amount_after_fee = winning_bid.saturating_sub(total_fee);
-            let _ = self.compute_payout(&token, &seller_id, amount_after_fee, Some(10))?;
-            Some(winner_id)
         } else {
             None
         };
@@ -246,7 +235,12 @@ impl Contract {
                 let _ =
                     Promise::new(bidder.clone()).transfer(NearToken::from_yoctonear(winning_bid));
             }
-            events::emit_auction_cancelled(&seller_id, token_id, "reserve_not_met");
+            let reason = if meets_reserve {
+                "token_undeliverable"
+            } else {
+                "reserve_not_met"
+            };
+            events::emit_auction_cancelled(&seller_id, token_id, reason);
         }
         Ok(())
     }
@@ -260,26 +254,67 @@ impl Contract {
         let sale = self
             .sales
             .get(&sale_id)
+            .cloned()
             .ok_or_else(|| MarketplaceError::NotFound("No sale found".into()))?;
 
-        if &sale.owner_id != actor_id {
+        if sale.owner_id != *actor_id {
             return Err(MarketplaceError::Unauthorized(
                 "Only the seller can cancel".into(),
             ));
         }
         let auction = sale
             .auction
-            .as_ref()
+            .clone()
             .ok_or_else(|| MarketplaceError::InvalidState("Not an auction listing".into()))?;
-        if auction.bid_count != 0 {
+        let locked = self
+            .scarces_by_id
+            .get(token_id)
+            .map(|token| self.auction_token_undeliverable(token, token_id, &sale.owner_id))
+            .unwrap_or(true);
+        if auction.bid_count != 0 && !locked {
             return Err(MarketplaceError::InvalidState(
                 "Cannot cancel auction with active bids".into(),
             ));
         }
 
+        let refund_bidder = auction.highest_bidder.clone();
+        let refund_bid = auction.highest_bid.0;
         self.remove_sale(env::current_account_id(), token_id.to_string())?;
+        if auction.bid_count != 0
+            && let Some(bidder) = refund_bidder
+            && refund_bid > 0
+        {
+            let _ = Promise::new(bidder).transfer(NearToken::from_yoctonear(refund_bid));
+        }
         events::emit_auction_cancelled(actor_id, token_id, "seller_cancelled");
         Ok(())
+    }
+
+    pub(crate) fn auction_token_undeliverable(
+        &self,
+        token: &Scarce,
+        token_id: &str,
+        seller_id: &AccountId,
+    ) -> bool {
+        if token.owner_id != *seller_id {
+            return true;
+        }
+        if token.revoked_at.is_some() {
+            return true;
+        }
+        if self.token_door_closed(token, token_id) && !Contract::held_before_door(token) {
+            return true;
+        }
+        self.check_transferable(token, token_id, "auction settle")
+            .is_err()
+    }
+
+    pub(crate) fn native_auction_has_bids(&self, token_id: &str) -> bool {
+        let sale_id = Contract::make_sale_id(&env::current_account_id(), token_id);
+        self.sales
+            .get(&sale_id)
+            .and_then(|sale| sale.auction.as_ref())
+            .is_some_and(|auction| auction.bid_count != 0)
     }
 }
 

@@ -30,6 +30,14 @@ impl Contract {
         let start = from_index.unwrap_or(0) as usize;
         let limit = limit.unwrap_or(50).min(100) as usize;
 
+        if let Some(buyers) = self.token_offer_index(&token_id) {
+            return buyers
+                .into_iter()
+                .skip(start)
+                .take(limit)
+                .filter_map(|buyer| self.offers.get(&offer_key(&token_id, &buyer)).cloned())
+                .collect();
+        }
         self.offers
             .iter()
             .filter(|(k, _)| k.starts_with(&prefix))
@@ -43,6 +51,74 @@ impl Contract {
 impl Contract {
     fn token_offer_count_store() -> LookupMap<String, u32> {
         LookupMap::new(StorageKey::TokenOfferCounts)
+    }
+
+    fn token_offer_index_store() -> LookupMap<String, Vec<AccountId>> {
+        LookupMap::new(StorageKey::TokenOffers)
+    }
+
+    fn token_offer_index(&self, token_id: &str) -> Option<Vec<AccountId>> {
+        Self::token_offer_index_store()
+            .get(&token_id.to_string())
+            .cloned()
+    }
+
+    fn set_token_offer_index(&self, token_id: &str, buyers: Vec<AccountId>) {
+        let mut store = Self::token_offer_index_store();
+        if buyers.is_empty() {
+            store.remove(&token_id.to_string());
+        } else {
+            store.insert(token_id.to_string(), buyers);
+        }
+    }
+
+    fn add_token_offer_index(&self, token_id: &str, buyer_id: &AccountId) {
+        let mut buyers = self.token_offer_index(token_id).unwrap_or_default();
+        if !buyers.iter().any(|id| id == buyer_id) {
+            buyers.push(buyer_id.clone());
+        }
+        self.set_token_offer_index(token_id, buyers);
+    }
+
+    pub(crate) fn remove_token_offer_index(&self, token_id: &str, buyer_id: &AccountId) {
+        let Some(mut buyers) = self.token_offer_index(token_id) else {
+            return;
+        };
+        buyers.retain(|id| id != buyer_id);
+        self.set_token_offer_index(token_id, buyers);
+    }
+
+    fn ensure_token_offer_index(&mut self, token_id: &str) -> Vec<AccountId> {
+        if let Some(buyers) = self.token_offer_index(token_id) {
+            return buyers;
+        }
+        let prefix = token_offer_prefix(token_id);
+        let buyers: Vec<AccountId> = self
+            .offers
+            .iter()
+            .filter(|(k, _)| k.starts_with(&prefix))
+            .map(|(_, offer)| offer.buyer_id.clone())
+            .collect();
+        self.set_token_offer_index(token_id, buyers.clone());
+        buyers
+    }
+
+    pub(crate) fn rebuild_token_offer_index(&mut self) {
+        let mut by_token: std::collections::HashMap<String, Vec<AccountId>> =
+            std::collections::HashMap::new();
+        for (key, offer) in self.offers.iter() {
+            if let Some((token_id, _)) = key.split_once('\0') {
+                by_token
+                    .entry(token_id.to_string())
+                    .or_default()
+                    .push(offer.buyer_id.clone());
+            }
+        }
+        let mut store = Self::token_offer_index_store();
+        for (token_id, buyers) in by_token {
+            store.insert(token_id, buyers);
+        }
+        self.offer_index_ready = true;
     }
 
     fn token_offer_count(&self, token_id: &str) -> Option<u32> {
@@ -64,46 +140,24 @@ impl Contract {
     /// First touch prefix-scans once and stores live count. Later calls sweep expired.
     fn touch_token_offer_book(&mut self, token_id: &str) -> u32 {
         let now = env::block_timestamp();
-        let prefix = token_offer_prefix(token_id);
-        if let Some(count) = self.token_offer_count(token_id) {
-            let expired_keys: Vec<String> = self
-                .offers
-                .iter()
-                .filter(|(k, offer)| {
-                    k.starts_with(&prefix) && offer_is_expired(offer.expires_at, now)
-                })
-                .map(|(k, _)| k.clone())
-                .collect();
-            let refunded = expired_keys.len() as u32;
-            for key in expired_keys {
-                if let Some(offer) = self.offers.remove(&key) {
+        let buyers = self.ensure_token_offer_index(token_id);
+        let mut live_buyers = Vec::new();
+        let mut live = 0u32;
+        for buyer in buyers {
+            let key = offer_key(token_id, &buyer);
+            match self.offers.get(&key).cloned() {
+                Some(offer) if offer_is_expired(offer.expires_at, now) => {
+                    self.offers.remove(&key);
                     self.refund_offer(token_id, offer);
                 }
-            }
-            let live = count.saturating_sub(refunded);
-            if refunded > 0 {
-                self.set_token_offer_count(token_id, live);
-            }
-            return live;
-        }
-
-        let mut live = 0u32;
-        let mut expired_keys = Vec::new();
-        for (key, offer) in self.offers.iter() {
-            if !key.starts_with(&prefix) {
-                continue;
-            }
-            if offer_is_expired(offer.expires_at, now) {
-                expired_keys.push(key.clone());
-            } else {
-                live += 1;
+                Some(_) => {
+                    live += 1;
+                    live_buyers.push(buyer);
+                }
+                None => {}
             }
         }
-        for key in expired_keys {
-            if let Some(offer) = self.offers.remove(&key) {
-                self.refund_offer(token_id, offer);
-            }
-        }
+        self.set_token_offer_index(token_id, live_buyers);
         self.set_token_offer_count(token_id, live);
         live
     }
@@ -115,18 +169,14 @@ impl Contract {
     }
 
     pub(crate) fn refund_remaining_token_offers(&mut self, token_id: &str) {
-        let prefix = token_offer_prefix(token_id);
-        let keys: Vec<String> = self
-            .offers
-            .iter()
-            .filter(|(k, _)| k.starts_with(&prefix))
-            .map(|(k, _)| k.clone())
-            .collect();
-        for key in keys {
+        let buyers = self.ensure_token_offer_index(token_id);
+        for buyer in buyers {
+            let key = offer_key(token_id, &buyer);
             if let Some(offer) = self.offers.remove(&key) {
                 self.refund_offer(token_id, offer);
             }
         }
+        self.set_token_offer_index(token_id, Vec::new());
         self.set_token_offer_count(token_id, 0);
     }
 
@@ -174,6 +224,7 @@ impl Contract {
 
         if let Some(old_offer) = self.offers.remove(&key) {
             self.refund_offer(token_id, old_offer);
+            self.remove_token_offer_index(token_id, buyer_id);
         }
 
         let offer = Offer {
@@ -205,6 +256,7 @@ impl Contract {
         if !replacing {
             self.set_token_offer_count(token_id, live.saturating_add(1));
         }
+        self.add_token_offer_index(token_id, buyer_id);
 
         events::emit_offer_made(buyer_id, token_id, amount, expires_at);
         Ok(())
@@ -224,6 +276,7 @@ impl Contract {
         if !offer_is_expired(offer.expires_at, env::block_timestamp()) {
             self.decrement_live_token_offer_count(token_id);
         }
+        self.remove_token_offer_index(token_id, buyer_id);
 
         self.refund_offer(token_id, offer);
         Ok(())
@@ -250,13 +303,16 @@ impl Contract {
             .offers
             .remove(&key)
             .ok_or_else(|| MarketplaceError::NotFound("Offer not found".into()))?;
+        self.remove_token_offer_index(token_id, buyer_id);
 
         if let Some(exp) = offer.expires_at
             && env::block_timestamp() > exp
         {
             self.refund_offer(token_id, offer);
             self.decrement_live_token_offer_count(token_id);
-            return Err(MarketplaceError::InvalidState("Offer has expired".into()));
+            self.remove_token_offer_index(token_id, buyer_id);
+            // Persist cleanup: returning Err would roll the refund and removal back.
+            return Ok(());
         }
 
         let amount = offer.amount.0;

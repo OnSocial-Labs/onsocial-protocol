@@ -47,9 +47,10 @@ pub enum StorageKey {
     PublishRequests,
     PublishRequestAccounts,
     PublishRequestAccountsInner { app_id_hash: Vec<u8> },
+    TokenOffers,
 }
 
-#[near(serializers = [borsh, json])]
+#[near(serializers = [json])]
 #[derive(Clone, Default)]
 pub struct UserStorageBalance {
     pub balance: U128,
