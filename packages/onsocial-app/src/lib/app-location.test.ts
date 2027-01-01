@@ -332,5 +332,9 @@ describe('app location', () => {
     expect(clear).toContain('setProfileHop(null)');
     expect(clear).toContain('profileHopRef.current = null');
     expect(clear).not.toContain('pendingHopRestoreRef.current = false');
+    expect(layer).toContain('pathname !== underlay');
+    expect(layer).toContain(
+      "window.addEventListener('popstate', cancelIfAborted)"
+    );
   });
 });

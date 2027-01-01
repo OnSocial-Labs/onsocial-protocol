@@ -2749,6 +2749,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const hopAccount = profileFaceAccountId(profileHopRef.current);
       if (!hopAccount) return;
       if (readCancelledProfilePlaceAccountId() !== hopAccount) return;
+      // Cover-seat Back updates the address bar before Next's pathname.
+      // Clearing the hop while the profile path is still showing drops the
+      // parked essay. Wait until Back is on the underlay, then let restore run.
+      const underlay = underlayRoutePath(underlayPathRef.current);
+      if (underlay != null && pathname !== underlay) return;
       hopPopRef.current = false;
       setHopPopped(false);
       profileHopRef.current = null;
@@ -2759,8 +2764,13 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       setMediaFacesYielded(false);
     };
     cancelIfAborted();
-    return subscribeProfilePlace(cancelIfAborted);
-  }, [profileHop, sawProfileHop]);
+    const unsubscribe = subscribeProfilePlace(cancelIfAborted);
+    window.addEventListener('popstate', cancelIfAborted);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('popstate', cancelIfAborted);
+    };
+  }, [pathname, profileHop, sawProfileHop]);
 
   const leaveFeedRead = useCallback(
     (href: string) => {
