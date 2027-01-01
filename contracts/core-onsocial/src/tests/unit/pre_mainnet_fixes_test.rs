@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 mod pre_mainnet_fixes_tests {
-    use crate::domain::groups::permissions::kv::types::WRITE;
+    use crate::domain::groups::permissions::kv::types::{MANAGE, WRITE};
     use crate::tests::test_utils::*;
     use near_sdk::serde_json::json;
     use near_sdk::{NearToken, testing_env};
@@ -295,6 +295,7 @@ mod pre_mainnet_fixes_tests {
             .unwrap();
 
         let deposit = NearToken::from_near(1).as_yoctonear();
+        let deposit_amount = deposit;
         fund(owner.clone(), 2);
         contract
             .execute_admin(set_request(json!({
@@ -326,6 +327,40 @@ mod pre_mainnet_fixes_tests {
         })));
         assert!(over.is_err(), "over-withdraw must fail, got {over:?}");
 
+        let manager = test_account(2);
+        fund(owner.clone(), 3);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/deposit": { "amount": NearToken::from_near(2).as_yoctonear().to_string() }
+            })))
+            .unwrap();
+        contract
+            .execute(add_group_member_request(
+                "pool_wd".to_string(),
+                manager.clone(),
+            ))
+            .unwrap();
+        fund(owner.clone(), 1);
+        contract
+            .execute_admin(set_permission_request(
+                manager.clone(),
+                "groups/pool_wd".to_string(),
+                MANAGE,
+                None,
+            ))
+            .expect("owner can grant MANAGE on an owner-led group");
+        fund(manager.clone(), 1);
+        let manage_withdraw = contract.execute_admin(set_request(json!({
+            "storage/group_pool_withdraw": {
+                "group_id": "pool_wd",
+                "amount": deposit.to_string()
+            }
+        })));
+        assert!(
+            manage_withdraw.is_err(),
+            "MANAGE non-owner must not withdraw the group pool, got {manage_withdraw:?}"
+        );
+
         fund(owner.clone(), 1);
         contract
             .execute_admin(set_request(json!({
@@ -335,6 +370,21 @@ mod pre_mainnet_fixes_tests {
                 }
             })))
             .expect("owner withdraw of unused group pool");
+        let receipts = near_sdk::test_utils::get_created_receipts();
+        let paid_owner = receipts.iter().any(|receipt| {
+            receipt.receiver_id == owner
+                && receipt.actions.iter().any(|action| {
+                    matches!(
+                        action,
+                        near_sdk::mock::MockAction::Transfer { deposit, .. }
+                            if deposit.as_yoctonear() == deposit_amount
+                    )
+                })
+        });
+        assert!(
+            paid_owner,
+            "group pool withdraw must transfer the unused NEAR to the current group owner, receipts={receipts:?}"
+        );
 
         fund(owner.clone(), 2);
         contract

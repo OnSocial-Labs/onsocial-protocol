@@ -85,12 +85,19 @@ impl SocialPlatform {
             .map(|s| s.to_string())
             .ok_or_else(|| crate::invalid_input!("group_id required for group_pool_withdraw"))?;
 
-        self.require_group_owner_or_manage_unless_member_driven(
-            &group_id,
-            account_id,
-            "group_pool_withdraw",
-        )?;
-        self.apply_group_pool_withdraw(value, account_id, ctx.event_batch)
+        if self.group_is_member_driven(&group_id)? {
+            return Err(crate::invalid_input!(
+                "Member-driven groups require governance proposals for this action"
+            ));
+        }
+        let owner = self.group_owner_account(&group_id)?;
+        if account_id != &owner {
+            return Err(crate::unauthorized!(
+                "group_pool_withdraw",
+                account_id.as_str()
+            ));
+        }
+        self.apply_group_pool_withdraw(value, &owner, ctx.event_batch)
     }
 
     /// Governance executes as the group owner, not the proposer.
@@ -148,5 +155,11 @@ impl SocialPlatform {
             ("pool_id", pool_id.to_string()),
         )?;
         Ok(())
+    }
+
+    fn group_owner_account(&self, group_id: &str) -> Result<AccountId, SocialError> {
+        let config = crate::domain::groups::GroupStorage::get_group_config(self, group_id)
+            .ok_or_else(|| crate::invalid_input!("Group not found"))?;
+        Ok(crate::domain::groups::config::GroupConfig::try_from_value(&config)?.owner)
     }
 }

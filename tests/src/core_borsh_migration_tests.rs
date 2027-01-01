@@ -423,17 +423,181 @@ async fn run_wnear_platform_pool_refund(new_wasm: Vec<u8>) -> Result<()> {
     Ok(())
 }
 
+fn pool_balance(view: &serde_json::Value) -> u128 {
+    view.get("storage_balance")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse().ok())
+        .or_else(|| {
+            view.get("storage_balance")
+                .and_then(|v| v.get("0"))
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.parse().ok())
+        })
+        .unwrap_or(0)
+}
+
+async fn run_pool_withdraw_moves_near(new_wasm: Vec<u8>) -> Result<()> {
+    let worker = setup_sandbox().await?;
+    let contract = deploy_live(&worker, &new_wasm).await?;
+    let owner = worker.dev_create_account().await?;
+    let deposit = NearToken::from_near(1);
+
+    owner
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "create_group", "group_id": "poolwd", "config": { "is_private": false } }
+            }
+        }))
+        .deposit(NearToken::from_near(1))
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+
+    owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/group_pool_deposit": {
+                        "group_id": "poolwd",
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(deposit)
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let group_pool_before: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({ "group_id": "poolwd" }))
+        .await?
+        .json()?;
+    let owner_before = owner.view_account().await?.balance;
+    let group_withdraw = owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/group_pool_withdraw": {
+                        "group_id": "poolwd",
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?;
+    if group_withdraw.is_failure() {
+        return Err(anyhow!("group_pool_withdraw failed: {group_withdraw:?}"));
+    }
+    let group_pool_after: serde_json::Value = contract
+        .view("get_group_pool_info")
+        .args_json(json!({ "group_id": "poolwd" }))
+        .await?
+        .json()?;
+    let owner_after_group = owner.view_account().await?.balance;
+    assert!(
+        pool_balance(&group_pool_after) < pool_balance(&group_pool_before),
+        "group_pool_withdraw must lower the pool, before={group_pool_before} after={group_pool_after}"
+    );
+    assert!(
+        owner_after_group.as_yoctonear() > owner_before.as_yoctonear(),
+        "group_pool_withdraw must move NEAR to the group owner"
+    );
+
+    owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/shared_pool_deposit": {
+                        "pool_id": owner.id(),
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(deposit)
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+    let shared_before: serde_json::Value = contract
+        .view("get_shared_pool")
+        .args_json(json!({ "pool_id": owner.id() }))
+        .await?
+        .json()?;
+    let owner_before_shared = owner.view_account().await?.balance;
+    let shared_withdraw = owner
+        .call(contract.id(), "execute_admin")
+        .args_json(json!({
+            "request": {
+                "action": { "type": "set", "data": {
+                    "storage/shared_pool_withdraw": {
+                        "pool_id": owner.id(),
+                        "amount": deposit.as_yoctonear().to_string()
+                    }
+                }}
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?;
+    if shared_withdraw.is_failure() {
+        return Err(anyhow!("shared_pool_withdraw failed: {shared_withdraw:?}"));
+    }
+    let shared_after: serde_json::Value = contract
+        .view("get_shared_pool")
+        .args_json(json!({ "pool_id": owner.id() }))
+        .await?
+        .json()?;
+    let owner_after_shared = owner.view_account().await?.balance;
+    assert!(
+        pool_balance(&shared_after) < pool_balance(&shared_before),
+        "shared_pool_withdraw must lower the pool, before={shared_before} after={shared_after}"
+    );
+    assert!(
+        owner_after_shared.as_yoctonear() > owner_before_shared.as_yoctonear(),
+        "shared_pool_withdraw must move NEAR to the pool owner"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn g_sandbox_step2_cargo_wasm() -> Result<()> {
-    let wasm = std::fs::read(new_wasm_path())?;
-    run_step2_upgrade(wasm.clone()).await?;
-    run_wnear_platform_pool_refund(wasm).await
+    run_step2_upgrade(std::fs::read(new_wasm_path())?).await
 }
 
 #[tokio::test]
 async fn g_sandbox_step2_near_wasm() -> Result<()> {
-    let path = near_wasm_path();
-    let wasm = std::fs::read(&path)?;
-    run_step2_upgrade(wasm.clone()).await?;
-    run_wnear_platform_pool_refund(wasm).await
+    run_step2_upgrade(std::fs::read(near_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_wnear_platform_pool_refund_cargo_wasm() -> Result<()> {
+    run_wnear_platform_pool_refund(std::fs::read(new_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_wnear_platform_pool_refund_near_wasm() -> Result<()> {
+    run_wnear_platform_pool_refund(std::fs::read(near_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_pool_withdraw_cargo_wasm() -> Result<()> {
+    run_pool_withdraw_moves_near(std::fs::read(new_wasm_path())?).await
+}
+
+#[tokio::test]
+async fn g_sandbox_pool_withdraw_near_wasm() -> Result<()> {
+    run_pool_withdraw_moves_near(std::fs::read(near_wasm_path())?).await
 }
