@@ -10,6 +10,7 @@ import {
   OsSheetActions,
   OsSurfaceRow,
   OsSurfaceRowList,
+  profileAvatarPriorityForIndex,
 } from '@onsocial/ui';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { AccountAvatar } from '@/components/profile/account-avatar';
@@ -431,7 +432,7 @@ export function AccountDelegatesSheet({
               </div>
             ) : (
               <OsSurfaceRowList aria-label="Delegates">
-                {grants.map((grant) => {
+                {grants.map((grant, index) => {
                   const grantee = grant.grantee?.trim() ?? '';
                   const profile = profiles[grantee];
                   const name = profile?.displayName || grantee;
@@ -447,6 +448,7 @@ export function AccountDelegatesSheet({
                           src={profile?.avatarUrl ?? null}
                           fallbackInitial={name.slice(0, 1)}
                           size="sm"
+                          priority={profileAvatarPriorityForIndex(index)}
                         />
                       }
                       trailing={

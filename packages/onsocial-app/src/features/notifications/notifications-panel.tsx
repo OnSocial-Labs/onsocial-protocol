@@ -745,25 +745,31 @@ export function NotificationsPanel() {
     body = <NotificationActivitySkeleton />;
   } else if (!isConnected || !accountId) {
     body = (
-      <>
-        <OsAppChromePageStatus>
-          Connect to see your activity.
-        </OsAppChromePageStatus>
-        <div className="standing-panel-empty-actions">
-          <OsEmptyAction onClick={() => void connect()}>Connect</OsEmptyAction>
+      <div className="standing-panel-empty-block is-centered">
+        <div className="standing-panel-empty-state">
+          <p className="standing-panel-empty-primary">
+            Connect to see your activity.
+          </p>
+          <div className="standing-panel-empty-actions">
+            <OsEmptyAction onClick={() => void connect()}>Connect</OsEmptyAction>
+          </div>
         </div>
-      </>
+      </div>
     );
   } else {
     body = (
-      <>
-        <OsAppChromePageStatus>{APP_ACCESS_COPY.missing}</OsAppChromePageStatus>
-        <div className="standing-panel-empty-actions">
-          <OsEmptyAction onClick={() => void resumeSocialSession()}>
-            {APP_ACCESS_COPY.allowAccessLabel}
-          </OsEmptyAction>
+      <div className="standing-panel-empty-block is-centered">
+        <div className="standing-panel-empty-state">
+          <p className="standing-panel-empty-primary">
+            {APP_ACCESS_COPY.missing}
+          </p>
+          <div className="standing-panel-empty-actions">
+            <OsEmptyAction onClick={() => void resumeSocialSession()}>
+              {APP_ACCESS_COPY.allowAccessLabel}
+            </OsEmptyAction>
+          </div>
         </div>
-      </>
+      </div>
     );
   }
 
@@ -774,10 +780,8 @@ export function NotificationsPanel() {
         compactChrome
         glassChrome
         dockBack
-        leading={null}
         backFallbackHref={APP_HOME_PATH}
         className="notifications-activity-screen"
-        heading={<p className="os-app-screen-title">Activity</p>}
         actions={markAllAction}
         toolbar={activityTabs ?? undefined}
         scrollRootRef={scrollRootRef}

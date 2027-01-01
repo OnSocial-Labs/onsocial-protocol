@@ -98,7 +98,7 @@ export function ProfileAccountSearchPicks({
         .catch(() => {
           if (controller.signal.aborted) return;
           setProfiles([]);
-          setError('Could not search profiles.');
+          setError('Couldn’t search profiles.');
           setResultKey(key);
         });
     }, SEARCH_DEBOUNCE_MS);

@@ -17,18 +17,15 @@ import {
 import { postKey } from '@/features/home/post-card';
 import { sortPostsByHot } from '@/lib/amplify-heat';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
-import { fetchDaoRolesPage } from '@/lib/fetch-dao-roles-client';
 import {
   fetchIndexedPostsByRefs,
   indexedPostRefKey,
 } from '@/lib/fetch-personal-post';
 import {
-  feedAuthorIds,
   FEED_REVEAL_BUDGET_MS,
   loadFeedPollTallies,
   loadFeedQuotes,
   quotedSeedFromFeedRows,
-  seedDaoMembershipMisses,
   sequenceFeedQuoteThenTally,
   settleFeedSidePaint,
   type FeedQuoteSeed,
@@ -217,21 +214,17 @@ export async function loadFeedPaint(posts: PostRow[]): Promise<{
         : loadFeedQuotes(posts, client),
       () => loadFeedPollTallies(posts, client)
     );
-    const authorIds = feedAuthorIds(posts, {});
     const paint = await settleFeedSidePaint({
       quotes: reads.quotes,
       tallies: reads.tallies,
-      memberships: (signal) => fetchDaoRolesPage(authorIds, signal),
+      memberships: Promise.resolve({}),
       capMs: FEED_REVEAL_BUDGET_MS,
     });
     return {
       ...paint,
-      memberships: seedDaoMembershipMisses(authorIds, paint.memberships),
+      memberships: {},
     };
   } catch {
-    return {
-      ...empty,
-      memberships: seedDaoMembershipMisses(feedAuthorIds(posts, {}), {}),
-    };
+    return empty;
   }
 }

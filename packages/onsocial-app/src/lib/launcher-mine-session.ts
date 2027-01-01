@@ -1,4 +1,5 @@
 import { accountIdsEqual } from '@/lib/account-match';
+import { createAppCache } from '@/lib/app-cache';
 
 /** In-tab memory only — hard refresh starts cold. */
 export const LAUNCHER_MINE_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -11,20 +12,20 @@ type LauncherMineSlot = {
   savedAt: number;
 };
 
-const slots: Record<LauncherMineKind, LauncherMineSlot | null> = {
-  guilds: null,
-  hubs: null,
-  daos: null,
-};
+const mineCache = createAppCache<LauncherMineSlot>({
+  name: 'launcher-mine-session',
+  max: 6,
+  ttlMs: LAUNCHER_MINE_SESSION_TTL_MS,
+  idleMs: LAUNCHER_MINE_SESSION_TTL_MS,
+  viewer: true,
+});
 
 export function clearLauncherMineSession(kind?: LauncherMineKind): void {
   if (kind) {
-    slots[kind] = null;
+    mineCache.delete(kind);
     return;
   }
-  slots.guilds = null;
-  slots.hubs = null;
-  slots.daos = null;
+  mineCache.clear();
 }
 
 export function writeLauncherMineSession<T>(input: {
@@ -35,21 +36,21 @@ export function writeLauncherMineSession<T>(input: {
 }): void {
   const accountId = input.accountId?.trim();
   if (!accountId || input.items == null) return;
-  slots[input.kind] = {
+  mineCache.set(input.kind, {
     accountId,
     items: [...input.items],
     savedAt: input.now ?? Date.now(),
-  };
+  });
 }
 
 export function peekLauncherMineSession<T>(
   kind: LauncherMineKind,
   now: number = Date.now()
 ): { accountId: string; items: T[] } | null {
-  const slot = slots[kind];
+  const slot = mineCache.peek(kind);
   if (!slot) return null;
   if (now - slot.savedAt > LAUNCHER_MINE_SESSION_TTL_MS) {
-    slots[kind] = null;
+    mineCache.delete(kind);
     return null;
   }
   return {

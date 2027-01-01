@@ -1,14 +1,15 @@
+import { createAppCache } from '@/lib/app-cache';
 import type { LauncherMineKind } from '@/lib/launcher-mine-session';
 
 /** In-tab scroll lines for launcher Homes — hard refresh starts at top. */
-const tops: Record<LauncherMineKind, number> = {
-  guilds: 0,
-  hubs: 0,
-  daos: 0,
-};
+const scrollCache = createAppCache<number>({
+  name: 'launcher-home-scroll',
+  max: 8,
+  idleMs: null,
+});
 
 export function readLauncherHomeScroll(kind: LauncherMineKind): number {
-  const value = tops[kind];
+  const value = scrollCache.peek(kind);
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? value
     : 0;
@@ -19,17 +20,15 @@ export function writeLauncherHomeScroll(
   scrollTop: number
 ): void {
   if (!Number.isFinite(scrollTop) || scrollTop < 0) return;
-  tops[kind] = scrollTop;
+  scrollCache.set(kind, scrollTop, { notify: false });
 }
 
 export function clearLauncherHomeScrollForTests(
   kind?: LauncherMineKind
 ): void {
   if (kind) {
-    tops[kind] = 0;
+    scrollCache.delete(kind);
     return;
   }
-  tops.guilds = 0;
-  tops.hubs = 0;
-  tops.daos = 0;
+  scrollCache.clear();
 }

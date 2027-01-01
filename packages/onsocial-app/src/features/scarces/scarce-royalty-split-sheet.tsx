@@ -7,9 +7,11 @@ import {
   MultiplyIcon,
   OsFieldRemove,
   OsHugSheet,
+  OsSheetAction,
+  OsSheetActions,
+  profileAvatarPriorityForIndex,
   useDiscardConfirm,
 } from '@onsocial/ui';
-import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { ProfileAccountMultiAddField } from '@/components/profile/profile-account-multi-add-field';
 import { StandingIdentity } from '@/components/profile/standing-identity';
@@ -259,7 +261,7 @@ export function ScarceRoyaltySplitSheet({
                 ) : null}
               </div>
               <ul className="collection-allowlist-selected">
-                {draft.map((share) => {
+                {draft.map((share, index) => {
                   const face = faceFor(share.accountId);
                   return (
                     <li
@@ -278,6 +280,7 @@ export function ScarceRoyaltySplitSheet({
                           src={face.avatarUrl}
                           fallbackInitial={face.name}
                           size="sm"
+                          priority={profileAvatarPriorityForIndex(index)}
                           className="collection-allowlist-chip-avatar"
                         />
                         <span className="collection-allowlist-chip-label">

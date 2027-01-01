@@ -677,22 +677,37 @@ export function clearRallyRegistryCacheForTests(): void {
 }
 
 export async function fetchRallyRegistry(): Promise<RallyRegistrySnapshot | null> {
-  const response = await fetch('/api/seasons/registry', { cache: 'no-store' });
-  if (!response.ok) return peekRallyRegistry() ?? null;
-  const data = (await response.json()) as RallyRegistrySnapshot & {
-    success?: boolean;
-  };
-  if (!Array.isArray(data.seasons)) return peekRallyRegistry() ?? null;
-  const snapshot = {
-    live: data.live ?? null,
-    upcoming: data.upcoming ?? null,
-    claim: data.claim ?? null,
-    seasons: data.seasons,
-    resolvedActiveSeasonId:
-      data.resolvedActiveSeasonId ?? data.live?.seasonId ?? null,
-  };
-  rememberRallyRegistry(snapshot);
-  return snapshot;
+  try {
+    return await rallyRegistryCache.load(
+      RALLY_REGISTRY_KEY,
+      async (signal) => {
+        const response = await fetch('/api/seasons/registry', {
+          cache: 'no-store',
+          signal,
+        });
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const data = (await response.json()) as RallyRegistrySnapshot & {
+          success?: boolean;
+        };
+        if (!Array.isArray(data.seasons)) {
+          throw new Error('Invalid rally registry payload');
+        }
+        return {
+          live: data.live ?? null,
+          upcoming: data.upcoming ?? null,
+          claim: data.claim ?? null,
+          seasons: data.seasons,
+          resolvedActiveSeasonId:
+            data.resolvedActiveSeasonId ?? data.live?.seasonId ?? null,
+        };
+      },
+      { finish: true }
+    );
+  } catch {
+    return peekRallyRegistry() ?? null;
+  }
 }
 
 export async function fetchRallyStatus(seasonId: string): Promise<{

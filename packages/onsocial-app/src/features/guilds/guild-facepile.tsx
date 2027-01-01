@@ -103,7 +103,7 @@ export function GuildFacepile({
                   className="guild-facepile-avatar"
                 />
               ))
-            : ids.map((memberId) => {
+            : ids.map((memberId, index) => {
                 const profile = profiles[memberId];
                 const src = profile?.avatarUrl ?? null;
                 const resolved = arePostAuthorProfilesResolved([memberId]);
@@ -115,6 +115,7 @@ export function GuildFacepile({
                     accountId={memberId}
                     kind={profile?.kind}
                     src={src}
+                    priority={index < 8 ? 'eager' : 'lazy'}
                     fallbackInitial={
                       resolved
                         ? (profile?.displayName ?? memberId)

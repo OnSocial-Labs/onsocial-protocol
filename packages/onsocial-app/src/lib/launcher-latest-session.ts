@@ -1,4 +1,5 @@
 import { accountIdsEqual } from '@/lib/account-match';
+import { createAppCache } from '@/lib/app-cache';
 
 /** In-tab memory only — hard refresh starts cold. */
 export const LAUNCHER_LATEST_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -11,20 +12,20 @@ type LauncherLatestSlot = {
   savedAt: number;
 };
 
-const slots: Record<LauncherLatestKind, LauncherLatestSlot | null> = {
-  guilds: null,
-  hubs: null,
-  daos: null,
-};
+const latestCache = createAppCache<LauncherLatestSlot>({
+  name: 'launcher-latest-session',
+  max: 6,
+  ttlMs: LAUNCHER_LATEST_SESSION_TTL_MS,
+  idleMs: LAUNCHER_LATEST_SESSION_TTL_MS,
+  viewer: true,
+});
 
 export function clearLauncherLatestSession(kind?: LauncherLatestKind): void {
   if (kind) {
-    slots[kind] = null;
+    latestCache.delete(kind);
     return;
   }
-  slots.guilds = null;
-  slots.hubs = null;
-  slots.daos = null;
+  latestCache.clear();
 }
 
 export function writeLauncherLatestSession<T>(input: {
@@ -35,21 +36,21 @@ export function writeLauncherLatestSession<T>(input: {
 }): void {
   const accountId = input.accountId?.trim();
   if (!accountId || input.items == null) return;
-  slots[input.kind] = {
+  latestCache.set(input.kind, {
     accountId,
     items: [...input.items],
     savedAt: input.now ?? Date.now(),
-  };
+  });
 }
 
 export function peekLauncherLatestSession<T>(
   kind: LauncherLatestKind,
   now: number = Date.now()
 ): { accountId: string; items: T[] } | null {
-  const slot = slots[kind];
+  const slot = latestCache.peek(kind);
   if (!slot) return null;
   if (now - slot.savedAt > LAUNCHER_LATEST_SESSION_TTL_MS) {
-    slots[kind] = null;
+    latestCache.delete(kind);
     return null;
   }
   return {

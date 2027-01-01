@@ -2,7 +2,11 @@
 
 import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useState } from 'react';
-import { Divider, OsHugSheet } from '@onsocial/ui';
+import {
+  Divider,
+  OsHugSheet,
+  profileAvatarPriorityForIndex,
+} from '@onsocial/ui';
 import type { Notification } from '@onsocial/sdk';
 import { ProfileSocialListRow } from '@/components/panels/profile-social-list-row';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -157,6 +161,7 @@ export function ActivityStandGroupSheet({
                 account={account}
                 density="person"
                 standingTimeMode="never"
+                avatarPriority={profileAvatarPriorityForIndex(index)}
                 asideTime={
                   when.label
                     ? {

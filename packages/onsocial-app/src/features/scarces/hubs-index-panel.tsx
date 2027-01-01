@@ -210,7 +210,7 @@ export function HubsIndexPanel({
             hasItems={hasMineItems}
           >
             <LauncherMineRail>
-              {(myHubs ?? []).map((app) => (
+              {(myHubs ?? []).map((app, index) => (
                 <LauncherMineCard
                   key={app.appId}
                   href={appPath(app.appId)}
@@ -219,6 +219,7 @@ export function HubsIndexPanel({
                   bannerUrl={app.bannerUrl}
                   markUrl={app.mediaUrl}
                   markVariant="logo"
+                  priority={index < 4 ? 'eager' : 'lazy'}
                 />
               ))}
             </LauncherMineRail>

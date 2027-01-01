@@ -1399,7 +1399,7 @@ export const HomePagePanel = memo(function HomePagePanel({
       } catch {
         if (!isCurrentLoadingRequest(loadIdRef.current, loadId)) return;
         earlyFeedRef.current = null;
-        setLoadError('Could not load feed.');
+        setLoadError('Couldn’t load feed.');
         if (keepPrevious) {
           standingSourcesRef.current = previousStandingSources;
           setStandingNetworkIds(previousStandingSources);
@@ -1591,9 +1591,9 @@ export const HomePagePanel = memo(function HomePagePanel({
             }
           );
           if (painted === 0) {
-            setLoadError('Could not load feed.');
+            setLoadError('Couldn’t load feed.');
           } else {
-            setLoadError('Could not load more posts.');
+            setLoadError('Couldn’t load more posts.');
           }
         }
       } finally {

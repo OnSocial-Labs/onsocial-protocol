@@ -14,6 +14,7 @@ import {
   OsSheetActions,
   OsSurfaceRow,
   OsSurfaceRowList,
+  profileAvatarPriorityForIndex,
   useScrollLock,
 } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
@@ -331,7 +332,7 @@ export function AppThankTokenSheet({
             aria-label="People who stand with you"
           >
             {withProfileEntityRows(standers, withProfileEntityRow).map(
-              (stander) => {
+              (stander, index) => {
                 const active = recipients.includes(
                   normalizeThankRecipientId(stander.accountId)
                 );
@@ -350,6 +351,7 @@ export function AppThankTokenSheet({
                           stander.name
                         ).slice(0, 1)}
                         size="sm"
+                        priority={profileAvatarPriorityForIndex(index)}
                       />
                     }
                     trailing="none"

@@ -216,7 +216,7 @@ export function LiveGuildsIndexPanel({
             hasItems={hasMineItems}
           >
             <LauncherMineRail>
-              {(myGuilds ?? []).map((guild) => {
+              {(myGuilds ?? []).map((guild, index) => {
                 const title = guildDisplayName(guild.name, guild.groupId);
                 return (
                   <LauncherMineCard
@@ -227,6 +227,7 @@ export function LiveGuildsIndexPanel({
                     bannerUrl={guild.bannerUrl}
                     markUrl={guild.badgeUrl}
                     markVariant="badge"
+                    priority={index < 4 ? 'eager' : 'lazy'}
                     onIntent={() => {
                       writeGuildShellCache(guild.groupId, {
                         name: title,

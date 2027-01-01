@@ -26,6 +26,7 @@ export function DiscoveryPartyStack({
   lead = 'by',
   link = true,
   handle: showHandle = true,
+  priority = 'eager',
 }: {
   accountId: string;
   displayName?: string | null;
@@ -36,6 +37,7 @@ export function DiscoveryPartyStack({
   link?: boolean;
   /** Full id under the name. Off for a one-line signature. */
   handle?: boolean;
+  priority?: 'eager' | 'lazy';
 }) {
   const needsFaceFetch = avatarUrl === undefined;
   const profiles = usePostAuthorProfiles(needsFaceFetch ? [accountId] : []);
@@ -60,6 +62,7 @@ export function DiscoveryPartyStack({
         kind={profile?.kind}
         src={src}
         size="sm"
+        priority={priority}
         shellLoading={!src && !faceResolved}
         fallbackInitial={faceResolved ? name.slice(0, 1) : undefined}
         className="drops-discovery-party-avatar"

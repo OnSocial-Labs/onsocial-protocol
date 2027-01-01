@@ -29,6 +29,7 @@ import {
 } from '@/features/protocol/my-daos-optimistic';
 import { useListScrollRestore } from '@/hooks/use-list-scroll-restore';
 import { displayName } from '@/lib/profile-display';
+import { seedPublicProfileFace } from '@/lib/public-profile-face-seed';
 import { GOVERNANCE_DAO_ACCOUNT, TREASURY_DAO_ACCOUNT } from '@/lib/app-config';
 import { daosCreateHref, daoPath } from '@/lib/app-routes';
 import { appDiscoverTabHref } from '@/features/discover/discover-tabs';
@@ -303,7 +304,7 @@ export function DaosIndexPanel({
             hasItems={hasMineItems}
           >
             <LauncherMineRail>
-              {myEntries.map((entry) => {
+              {myEntries.map((entry, index) => {
                 const title = displayName(entry.accountId, entry.name);
                 return (
                   <LauncherMineCard
@@ -316,6 +317,16 @@ export function DaosIndexPanel({
                     markUrl={entry.avatarUrl}
                     markVariant="crest"
                     ariaLabel={title}
+                    priority={index < 4 ? 'eager' : 'lazy'}
+                    onIntent={() => {
+                      seedPublicProfileFace({
+                        accountId: entry.accountId,
+                        displayName: title,
+                        avatarUrl: entry.avatarUrl,
+                        bannerUrl: entry.bannerUrl,
+                        isDao: true,
+                      });
+                    }}
                   />
                 );
               })}

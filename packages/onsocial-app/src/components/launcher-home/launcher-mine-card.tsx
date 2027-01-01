@@ -9,6 +9,7 @@ import {
 } from '@/components/community-cards/community-cover';
 import type { CommunityMarkVariant } from '@/components/community-cards/community-discover-row';
 import { communityMonogram } from '@/components/community-cards/community-monogram';
+import { onPressIntent } from '@/lib/press-intent';
 
 /**
  * Matches capped mine track (`--os-launcher-mine-col-cap` ≈ 10.5rem).
@@ -60,6 +61,7 @@ export function LauncherMineCard({
   markUrl,
   markVariant = 'crest',
   ariaLabel,
+  priority = 'lazy',
   onIntent,
 }: {
   href: string;
@@ -72,7 +74,8 @@ export function LauncherMineCard({
   markUrl?: string | null;
   markVariant?: CommunityMarkVariant;
   ariaLabel?: string;
-  /** Hover / keyboard focus — seed destination chrome before navigation. */
+  priority?: 'eager' | 'lazy';
+  /** Hover / touch press-intent / keyboard focus — seed destination chrome before navigation. */
   onIntent?: () => void;
 }) {
   const cover = bannerUrl ?? null;
@@ -89,6 +92,13 @@ export function LauncherMineCard({
         scroll={false}
         aria-label={ariaLabel ?? title}
         onPointerEnter={onIntent}
+        onPointerDown={
+          onIntent
+            ? (event) => {
+                onPressIntent(event.nativeEvent, onIntent);
+              }
+            : undefined
+        }
         onFocus={onIntent}
       >
         <span className="launcher-mine-banner" aria-hidden>
@@ -102,7 +112,7 @@ export function LauncherMineCard({
                 srcSet={bannerSrcSet}
                 sizes={bannerSrcSet ? MINE_BANNER_SIZES : undefined}
                 alt=""
-                loading="lazy"
+                loading={priority}
                 decoding="async"
               />
             ) : null}
@@ -117,7 +127,12 @@ export function LauncherMineCard({
             aria-hidden
           >
             {markSrc ? (
-              <IpfsImg src={markSrc} alt="" loading="lazy" decoding="async" />
+              <IpfsImg
+                src={markSrc}
+                alt=""
+                loading={priority}
+                decoding="async"
+              />
             ) : (
               <span className="community-mark-mono">{mono}</span>
             )}

@@ -20,6 +20,9 @@ import {
 import { ListLoadError } from '@/components/panels/list-load-error';
 import { OsMediaFaceShell } from '@/components/os/os-media-face-shell';
 import { StandingIdentity } from '@/components/profile/standing-identity';
+import { onPressIntent } from '@/lib/press-intent';
+import { prefetchProfilePlace } from '@/lib/profile-place-prefetch';
+import { seedPublicProfileFace } from '@/lib/public-profile-face-seed';
 import { DmBubbleText } from '@/features/messages/dm-bubble-text';
 import { DM_REGISTER_DEVICE_COPY } from '@/features/messages/dm-device-gate';
 import {
@@ -229,6 +232,15 @@ export function DmInbox({
         ]
           .filter(Boolean)
           .join(', ');
+        const warmPeerProfile = () => {
+          if (row.nonStartable || !row.peerAccountId) return;
+          seedPublicProfileFace({
+            accountId: row.peerAccountId,
+            displayName: named,
+            avatarUrl: row.avatarUrl ?? null,
+          });
+          void prefetchProfilePlace(row.peerAccountId);
+        };
         return (
           <div
             key={row.id}
@@ -244,6 +256,17 @@ export function DmInbox({
                   className="standing-row-hit"
                   aria-label={aria}
                   disabled={row.nonStartable === true}
+                  onPointerEnter={
+                    row.nonStartable ? undefined : warmPeerProfile
+                  }
+                  onFocus={row.nonStartable ? undefined : warmPeerProfile}
+                  onPointerDown={
+                    row.nonStartable
+                      ? undefined
+                      : (event) => {
+                          onPressIntent(event.nativeEvent, warmPeerProfile);
+                        }
+                  }
                   onClick={row.nonStartable ? undefined : () => onOpen(row.id)}
                 >
                   {row.unread ? <span className="sr-only"> unread</span> : null}

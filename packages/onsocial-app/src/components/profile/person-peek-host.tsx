@@ -22,6 +22,21 @@ import {
   prefetchPostAuthorProfiles,
 } from '@/hooks/use-post-author-profiles';
 import { useLongPress } from '@/hooks/use-long-press';
+import {
+  peekPublicProfileFace,
+  type PublicProfileFaceSeed,
+} from '@/lib/public-profile-face-seed';
+
+function faceSeedCoversPeek(seed: PublicProfileFaceSeed | undefined): boolean {
+  if (!seed) return false;
+  return Boolean(
+    seed.aboutKnown ||
+      seed.linksKnown ||
+      seed.countsKnown ||
+      seed.bio ||
+      seed.industry
+  );
+}
 
 export type PersonPeekOpenOptions = {
   /** Map recenter (or equivalent) instead of routing to Network. */
@@ -82,7 +97,9 @@ export function usePersonPeekPress(
       if (!next) return;
       const accountId = next.accountId?.trim();
       if (!accountId) return;
-      void prefetchPostAuthorProfiles([accountId]);
+      if (!faceSeedCoversPeek(peekPublicProfileFace(accountId))) {
+        void prefetchPostAuthorProfiles([accountId]);
+      }
       openPersonPeek(next, optionsRef.current);
     },
   });
@@ -103,14 +120,22 @@ export function PersonPeekHost({ children }: { children: ReactNode }) {
     (next: PersonPeekTarget, options?: PersonPeekOpenOptions) => {
       const accountId = next.accountId?.trim();
       if (!accountId) return;
+      const faceSeed = peekPublicProfileFace(accountId);
       setSession({
         target: {
           ...next,
           accountId,
-          kind: next.kind ?? peekPostAuthorKind(accountId) ?? null,
-          bio: next.bio ?? peekPostAuthorBio(accountId) ?? null,
+          name: next.name ?? (faceSeed?.displayName || null),
+          avatarUrl: next.avatarUrl ?? faceSeed?.avatarUrl ?? null,
+          isDao: next.isDao ?? (faceSeed?.isDao ? true : undefined),
+          kind:
+            next.kind ?? faceSeed?.kind ?? peekPostAuthorKind(accountId) ?? null,
+          bio: next.bio ?? faceSeed?.bio ?? peekPostAuthorBio(accountId) ?? null,
           industry:
-            next.industry ?? peekPostAuthorIndustry(accountId) ?? null,
+            next.industry ??
+            faceSeed?.industry ??
+            peekPostAuthorIndustry(accountId) ??
+            null,
         },
         path: pathname,
         onOpenNetwork: options?.onOpenNetwork,
