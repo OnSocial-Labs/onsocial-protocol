@@ -53,6 +53,7 @@ impl Contract {
         if contract.state_version < crate::stored_codec::STATE_VERSION {
             contract.offer_index_ready = false;
             contract.set_offer_index_cursor(0);
+            contract.set_offer_backfill_dirty(false);
         }
         contract.state_version = crate::stored_codec::STATE_VERSION;
         contract.version = env!("CARGO_PKG_VERSION").to_string();

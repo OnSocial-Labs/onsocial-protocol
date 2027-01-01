@@ -405,6 +405,82 @@ fn offer_index_backfill_covers_several_pages() {
     assert!(migrated.offer_index_ready);
 }
 
+#[test]
+fn offer_index_backfill_restarts_after_swap_remove() {
+    let mut contract = new_contract();
+    let first = mint_owned(&mut contract, &owner());
+    let second = mint_owned(&mut contract, &owner());
+    let tail = mint_owned(&mut contract, &owner());
+    let buyers = [
+        (first.clone(), "early.near"),
+        (second.clone(), "mid.near"),
+        (tail.clone(), "tail.near"),
+    ];
+    for (token_id, who) in buyers {
+        let buyer_id: AccountId = who.parse().unwrap();
+        contract.offers.insert(
+            format!("{token_id}\0{buyer_id}"),
+            Offer {
+                buyer_id,
+                amount: U128(1_000),
+                expires_at: None,
+                created_at: 1,
+            }
+            .into(),
+        );
+    }
+    contract.state_version = 0;
+    contract.offer_index_ready = true;
+    contract.storage_usage_flushed();
+    near_sdk::env::state_write(&contract);
+    let mut migrated = Contract::migrate();
+    assert!(!migrated.offer_index_ready);
+
+    testing_env!(context_with_deposit(owner(), 1).build());
+    migrated.backfill_offer_index(0, 1).unwrap();
+    assert_eq!(migrated.offer_index_cursor(), 1);
+
+    let early: AccountId = "early.near".parse().unwrap();
+    testing_env!(context_with_deposit(early, 1).build());
+    migrated
+        .cancel_offer(&"early.near".parse().unwrap(), &first)
+        .unwrap();
+
+    testing_env!(context_with_deposit(owner(), 1).build());
+    let mut guard = 0;
+    while !migrated.offer_index_ready {
+        let cursor = migrated.offer_index_cursor();
+        migrated.backfill_offer_index(cursor, 1).unwrap();
+        guard += 1;
+        assert!(guard < 10, "backfill did not finish");
+    }
+
+    let mid: AccountId = "mid.near".parse().unwrap();
+    let tail_buyer: AccountId = "tail.near".parse().unwrap();
+    assert!(migrated.get_offer(second.clone(), mid).is_some());
+    assert!(
+        migrated
+            .get_offer(tail.clone(), tail_buyer.clone())
+            .is_some()
+    );
+    assert_eq!(
+        migrated
+            .get_offers_for_token(second, None, None)
+            .into_iter()
+            .map(|offer| offer.buyer_id)
+            .collect::<Vec<_>>(),
+        vec!["mid.near".parse::<AccountId>().unwrap()]
+    );
+    assert_eq!(
+        migrated
+            .get_offers_for_token(tail, None, None)
+            .into_iter()
+            .map(|offer| offer.buyer_id)
+            .collect::<Vec<_>>(),
+        vec![tail_buyer]
+    );
+}
+
 fn borsh_to_vec<T: BorshSerialize>(value: &T) -> Vec<u8> {
     let mut buf = Vec::new();
     value.serialize(&mut buf).unwrap();
