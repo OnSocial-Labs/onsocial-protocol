@@ -1,5 +1,6 @@
 import type { Notification } from '@onsocial/sdk';
 import { accountIdsEqual } from '@/lib/account-match';
+import { createAppCache } from '@/lib/app-cache';
 
 /** In-tab memory only — hard refresh starts cold. */
 export const ACTIVITY_INBOX_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -12,10 +13,18 @@ export type ActivityInboxSessionSnapshot = {
   savedAt: number;
 };
 
-let snapshot: ActivityInboxSessionSnapshot | null = null;
+const ACTIVITY_INBOX_KEY = 'inbox';
+
+const inboxCache = createAppCache<ActivityInboxSessionSnapshot>({
+  name: 'activity-inbox-session',
+  max: 2,
+  ttlMs: ACTIVITY_INBOX_SESSION_TTL_MS,
+  idleMs: ACTIVITY_INBOX_SESSION_TTL_MS,
+  viewer: true,
+});
 
 export function clearActivityInboxSession(): void {
-  snapshot = null;
+  inboxCache.clear();
 }
 
 function copyItems(items: readonly Notification[]): Notification[] {
@@ -31,21 +40,22 @@ export function writeActivityInboxSession(input: {
 }): void {
   const accountId = input.accountId?.trim();
   if (!accountId || input.items == null) return;
-  snapshot = {
+  inboxCache.set(ACTIVITY_INBOX_KEY, {
     accountId,
     items: copyItems(input.items),
     nextCursor: input.nextCursor,
     scrollTop: Math.max(0, input.scrollTop),
     savedAt: input.now ?? Date.now(),
-  };
+  });
 }
 
 export function peekActivityInboxSession(
   now: number = Date.now()
 ): ActivityInboxSessionSnapshot | null {
+  const snapshot = inboxCache.peek(ACTIVITY_INBOX_KEY);
   if (!snapshot) return null;
   if (now - snapshot.savedAt > ACTIVITY_INBOX_SESSION_TTL_MS) {
-    snapshot = null;
+    inboxCache.delete(ACTIVITY_INBOX_KEY);
     return null;
   }
   return {

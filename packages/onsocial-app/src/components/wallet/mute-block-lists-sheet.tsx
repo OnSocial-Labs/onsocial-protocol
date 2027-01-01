@@ -15,6 +15,7 @@ import {
   UserCheckIcon,
   UserIcon,
   VolumeUpIcon,
+  profileAvatarPriorityForIndex,
   useScrollLock,
 } from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
@@ -254,7 +255,7 @@ export function MuteBlockListsSheet({
                 kind === 'muted' ? 'Muted accounts' : 'Blocked accounts'
               }
             >
-              {accounts.map((accountId) => {
+              {accounts.map((accountId, index) => {
                 const profile = profiles[accountId];
                 const name = displayName(accountId, profile?.displayName);
                 const handle = fallbackLabel(accountId);
@@ -270,6 +271,7 @@ export function MuteBlockListsSheet({
                         src={profile?.avatarUrl ?? undefined}
                         fallbackInitial={name.slice(0, 1)}
                         size="sm"
+                        priority={profileAvatarPriorityForIndex(index)}
                       />
                     }
                     trailing="navigate"

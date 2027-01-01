@@ -10,21 +10,21 @@ import { resolveProtocolFaceDaoKind } from '@/lib/portfolio-dao-entity';
 
 /**
  * Universal name-trailing protocol chrome: face mark for Gov/Treasury DAOs,
- * soft-fill gov+treasury membership marks for people, optional mood / extras.
- * Glyph size follows the name row font via `em`.
+ * optional mood / extras, and council membership marks on profile faces only
+ * (`softFill` opt-in). Glyph size follows the name row font via `em`.
  */
 export function ProtocolNameTrailing({
   accountId,
   isDao,
   moodId = null,
-  softFill = true,
+  softFill = false,
   extra = null,
 }: {
   accountId: string;
   /** When known (standing lists). Otherwise inferred for protocol face pair. */
   isDao?: boolean;
   moodId?: PageMoodId | null;
-  /** Soft-fill membership marks for people (default true). */
+  /** Soft-fill council membership marks — opt-in on profile faces only. */
   softFill?: boolean;
   /** Extra trailing chrome (guild role, topic, …) after protocol marks. */
   extra?: ReactNode;

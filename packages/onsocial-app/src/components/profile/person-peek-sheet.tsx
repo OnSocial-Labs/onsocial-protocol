@@ -31,8 +31,15 @@ import { accountIdsEqual } from '@/lib/account-match';
 import { isDaoStandingTarget } from '@/lib/dao-standing-account';
 import { daoPath } from '@/lib/app-routes';
 import { networkPath, portfolioPath } from '@/lib/overlay-routes';
+import { capturePendingAvatarMorph } from '@/lib/os-page-enter';
 import { openProfilePlace } from '@/lib/profile-place-open';
-import { seedPublicProfileFace } from '@/lib/public-profile-face-seed';
+import { onPressIntent } from '@/lib/press-intent';
+import { prefetchProfilePlace } from '@/lib/profile-place-prefetch';
+import {
+  peekPublicProfileFace,
+  seedPublicProfileFace,
+  type PublicProfileFaceSeed,
+} from '@/lib/public-profile-face-seed';
 import {
   displayName as resolveDisplayName,
   fallbackLabel,
@@ -54,6 +61,17 @@ export interface PersonPeekSheetProps {
   onOpenNetwork?: (target: PersonPeekTarget) => void;
 }
 
+function faceSeedCoversPeek(seed: PublicProfileFaceSeed | undefined): boolean {
+  if (!seed) return false;
+  return Boolean(
+    seed.aboutKnown ||
+      seed.linksKnown ||
+      seed.countsKnown ||
+      seed.bio ||
+      seed.industry
+  );
+}
+
 /**
  * Shared person peek — who + quiet acts + Visit. Not a mini portfolio.
  */
@@ -69,23 +87,39 @@ export function PersonPeekSheet({
   const viewerAccountId = useKnownWalletAccount();
   const accountId = target?.accountId?.trim() ?? '';
   const sheetOpen = open && Boolean(target && accountId);
+  const faceSeed = accountId ? peekPublicProfileFace(accountId) : undefined;
+  const needsAuthorWarm = Boolean(
+    sheetOpen && accountId && !faceSeedCoversPeek(faceSeed)
+  );
   const authorProfiles = usePostAuthorProfiles(
-    sheetOpen && accountId ? [accountId] : []
+    needsAuthorWarm ? [accountId] : []
   );
   const warmedProfile = accountId ? authorProfiles[accountId] : undefined;
   const avatarKind =
     target?.kind ??
+    faceSeed?.kind ??
     warmedProfile?.kind ??
     (accountId ? peekPostAuthorKind(accountId) : undefined) ??
     null;
   const isDao = Boolean(
     target &&
-      isDaoStandingTarget(accountId, target.isDao ?? avatarKind === 'dao')
+      isDaoStandingTarget(
+        accountId,
+        target.isDao ?? (faceSeed?.isDao === true || avatarKind === 'dao')
+      )
   );
   const displayKind = resolveDisplayProfileKind(avatarKind, isDao);
   const avatarShape = accountAvatarShape(accountId, avatarKind, isDao);
+  const resolvedAvatarUrl =
+    target?.avatarUrl ?? faceSeed?.avatarUrl ?? warmedProfile?.avatarUrl ?? null;
+  const resolvedName =
+    target?.name ??
+    (faceSeed?.displayName || undefined) ??
+    warmedProfile?.displayName ??
+    undefined;
   const rawBio =
     target?.bio?.trim() ||
+    faceSeed?.bio?.trim() ||
     warmedProfile?.bio?.trim() ||
     (accountId ? peekPostAuthorBio(accountId)?.trim() : '') ||
     '';
@@ -99,6 +133,7 @@ export function PersonPeekSheet({
         kind: displayKind,
         industry:
           target?.industry?.trim() ||
+          faceSeed?.industry?.trim() ||
           warmedProfile?.industry?.trim() ||
           (accountId ? peekPostAuthorIndustry(accountId)?.trim() : '') ||
           '',
@@ -108,12 +143,7 @@ export function PersonPeekSheet({
     Boolean(viewerAccountId) &&
     Boolean(accountId) &&
     accountIdsEqual(viewerAccountId!, accountId);
-  const label = target
-    ? resolveDisplayName(
-        accountId,
-        target.name ?? warmedProfile?.displayName ?? undefined
-      )
-    : '';
+  const label = target ? resolveDisplayName(accountId, resolvedName) : '';
   const kindEyebrow = profileKindFaceLabel(displayKind);
   const handleLabel = fallbackLabel(accountId);
   const {
@@ -167,7 +197,7 @@ export function PersonPeekSheet({
               kind={avatarKind}
               isDao={isDao}
               shape={avatarShape}
-              src={target.avatarUrl ?? null}
+              src={resolvedAvatarUrl}
               fallbackInitial={label || accountId}
               size="lg"
               rung="face"
@@ -207,8 +237,8 @@ export function PersonPeekSheet({
           {!isSelf ? (
             <PersonPeekGestures
               pageAccountId={accountId}
-              profileName={target.name}
-              avatarUrl={target.avatarUrl}
+              profileName={resolvedName ?? null}
+              avatarUrl={resolvedAvatarUrl}
               isDao={isDao}
               relationship={{
                 viewerStanding,
@@ -222,22 +252,39 @@ export function PersonPeekSheet({
             <OsSheetAction
               type="button"
               ready
-              onClick={() => {
+              onPointerEnter={() => {
+                if (accountId && !isDao) void prefetchProfilePlace(accountId);
+              }}
+              onFocus={() => {
+                if (accountId && !isDao) void prefetchProfilePlace(accountId);
+              }}
+              onPointerDown={(event) => {
+                if (!accountId || isDao) return;
+                onPressIntent(event.nativeEvent, () => {
+                  void prefetchProfilePlace(accountId);
+                });
+              }}
+              onClick={(event) => {
                 if (!visitHref) {
                   closePeek();
                   return;
                 }
+                capturePendingAvatarMorph(
+                  event.currentTarget.closest('.person-peek'),
+                  visitHref
+                );
                 seedPublicProfileFace({
                   accountId,
-                  displayName:
-                    target?.name ?? warmedProfile?.displayName ?? null,
-                  avatarUrl:
-                    target?.avatarUrl ?? warmedProfile?.avatarUrl ?? null,
+                  displayName: resolvedName ?? null,
+                  avatarUrl: resolvedAvatarUrl,
                   bio: rawBio || null,
                   kind: avatarKind,
                   isDao,
                   industry:
-                    target?.industry ?? warmedProfile?.industry ?? null,
+                    target?.industry ??
+                    faceSeed?.industry ??
+                    warmedProfile?.industry ??
+                    null,
                 });
                 navigateThenDeferClose(visitHref, (href) => {
                   openProfilePlace(router, href, { scroll: false });

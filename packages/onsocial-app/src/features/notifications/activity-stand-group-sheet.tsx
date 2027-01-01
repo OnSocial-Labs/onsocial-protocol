@@ -2,7 +2,11 @@
 
 import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useState } from 'react';
-import { Divider, OsHugSheet } from '@onsocial/ui';
+import {
+  Divider,
+  OsHugSheet,
+  profileAvatarPriorityForIndex,
+} from '@onsocial/ui';
 import type { Notification } from '@onsocial/sdk';
 import { ProfileSocialListRow } from '@/components/panels/profile-social-list-row';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -20,10 +24,7 @@ import { SHEET_Z } from '@/lib/sheet-z';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
 /** Skeleton until the batch lands; after a failed batch, the bare id row. */
-function fallbackAccount(
-  accountId: string,
-  loaded: boolean
-): ProfileListAccount {
+function fallbackAccount(accountId: string): ProfileListAccount {
   return {
     accountId,
     name: null,
@@ -37,7 +38,7 @@ function fallbackAccount(
     theyStandWithViewer: false,
     targetEndorsedViewer: false,
     viewerEndorsed: false,
-    rowHydrated: loaded,
+    rowHydrated: false,
   };
 }
 
@@ -143,9 +144,7 @@ export function ActivityStandGroupSheet({
       >
         {people.map((item, index) => {
           const accountId = item.actor?.trim() ?? '';
-          const account =
-            hydrated?.[accountId] ??
-            fallbackAccount(accountId, hydrated !== null);
+          const account = hydrated?.[accountId] ?? fallbackAccount(accountId);
           const when = formatNotificationTime(item.createdAt);
           const isSelf =
             Boolean(viewerAccountId) &&
@@ -157,6 +156,7 @@ export function ActivityStandGroupSheet({
                 account={account}
                 density="person"
                 standingTimeMode="never"
+                avatarPriority={profileAvatarPriorityForIndex(index)}
                 asideTime={
                   when.label
                     ? {

@@ -2,8 +2,14 @@
 
 import { plainCaughtFailure } from '@/lib/plain-caught-failure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MultiplyIcon, OsHugSheet, useScrollLock } from '@onsocial/ui';
-import { OsSheetAction, OsSheetActions } from '@onsocial/ui';
+import {
+  MultiplyIcon,
+  OsHugSheet,
+  OsSheetAction,
+  OsSheetActions,
+  profileAvatarPriorityForIndex,
+  useScrollLock,
+} from '@onsocial/ui';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { ProfileAccountMultiAddField } from '@/components/profile/profile-account-multi-add-field';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
@@ -342,7 +348,7 @@ export function CollectionDoorStaffManager({
               ) : null}
             </div>
             <ul className="collection-allowlist-selected">
-              {draft.map((account) => {
+              {draft.map((account, index) => {
                 const face = profiles[account];
                 const snap = draftFaces[account];
                 const name = displayName(
@@ -358,6 +364,7 @@ export function CollectionDoorStaffManager({
                         src={face?.avatarUrl ?? snap?.avatarUrl ?? null}
                         fallbackInitial={name}
                         size="sm"
+                        priority={profileAvatarPriorityForIndex(index)}
                         className="collection-allowlist-chip-avatar"
                       />
                       <span className="collection-allowlist-chip-label">

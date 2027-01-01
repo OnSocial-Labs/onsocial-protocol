@@ -46,9 +46,9 @@ function AppPasskeyLockScreen({ active }: { active: boolean }) {
       aria-labelledby="app-passkey-lock-title"
     >
       <div className="app-passkey-lock-card">
-        <h1 id="app-passkey-lock-title" className="app-passkey-lock-title">
+        <h2 id="app-passkey-lock-title" className="app-passkey-lock-title">
           Passkey lock
-        </h1>
+        </h2>
         <p className="app-passkey-lock-copy">
           Unlock with the passkey for this device.
         </p>

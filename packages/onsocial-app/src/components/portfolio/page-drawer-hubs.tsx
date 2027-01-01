@@ -26,7 +26,7 @@ export function PageDrawerHubsPanel({ hubs }: { hubs: AppView[] }) {
     <section className="page-drawer-section is-vault" aria-label="Hubs">
       <OsPageBodyAppear>
         <LauncherMineRail>
-          {hubs.slice(0, PAGE_DRAWER_HUBS_PEEK).map((app) => (
+          {hubs.slice(0, PAGE_DRAWER_HUBS_PEEK).map((app, index) => (
             <LauncherMineCard
               key={app.appId}
               href={appPath(app.appId)}
@@ -35,6 +35,7 @@ export function PageDrawerHubsPanel({ hubs }: { hubs: AppView[] }) {
               bannerUrl={app.bannerUrl}
               markUrl={app.mediaUrl}
               markVariant="logo"
+              priority={index < 4 ? 'eager' : 'lazy'}
             />
           ))}
         </LauncherMineRail>

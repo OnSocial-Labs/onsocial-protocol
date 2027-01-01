@@ -16,12 +16,9 @@ import {
   type PostEngagementMap,
   type PostScarceEmbedMap,
 } from '@/lib/feed-paint-hydrate';
-import { resolveDaoMembershipsForAccounts } from '@/lib/fetch-page-drawer-meta';
 import {
-  feedAuthorIds,
   FEED_REVEAL_BUDGET_MS,
   quotedSeedFromFeedRows,
-  seedDaoMembershipMisses,
   loadFeedPollTallies,
   loadFeedQuotes,
   settleFeedSidePaint,
@@ -134,7 +131,6 @@ async function readHomeFeedPage(sort: HomeFeedSort): Promise<HomeFeedPaint> {
     visibleCount: (posts) => countVisibleHomeFeedCards(posts),
   });
   const items = page.items ?? [];
-  const authorIds = feedAuthorIds(items, {});
   const quotedFromRows = quotedSeedFromFeedRows(items);
   const [engagement, scarceEmbeds, prepared] = await Promise.all([
     loadPostEngagementMap(os, items),
@@ -144,7 +140,7 @@ async function readHomeFeedPage(sort: HomeFeedSort): Promise<HomeFeedPaint> {
         ? Promise.resolve(quotedFromRows)
         : loadFeedQuotes(items, os),
       tallies: loadFeedPollTallies(items, os),
-      memberships: resolveDaoMembershipsForAccounts(authorIds),
+      memberships: Promise.resolve({}),
       capMs: FEED_REVEAL_BUDGET_MS,
     }),
   ]);
@@ -155,6 +151,6 @@ async function readHomeFeedPage(sort: HomeFeedSort): Promise<HomeFeedPaint> {
     scarceEmbeds: { ...scarceEmbeds, ...quotedPaint.scarceEmbeds },
     quoted: prepared.quoted,
     tallies: { ...prepared.tallies, ...quotedPaint.tallies },
-    memberships: seedDaoMembershipMisses(authorIds, prepared.memberships),
+    memberships: {},
   };
 }

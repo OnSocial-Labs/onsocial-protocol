@@ -570,6 +570,7 @@ export function ThreadCatchUpPanel({
                             accountId={bullet.author}
                             kind={profile?.kind}
                             size="sm"
+                            priority="eager"
                             src={profile?.avatarUrl ?? null}
                             fallbackInitial={name}
                           />

@@ -178,7 +178,7 @@ export function HubsLatestDropsPanel({
         if (peeksRef.current != null) return;
         setPeeks(null);
         setError(
-          cause instanceof Error ? cause.message : 'Could not load drops.'
+          cause instanceof Error ? cause.message : 'Couldn’t load drops.'
         );
       }
     })();

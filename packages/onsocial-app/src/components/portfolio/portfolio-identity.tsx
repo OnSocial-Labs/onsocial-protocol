@@ -150,7 +150,11 @@ export function PortfolioIdentity({
           <span className="portfolio-handle">{handleLabel}</span>
           <span className="portfolio-handle-marks">
             {!isDao ? (
-              <ProtocolNameTrailing accountId={accountId} isDao={false} />
+              <ProtocolNameTrailing
+                accountId={accountId}
+                isDao={false}
+                softFill
+              />
             ) : null}
           </span>
         </p>

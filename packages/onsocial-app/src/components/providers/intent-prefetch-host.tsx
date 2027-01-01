@@ -20,6 +20,7 @@ import {
   isProfilePlaceOpenHref,
   profileFaceAccountId,
 } from '@/lib/profile-place-open';
+import { peekPublicProfileFace } from '@/lib/public-profile-face-seed';
 
 const PROFILE_HOVER_INTENT_MS = 100;
 
@@ -127,12 +128,19 @@ export function IntentPrefetchHost() {
       const anchor = linkFromTarget(event.target);
       if (!anchor) return;
       const href = anchor.getAttribute('href');
-      if (href && isProfilePlaceOpenHref(href)) prefetchProfilePlaceHref(href);
-      if (event.pointerType !== 'touch') return;
+      if (event.pointerType !== 'touch') {
+        if (href && isProfilePlaceOpenHref(href)) {
+          prefetchProfilePlaceHref(href);
+        }
+        return;
+      }
       cancelPress();
-      cancelPress = onPressIntent(event, () =>
-        request(anchor, 'touchstart', false)
-      );
+      cancelPress = onPressIntent(event, () => {
+        if (href && isProfilePlaceOpenHref(href)) {
+          prefetchProfilePlaceHref(href);
+        }
+        request(anchor, 'touchstart', false);
+      });
     };
     const onFocusIn = (event: FocusEvent) => {
       const anchor = linkFromTarget(event.target);
@@ -157,6 +165,7 @@ export function IntentPrefetchHost() {
           const accountId = profileFaceAccountId(href);
           if (!accountId || warmedPins.has(accountId)) continue;
           warmedPins.add(accountId);
+          if (peekPublicProfileFace(accountId)?.pinsKnown) continue;
           prefetchProfilePlacePinsHref(href);
         }
       },
@@ -173,7 +182,7 @@ export function IntentPrefetchHost() {
         record.addedNodes.forEach((node) => {
           if (!(node instanceof Element)) return;
           if (node instanceof HTMLAnchorElement) {
-            pinObserver.observe(node);
+            if (node.matches('a[href^="/@"]')) pinObserver.observe(node);
             return;
           }
           watchProfileLinks(node);

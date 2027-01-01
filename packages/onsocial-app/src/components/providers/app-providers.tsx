@@ -51,6 +51,7 @@ import { WebPushProvider } from '@/components/providers/web-push-provider';
 import { GlassSheetPortalProvider } from '@onsocial/ui';
 import { AppPasskeyLockGate } from '@/components/app-passkey-lock-gate';
 import { IntentPrefetchHost } from '@/components/providers/intent-prefetch-host';
+import { OsPageEnterHost } from '@/components/app/os-page-enter';
 import { WalletAccountHintProvider } from '@/hooks/use-wallet-storage-hint';
 import { ProfilePlaceHost } from '@/components/portfolio/profile-place-host';
 import { SingleMediaPlaybackHost } from '@/components/providers/single-media-playback-host';
@@ -98,6 +99,7 @@ export function AppProviders({
     <PwaProvider>
       <AppHydratedMarker />
       <IntentPrefetchHost />
+      <OsPageEnterHost />
       <SingleMediaPlaybackHost />
       <AppPasskeyLockGate>
         <AppSmoothScrollProvider>

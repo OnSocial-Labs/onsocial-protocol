@@ -3805,13 +3805,40 @@ a.os-surface-row,
 }
 
 /*
- * Route hop. Same fade as page sheets (`glass-sheet-appear`,
- * --os-motion-appear). Opacity only — a transform re-contains the fixed dock.
+ * Shared route-enter animation over `--os-motion-appear`.
+ * Expands the page content column (sibling of the fixed dock, so `transform`
+ * never re-contains the dock) and the instant profile cover face once on tap.
+ * Cold loads and settled profile cover handoffs do not replay.
+ * Reduced motion = none.
  */
+@keyframes os-page-expand-in {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .os-page-enter {
-    animation: glass-sheet-appear var(--os-motion-appear, 280ms)
-      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1));
+  html[data-os-nav-ready='1']
+    .os-page-enter:not([data-enter='settled'])
+    .os-app-screen-column,
+  html[data-os-nav-ready='1']
+    .os-page-enter:not([data-enter='settled'])
+    .portfolio-frame,
+  html[data-os-nav-ready='1'] .profile-place-layer .profile-place-face {
+    transform-origin: 50% 42%;
+    animation: os-page-expand-in var(--os-motion-appear, 280ms)
+      var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
+  }
+
+  /* Cover already played the enter animation; live route under it swaps silently. */
+  html[data-profile-place-open] .os-page-enter .portfolio-frame {
+    animation: none;
   }
 }
 

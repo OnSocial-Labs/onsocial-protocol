@@ -1845,8 +1845,6 @@ export function MessagesPanel({
         glassChrome
         dockBack
         backFallbackHref={messagesBackHref}
-        leading={null}
-        heading={<p className="os-app-screen-title">Messages</p>}
       >
         <OsAppChromePage className="messages-panel">
           <DmEmptyCopy primary="You can't message yourself." />
@@ -2025,16 +2023,13 @@ export function MessagesPanel({
       dockBack
       scrollRootRef={scrollRootRef}
       backFallbackHref={messagesBackHref}
-      leading={null}
       heading={
         blocked == null || blocked === 'loading' ? (
           <MessagesInboxSearch
             value={inboxQuery}
             onValueChange={setInboxQuery}
           />
-        ) : (
-          <p className="os-app-screen-title">Messages</p>
-        )
+        ) : undefined
       }
       actions={blocked == null ? <MessagesPrivateInfoTrigger /> : undefined}
     >

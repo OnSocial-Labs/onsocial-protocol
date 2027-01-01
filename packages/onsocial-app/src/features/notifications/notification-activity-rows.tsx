@@ -43,6 +43,9 @@ import {
   activityGroupVerb,
   groupActivityNotifications,
 } from '@/lib/activity-notification-groups';
+import { onPressIntent } from '@/lib/press-intent';
+import { prefetchProfilePlace } from '@/lib/profile-place-prefetch';
+import { seedPublicProfileFace } from '@/lib/public-profile-face-seed';
 import {
   buildNotificationDayRows,
   notificationRowKey,
@@ -417,6 +420,22 @@ export function NotificationActivityRows({
           .filter(Boolean)
           .join(', ');
 
+        const warmActivityActor = () => {
+          if (!leadAccount) return;
+          const profile = profiles[leadAccount];
+          if (profile) {
+            seedPublicProfileFace({
+              accountId: leadAccount,
+              displayName: profile.displayName ?? null,
+              avatarUrl: profile.avatarUrl ?? null,
+              bio: profile.bio ?? null,
+              kind: profile.kind ?? null,
+              industry: profile.industry ?? null,
+            });
+          }
+          void prefetchProfilePlace(leadAccount);
+        };
+
         return (
           <div
             key={item.id}
@@ -431,6 +450,15 @@ export function NotificationActivityRows({
                   type="button"
                   className="standing-row-hit"
                   aria-label={aria}
+                  onPointerEnter={leadAccount ? warmActivityActor : undefined}
+                  onFocus={leadAccount ? warmActivityActor : undefined}
+                  onPointerDown={
+                    leadAccount
+                      ? (event) => {
+                          onPressIntent(event.nativeEvent, warmActivityActor);
+                        }
+                      : undefined
+                  }
                   onClick={() => onOpen(group)}
                 />
                 {body}
