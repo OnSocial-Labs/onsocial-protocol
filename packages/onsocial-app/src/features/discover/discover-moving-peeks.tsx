@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { ListLoadError } from '@/components/panels/list-load-error';
 import {
@@ -39,6 +40,7 @@ import {
 } from '@/lib/post-display';
 import { postRelationContext } from '@/lib/post-relation';
 import { resolveProfileMediaUrl } from '@/lib/profile-display';
+import { seedPublicProfileFace } from '@/lib/public-profile-face-seed';
 import { postThreadPath } from '@/lib/post-routes';
 
 export function MovingSectionHead({
@@ -223,6 +225,17 @@ export function MovingFacePeekSection({
   now: Date;
   onSeeAll: () => void;
 }) {
+  useEffect(() => {
+    if (!rows || rows.length === 0) return;
+    for (const person of rows.slice(0, MOVING_SECTION_LIMIT)) {
+      seedPublicProfileFace({
+        accountId: person.accountId,
+        displayName: person.name,
+        avatarUrl: person.avatarUrl,
+      });
+    }
+  }, [rows]);
+
   if (rows === null) {
     return (
       <section className="discover-trending-section" aria-hidden>

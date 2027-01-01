@@ -12,6 +12,7 @@ import {
   movingChipCountLabel,
   movingPostedCountLabel,
   preferStandingPosters,
+  resolveLockedActiveProfiles,
   movingSectionFromSeed,
   talkedAboutOverlayRoot,
   orderRowsByAccountIds,
@@ -489,5 +490,75 @@ describe('moving landing paint', () => {
   it('keeps a painted seed, including empty sections', () => {
     expect(isMovingLandingPainted({ posts: [post('a.near', '1')] })).toBe(true);
     expect(movingSectionFromSeed([], true)).toEqual([]);
+  });
+});
+
+describe('resolveLockedActiveProfiles', () => {
+  const pool = Array.from({ length: 12 }, (_, index) => ({
+    accountId: `p${index + 1}.near`,
+  }));
+
+  it('keeps all 6 locked rows when standing promotes later pool accounts', () => {
+    const firstPaint = resolveLockedActiveProfiles(pool, [], null, 6);
+    const lockedIds = firstPaint.map((row) => row.accountId);
+    expect(lockedIds).toEqual([
+      'p1.near',
+      'p2.near',
+      'p3.near',
+      'p4.near',
+      'p5.near',
+      'p6.near',
+    ]);
+
+    const afterStanding = resolveLockedActiveProfiles(
+      pool,
+      ['p7.near', 'p8.near', 'p9.near'],
+      lockedIds,
+      6
+    );
+    expect(afterStanding.map((row) => row.accountId)).toEqual(lockedIds);
+  });
+
+  it('replaces only departed locked rows with highest-ranked standing candidates', () => {
+    const lockedIds = [
+      'p1.near',
+      'p2.near',
+      'p3.near',
+      'p4.near',
+      'p5.near',
+      'p6.near',
+    ];
+    const nextPool = pool.filter((row) => row.accountId !== 'p4.near');
+    const resolved = resolveLockedActiveProfiles(
+      nextPool,
+      ['p9.near'],
+      lockedIds,
+      6
+    );
+    expect(resolved.map((row) => row.accountId)).toEqual([
+      'p1.near',
+      'p2.near',
+      'p3.near',
+      'p5.near',
+      'p6.near',
+      'p9.near',
+    ]);
+  });
+
+  it('biases initial unlocked order toward standing accounts', () => {
+    const initial = resolveLockedActiveProfiles(
+      pool,
+      ['p8.near', 'p11.near'],
+      null,
+      6
+    );
+    expect(initial.map((row) => row.accountId)).toEqual([
+      'p8.near',
+      'p11.near',
+      'p1.near',
+      'p2.near',
+      'p3.near',
+      'p4.near',
+    ]);
   });
 });

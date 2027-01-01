@@ -146,11 +146,12 @@ function mergeMovingStripSoftHold<T>(
   next: T[],
   keyOf: (row: T) => string,
   emptyStreak: number,
-  holdPolls = MOVING_STRIP_EMPTY_HOLD_POLLS
+  holdPolls = MOVING_STRIP_EMPTY_HOLD_POLLS,
+  limit = MOVING_SECTION_LIMIT
 ): { rows: T[]; emptyStreak: number } {
   if (next.length > 0) {
     return {
-      rows: mergeMovingRowsById(prev, next, keyOf, MOVING_SECTION_LIMIT),
+      rows: mergeMovingRowsById(prev, next, keyOf, limit),
       emptyStreak: 0,
     };
   }
@@ -159,7 +160,7 @@ function mergeMovingStripSoftHold<T>(
     return { rows: prev, emptyStreak: streak };
   }
   return {
-    rows: mergeMovingRowsById(prev, next, keyOf, MOVING_SECTION_LIMIT),
+    rows: mergeMovingRowsById(prev, next, keyOf, limit),
     emptyStreak: streak,
   };
 }
@@ -224,7 +225,9 @@ export function mergeMovingBoardSoft(
     prev.profiles,
     next.profiles,
     (row) => row.accountId,
-    emptyStreaks.profiles
+    emptyStreaks.profiles,
+    MOVING_STRIP_EMPTY_HOLD_POLLS,
+    ACTIVE_HYDRATE
   );
   const hubs = mergeMovingStripSoftHold(
     prev.hubs,

@@ -149,6 +149,27 @@ describe('mergeMovingBoardSoft', () => {
     expect(second.board.posts).toEqual([]);
     expect(second.emptyStreaks.posts).toBe(2);
   });
+
+  it('keeps the full 12-person Active room pool across soft polls', () => {
+    const makeProfiles = (ids: string[]) =>
+      ids.map((accountId, index) => ({
+        accountId,
+        name: accountId,
+        avatarUrl: null,
+        lastPostTimestamp: 1_000 - index,
+      }));
+    const prevIds = Array.from({ length: 12 }, (_, index) => `p${index + 1}.near`);
+    const nextIds = [...prevIds.slice(1), 'p13.near'];
+    const merged = mergeMovingBoardSoft(
+      movingBoardFromSeed({ profiles: makeProfiles(prevIds) }),
+      movingBoardFromSeed({ profiles: makeProfiles(nextIds) })
+    ).board;
+    expect(merged.profiles).toHaveLength(12);
+    expect(merged.profiles.map((row) => row.accountId)).toEqual([
+      ...prevIds.slice(1),
+      'p13.near',
+    ]);
+  });
 });
 
 describe('loadMovingBoard', () => {
