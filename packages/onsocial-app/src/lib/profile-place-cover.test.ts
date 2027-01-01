@@ -66,6 +66,8 @@ describe('profile cover stays compatible with the shared page-enter animation', 
     expect(host).toContain("display === 'contents'");
     expect(host).toContain('entry.node.inert = entry.inert');
     expect(host).toContain('childZ > faceZ');
+    expect(host).toContain('requestDockReveal()');
+    expect(host).toContain('subscribeBrowserPath');
   });
 
   it('occludes the underlying portfolio OS dock layer while the cover is open', () => {

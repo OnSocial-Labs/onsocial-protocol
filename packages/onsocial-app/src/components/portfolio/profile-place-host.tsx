@@ -9,6 +9,9 @@ import {
 import { flushSync } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
 import { ProfilePlaceFace } from '@/components/portfolio/profile-place-face';
+import { useRequestDockReveal } from '@/contexts/dock-chrome-context';
+import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
+import { getBrowserPath, subscribeBrowserPath } from '@/lib/browser-path';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { markPortfolioOwner } from '@/lib/portfolio-owner-mark';
 import { preloadOwnerPayoutMarks } from '@/lib/owner-payout-marks-cache';
@@ -22,11 +25,11 @@ import {
   profilePlaceClickShouldOpen,
   profilePlaceLeftOpen,
   profilePlaceServerFaceReady,
+  readCancelledProfilePlaceAccountId,
   readProfilePlace,
   requestProfilePlaceOpen,
   subscribeProfilePlace,
 } from '@/lib/profile-place-open';
-import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
 
 function isUnmodifiedPrimaryDomClick(event: MouseEvent): boolean {
   return (
@@ -60,6 +63,8 @@ export function ProfilePlaceHost() {
   const pathname = usePathname();
   const router = useRouter();
   const knownAccount = useKnownWalletAccount();
+  const requestDockReveal = useRequestDockReveal();
+  const coverWasOpenRef = useRef(false);
   const originPathRef = useRef<string | null>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const place = useSyncExternalStore(
@@ -68,6 +73,14 @@ export function ProfilePlaceHost() {
     serverPlaceSnapshot
   );
   const isOpen = place != null;
+
+  useLayoutEffect(() => {
+    // Back can close the cover before Next commits the profile. The underlay
+    // never stopped being the route, so its scroll root does not change and
+    // the tucked dock would stay off screen.
+    if (coverWasOpenRef.current && !isOpen) requestDockReveal();
+    coverWasOpenRef.current = isOpen;
+  }, [isOpen, requestDockReveal]);
 
   useEffect(() => {
     if (knownAccount) {
@@ -223,18 +236,39 @@ export function ProfilePlaceHost() {
   }, [pathname, place]);
 
   useLayoutEffect(() => {
-    const cancelled = consumeCancelledProfilePlaceCommit(pathname);
-    if (!cancelled) return;
-    // Defense-in-depth: if an already-in-flight App Router transition landed
-    // on a profile the user backed out of before commit, rewind immediately.
-    if (
-      typeof window !== 'undefined' &&
-      profileFaceAccountId(window.location.pathname) === cancelled.accountId
-    ) {
-      router.back();
-      return;
-    }
-    router.replace(cancelled.originHref, { scroll: false });
+    const rewindCancelledCommit = (landedPath: string) => {
+      const cancelled = consumeCancelledProfilePlaceCommit(landedPath);
+      if (!cancelled) return;
+      // Defense-in-depth: if an already-in-flight App Router transition landed
+      // on a profile the user backed out of before commit, rewind immediately.
+      if (
+        typeof window !== 'undefined' &&
+        profileFaceAccountId(window.location.pathname) === cancelled.accountId
+      ) {
+        router.back();
+        return;
+      }
+      router.replace(cancelled.originHref, { scroll: false });
+    };
+    rewindCancelledCommit(pathname);
+    // Cover seats update the address bar before Next's pathname. A late
+    // commit can paint that profile while usePathname is still the origin.
+    return subscribeBrowserPath(() => {
+      const cancelledId = readCancelledProfilePlaceAccountId();
+      if (!cancelledId) return;
+      const livePath = window.location.pathname;
+      if (
+        profileFaceAccountId(livePath) !== cancelledId &&
+        profileFaceAccountId(getBrowserPath()) !== cancelledId
+      ) {
+        return;
+      }
+      rewindCancelledCommit(
+        profileFaceAccountId(livePath) === cancelledId
+          ? livePath
+          : getBrowserPath()
+      );
+    });
   }, [pathname, router]);
 
   useEffect(() => {
