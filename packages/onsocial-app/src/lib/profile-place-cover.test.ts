@@ -57,4 +57,17 @@ describe('profile cover stays compatible with the shared page-enter animation', 
     );
     expect(host).toContain("'data-face-media'");
   });
+
+  it('occludes the underlying portfolio OS dock layer while the cover is open', () => {
+    const shellRoot = read('components/portfolio/portfolio-shell-root.tsx');
+    expect(shellRoot).toContain('subscribeProfilePlace');
+    expect(shellRoot).toContain('readProfilePlace');
+    expect(shellRoot).toContain(
+      'const occludedByProfilePlace = !isCover && Boolean(openProfilePlace);'
+    );
+    expect(shellRoot).toContain(
+      'aria-hidden={occludedByProfilePlace || undefined}'
+    );
+    expect(shellRoot).toContain('inert={occludedByProfilePlace}');
+  });
 });

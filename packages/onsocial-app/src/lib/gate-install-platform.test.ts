@@ -83,6 +83,10 @@ describe('gate button contract', () => {
     expect(gate).toContain('touch-action: pan-y');
     expect(gate).toContain('overscroll-behavior: contain');
     expect(gate).toContain('var(--gate-viewport-offset, 0px)');
+    expect(gate).toContain('--gate-connect-reserve:');
+    expect(gate).toContain(
+      'grid-template-rows: minmax(0, 1fr) minmax(var(--gate-connect-reserve), auto)'
+    );
     expect(gate).not.toContain('opacity: 0.72');
     expect(gate).not.toContain('backdrop-filter: blur(12px)');
     expect(gate).not.toContain('.gate-connect-button.gate-connect-install');
