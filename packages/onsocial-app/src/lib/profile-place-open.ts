@@ -299,6 +299,25 @@ export function cancelProfilePlaceOpen(): {
   };
 }
 
+/**
+ * Back already returned to the underlay. A later profile commit is the
+ * in-flight hop landing again, even if the cover had already closed.
+ */
+export function noteProfileHopReturned(
+  accountId: string,
+  originHref: string
+): void {
+  const normalized = accountId.trim().toLowerCase();
+  const origin = originHref.trim();
+  if (!normalized || !origin) return;
+  cancelledOpen = {
+    accountId: normalized,
+    originHref: origin,
+    at: Date.now(),
+  };
+  emitPlace();
+}
+
 /** Account whose cover open was cancelled before commit, while within the rewind window. */
 export function readCancelledProfilePlaceAccountId(): string | null {
   if (!cancelledOpen) return null;

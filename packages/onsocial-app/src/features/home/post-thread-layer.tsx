@@ -29,6 +29,10 @@ import {
   setOverlayDockClearance,
   useScrollLock,
 } from '@onsocial/ui';
+import {
+  ensureBrowserHistoryPatch,
+  subscribeBrowserPath,
+} from '@/lib/browser-path';
 import { publishDockLayer } from '@/lib/dock-layer';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
@@ -77,6 +81,7 @@ import {
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
 import {
   navigateAppHref,
+  noteProfileHopReturned,
   openProfilePlace,
   profileFaceAccountId,
   readCancelledProfilePlaceAccountId,
@@ -1144,6 +1149,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   /** Portfolio face opened from the post. The post stays mounted underneath. */
   const [profileHop, setProfileHop] = useState<string | null>(null);
   const profileHopRef = useRef<string | null>(null);
+  const hopLeftUnderlayRef = useRef(false);
   const [sawProfileHop, setSawProfileHop] = useState(false);
   /** Set while a profile hop is live; consumed once to restore place history. */
   const pendingHopRestoreRef = useRef(false);
@@ -1233,10 +1239,45 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const onPop = () => {
       hopPopRef.current = true;
       setHopPopped(true);
+      const hop = profileHopRef.current;
+      const underlay = underlayPathRef.current;
+      const hopAccount = hop ? profileFaceAccountId(hop) : null;
+      const underlayRoute = underlayRoutePath(underlay);
+      // The hop peel also pops back to the underlay. Only a Back after the
+      // profile path was showing should rewind a late profile commit.
+      if (
+        hopLeftUnderlayRef.current &&
+        hopAccount &&
+        underlay &&
+        underlayRoute &&
+        window.location.pathname === underlayRoute
+      ) {
+        hopLeftUnderlayRef.current = false;
+        noteProfileHopReturned(hopAccount, underlay);
+      }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  useEffect(() => {
+    if (!profileHop) {
+      hopLeftUnderlayRef.current = false;
+      return;
+    }
+    const hopAccount = profileFaceAccountId(profileHop);
+    const markLeft = () => {
+      if (
+        hopAccount &&
+        profileFaceAccountId(window.location.pathname) === hopAccount
+      ) {
+        hopLeftUnderlayRef.current = true;
+      }
+    };
+    ensureBrowserHistoryPatch();
+    markLeft();
+    return subscribeBrowserPath(markLeft);
+  }, [profileHop]);
 
   useEffect(() => {
     if (!profileHop || sawProfileHop) return;

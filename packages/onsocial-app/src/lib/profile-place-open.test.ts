@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearViewerAppCaches } from '@/lib/app-cache';
-import {
-  GOVERNANCE_DAO_ACCOUNT,
-  TREASURY_DAO_ACCOUNT,
-} from '@/lib/app-config';
+import { GOVERNANCE_DAO_ACCOUNT, TREASURY_DAO_ACCOUNT } from '@/lib/app-config';
 import {
   peekOwnerPayoutMarks,
   writeOwnerPayoutMarks,
@@ -22,6 +19,7 @@ import {
   profileFaceAccountId,
   profilePlaceLeftOpen,
   profilePlaceServerFaceReady,
+  noteProfileHopReturned,
   readCancelledProfilePlaceAccountId,
   readProfilePlace,
   requestProfilePlaceOpen,
@@ -334,7 +332,9 @@ describe('viewer caches on account switch', () => {
     });
     clearViewerAppCaches();
     expect(peekOwnerPayoutMarks('alice.testnet')).toBeUndefined();
-    expect(readViewerRelationship('alice.testnet', 'bob.testnet')).toBeUndefined();
+    expect(
+      readViewerRelationship('alice.testnet', 'bob.testnet')
+    ).toBeUndefined();
     expect(peekPublicProfileFace('alice.testnet')?.displayName).toBe('Alice');
   });
 });
@@ -391,14 +391,18 @@ describe('profile place cover seat and pre-commit Back cancellation', () => {
       get state() {
         return entries[index]?.state ?? null;
       },
-      pushState: vi.fn((state: unknown, _unused: string, url?: string | URL | null) => {
-        entries.splice(index + 1);
-        entries.push({ state, url: String(url ?? '') });
-        index = entries.length - 1;
-      }),
-      replaceState: vi.fn((state: unknown, _unused: string, url?: string | URL | null) => {
-        entries[index] = { state, url: String(url ?? '') };
-      }),
+      pushState: vi.fn(
+        (state: unknown, _unused: string, url?: string | URL | null) => {
+          entries.splice(index + 1);
+          entries.push({ state, url: String(url ?? '') });
+          index = entries.length - 1;
+        }
+      ),
+      replaceState: vi.fn(
+        (state: unknown, _unused: string, url?: string | URL | null) => {
+          entries[index] = { state, url: String(url ?? '') };
+        }
+      ),
     };
     vi.stubGlobal('window', { history, location });
     vi.stubGlobal('document', {
@@ -482,10 +486,12 @@ describe('profile place cover seat and pre-commit Back cancellation', () => {
   it('arms a late-commit guard and aborts in-flight client prefetch on early Back cancel', async () => {
     installHistoryWindow('/home');
     const signals: AbortSignal[] = [];
-    const fetchMock = vi.fn((_input: unknown, init?: { signal?: AbortSignal }) => {
-      if (init?.signal) signals.push(init.signal);
-      return new Promise<Response>(() => {});
-    });
+    const fetchMock = vi.fn(
+      (_input: unknown, init?: { signal?: AbortSignal }) => {
+        if (init?.signal) signals.push(init.signal);
+        return new Promise<Response>(() => {});
+      }
+    );
     vi.stubGlobal('fetch', fetchMock);
 
     expect(requestProfilePlaceOpen('/@alice.testnet')).toBe(true);
@@ -524,6 +530,17 @@ describe('profile place cover seat and pre-commit Back cancellation', () => {
     cancelProfilePlaceOpen();
     requestProfilePlaceOpen('/@alice.testnet');
     expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toBeNull();
+  });
+
+  it('rewinds a profile hop that lands again after Back reached the underlay', () => {
+    installHistoryWindow('/discover');
+    noteProfileHopReturned('alice.testnet', '/discover?q=night');
+    expect(readCancelledProfilePlaceAccountId()).toBe('alice.testnet');
+    expect(consumeCancelledProfilePlaceCommit('/discover')).toBeNull();
+    expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toEqual({
+      accountId: 'alice.testnet',
+      originHref: '/discover?q=night',
+    });
   });
 
   it('notifies subscribers with readCancelledProfilePlaceAccountId on early Back', () => {
