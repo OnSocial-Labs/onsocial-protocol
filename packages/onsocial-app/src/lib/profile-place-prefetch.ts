@@ -1,6 +1,9 @@
+import { accountIdsEqual } from '@/lib/account-match';
 import { createAppCache } from '@/lib/app-cache';
 import { BROWSER_GATEWAY_PROXY } from '@/lib/app-gateway-url';
 import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import { readE2eWalletAccountId } from '@/lib/e2e-wallet-account';
+import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
 import { fetchAuthorArticleWindow } from '@/lib/load-portfolio-writing';
 import { profileFaceAccountId } from '@/lib/profile-place-open';
 import {
@@ -220,10 +223,28 @@ function seedFromFill(
   );
 }
 
+function readKnownViewerAccountId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const stored = window.localStorage.getItem(APP_WALLET_ACCOUNT_KEY)?.trim();
+    if (stored) return stored;
+  } catch {
+    // ignore storage access errors
+  }
+  return readE2eWalletAccountId();
+}
+
+export function shouldPreloadOwnerPayoutMarks(accountId: string): boolean {
+  const viewerAccountId = readKnownViewerAccountId();
+  return Boolean(viewerAccountId && accountIdsEqual(viewerAccountId, accountId));
+}
+
 async function warmMedia(accountId: string): Promise<void> {
   const seed = peekPublicProfileFace(accountId);
   if (!seed) return;
-  preloadOwnerPayoutMarks(accountId);
+  if (shouldPreloadOwnerPayoutMarks(accountId)) {
+    preloadOwnerPayoutMarks(accountId);
+  }
   if (seed.songId) {
     const songId = seed.songId;
     void fetchCollectionPreferIndexer(songId)

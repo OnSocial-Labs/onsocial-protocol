@@ -187,7 +187,7 @@ export function PortfolioShell({
             ) : null}
           </div>
 
-          <div className="portfolio-hero portfolio-hero--strip-overlap">
+          <div className="portfolio-hero">
             <div className="portfolio-hero-stack">
               <div className="portfolio-hero-band" aria-hidden />
               {children}

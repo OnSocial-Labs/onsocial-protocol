@@ -66,7 +66,8 @@ describe('ProfileAvatar cache and upgrade', () => {
     expect(container.querySelectorAll('img.profile-avatar__img')).toHaveLength(
       1
     );
-    expect(avatarImg(container).getAttribute('src')).toBe(LIST);
+    const beforeNode = avatarImg(container);
+    expect(beforeNode.getAttribute('src')).toBe(LIST);
     expect(
       container
         .querySelector('.profile-avatar')
@@ -81,6 +82,7 @@ describe('ProfileAvatar cache and upgrade', () => {
     expect(container.querySelectorAll('img.profile-avatar__img')).toHaveLength(
       1
     );
+    expect(avatarImg(container)).toBe(beforeNode);
   });
 
   it('falls back when the reused list image errors', async () => {

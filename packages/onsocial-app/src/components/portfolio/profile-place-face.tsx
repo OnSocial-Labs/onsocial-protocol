@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { PortfolioDepthLinks } from '@/components/portfolio/portfolio-depth-links';
 import { PortfolioIdentity } from '@/components/portfolio/portfolio-identity';
 import { PortfolioLinks } from '@/components/portfolio/portfolio-links';
 import { PortfolioShellRoot } from '@/components/portfolio/portfolio-shell-root';
@@ -139,7 +140,7 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
           layoutKnown={layoutKnown}
           moodKnown={moodKnown}
           skipConfigSoftFill
-          reserveShelf
+          isCover
           config={config}
           stats={stats}
           profileName={liveSeed.displayName || null}
@@ -159,11 +160,6 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
             location={liveSeed.location}
             industry={liveSeed.industry}
             bio={liveSeed.bio}
-            aboutBio={liveSeed.about}
-            lead={liveSeed.lead}
-            tags={liveSeed.tags}
-            photoCount={liveSeed.photoCount ?? 0}
-            aboutKnown={aboutKnown}
             avatarUrl={liveSeed.avatarUrl}
             mood={mood}
             isDao={liveSeed.isDao}
@@ -175,7 +171,6 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
             }
             initialOffers={liveSeed.offers ?? []}
             offersKnown={liveSeed.offersKnown}
-            articlePresence={liveSeed.articlePresence}
             walletHintAccountId={walletHintAccountId}
             ownerPayoutMarks={ownerPayoutMarks}
           />
@@ -193,6 +188,17 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
             lines={liveSeed.linkLines}
             images={liveSeed.linkImages}
             known={liveSeed.linksKnown}
+          />
+          <PortfolioDepthLinks
+            accountId={liveSeed.accountId}
+            aboutBio={liveSeed.about}
+            lead={liveSeed.lead}
+            tags={liveSeed.tags}
+            photoCount={liveSeed.photoCount ?? 0}
+            profileKind={liveSeed.kind}
+            isDao={liveSeed.isDao}
+            aboutKnown={aboutKnown}
+            articlePresence={liveSeed.articlePresence}
           />
         </PortfolioShellRoot>
       </FeedDaoMembershipsProvider>

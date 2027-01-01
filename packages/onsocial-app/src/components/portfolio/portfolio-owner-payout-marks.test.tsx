@@ -1,13 +1,18 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { useCallback, useSyncExternalStore } from 'react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortfolioOwnerPayoutMarks } from '@/components/portfolio/portfolio-owner-payout-marks';
 import {
   publishDmPeerTimes,
   resetDmReadCursorStore,
 } from '@/features/messages/dm-read-cursor';
-import { clearOwnerPayoutMarksCacheForTests } from '@/lib/owner-payout-marks-cache';
+import {
+  clearOwnerPayoutMarksCacheForTests,
+  peekOwnerPayoutMarks,
+  subscribeOwnerPayoutMarks,
+} from '@/lib/owner-payout-marks-cache';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -65,10 +70,14 @@ vi.mock('@/features/rally/rally-sheet-host', () => ({
 
 const supportBalance = vi.hoisted(() => ({
   next: Promise.resolve(0n) as Promise<bigint>,
+  calls: 0,
 }));
 
 vi.mock('@/lib/social-spend-profile', () => ({
-  fetchProfileSupportBalanceYocto: () => supportBalance.next,
+  fetchProfileSupportBalanceYocto: () => {
+    supportBalance.calls += 1;
+    return supportBalance.next;
+  },
 }));
 
 const earnings = vi.hoisted(() => ({
@@ -136,6 +145,7 @@ beforeEach(() => {
   clearOwnerPayoutMarksCacheForTests();
   resetDmReadCursorStore();
   supportBalance.next = Promise.resolve(0n);
+  supportBalance.calls = 0;
   earnings.page = Promise.resolve({ items: [] });
   earnings.totals = Promise.resolve({
     totalYocto: '0',
@@ -327,5 +337,31 @@ describe('owner portfolio Messages badge', () => {
         Object.defineProperty(window, 'localStorage', descriptor);
       }
     }
+  });
+
+  it('does not refetch in a loop when live cache snapshots arrive after a failed support read', async () => {
+    boostPosition.loaded = false;
+    supportBalance.next = Promise.reject(new Error('502 Bad Gateway'));
+
+    function LiveCoverWrapper() {
+      const subscribe = useCallback(
+        (listener: () => void) => subscribeOwnerPayoutMarks(ALICE, listener),
+        []
+      );
+      const snapshot = useSyncExternalStore(
+        subscribe,
+        () => peekOwnerPayoutMarks(ALICE) ?? null,
+        () => null
+      );
+      return (
+        <PortfolioOwnerPayoutMarks accountId={ALICE} initialMarks={snapshot} />
+      );
+    }
+
+    render(<LiveCoverWrapper />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(supportBalance.calls).toBe(1);
   });
 });

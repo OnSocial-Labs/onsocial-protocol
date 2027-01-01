@@ -431,7 +431,11 @@ export function AppAccountSheet({
         isOwnerOnPage={isOwnerOnPage}
         onWalletClose={requestClose}
         onEditProfile={handleEditProfile}
-        onCustomize={isOwnerOnPage ? handleCustomize : undefined}
+        onCustomize={
+          isOwnerOnPage && Boolean(customize?.canOpen)
+            ? handleCustomize
+            : undefined
+        }
         onMutedBlocked={handleMutedBlocked}
         onOpenTokens={handleOpenTokens}
         safeMode={safeMode}

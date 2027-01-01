@@ -115,33 +115,6 @@ export function PortfolioOffersLine({
   );
 
   if (offers.length === 0) {
-    if (!offersKnown) {
-      if (variant === 'inline') {
-        return (
-          <>
-            {leadingSep ? (
-              <span className="portfolio-org-meta-sep" aria-hidden>
-                ·
-              </span>
-            ) : null}
-            <span
-              className="portfolio-org-meta-offers"
-              data-offers-seat="reserved"
-            />
-          </>
-        );
-      }
-      return (
-        <p className="portfolio-location" data-offers-seat="reserved">
-          {place ? (
-            <>
-              <PortfolioLocationMark />
-              <span>{place}</span>
-            </>
-          ) : null}
-        </p>
-      );
-    }
     if (variant === 'inline' || !place) return null;
     return (
       <p className="portfolio-location">

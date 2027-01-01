@@ -46,8 +46,11 @@ describe('profile cover stays compatible with the shared page-enter animation', 
     expect(css).toContain(
       ".portfolio-frame[data-hero-layout='unknown'] .portfolio-identity"
     );
-    expect(css).toContain(
-      ".portfolio-frame[data-face-media='waiting'] .portfolio-avatar img"
+    expect(css).toMatch(
+      /\.portfolio-frame\[data-face-media='waiting'\]\s+\.portfolio-avatar:not\(\.is-cached\)\s+img/
+    );
+    expect(css).toMatch(
+      /\.portfolio-frame \.portfolio-avatar\.is-cached img \{[^}]*opacity:\s*1;[^}]*transition:\s*none;/
     );
     expect(css).toMatch(
       /\.portfolio-frame\[data-face-media='late'\][\s\S]*?\.portfolio-profile-banner/

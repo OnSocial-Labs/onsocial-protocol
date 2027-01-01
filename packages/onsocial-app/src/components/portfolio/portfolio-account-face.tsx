@@ -31,6 +31,7 @@ import { PortfolioEssayLeave } from '@/components/portfolio/portfolio-essay-leav
 import { PortfolioDaoOrgChrome } from '@/components/portfolio/portfolio-dao-org-chrome';
 import { PortfolioDeferredShelf } from '@/components/portfolio/portfolio-deferred-shelf';
 import { PortfolioEndorsementFocusHost } from '@/components/portfolio/portfolio-endorsement-focus-host';
+import { PortfolioDepthLinks } from '@/components/portfolio/portfolio-depth-links';
 import { PortfolioIdentity } from '@/components/portfolio/portfolio-identity';
 import { PortfolioLinks } from '@/components/portfolio/portfolio-links';
 import { PortfolioShellRoot } from '@/components/portfolio/portfolio-shell-root';
@@ -157,7 +158,8 @@ export async function PortfolioAccountFace({
     loadPinnedDropHoldServer(accountId, songView),
     loadPinnedDropHoldServer(accountId, bookView),
   ]);
-  const memberships = null;
+  // DAO memberships soft-fill beside the @handle after paint so SSR never
+  // blocks TTFB on DAO policy RPC.
 
   return (
     <>
@@ -208,7 +210,7 @@ export async function PortfolioAccountFace({
             offersKnown: offersResult.known,
             articlePresence,
             aboutKnown: true,
-            memberships,
+            memberships: null,
             songId,
             songStart: readPinnedSongStart(data.config),
             bookId,
@@ -226,11 +228,7 @@ export async function PortfolioAccountFace({
           } satisfies PublicProfileFaceSeedInput
         }
       />
-      <FeedDaoMembershipsProvider
-        memberships={
-          memberships ? { [accountId.trim().toLowerCase()]: memberships } : null
-        }
-      >
+      <FeedDaoMembershipsProvider memberships={null}>
         <PortfolioShellRoot
           mood={mood}
           pageAccountId={accountId}
@@ -253,7 +251,6 @@ export async function PortfolioAccountFace({
           stats={data.stats}
           profileName={shell?.name ?? daoPage?.branding.name}
           drawerMeta={drawerMeta}
-          reserveShelf
           deferredShelf={
             <PortfolioDeferredShelf
               accountId={accountId}
@@ -270,20 +267,8 @@ export async function PortfolioAccountFace({
             location={shell?.location}
             industry={shell?.industry ?? daoPage?.branding.industry}
             bio={portfolioBio}
-            aboutBio={
-              daoEntity.isDao
-                ? (daoPage?.branding.about ?? null)
-                : (shell?.about ?? null)
-            }
             fullBio={
               daoPage?.branding.purpose ?? daoPage?.configPurpose ?? null
-            }
-            lead={shell?.lead ?? daoPage?.branding.lead ?? null}
-            tags={identityTopics}
-            photoCount={
-              daoEntity.isDao
-                ? (daoPage?.branding.photos.length ?? shell?.photos.length ?? 0)
-                : (shell?.photos.length ?? 0)
             }
             avatarUrl={shell?.avatarUrl ?? daoPage?.branding.avatarUrl}
             mood={mood}
@@ -294,7 +279,6 @@ export async function PortfolioAccountFace({
             openJobs={openJobs}
             initialOffers={offersResult.offers}
             offersKnown={offersResult.known}
-            articlePresence={articlePresence}
             pairActiveAccountId={pairActiveAccountId}
             walletHintAccountId={walletHintAccountId}
             ownerPayoutMarks={ownerPayoutMarks}
@@ -328,6 +312,24 @@ export async function PortfolioAccountFace({
             notes={data.config.linkNotes}
             lines={data.config.linkLines}
             images={data.config.linkImages}
+          />
+          <PortfolioDepthLinks
+            accountId={accountId}
+            aboutBio={
+              daoEntity.isDao
+                ? (daoPage?.branding.about ?? null)
+                : (shell?.about ?? null)
+            }
+            lead={shell?.lead ?? daoPage?.branding.lead ?? null}
+            tags={identityTopics}
+            photoCount={
+              daoEntity.isDao
+                ? (daoPage?.branding.photos.length ?? shell?.photos.length ?? 0)
+                : (shell?.photos.length ?? 0)
+            }
+            profileKind={shell?.kind ?? null}
+            isDao={daoEntity.isDao}
+            articlePresence={articlePresence}
           />
         </PortfolioShellRoot>
       </FeedDaoMembershipsProvider>
