@@ -25,7 +25,9 @@ import {
   type OsInAppTrailMode,
 } from '@/lib/os-in-app-trail';
 import {
+  cancelProfilePlaceOpen,
   closeProfilePlace,
+  isProfilePlaceCoverSeatLive,
   navigateAppHref,
   profileFaceAccountId,
   readProfilePlace,
@@ -189,13 +191,25 @@ export function useOsInAppPop(): () => boolean {
   return useCallback(() => {
     if (closePlaceLayerIfOpen()) return true;
     // Guard against tapping dock Back on the instant ProfilePlaceHost cover
-    // before Next commits the new profile pathname: dismiss the cover cleanly
-    // instead of popping the still-active underlying route.
+    // before Next commits the new profile pathname: pop the cover history seat
+    // (or preempt Next's action queue with replace) so the in-flight RSC push
+    // is discarded and cannot commit later onto the screen underneath.
     const activeCover = readProfilePlace();
     if (activeCover && typeof window !== 'undefined') {
+      if (isProfilePlaceCoverSeatLive(activeCover.accountId)) {
+        cancelProfilePlaceOpen();
+        router.back();
+        return true;
+      }
       const liveAccount = profileFaceAccountId(window.location.pathname);
       if (liveAccount !== activeCover.accountId) {
-        closeProfilePlace();
+        const cancelled = cancelProfilePlaceOpen();
+        const originHref =
+          cancelled?.originHref ??
+          `${window.location.pathname}${window.location.search}`;
+        if (originHref) {
+          router.replace(originHref, { scroll: false });
+        }
         return true;
       }
       closeProfilePlace();

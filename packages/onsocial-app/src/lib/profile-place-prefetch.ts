@@ -57,6 +57,13 @@ export function clearProfileArticlePresenceCheckedForTests(): void {
   articlePresenceChecked.clear();
 }
 
+/** Active AbortControllers for in-flight profile prefetches (cleared on settle). */
+const activePrefetchControllers = createAppCache<AbortController>({
+  name: 'profile-place-prefetch-abort',
+  max: 64,
+  idleMs: null,
+});
+
 type ShellFacePayload = {
   displayName?: string;
   avatarUrl?: string | null;
@@ -96,23 +103,28 @@ function parsePageConfig(value: unknown): PublicPageConfig {
 }
 
 async function fetchShellFace(
-  accountId: string
+  accountId: string,
+  signal?: AbortSignal
 ): Promise<ShellFacePayload | null> {
   const response = await fetch(
     `/api/profile/shell?accountId=${encodeURIComponent(accountId)}&face=1`,
-    { cache: 'no-store' }
+    { cache: 'no-store', signal }
   );
   if (!response.ok) return null;
   return (await response.json().catch(() => null)) as ShellFacePayload | null;
 }
 
-async function fetchPageMain(accountId: string): Promise<PublicPageConfig> {
+async function fetchPageMain(
+  accountId: string,
+  signal?: AbortSignal
+): Promise<PublicPageConfig> {
   const params = new URLSearchParams({ key: 'page/main', accountId });
   const response = await fetch(
     `${BROWSER_GATEWAY_PROXY}/data/get-one?${params}`,
     {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
+      signal,
     }
   );
   if (!response.ok) return {};
@@ -123,11 +135,13 @@ async function fetchPageMain(accountId: string): Promise<PublicPageConfig> {
 }
 
 async function fetchPrefetchOffers(
-  accountId: string
+  accountId: string,
+  signal?: AbortSignal
 ): Promise<OfferRecord[] | null> {
   const params = new URLSearchParams({ accountId });
   const response = await fetch(`/api/offers?${params.toString()}`, {
     cache: 'no-store',
+    signal,
   });
   if (!response.ok) return null;
   const body = (await response.json().catch(() => null)) as {
@@ -317,8 +331,12 @@ function pinHoldsKnown(seed: PublicProfileFaceSeed | undefined): boolean {
 }
 
 /** Pins live on page/main. Seed them before the slower shell read returns. */
-async function seedPinsFromPageMain(id: string): Promise<PublicPageConfig> {
-  const config = await fetchPageMain(id);
+async function seedPinsFromPageMain(
+  id: string,
+  signal?: AbortSignal
+): Promise<PublicPageConfig> {
+  const config = await fetchPageMain(id, signal);
+  if (signal?.aborted) return config;
   seedPublicProfileFace(
     {
       accountId: id,
@@ -343,7 +361,11 @@ async function fillProfilePlacePins(id: string): Promise<void> {
   await warmMedia(id);
 }
 
-async function fillProfilePlace(id: string): Promise<void> {
+async function fillProfilePlace(
+  id: string,
+  signal?: AbortSignal
+): Promise<void> {
+  if (signal?.aborted) return;
   const seed = peekPublicProfileFace(id);
   const layoutKnown = Boolean(seed?.avatarMode && seed?.heroSource);
   const moodKnown = seed?.moodId != null;
@@ -365,25 +387,28 @@ async function fillProfilePlace(id: string): Promise<void> {
       const [offers, articlePresence] = await Promise.all([
         seed.offersKnown
           ? Promise.resolve(null)
-          : fetchPrefetchOffers(id).catch(() => null),
+          : fetchPrefetchOffers(id, signal).catch(() => null),
         needsArticlePresence
           ? fetchPrefetchArticlePresence(id)
           : Promise.resolve(null),
       ]);
+      if (signal?.aborted) return;
       seedFromFill(id, null, {}, { offers, articlePresence });
     }
+    if (signal?.aborted) return;
     await warmMedia(id);
     return;
   }
-  const pageMain = seedPinsFromPageMain(id);
+  const pageMain = seedPinsFromPageMain(id, signal);
   const [shell, config, memberships, offers, articlePresence] =
     await Promise.all([
-      fetchShellFace(id),
-      pageMain,
+      fetchShellFace(id, signal).catch(() => null),
+      pageMain.catch(() => ({}) as PublicPageConfig),
       fetchDaoMembershipsClient(id).catch(() => null),
-      fetchPrefetchOffers(id).catch(() => null),
+      fetchPrefetchOffers(id, signal).catch(() => null),
       fetchPrefetchArticlePresence(id),
     ]);
+  if (signal?.aborted) return;
   seedFromFill(id, shell, config, { offers, articlePresence });
   if (memberships) {
     seedPublicProfileFace({ accountId: id, memberships }, { notify: true });
@@ -391,19 +416,47 @@ async function fillProfilePlace(id: string): Promise<void> {
   await warmMedia(id);
 }
 
+/** Cancel an in-flight profile place prefetch when the user backs out early. */
+export function abortProfilePlacePrefetch(accountId: string): void {
+  const id = accountId.trim().toLowerCase();
+  if (!id) return;
+  const controller = activePrefetchControllers.get(id);
+  if (controller) {
+    activePrefetchControllers.delete(id);
+    controller.abort();
+  }
+  prefetchInflight.delete(id);
+}
+
 /** Warm the public face, page config, and known hero/avatar URLs. */
 export function prefetchProfilePlace(accountId: string): Promise<void> {
   const id = accountId.trim().toLowerCase();
   if (!id) return Promise.resolve();
+  let ownedController: AbortController | null = null;
   return prefetchInflight
     .load(id, async () => {
-      await fillProfilePlace(id);
+      const controller = new AbortController();
+      ownedController = controller;
+      activePrefetchControllers.set(id, controller);
+      try {
+        await fillProfilePlace(id, controller.signal);
+      } finally {
+        if (activePrefetchControllers.get(id) === controller) {
+          activePrefetchControllers.delete(id);
+        }
+      }
       return true as const;
     })
     .then(() => undefined)
     .catch(() => undefined)
     .finally(() => {
-      prefetchInflight.delete(id);
+      if (
+        !ownedController ||
+        activePrefetchControllers.get(id) === ownedController ||
+        !activePrefetchControllers.has(id)
+      ) {
+        prefetchInflight.delete(id);
+      }
     });
 }
 
@@ -436,6 +489,10 @@ export function prefetchProfilePlacePinsHref(href: string): void {
 }
 
 export function resetProfilePlacePrefetchForTests(): void {
+  for (const key of activePrefetchControllers.keys()) {
+    activePrefetchControllers.peek(key)?.abort();
+  }
+  activePrefetchControllers.clear();
   prefetchInflight.clear();
   pinPrefetchInflight.clear();
 }

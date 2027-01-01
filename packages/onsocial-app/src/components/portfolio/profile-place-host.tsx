@@ -7,14 +7,17 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { ProfilePlaceFace } from '@/components/portfolio/profile-place-face';
 import { SHEET_Z } from '@/lib/sheet-z';
 import { markPortfolioOwner } from '@/lib/portfolio-owner-mark';
 import { preloadOwnerPayoutMarks } from '@/lib/owner-payout-marks-cache';
+import { abortProfilePlacePrefetch } from '@/lib/profile-place-prefetch';
 import { fetchRallyRegistry } from '@/lib/rally-season';
 import {
+  cancelProfilePlaceOpen,
   closeProfilePlace,
+  consumeCancelledProfilePlaceCommit,
   profileFaceAccountId,
   profilePlaceClickShouldOpen,
   profilePlaceLeftOpen,
@@ -55,6 +58,7 @@ function focusProfilePlaceHeading(): void {
  */
 export function ProfilePlaceHost() {
   const pathname = usePathname();
+  const router = useRouter();
   const knownAccount = useKnownWalletAccount();
   const originPathRef = useRef<string | null>(null);
   const place = useSyncExternalStore(
@@ -130,16 +134,35 @@ export function ProfilePlaceHost() {
     if (!place) return;
     const onPop = () => {
       const nextId = profileFaceAccountId(window.location.pathname);
-      if (nextId && nextId !== place.accountId) {
-        requestProfilePlaceOpen(`/@${nextId}`);
+      if (nextId === place.accountId) return;
+      const mountedId = profileFaceAccountId(pathname);
+      if (nextId && nextId !== mountedId) {
+        abortProfilePlacePrefetch(place.accountId);
+        requestProfilePlaceOpen(`/@${nextId}`, undefined, {
+          pushCoverSeat: false,
+        });
         return;
       }
-      if (nextId === place.accountId) return;
-      closeProfilePlace();
+      cancelProfilePlaceOpen();
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [place]);
+  }, [pathname, place]);
+
+  useLayoutEffect(() => {
+    const cancelled = consumeCancelledProfilePlaceCommit(pathname);
+    if (!cancelled) return;
+    // Defense-in-depth: if an already-in-flight App Router transition landed
+    // on a profile the user backed out of before commit, rewind immediately.
+    if (
+      typeof window !== 'undefined' &&
+      profileFaceAccountId(window.location.pathname) === cancelled.accountId
+    ) {
+      router.back();
+      return;
+    }
+    router.replace(cancelled.originHref, { scroll: false });
+  }, [pathname, router]);
 
   useEffect(() => {
     if (!place) {

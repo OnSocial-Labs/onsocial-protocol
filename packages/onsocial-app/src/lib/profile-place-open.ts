@@ -1,3 +1,5 @@
+import { ensureBrowserHistoryPatch } from '@/lib/browser-path';
+import { getPlaceHistoryGuard } from '@/lib/place-history';
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
 import { protocolFacePairSibling } from '@/lib/protocol-face-pair';
 import {
@@ -13,12 +15,28 @@ import {
   profileFaceLayoutsMatch,
   profileFaceMediaDecoded,
 } from '@/lib/profile-face-decode';
-import { prefetchProfilePlaceHref } from '@/lib/profile-place-prefetch';
+import {
+  abortProfilePlacePrefetch,
+  prefetchProfilePlaceHref,
+} from '@/lib/profile-place-prefetch';
+
+/** History state marker for a frame-0 profile cover seat before Next commits. */
+export const PROFILE_PLACE_COVER_STATE_KEY = 'onsocialProfilePlaceCover';
+
+/** Max window to rewind a late App Router commit after early Back. */
+const CANCELLED_OPEN_TTL_MS = 10_000;
 
 export type ProfilePlaceOpenDetail = {
   href: string;
   accountId: string;
   seed: PublicProfileFaceSeed;
+  originHref: string | null;
+  hasCoverHistorySeat: boolean;
+};
+
+export type CancelledProfilePlaceOpen = {
+  accountId: string;
+  originHref: string;
 };
 
 export type ProfilePlaceRouter = {
@@ -27,7 +45,105 @@ export type ProfilePlaceRouter = {
 };
 
 let openPlace: ProfilePlaceOpenDetail | null = null;
+let cancelledOpen: (CancelledProfilePlaceOpen & { at: number }) | null = null;
 const placeListeners = new Set<() => void>();
+
+function currentBrowserHref(): string | null {
+  if (typeof window === 'undefined' || !window.location?.pathname) return null;
+  return `${window.location.pathname}${window.location.search ?? ''}`;
+}
+
+function normalizeTargetHref(href: string): string {
+  const trimmed = href.trim();
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    try {
+      const url = new URL(trimmed, window.location.origin);
+      if (url.origin === window.location.origin) {
+        return `${url.pathname}${url.search}${url.hash}`;
+      }
+    } catch {
+      /* keep raw href */
+    }
+  }
+  return trimmed;
+}
+
+function readCoverSeatAccountId(): string | null {
+  if (typeof window === 'undefined' || !window.history) return null;
+  const state = window.history.state;
+  if (!state || typeof state !== 'object') return null;
+  const value = (state as Record<string, unknown>)[
+    PROFILE_PLACE_COVER_STATE_KEY
+  ];
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/** True while our frame-0 cover history entry is still on top (before Next replaces it). */
+export function isProfilePlaceCoverSeatLive(accountId?: string): boolean {
+  const live = readCoverSeatAccountId();
+  if (!live) return false;
+  if (!accountId) return true;
+  return live === accountId.trim().toLowerCase();
+}
+
+function canPushProfilePlaceCoverSeat(targetHref: string): boolean {
+  if (typeof window === 'undefined') return false;
+  if (
+    typeof window.history?.pushState !== 'function' ||
+    typeof window.location?.pathname !== 'string'
+  ) {
+    return false;
+  }
+  const current = currentBrowserHref();
+  if (!current || current === targetHref.split('#')[0]) return false;
+  const state = window.history.state;
+  if (state && typeof state === 'object') {
+    const record = state as Record<string, unknown>;
+    if (
+      record.onsocialPostLayer ||
+      record.onsocialMediaFace ||
+      record.osBackStack
+    ) {
+      return false;
+    }
+  }
+  if (typeof window.addEventListener === 'function') {
+    if (getPlaceHistoryGuard().depth > 0) return false;
+  }
+  return true;
+}
+
+function pushProfilePlaceCoverSeat(href: string, accountId: string): boolean {
+  const targetHref = normalizeTargetHref(href);
+  if (!canPushProfilePlaceCoverSeat(targetHref)) return false;
+  const prev = window.history.state;
+  const base =
+    prev && typeof prev === 'object' && !Array.isArray(prev)
+      ? { ...(prev as Record<string, unknown>) }
+      : {};
+  delete base.onsocialPostLayer;
+  delete base.onsocialPostLayerDepth;
+  delete base.onsocialMediaFace;
+  delete base.onsocialMediaFaceKey;
+  delete base.osBackStack;
+  const coverState = {
+    ...base,
+    // Next's pushState wrapper passes __NA entries straight through without
+    // resetting usePathname, and Next's HistoryUpdater upgrades a matching URL
+    // in place via replaceState once the RSC commits (stripping this marker).
+    __NA: true,
+    [PROFILE_PLACE_COVER_STATE_KEY]: accountId,
+  };
+  if (typeof window.addEventListener === 'function') {
+    ensureBrowserHistoryPatch();
+  }
+  if (isProfilePlaceCoverSeatLive()) {
+    window.history.replaceState(coverState, '', targetHref);
+  } else {
+    window.history.pushState(coverState, '', targetHref);
+  }
+  return true;
+}
 
 function emitPlace(): void {
   for (const listener of placeListeners) listener();
@@ -121,21 +237,94 @@ export function resolveProfilePlaceSeed(
 
 export function requestProfilePlaceOpen(
   href: string,
-  seedHint?: PublicProfileFaceSeedInput
+  seedHint?: PublicProfileFaceSeedInput,
+  options?: { pushCoverSeat?: boolean }
 ): boolean {
   if (typeof window === 'undefined') return false;
   if (!isProfilePlaceOpenHref(href)) return false;
   const accountId = profileFaceAccountId(href);
   if (!accountId) return false;
+  cancelledOpen = null;
   if (seedHint) seedPublicProfileFace({ ...seedHint, accountId });
   const seed = resolveProfilePlaceSeed(accountId);
-  openPlace = { href, accountId, seed };
+  const sameOpen = openPlace?.accountId === accountId ? openPlace : null;
+  if (openPlace && !sameOpen) {
+    abortProfilePlacePrefetch(openPlace.accountId);
+  }
+  const originHref =
+    sameOpen?.originHref ??
+    (openPlace && isProfilePlaceCoverSeatLive(openPlace.accountId)
+      ? openPlace.originHref
+      : currentBrowserHref());
+  let hasCoverHistorySeat =
+    sameOpen?.hasCoverHistorySeat || isProfilePlaceCoverSeatLive(accountId);
+  if (!hasCoverHistorySeat && options?.pushCoverSeat !== false) {
+    hasCoverHistorySeat = pushProfilePlaceCoverSeat(href, accountId);
+  }
+  openPlace = { href, accountId, seed, originHref, hasCoverHistorySeat };
   if (typeof document !== 'undefined' && document.documentElement?.dataset) {
     document.documentElement.dataset.profilePlaceOpen = accountId;
   }
   prefetchProfilePlaceHref(href);
   emitPlace();
   return true;
+}
+
+/**
+ * Dismiss an open cover on Back before the destination route commits,
+ * aborting its client prefetch and arming a guard against late RSC commits.
+ */
+export function cancelProfilePlaceOpen(): {
+  accountId: string;
+  originHref: string | null;
+  hadCoverSeat: boolean;
+} | null {
+  const active = openPlace;
+  if (!active) return null;
+  const hadCoverSeat =
+    active.hasCoverHistorySeat || isProfilePlaceCoverSeatLive(active.accountId);
+  abortProfilePlacePrefetch(active.accountId);
+  if (active.originHref) {
+    cancelledOpen = {
+      accountId: active.accountId,
+      originHref: active.originHref,
+      at: Date.now(),
+    };
+  }
+  closeProfilePlace();
+  return {
+    accountId: active.accountId,
+    originHref: active.originHref,
+    hadCoverSeat,
+  };
+}
+
+/**
+ * Consume a cancelled-open record if Next.js commits the cancelled profile
+ * anyway after the user already backed out. Clears expired/superseded records.
+ */
+export function consumeCancelledProfilePlaceCommit(
+  pathname: string
+): CancelledProfilePlaceOpen | null {
+  if (!cancelledOpen) return null;
+  if (Date.now() - cancelledOpen.at > CANCELLED_OPEN_TTL_MS) {
+    cancelledOpen = null;
+    return null;
+  }
+  const landedAccount = profileFaceAccountId(pathname);
+  if (landedAccount === cancelledOpen.accountId) {
+    const match = {
+      accountId: cancelledOpen.accountId,
+      originHref: cancelledOpen.originHref,
+    };
+    cancelledOpen = null;
+    return match;
+  }
+  const originPath = cancelledOpen.originHref.split('?')[0] ?? '';
+  if (pathname !== originPath) {
+    cancelledOpen = null;
+  }
+  return null;
 }
 
 /**
@@ -152,7 +341,9 @@ export function openProfilePlace(
     seed?: PublicProfileFaceSeedInput;
   }
 ): void {
-  requestProfilePlaceOpen(href, options?.seed);
+  requestProfilePlaceOpen(href, options?.seed, {
+    pushCoverSeat: !options?.replace,
+  });
   const navigate =
     options?.replace && router.replace ? router.replace : router.push;
   if (options?.scroll === false) {
@@ -267,5 +458,6 @@ export function profilePlaceServerFaceReady(
 
 export function resetProfilePlaceForTests(): void {
   openPlace = null;
+  cancelledOpen = null;
   placeListeners.clear();
 }

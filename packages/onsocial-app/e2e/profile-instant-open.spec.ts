@@ -161,4 +161,104 @@ test.describe('instant profile open', () => {
     const customize = await openCustomizeSheet(page);
     await expect(customize.locator('.customize-mood-option')).toBeVisible();
   });
+
+  test('dock Back while portfolio RSC is still in flight stays on Home after late RSC returns', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, SIGNED_CHROME_VIEWER, { succeed: true });
+    await setE2eGraphProfile(page, 'pin');
+    await stubHomeFeed(page);
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await page.getByRole('tab', { name: 'Global' }).click();
+    await expect(page.locator('.home-feed-block').first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const profileLink = page
+      .locator('.home-feed-list a.post-card-identity[href="/@alice.near"]')
+      .first();
+    await expect(profileLink).toBeVisible({ timeout: 30_000 });
+
+    let releaseRsc: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      releaseRsc = resolve;
+    });
+    await page.route('**/@alice.near**', async (route) => {
+      if (route.request().resourceType() === 'document') {
+        await route.continue();
+        return;
+      }
+      await held;
+      await route.continue();
+    });
+
+    await profileLink.click();
+    const cover = page.locator('[data-profile-place="true"]');
+    await expect(cover.locator('.portfolio-name')).toHaveText('Alice', {
+      timeout: 2_000,
+    });
+    await expect(page).toHaveURL(/\/@alice\.near/);
+
+    await cover.getByRole('button', { name: 'Back' }).click();
+    await expect(cover).toHaveCount(0, { timeout: 2_000 });
+    await expect(page).toHaveURL(/\/home(?:\?|$)/);
+
+    releaseRsc?.();
+    await page.waitForTimeout(800);
+    await expect(page).toHaveURL(/\/home(?:\?|$)/);
+    await expect(page.locator('[data-profile-place="true"]')).toHaveCount(0);
+    await expect(page.locator('.home-feed-block').first()).toBeVisible();
+  });
+
+  test('browser Back while portfolio RSC is still in flight stays on Home after late RSC returns', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, SIGNED_CHROME_VIEWER, { succeed: true });
+    await setE2eGraphProfile(page, 'pin');
+    await stubHomeFeed(page);
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await page.getByRole('tab', { name: 'Global' }).click();
+    await expect(page.locator('.home-feed-block').first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const profileLink = page
+      .locator('.home-feed-list a.post-card-identity[href="/@alice.near"]')
+      .first();
+    await expect(profileLink).toBeVisible({ timeout: 30_000 });
+
+    let releaseRsc: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      releaseRsc = resolve;
+    });
+    await page.route('**/@alice.near**', async (route) => {
+      if (route.request().resourceType() === 'document') {
+        await route.continue();
+        return;
+      }
+      await held;
+      await route.continue();
+    });
+
+    await profileLink.click();
+    const cover = page.locator('[data-profile-place="true"]');
+    await expect(cover.locator('.portfolio-name')).toHaveText('Alice', {
+      timeout: 2_000,
+    });
+    await expect(page).toHaveURL(/\/@alice\.near/);
+
+    await page.goBack();
+    await expect(cover).toHaveCount(0, { timeout: 2_000 });
+    await expect(page).toHaveURL(/\/home(?:\?|$)/);
+
+    releaseRsc?.();
+    await page.waitForTimeout(800);
+    await expect(page).toHaveURL(/\/home(?:\?|$)/);
+    await expect(page.locator('[data-profile-place="true"]')).toHaveCount(0);
+    await expect(page.locator('.home-feed-block').first()).toBeVisible();
+  });
 });

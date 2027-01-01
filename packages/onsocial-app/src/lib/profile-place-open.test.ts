@@ -10,9 +10,13 @@ import {
   emptyOwnerPayoutMarks,
 } from '@/lib/owner-payout-marks-cache';
 import {
+  cancelProfilePlaceOpen,
   closeProfilePlace,
+  consumeCancelledProfilePlaceCommit,
+  isProfilePlaceCoverSeatLive,
   isProfilePlaceOpenHref,
   navigateAppHref,
+  PROFILE_PLACE_COVER_STATE_KEY,
   profilePlaceClickShouldOpen,
   openProfilePlace,
   profileFaceAccountId,
@@ -34,7 +38,11 @@ import {
 } from '@/lib/viewer-relationship-cache';
 import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
 import { E2E_WALLET_ACCOUNT_KEY } from '@/lib/e2e-wallet-account';
-import { shouldPreloadOwnerPayoutMarks } from '@/lib/profile-place-prefetch';
+import {
+  prefetchProfilePlace,
+  resetProfilePlacePrefetchForTests,
+  shouldPreloadOwnerPayoutMarks,
+} from '@/lib/profile-place-prefetch';
 
 function installBrowserStubs() {
   const dataset: Record<string, string> = {};
@@ -48,6 +56,7 @@ function installBrowserStubs() {
 
 afterEach(() => {
   resetProfilePlaceForTests();
+  resetProfilePlacePrefetchForTests();
   clearPublicProfileFaceCacheForTests();
   clearViewerRelationshipCacheForTests();
   vi.unstubAllGlobals();
@@ -350,5 +359,168 @@ describe('owner payout marks prefetch gate', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('profile place cover seat and pre-commit Back cancellation', () => {
+  function installHistoryWindow(
+    initialPath = '/home',
+    initialState: Record<string, unknown> = {
+      __NA: true,
+      __PRIVATE_NEXTJS_INTERNALS_TREE: ['home-tree'],
+    }
+  ) {
+    const entries: Array<{ state: unknown; url: string }> = [
+      { state: initialState, url: initialPath },
+    ];
+    let index = 0;
+    const dataset: Record<string, string> = {};
+    const location = {
+      origin: 'https://onsocial.test',
+      get pathname() {
+        return (entries[index]?.url ?? '/').split('?')[0] ?? '/';
+      },
+      get search() {
+        const q = (entries[index]?.url ?? '').indexOf('?');
+        return q === -1 ? '' : (entries[index]?.url ?? '').slice(q);
+      },
+    };
+    const history = {
+      get state() {
+        return entries[index]?.state ?? null;
+      },
+      pushState: vi.fn((state: unknown, _unused: string, url?: string | URL | null) => {
+        entries.splice(index + 1);
+        entries.push({ state, url: String(url ?? '') });
+        index = entries.length - 1;
+      }),
+      replaceState: vi.fn((state: unknown, _unused: string, url?: string | URL | null) => {
+        entries[index] = { state, url: String(url ?? '') };
+      }),
+    };
+    vi.stubGlobal('window', { history, location });
+    vi.stubGlobal('document', {
+      documentElement: { dataset },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    });
+    return { entries, history, location };
+  }
+
+  it('pushes a frame-0 __NA cover seat and marks it live until Next replaces it', () => {
+    const { entries, history } = installHistoryWindow('/home');
+    expect(requestProfilePlaceOpen('/@alice.testnet')).toBe(true);
+    expect(history.pushState).toHaveBeenCalledTimes(1);
+    expect(entries).toHaveLength(2);
+    expect(entries[1]?.url).toBe('/@alice.testnet');
+    expect(entries[1]?.state).toMatchObject({
+      __NA: true,
+      __PRIVATE_NEXTJS_INTERNALS_TREE: ['home-tree'],
+      [PROFILE_PLACE_COVER_STATE_KEY]: 'alice.testnet',
+    });
+    expect(isProfilePlaceCoverSeatLive('alice.testnet')).toBe(true);
+    expect(readProfilePlace()).toMatchObject({
+      accountId: 'alice.testnet',
+      originHref: '/home',
+      hasCoverHistorySeat: true,
+    });
+
+    // Next's HistoryUpdater upgrades matching URLs via replaceState without the cover marker.
+    history.replaceState(
+      { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ['alice-tree'] },
+      '',
+      '/@alice.testnet'
+    );
+    expect(isProfilePlaceCoverSeatLive('alice.testnet')).toBe(false);
+  });
+
+  it('replaces an uncommitted cover seat when tapping another profile before commit', () => {
+    const { entries, history } = installHistoryWindow('/home');
+    expect(requestProfilePlaceOpen('/@alice.testnet')).toBe(true);
+    expect(entries).toHaveLength(2);
+    expect(requestProfilePlaceOpen('/@bob.testnet')).toBe(true);
+    expect(history.pushState).toHaveBeenCalledTimes(1);
+    expect(history.replaceState).toHaveBeenCalledTimes(1);
+    expect(entries).toHaveLength(2);
+    expect(entries[1]?.url).toBe('/@bob.testnet');
+    expect(readProfilePlace()).toMatchObject({
+      accountId: 'bob.testnet',
+      originHref: '/home',
+      hasCoverHistorySeat: true,
+    });
+  });
+
+  it('skips pushing a cover seat on replace navigation or over place/media/back-stack entries', () => {
+    const { history } = installHistoryWindow('/home', {
+      __NA: true,
+      onsocialPostLayer: true,
+    });
+    expect(requestProfilePlaceOpen('/@alice.testnet')).toBe(true);
+    expect(history.pushState).not.toHaveBeenCalled();
+    expect(isProfilePlaceCoverSeatLive('alice.testnet')).toBe(false);
+
+    resetProfilePlaceForTests();
+    const sheet = installHistoryWindow('/home', {
+      __NA: true,
+      osBackStack: true,
+    });
+    expect(requestProfilePlaceOpen('/@alice.testnet')).toBe(true);
+    expect(sheet.history.pushState).not.toHaveBeenCalled();
+
+    resetProfilePlaceForTests();
+    const clean = installHistoryWindow('/home');
+    const replace = vi.fn();
+    openProfilePlace({ push: vi.fn(), replace }, '/@alice.testnet', {
+      replace: true,
+    });
+    expect(clean.history.pushState).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith('/@alice.testnet');
+  });
+
+  it('arms a late-commit guard and aborts in-flight client prefetch on early Back cancel', async () => {
+    installHistoryWindow('/home');
+    const signals: AbortSignal[] = [];
+    const fetchMock = vi.fn((_input: unknown, init?: { signal?: AbortSignal }) => {
+      if (init?.signal) signals.push(init.signal);
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(requestProfilePlaceOpen('/@alice.testnet')).toBe(true);
+    void prefetchProfilePlace('alice.testnet');
+    expect(signals.length).toBeGreaterThan(0);
+
+    const cancelled = cancelProfilePlaceOpen();
+    expect(cancelled).toEqual({
+      accountId: 'alice.testnet',
+      originHref: '/home',
+      hadCoverSeat: true,
+    });
+    expect(readProfilePlace()).toBeNull();
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+
+    // Late Next commit for the cancelled profile is caught and consumed once.
+    expect(consumeCancelledProfilePlaceCommit('/home')).toBeNull();
+    expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toEqual({
+      accountId: 'alice.testnet',
+      originHref: '/home',
+    });
+    expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toBeNull();
+  });
+
+  it('clears a cancelled-open record when the user opens a new profile or navigates away', () => {
+    installHistoryWindow('/home');
+    requestProfilePlaceOpen('/@alice.testnet');
+    cancelProfilePlaceOpen();
+
+    // Navigating to a different route clears the guard.
+    expect(consumeCancelledProfilePlaceCommit('/discover')).toBeNull();
+    expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toBeNull();
+
+    // Explicitly re-opening the same profile clears the guard.
+    requestProfilePlaceOpen('/@alice.testnet');
+    cancelProfilePlaceOpen();
+    requestProfilePlaceOpen('/@alice.testnet');
+    expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toBeNull();
   });
 });
