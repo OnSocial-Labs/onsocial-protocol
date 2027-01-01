@@ -329,8 +329,10 @@ export function readCancelledProfilePlaceAccountId(): string | null {
 }
 
 /**
- * Consume a cancelled-open record if Next.js commits the cancelled profile
- * anyway after the user already backed out. Clears expired/superseded records.
+ * Read a cancelled-open record if Next.js commits the cancelled profile
+ * anyway after the user already backed out. The guard stays armed so a
+ * second late commit cannot paint that profile again. Clears only when the
+ * window expires or the user leaves for a different screen.
  */
 export function consumeCancelledProfilePlaceCommit(
   pathname: string
@@ -342,12 +344,10 @@ export function consumeCancelledProfilePlaceCommit(
   }
   const landedAccount = profileFaceAccountId(pathname);
   if (landedAccount === cancelledOpen.accountId) {
-    const match = {
+    return {
       accountId: cancelledOpen.accountId,
       originHref: cancelledOpen.originHref,
     };
-    cancelledOpen = null;
-    return match;
   }
   const originPath = cancelledOpen.originHref.split('?')[0] ?? '';
   if (pathname !== originPath) {

@@ -239,15 +239,9 @@ export function ProfilePlaceHost() {
     const rewindCancelledCommit = (landedPath: string) => {
       const cancelled = consumeCancelledProfilePlaceCommit(landedPath);
       if (!cancelled) return;
-      // Defense-in-depth: if an already-in-flight App Router transition landed
-      // on a profile the user backed out of before commit, rewind immediately.
-      if (
-        typeof window !== 'undefined' &&
-        profileFaceAccountId(window.location.pathname) === cancelled.accountId
-      ) {
-        router.back();
-        return;
-      }
+      // A late App Router commit can paint the profile again after Back.
+      // Replace onto the screen Back already reached. history.back() can
+      // land on the profile a second time when the commit pushed a new entry.
       router.replace(cancelled.originHref, { scroll: false });
     };
     rewindCancelledCommit(pathname);

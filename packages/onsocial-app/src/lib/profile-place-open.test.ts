@@ -507,13 +507,16 @@ describe('profile place cover seat and pre-commit Back cancellation', () => {
     expect(readProfilePlace()).toBeNull();
     expect(signals.every((signal) => signal.aborted)).toBe(true);
 
-    // Late Next commit for the cancelled profile is caught and consumed once.
+    // Late Next commit for the cancelled profile stays guarded if it lands again.
     expect(consumeCancelledProfilePlaceCommit('/home')).toBeNull();
     expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toEqual({
       accountId: 'alice.testnet',
       originHref: '/home',
     });
-    expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toBeNull();
+    expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toEqual({
+      accountId: 'alice.testnet',
+      originHref: '/home',
+    });
   });
 
   it('clears a cancelled-open record when the user opens a new profile or navigates away', () => {
@@ -537,6 +540,10 @@ describe('profile place cover seat and pre-commit Back cancellation', () => {
     noteProfileHopReturned('alice.testnet', '/discover?q=night');
     expect(readCancelledProfilePlaceAccountId()).toBe('alice.testnet');
     expect(consumeCancelledProfilePlaceCommit('/discover')).toBeNull();
+    expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toEqual({
+      accountId: 'alice.testnet',
+      originHref: '/discover?q=night',
+    });
     expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toEqual({
       accountId: 'alice.testnet',
       originHref: '/discover?q=night',
