@@ -104,6 +104,43 @@ fn approval_churn_does_not_touch_platform_storage() {
 }
 
 #[test]
+fn burn_blocked_when_auction_has_bids() {
+    let mut contract = new_contract();
+    let tid = mint_owned(&mut contract, &owner());
+    testing_env!(context(owner()).build());
+    contract
+        .execute(make_request(Action::ListNativeScarceAuction {
+            token_id: tid.clone(),
+            params: AuctionListing {
+                reserve_price: U128(1_000),
+                min_bid_increment: U128(100),
+                expires_at: None,
+                auction_duration_ns: Some(60_000_000_000),
+                anti_snipe_extension_ns: 0,
+                buy_now_price: None,
+            },
+        }))
+        .unwrap();
+    testing_env!(context_with_deposit(buyer(), 1_000).build());
+    contract
+        .execute(make_request(Action::PlaceBid {
+            token_id: tid.clone(),
+            amount: U128(1_000),
+        }))
+        .unwrap();
+
+    testing_env!(context_with_deposit(owner(), 1).build());
+    let err = contract
+        .execute(make_request(Action::BurnScarce {
+            token_id: tid.clone(),
+            collection_id: None,
+        }))
+        .unwrap_err();
+    assert!(matches!(err, MarketplaceError::InvalidState(_)));
+    assert!(contract.scarces_by_id.get(&tid).is_some());
+}
+
+#[test]
 fn nft_transfer_blocked_when_auction_has_bids() {
     let mut contract = new_contract();
     let tid = mint_owned(&mut contract, &owner());
@@ -237,6 +274,135 @@ fn legacy_user_storage_balance_starting_with_magic_reads_unchanged() {
     assert_eq!(decoded_wrapped.balance, U128(balance));
     assert_eq!(decoded_wrapped.used_bytes, 11);
     assert_eq!(decoded_wrapped.spending_cap, Some(U128(99)));
+}
+
+#[test]
+fn make_offer_charges_offer_index_bytes() {
+    let mut contract = new_contract();
+    let tid = mint_owned(&mut contract, &owner());
+    let before = contract.storage_usage_flushed();
+    testing_env!(context_with_deposit(buyer(), 1_000_000_000_000_000_000_000_000).build());
+    contract
+        .execute(make_request(Action::MakeOffer {
+            token_id: tid.clone(),
+            amount: U128(1_000_000_000_000_000_000_000_000),
+            expires_at: None,
+        }))
+        .unwrap();
+    let bytes_used = contract.storage_usage_flushed().saturating_sub(before);
+    let full_cost = (bytes_used as u128) * crate::storage::storage_byte_cost();
+    assert!(
+        contract
+            .get_offers_for_token(tid.clone(), None, None)
+            .iter()
+            .any(|offer| offer.buyer_id == buyer())
+    );
+
+    let tid2 = mint_owned(&mut contract, &owner());
+    testing_env!(context_with_deposit(buyer(), full_cost).build());
+    let err = contract
+        .execute(make_request(Action::MakeOffer {
+            token_id: tid2.clone(),
+            amount: U128(full_cost),
+            expires_at: None,
+        }))
+        .unwrap_err();
+    assert!(matches!(err, MarketplaceError::InsufficientDeposit(_)));
+    assert!(contract.get_offer(tid2, buyer()).is_none());
+}
+
+#[test]
+fn migrate_on_indexed_state_does_not_rescan_offers() {
+    let mut contract = new_contract();
+    let tid = mint_owned(&mut contract, &owner());
+    for i in 0..8 {
+        let who: AccountId = format!("bidder{i}.near").parse().unwrap();
+        contract.offers.insert(
+            format!("{tid}\0{who}"),
+            Offer {
+                buyer_id: who,
+                amount: U128(1_000),
+                expires_at: None,
+                created_at: 1,
+            }
+            .into(),
+        );
+    }
+    assert!(contract.offer_index_ready);
+    contract.storage_usage_flushed();
+    near_sdk::env::state_write(&contract);
+    let migrated = Contract::migrate();
+    assert!(migrated.offer_index_ready);
+    assert_eq!(migrated.state_version, crate::stored_codec::STATE_VERSION);
+    assert!(
+        migrated.get_offers_for_token(tid, None, None).is_empty(),
+        "migrate must not rebuild the index on an already indexed contract"
+    );
+}
+
+#[test]
+fn migrate_twice_is_idempotent() {
+    let contract = new_contract();
+    near_sdk::env::state_write(&contract);
+    let once = Contract::migrate();
+    assert!(once.offer_index_ready);
+    near_sdk::env::state_write(&once);
+    let twice = Contract::migrate();
+    assert!(twice.offer_index_ready);
+    assert_eq!(twice.state_version, once.state_version);
+    assert_eq!(twice.owner_id, once.owner_id);
+}
+
+#[test]
+fn offer_index_backfill_covers_several_pages() {
+    let mut contract = new_contract();
+    let tid = mint_owned(&mut contract, &owner());
+    let mut expected = Vec::new();
+    for i in 0..5 {
+        let who: AccountId = format!("page{i}.near").parse().unwrap();
+        expected.push(who.clone());
+        contract.offers.insert(
+            format!("{tid}\0{who}"),
+            Offer {
+                buyer_id: who,
+                amount: U128(1_000),
+                expires_at: None,
+                created_at: 1,
+            }
+            .into(),
+        );
+    }
+    contract.state_version = 0;
+    contract.offer_index_ready = true;
+    contract.storage_usage_flushed();
+    near_sdk::env::state_write(&contract);
+    let mut migrated = Contract::migrate();
+    assert!(!migrated.offer_index_ready);
+    assert_eq!(
+        migrated.get_offers_for_token(tid.clone(), None, None).len(),
+        5,
+        "fallback scan stays in place until the backfill finishes"
+    );
+
+    testing_env!(context_with_deposit(owner(), 1).build());
+    migrated.backfill_offer_index(0, 2).unwrap();
+    assert!(!migrated.offer_index_ready);
+    migrated.backfill_offer_index(2, 2).unwrap();
+    assert!(!migrated.offer_index_ready);
+    migrated.backfill_offer_index(4, 2).unwrap();
+    assert!(migrated.offer_index_ready);
+    let mut got: Vec<_> = migrated
+        .get_offers_for_token(tid, None, None)
+        .into_iter()
+        .map(|offer| offer.buyer_id)
+        .collect();
+    got.sort();
+    expected.sort();
+    assert_eq!(got, expected);
+
+    testing_env!(context_with_deposit(owner(), 1).build());
+    migrated.backfill_offer_index(0, 2).unwrap();
+    assert!(migrated.offer_index_ready);
 }
 
 fn borsh_to_vec<T: BorshSerialize>(value: &T) -> Vec<u8> {

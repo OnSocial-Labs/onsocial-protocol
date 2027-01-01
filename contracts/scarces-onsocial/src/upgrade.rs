@@ -43,21 +43,36 @@ impl Contract {
             .as_return())
     }
 
-    /// Standard upgrade entrypoint: read the current on-chain layout, rebuild
-    /// the per-token offer index, bump version / NEP-177 spec, and emit.
+    /// Standard upgrade entrypoint. An old layout hands offer indexing to
+    /// `backfill_offer_index`. An already-indexed contract only bumps the version.
     #[private]
     #[init(ignore_state)]
     pub fn migrate() -> Self {
         let mut contract: Self = env::state_read().expect("State read failed");
         let old_version = contract.version.clone();
-        contract.rebuild_token_offer_index();
+        if contract.state_version < crate::stored_codec::STATE_VERSION {
+            contract.offer_index_ready = false;
+            contract.set_offer_index_cursor(0);
+        }
         contract.state_version = crate::stored_codec::STATE_VERSION;
-        contract.offer_index_ready = true;
         contract.version = env!("CARGO_PKG_VERSION").to_string();
         contract.contract_metadata.spec = NFT_METADATA_SPEC.to_string();
 
         events::emit_contract_upgraded(&env::current_account_id(), &old_version, &contract.version);
 
         contract
+    }
+
+    /// Owner-only page of the offer-index backfill. A no-op once the index is ready.
+    #[payable]
+    #[handle_result]
+    pub fn backfill_offer_index(
+        &mut self,
+        from_index: u64,
+        limit: u64,
+    ) -> Result<(), MarketplaceError> {
+        check_one_yocto()?;
+        self.check_contract_owner(&env::predecessor_account_id())?;
+        self.backfill_offer_index_page(from_index, limit)
     }
 }

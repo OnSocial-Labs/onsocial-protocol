@@ -48,6 +48,7 @@ pub enum StorageKey {
     PublishRequestAccounts,
     PublishRequestAccountsInner { app_id_hash: Vec<u8> },
     TokenOffers,
+    TokenOfferBackfill,
 }
 
 #[near(serializers = [borsh, json])]

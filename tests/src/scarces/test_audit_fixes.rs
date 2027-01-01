@@ -229,6 +229,7 @@ async fn scarces_audit_zero_offer_token_after_migrate_scales() -> Result<()> {
         .transact()
         .await?
         .into_result()?;
+    backfill_offer_index(&owner, &contract).await?;
 
     let offers = get_offers_for_token(&contract, &empty_token, None, None).await?;
     assert!(offers.is_empty());
@@ -579,7 +580,46 @@ async fn scarces_audit_upgrade_from_live_layout() -> Result<()> {
     .await?
     .into_result()?;
 
+    let (auction_seller, auction_token) =
+        user_with_token(&worker, &contract, "Upgrade auction").await?;
+    list_native_scarce_auction(
+        &contract,
+        &auction_seller,
+        &auction_token,
+        PRICE_1_NEAR,
+        "100000000000000000000000",
+        Some(60_000_000_000),
+        None,
+        None,
+        0,
+        ONE_YOCTO,
+    )
+    .await?
+    .into_result()?;
+    place_bid(
+        &contract,
+        &buyer,
+        &auction_token,
+        PRICE_1_NEAR,
+        NearToken::from_near(2),
+    )
+    .await?
+    .into_result()?;
+    seller
+        .call(contract.id(), "nft_approve")
+        .args_json(json!({
+            "token_id": token_id,
+            "account_id": buyer.id().to_string(),
+        }))
+        .deposit(DEPOSIT_LARGE)
+        .max_gas()
+        .transact()
+        .await?
+        .into_result()?;
+
     let token_before = nft_token(&contract, &token_id).await?;
+    let auction_before = get_auction(&contract, &auction_token).await?;
+    let auction_token_before = nft_token(&contract, &auction_token).await?;
     let sale_before = get_sale(&contract, &token_id).await?;
     let offer_before = get_offer(&contract, &token_id, buyer.id().as_str()).await?;
     let collection_before = get_collection(&contract, "upgrade-col").await?;
@@ -600,6 +640,14 @@ async fn scarces_audit_upgrade_from_live_layout() -> Result<()> {
         .await?
         .into_result()?;
 
+    assert_eq!(
+        format!("{:?}", get_auction(&contract, &auction_token).await?),
+        format!("{:?}", auction_before)
+    );
+    assert_eq!(
+        format!("{:?}", nft_token(&contract, &auction_token).await?),
+        format!("{:?}", auction_token_before)
+    );
     assert_eq!(
         format!("{:?}", nft_token(&contract, &token_id).await?),
         format!("{:?}", token_before)
@@ -645,6 +693,45 @@ async fn scarces_audit_upgrade_from_live_layout() -> Result<()> {
         get_platform_storage_balance(&contract).await?,
         platform_before
     );
+
+    backfill_offer_index(&owner, &contract).await?;
+    assert_eq!(
+        format!("{:?}", get_auction(&contract, &auction_token).await?),
+        format!("{:?}", auction_before)
+    );
+    assert_eq!(
+        format!("{:?}", nft_token(&contract, &token_id).await?),
+        format!("{:?}", token_before)
+    );
+    assert_eq!(
+        format!(
+            "{:?}",
+            get_offer(&contract, &token_id, buyer.id().as_str()).await?
+        ),
+        format!("{:?}", offer_before)
+    );
+    Ok(())
+}
+
+async fn backfill_offer_index(
+    owner: &near_workspaces::Account,
+    contract: &near_workspaces::Contract,
+) -> Result<()> {
+    let mut from_index = 0u64;
+    loop {
+        owner
+            .call(contract.id(), "backfill_offer_index")
+            .args_json(json!({ "from_index": from_index, "limit": 2 }))
+            .deposit(ONE_YOCTO)
+            .max_gas()
+            .transact()
+            .await?
+            .into_result()?;
+        from_index = from_index.saturating_add(2);
+        if from_index > 64 {
+            break;
+        }
+    }
     Ok(())
 }
 

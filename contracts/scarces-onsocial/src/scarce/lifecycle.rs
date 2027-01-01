@@ -113,6 +113,7 @@ impl Contract {
         }
 
         self.check_collection_authority(actor_id, &collection)?;
+        self.reject_if_auction_has_bids(token_id)?;
 
         match collection.revocation_mode {
             RevocationMode::Invalidate => {
@@ -175,6 +176,15 @@ impl Contract {
                 );
             }
             RevocationMode::None => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn reject_if_auction_has_bids(&self, token_id: &str) -> Result<(), MarketplaceError> {
+        if self.native_auction_has_bids(token_id) {
+            return Err(MarketplaceError::InvalidState(
+                "Cannot remove a token with active auction bids".into(),
+            ));
         }
         Ok(())
     }
@@ -335,6 +345,8 @@ impl Contract {
             (token.owner_id.clone(), token.app_id.clone())
         };
 
+        self.reject_if_auction_has_bids(token_id)?;
+
         let before = self.storage_usage_flushed();
 
         let app_for_index = self.resolve_token_app_id(token_id, token_app_id.as_deref());
@@ -379,6 +391,8 @@ impl Contract {
             }
             (token.owner_id.clone(), token.app_id.clone())
         };
+
+        self.reject_if_auction_has_bids(token_id)?;
 
         let before = self.storage_usage_flushed();
 

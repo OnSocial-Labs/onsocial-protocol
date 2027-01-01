@@ -30,7 +30,10 @@ impl Contract {
         let start = from_index.unwrap_or(0) as usize;
         let limit = limit.unwrap_or(50).min(100) as usize;
 
-        if let Some(buyers) = self.token_offer_index(&token_id) {
+        if self.offer_index_ready {
+            let Some(buyers) = self.token_offer_index(&token_id) else {
+                return Vec::new();
+            };
             return buyers
                 .into_iter()
                 .skip(start)
@@ -41,9 +44,6 @@ impl Contract {
                         .map(|stored| stored.0.clone())
                 })
                 .collect();
-        }
-        if self.offer_index_ready {
-            return Vec::new();
         }
         self.offers
             .iter()
@@ -96,11 +96,8 @@ impl Contract {
     }
 
     fn ensure_token_offer_index(&mut self, token_id: &str) -> Vec<AccountId> {
-        if let Some(buyers) = self.token_offer_index(token_id) {
-            return buyers;
-        }
         if self.offer_index_ready {
-            return Vec::new();
+            return self.token_offer_index(token_id).unwrap_or_default();
         }
         let prefix = token_offer_prefix(token_id);
         let buyers: Vec<AccountId> = self
@@ -113,6 +110,23 @@ impl Contract {
         buyers
     }
 
+    fn offer_index_cursor_store() -> LookupMap<String, u64> {
+        LookupMap::new(StorageKey::TokenOfferBackfill)
+    }
+
+    pub(crate) fn offer_index_cursor(&self) -> u64 {
+        Self::offer_index_cursor_store()
+            .get(&"cursor".to_string())
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn set_offer_index_cursor(&self, cursor: u64) {
+        let mut store = Self::offer_index_cursor_store();
+        store.insert("cursor".to_string(), cursor);
+    }
+
+    #[cfg(test)]
     pub(crate) fn rebuild_token_offer_index(&mut self) {
         let mut by_token: std::collections::HashMap<String, Vec<AccountId>> =
             std::collections::HashMap::new();
@@ -129,6 +143,43 @@ impl Contract {
             store.insert(token_id, buyers);
         }
         self.offer_index_ready = true;
+    }
+
+    pub(crate) fn backfill_offer_index_page(
+        &mut self,
+        from_index: u64,
+        limit: u64,
+    ) -> Result<(), MarketplaceError> {
+        if self.offer_index_ready {
+            return Ok(());
+        }
+        if from_index != self.offer_index_cursor() {
+            return Err(MarketplaceError::InvalidInput(format!(
+                "backfill must resume at offer index {}",
+                self.offer_index_cursor()
+            )));
+        }
+        let limit = limit.min(50) as usize;
+        let page: Vec<(String, AccountId)> = self
+            .offers
+            .iter()
+            .skip(from_index as usize)
+            .take(limit)
+            .filter_map(|(key, offer)| {
+                key.split_once('\0')
+                    .map(|(token_id, _)| (token_id.to_string(), offer.buyer_id.clone()))
+            })
+            .collect();
+        let processed = page.len() as u64;
+        for (token_id, buyer_id) in page {
+            self.add_token_offer_index(&token_id, &buyer_id);
+        }
+        let next = from_index.saturating_add(processed);
+        self.set_offer_index_cursor(next);
+        if next >= self.offers.len() as u64 {
+            self.offer_index_ready = true;
+        }
+        Ok(())
     }
 
     fn token_offer_count(&self, token_id: &str) -> Option<u32> {
@@ -244,13 +295,16 @@ impl Contract {
             created_at: env::block_timestamp(),
         };
 
-        // Token accounting invariant: offer amount must exceed its storage footprint.
+        // Token accounting invariant: offer amount must exceed its storage footprint,
+        // including the per-token offer index written with the offer.
         let before = self.storage_usage_flushed();
         self.offers.insert(key.clone(), (offer).into());
+        self.add_token_offer_index(token_id, buyer_id);
         let bytes_used = self.storage_usage_flushed().saturating_sub(before);
         let storage_cost = (bytes_used as u128) * storage_byte_cost();
         if amount <= storage_cost {
             let removed = self.offers.remove(&key).map(|stored| stored.0);
+            self.remove_token_offer_index(token_id, buyer_id);
             if let Some(o) = removed {
                 let _ = Promise::new(o.buyer_id).transfer(NearToken::from_yoctonear(o.amount.0));
             }
@@ -266,7 +320,6 @@ impl Contract {
         if !replacing {
             self.set_token_offer_count(token_id, live.saturating_add(1));
         }
-        self.add_token_offer_index(token_id, buyer_id);
 
         events::emit_offer_made(buyer_id, token_id, amount, expires_at);
         Ok(())
@@ -322,7 +375,6 @@ impl Contract {
         {
             self.refund_offer(token_id, offer);
             self.decrement_live_token_offer_count(token_id);
-            self.remove_token_offer_index(token_id, buyer_id);
             // Persist cleanup: returning Err would roll the refund and removal back.
             return Ok(());
         }

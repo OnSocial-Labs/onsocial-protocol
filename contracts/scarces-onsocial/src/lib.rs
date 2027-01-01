@@ -150,7 +150,7 @@ pub struct Contract {
     #[borsh(deserialize_with = "crate::deserialize_trailing_u32_or_zero")]
     pub state_version: u32,
 
-    /// True after `migrate` rebuilds the per-token offer index.
+    /// True after the offer-index backfill covers the whole book.
     #[borsh(deserialize_with = "crate::deserialize_trailing_state_bool")]
     pub offer_index_ready: bool,
 
