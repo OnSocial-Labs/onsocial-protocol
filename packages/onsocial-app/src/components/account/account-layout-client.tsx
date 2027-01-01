@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
+import { OsPageEnter } from '@/components/app/os-page-enter';
 import { PortfolioGlassHost } from '@/components/overlay/portfolio-glass-host';
 import {
   PortfolioPanelContinue,
@@ -29,7 +30,9 @@ export function AccountLayoutClient({
   return (
     <PortfolioProfileSeedProvider>
       <WritingComposeProvider>
-        <PortfolioShelfHopFrame>{children}</PortfolioShelfHopFrame>
+        <OsPageEnter remountOnPathname={false}>
+          <PortfolioShelfHopFrame>{children}</PortfolioShelfHopFrame>
+        </OsPageEnter>
         <PortfolioPanelContinue accountId={accountId} />
         {feedInlineRedirect ? (
           overlay

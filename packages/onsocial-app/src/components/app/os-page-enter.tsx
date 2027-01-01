@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import {
   capturePendingAvatarMorph,
   consumePendingAvatarMorph,
+  hasOsPageEnterSettled,
   hasProfilePlaceCoverEntered,
   markOsPageEnterReady,
   morphTargetAvatarFromRect,
@@ -74,22 +75,33 @@ export function OsPageEnterHost() {
 
 /**
  * Shared route-enter surface across `(app)` and `[accountId]` routes.
- * Keyed on pathname only so query-param filter/thread updates stay mounted.
- * Plays one expand-in over `--os-motion-appear` on in-app hops, skips cold
+ * Plays one opacity fade over `--os-motion-appear` on in-app hops, skips cold
  * loads and settled profile cover handoffs, and disables motion under
  * `prefers-reduced-motion: reduce`.
+ * Pass `remountOnPathname={false}` inside streaming layouts (like `[accountId]`)
+ * so child Suspense boundaries never remount during SSR hydration.
  */
-export function OsPageEnter({ children }: { children: ReactNode }) {
+export function OsPageEnter({
+  children,
+  remountOnPathname = true,
+}: {
+  children: ReactNode;
+  remountOnPathname?: boolean;
+}) {
   const pathname = usePathname();
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
     const node = rootRef.current;
-    if (node && hasProfilePlaceCoverEntered(pathname)) {
+    // Skip cold loads (before OsPageEnterHost marks navigation ready) and
+    // settled instant-profile cover handoffs so neither flashes or replays.
+    if (
+      node &&
+      (!hasOsPageEnterSettled() || hasProfilePlaceCoverEntered(pathname))
+    ) {
       node.dataset.enter = 'settled';
       return;
     }
-    markOsPageEnterReady();
     const morph = consumePendingAvatarMorph(pathname);
     if (!morph) return;
     const container = node ?? document;
@@ -103,7 +115,11 @@ export function OsPageEnter({ children }: { children: ReactNode }) {
   }, [pathname]);
 
   return (
-    <div key={pathname} ref={rootRef} className="os-page-enter">
+    <div
+      key={remountOnPathname ? pathname : undefined}
+      ref={rootRef}
+      className="os-page-enter"
+    >
       {children}
     </div>
   );

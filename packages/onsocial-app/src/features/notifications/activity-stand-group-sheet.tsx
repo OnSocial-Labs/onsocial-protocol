@@ -24,7 +24,10 @@ import { SHEET_Z } from '@/lib/sheet-z';
 import { isWalletUserCancellation } from '@/lib/wallet-errors';
 
 /** Skeleton until the batch lands; after a failed batch, the bare id row. */
-function fallbackAccount(accountId: string): ProfileListAccount {
+function fallbackAccount(
+  accountId: string,
+  loaded: boolean
+): ProfileListAccount {
   return {
     accountId,
     name: null,
@@ -38,7 +41,7 @@ function fallbackAccount(accountId: string): ProfileListAccount {
     theyStandWithViewer: false,
     targetEndorsedViewer: false,
     viewerEndorsed: false,
-    rowHydrated: false,
+    rowHydrated: loaded,
   };
 }
 
@@ -144,7 +147,9 @@ export function ActivityStandGroupSheet({
       >
         {people.map((item, index) => {
           const accountId = item.actor?.trim() ?? '';
-          const account = hydrated?.[accountId] ?? fallbackAccount(accountId);
+          const account =
+            hydrated?.[accountId] ??
+            fallbackAccount(accountId, hydrated !== null);
           const when = formatNotificationTime(item.createdAt);
           const isSelf =
             Boolean(viewerAccountId) &&

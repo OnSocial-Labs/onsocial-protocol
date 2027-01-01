@@ -81,7 +81,7 @@ describe('Build Order #5 launcher pages performance contracts', () => {
     expect(homeClient).not.toContain('fetchDaoRolesPage');
   });
 
-  it('R4: remaining minor avatar lists wire priority and ActivityStandGroupSheet avoids zero-count fallback', () => {
+  it('R4: remaining minor avatar lists wire priority', () => {
     const listsWithPriority = [
       'components/discovery/discovery-party-stack.tsx',
       'features/guilds/guild-facepile.tsx',
@@ -97,22 +97,22 @@ describe('Build Order #5 launcher pages performance contracts', () => {
       const source = read(rel);
       expect(source, rel).toMatch(/priority=|avatarPriority=/);
     }
-
-    const standGroup = read(
-      'features/notifications/activity-stand-group-sheet.tsx'
-    );
-    expect(standGroup).toContain('rowHydrated: false');
-    expect(standGroup).not.toContain('rowHydrated: loaded');
   });
 
-  it('R5: one shared OsPageEnter covers (app) and [accountId] with silent profile cover handoff', () => {
+  it('R5: one shared OsPageEnter covers (app) and [accountId] with opacity-only enter and silent cover handoff', () => {
     expect(read('app/(app)/template.tsx')).toContain('<OsPageEnter>');
-    expect(read('app/[accountId]/template.tsx')).toContain('<OsPageEnter>');
+    expect(read('components/account/account-layout-client.tsx')).toContain(
+      '<OsPageEnter remountOnPathname={false}>'
+    );
+    expect(read('components/app/os-page-enter.tsx')).toContain(
+      '!hasOsPageEnterSettled()'
+    );
     expect(read('components/providers/app-providers.tsx')).toContain(
       '<OsPageEnterHost />'
     );
     const css = read('app/globals.css');
-    expect(css).toContain('@keyframes os-page-expand-in');
+    expect(css).toContain('animation: glass-sheet-appear var(--os-motion-appear');
+    expect(css).not.toContain('@keyframes os-page-expand-in');
     expect(css).toContain(
       'html[data-profile-place-open] .os-page-enter .portfolio-frame'
     );

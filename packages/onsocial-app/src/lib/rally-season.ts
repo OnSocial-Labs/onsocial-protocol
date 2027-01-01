@@ -677,10 +677,6 @@ export function clearRallyRegistryCacheForTests(): void {
 }
 
 export async function fetchRallyRegistry(): Promise<RallyRegistrySnapshot | null> {
-  const cached = peekRallyRegistry();
-  if (cached && !rallyRegistryCache.stale(RALLY_REGISTRY_KEY)) {
-    return cached;
-  }
   try {
     return await rallyRegistryCache.load(
       RALLY_REGISTRY_KEY,
