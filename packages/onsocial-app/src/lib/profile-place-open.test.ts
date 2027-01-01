@@ -22,9 +22,11 @@ import {
   profileFaceAccountId,
   profilePlaceLeftOpen,
   profilePlaceServerFaceReady,
+  readCancelledProfilePlaceAccountId,
   readProfilePlace,
   requestProfilePlaceOpen,
   resetProfilePlaceForTests,
+  subscribeProfilePlace,
 } from '@/lib/profile-place-open';
 import {
   clearPublicProfileFaceCacheForTests,
@@ -522,5 +524,22 @@ describe('profile place cover seat and pre-commit Back cancellation', () => {
     cancelProfilePlaceOpen();
     requestProfilePlaceOpen('/@alice.testnet');
     expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toBeNull();
+  });
+
+  it('notifies subscribers with readCancelledProfilePlaceAccountId on early Back', () => {
+    installHistoryWindow('/collectibles');
+    const seen: (string | null)[] = [];
+    const unsubscribe = subscribeProfilePlace(() => {
+      seen.push(readCancelledProfilePlaceAccountId());
+    });
+    try {
+      requestProfilePlaceOpen('/@alice.testnet');
+      expect(readCancelledProfilePlaceAccountId()).toBeNull();
+      cancelProfilePlaceOpen();
+      expect(readCancelledProfilePlaceAccountId()).toBe('alice.testnet');
+      expect(seen).toEqual([null, 'alice.testnet']);
+    } finally {
+      unsubscribe();
+    }
   });
 });

@@ -61,11 +61,13 @@ export function ProfilePlaceHost() {
   const router = useRouter();
   const knownAccount = useKnownWalletAccount();
   const originPathRef = useRef<string | null>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
   const place = useSyncExternalStore(
     subscribeProfilePlace,
     readProfilePlace,
     serverPlaceSnapshot
   );
+  const isOpen = place != null;
 
   useEffect(() => {
     if (knownAccount) {
@@ -124,6 +126,52 @@ export function ProfilePlaceHost() {
       document.removeEventListener('load', maybeClose, true);
     };
   }, [place]);
+
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    const host = layer?.parentElement;
+    if (!isOpen || !layer || !host) return;
+    const marked: HTMLElement[] = [];
+    const hideCovered = () => {
+      const faceZ = Number(getComputedStyle(layer).zIndex);
+      for (const child of Array.from(host.children)) {
+        if (!(child instanceof HTMLElement) || child === layer) continue;
+        if (
+          child.tagName === 'SCRIPT' ||
+          child.tagName === 'STYLE' ||
+          child.tagName === 'TEMPLATE' ||
+          child.tagName === 'LINK' ||
+          child.tagName === 'META' ||
+          child.tagName === 'NEXTJS-PORTAL'
+        ) {
+          continue;
+        }
+        const overlayChild = child.matches(
+          '[data-os-slide-over="true"], .glass-sheet-root, .os-launcher-root'
+        );
+        if (overlayChild) {
+          const childZ = Number(getComputedStyle(child).zIndex);
+          if (
+            Number.isFinite(childZ) &&
+            Number.isFinite(faceZ) &&
+            childZ > faceZ
+          ) {
+            continue;
+          }
+        }
+        if (child.inert) continue;
+        child.inert = true;
+        marked.push(child);
+      }
+    };
+    hideCovered();
+    const observer = new MutationObserver(hideCovered);
+    observer.observe(host, { childList: true });
+    return () => {
+      observer.disconnect();
+      for (const node of marked) node.inert = false;
+    };
+  }, [isOpen]);
 
   useLayoutEffect(() => {
     if (!place) return;
@@ -189,6 +237,7 @@ export function ProfilePlaceHost() {
 
   return (
     <div
+      ref={layerRef}
       className="profile-place-layer"
       data-profile-place="true"
       aria-label="Profile"

@@ -299,6 +299,16 @@ export function cancelProfilePlaceOpen(): {
   };
 }
 
+/** Account whose cover open was cancelled before commit, while within the rewind window. */
+export function readCancelledProfilePlaceAccountId(): string | null {
+  if (!cancelledOpen) return null;
+  if (Date.now() - cancelledOpen.at > CANCELLED_OPEN_TTL_MS) {
+    cancelledOpen = null;
+    return null;
+  }
+  return cancelledOpen.accountId;
+}
+
 /**
  * Consume a cancelled-open record if Next.js commits the cancelled profile
  * anyway after the user already backed out. Clears expired/superseded records.

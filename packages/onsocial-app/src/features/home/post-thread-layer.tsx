@@ -78,6 +78,9 @@ import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
 import {
   navigateAppHref,
   openProfilePlace,
+  profileFaceAccountId,
+  readCancelledProfilePlaceAccountId,
+  subscribeProfilePlace,
 } from '@/lib/profile-place-open';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
 import type { GuildPostPageData } from '@/lib/load-guild-post-page';
@@ -2738,6 +2741,26 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     hopYieldRef.current = false;
     setMediaFacesYielded(false);
   }, [onProfileHop]);
+
+  useEffect(() => {
+    if (!profileHop || sawProfileHop) return;
+    const cancelIfAborted = () => {
+      if (!profileHopRef.current || sawProfileHopRef.current) return;
+      const hopAccount = profileFaceAccountId(profileHopRef.current);
+      if (!hopAccount) return;
+      if (readCancelledProfilePlaceAccountId() !== hopAccount) return;
+      hopPopRef.current = false;
+      setHopPopped(false);
+      profileHopRef.current = null;
+      setProfileHop(null);
+      setSawProfileHop(false);
+      setHopStartSearch('');
+      hopYieldRef.current = false;
+      setMediaFacesYielded(false);
+    };
+    cancelIfAborted();
+    return subscribeProfilePlace(cancelIfAborted);
+  }, [profileHop, sawProfileHop]);
 
   const leaveFeedRead = useCallback(
     (href: string) => {

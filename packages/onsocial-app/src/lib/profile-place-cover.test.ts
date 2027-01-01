@@ -58,6 +58,14 @@ describe('profile cover stays compatible with the shared page-enter animation', 
     expect(host).toContain("'data-face-media'");
   });
 
+  it('occludes covered sibling underlays while the profile cover is open', () => {
+    const host = read('components/portfolio/profile-place-host.tsx');
+    expect(host).toContain('ref={layerRef}');
+    expect(host).toContain('child.inert = true');
+    expect(host).toContain('node.inert = false');
+    expect(host).toContain('childZ > faceZ');
+  });
+
   it('occludes the underlying portfolio OS dock layer while the cover is open', () => {
     const shellRoot = read('components/portfolio/portfolio-shell-root.tsx');
     expect(shellRoot).toContain('subscribeProfilePlace');
