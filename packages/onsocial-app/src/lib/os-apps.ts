@@ -21,7 +21,6 @@ import {
 import {
   overlayPath,
   portfolioCollectiblesPath,
-  discoverPath,
   type OverlayPanel,
 } from '@/lib/overlay-routes';
 
@@ -230,20 +229,20 @@ export function gateOsApps(): OsAppLink[] {
 
 export function ownerPortfolioOsApps(accountId: string): OsAppLink[] {
   return launcherApps({
-    discoverHref: discoverPath(accountId),
+    discoverHref: APP_DISCOVER_PATH,
     collectiblesHref: portfolioCollectiblesPath(accountId),
     page: true,
   });
 }
 
-/** Launcher on someone else's page. Discover stays nested there.
+/** Launcher on someone else's page. Discover always uses canonical `/discover`.
  *  Collectibles is the signed-in vault; their chip beside Scarces opens theirs. */
 export function visitorPortfolioOsApps(
-  pageAccountId: string,
+  _pageAccountId: string,
   viewerAccountId?: string | null
 ): OsAppLink[] {
   return launcherApps({
-    discoverHref: discoverPath(pageAccountId),
+    discoverHref: APP_DISCOVER_PATH,
     collectiblesHref: viewerAccountId
       ? portfolioCollectiblesPath(viewerAccountId)
       : APP_COLLECTIBLES_PATH,

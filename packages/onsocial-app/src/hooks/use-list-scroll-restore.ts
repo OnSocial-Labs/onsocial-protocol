@@ -61,9 +61,14 @@ export function useListScrollRestore(
       writeLine();
     };
     const remember = (event: Event) => {
-      if (holdLine && !event.isTrusted) return;
-      const coasting = performance.now() < coastUntil;
-      if (!event.isTrusted && !coasting) return;
+      const restoring =
+        memoryRef.current?.pending != null ||
+        Boolean(node.dataset.osScrollRestore);
+      if (restoring) {
+        if (holdLine && !event.isTrusted) return;
+        const coasting = performance.now() < coastUntil;
+        if (!event.isTrusted && !coasting) return;
+      }
       writeLine();
     };
     node.addEventListener('wheel', beginCoast, { passive: true });

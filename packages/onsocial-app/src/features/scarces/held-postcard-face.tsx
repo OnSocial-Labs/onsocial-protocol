@@ -11,7 +11,6 @@ import {
 import { usePathname } from 'next/navigation';
 import { ChevronLeftIcon, ChevronRightIcon, IpfsImg } from '@onsocial/ui';
 import { OsMediaFaceShell } from '@/components/os/os-media-face-shell';
-import { useRememberOsFaceLeaveOrigin } from '@/components/providers/os-face-leave-provider';
 import {
   isUnmodifiedPrimaryClick,
   usePostThreadLayer,
@@ -138,7 +137,6 @@ export function HeldPostcardFace({
   const hasNav = Boolean(onPrev || onNext);
   const facesYielded = useMediaFacesYielded();
   const { leaveToProfile } = usePostThreadLayer();
-  const rememberFaceLeaveOrigin = useRememberOsFaceLeaveOrigin();
   const pathname = usePathname();
   // Yield hides this card. On a drop overlay that uncovers the drop until the
   // profile route is the screen. Keep the card up until that path lands.
@@ -321,10 +319,8 @@ export function HeldPostcardFace({
     if (!href) return;
     // The drop may park under the profile, or the page may unmount.
     // Either way Back has to reopen this card on the side that left.
-    // Overlay URLs live in window.location. Profile Back follows the Next
-    // screen, so that vault or drop page is the leave origin.
+    // The unified in-tab trail keeps this vault or drop under the profile.
     rememberHeldPostcardReturn(tokenId, flipped ? 'back' : 'front', returnHost);
-    if (pathname) rememberFaceLeaveOrigin(pathname);
     if (leaveToProfile(href)) {
       event.preventDefault();
       event.stopPropagation();

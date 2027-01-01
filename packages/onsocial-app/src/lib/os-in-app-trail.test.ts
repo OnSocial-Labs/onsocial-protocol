@@ -1,9 +1,31 @@
 import { describe, expect, it } from 'vitest';
+import { APP_HOME_PATH } from '@/lib/app-routes';
 import {
+  isRootOsTrailHref,
+  normalizeOsTrailHref,
+  OS_IN_APP_TRAIL_MAX,
   previousOsInAppHref,
   reduceOsInAppTrail,
   restoreOsInAppTrail,
 } from '@/lib/os-in-app-trail';
+
+describe('normalizeOsTrailHref', () => {
+  it('keeps app paths and query, drops gate, hash, and /api', () => {
+    expect(normalizeOsTrailHref('/discover?tab=profiles')).toBe(
+      '/discover?tab=profiles'
+    );
+    expect(normalizeOsTrailHref('/home#x')).toBe('/home');
+    expect(normalizeOsTrailHref('/')).toBeNull();
+    expect(normalizeOsTrailHref('https://onsocial.id/home')).toBeNull();
+    expect(normalizeOsTrailHref('/api/graph')).toBeNull();
+  });
+
+  it('recognizes plain /home as the root reset href', () => {
+    expect(isRootOsTrailHref(APP_HOME_PATH)).toBe(true);
+    expect(isRootOsTrailHref('/home?focus=post')).toBe(false);
+    expect(isRootOsTrailHref('/discover')).toBe(false);
+  });
+});
 
 describe('os in-app trail', () => {
   it('keeps the list under a player after the player closes', () => {
@@ -31,11 +53,57 @@ describe('os in-app trail', () => {
 
   it('keeps Discover under a hub after the provider remounts', () => {
     expect(
-      restoreOsInAppTrail(['/discover', '/apps/night-market'], '/apps/night-market')
+      restoreOsInAppTrail(
+        ['/discover', '/apps/night-market'],
+        '/apps/night-market'
+      )
     ).toEqual(['/discover', '/apps/night-market']);
     expect(restoreOsInAppTrail(['/discover'], '/apps/night-market')).toEqual([
       '/discover',
       '/apps/night-market',
     ]);
+  });
+
+  it('pops step-by-step across Home → Discover → Profile A → Profile B → Guilds', () => {
+    let trail = reduceOsInAppTrail([], '/home', false);
+    trail = reduceOsInAppTrail(trail, '/discover', false);
+    trail = reduceOsInAppTrail(trail, '/@alice.near', false);
+    trail = reduceOsInAppTrail(trail, '/@bob.near', false);
+    trail = reduceOsInAppTrail(trail, '/groups', false);
+    expect(previousOsInAppHref(trail)).toBe('/@bob.near');
+
+    trail = reduceOsInAppTrail(trail, '/@bob.near', true);
+    expect(previousOsInAppHref(trail)).toBe('/@alice.near');
+
+    trail = reduceOsInAppTrail(trail, '/@alice.near', true);
+    expect(previousOsInAppHref(trail)).toBe('/discover');
+
+    trail = reduceOsInAppTrail(trail, '/discover', true);
+    expect(previousOsInAppHref(trail)).toBe('/home');
+
+    trail = reduceOsInAppTrail(trail, '/home', true);
+    expect(trail).toEqual(['/home']);
+    expect(previousOsInAppHref(trail)).toBeNull();
+  });
+
+  it('resets the trail to [/home] when landing on plain Home', () => {
+    let trail = reduceOsInAppTrail([], '/discover', false);
+    trail = reduceOsInAppTrail(trail, '/groups', false);
+    trail = reduceOsInAppTrail(trail, '/home', false);
+    expect(trail).toEqual(['/home']);
+    expect(restoreOsInAppTrail(['/discover', '/groups'], '/home')).toEqual([
+      '/home',
+    ]);
+  });
+
+  it('caps trail length at OS_IN_APP_TRAIL_MAX', () => {
+    let trail: string[] = [];
+    for (let i = 0; i < OS_IN_APP_TRAIL_MAX + 15; i += 1) {
+      trail = reduceOsInAppTrail(trail, `/@user-${i}.near`, false);
+    }
+    expect(trail.length).toBe(OS_IN_APP_TRAIL_MAX);
+    expect(trail[trail.length - 1]).toBe(
+      `/@user-${OS_IN_APP_TRAIL_MAX + 14}.near`
+    );
   });
 });

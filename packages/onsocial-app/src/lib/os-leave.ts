@@ -2,18 +2,17 @@ import { APP_HOME_PATH } from '@/lib/app-routes';
 import { portfolioPath } from '@/lib/overlay-routes';
 
 /**
- * Daily indexes (Guilds, Hubs, DAOs, Drops, …) leave to Home.
+ * Canonical cold-open parent for daily indexes (Guilds, Hubs, DAOs, Drops, …).
  * Never the gate (`/`).
  * Inventory of current parents: `os-leave-map.ts`.
  */
 export const OS_INDEX_LEAVE_HREF = APP_HOME_PATH;
 
 /**
- * OS leave — one motion: go up to the parent place.
- * History-back is not the default (deep links / launcher open can leave the OS).
- * Face dock Back uses the origin stack (`os-face-leave`): the feed, Discover,
- * or guild that opened the first face. Later faces keep that place. Else Home.
- * Stack panes pass `onBack` (e.g. close a Messages thread).
+ * OS leave — unified dock Back model:
+ * In this tab, dock Back pops one screen via `router.back()` (`useOsDockBack`).
+ * On a cold deep-link (empty trail), it navigates to `fallbackHref`.
+ * Stack panes (e.g. Messages thread, Discover tab history) pass custom `onBack`.
  */
 export function resolveOsLeave({
   onBack,
@@ -26,7 +25,7 @@ export function resolveOsLeave({
   return { kind: 'parent', href: fallbackHref };
 }
 
-/** Standing / Discover / Endorsements / Reputation / About — leave to the face. */
+/** Standing / Endorsements / Reputation / About — cold-open parent is the face. */
 export function portfolioFaceOverlayLeaveHref(accountId: string): string {
   return portfolioPath(accountId);
 }

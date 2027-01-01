@@ -44,9 +44,14 @@ function DiscoverLoadingDock() {
       <OsDockPill
         navBack={<OsDockBackZone fallbackHref={APP_HOME_PATH} />}
         grip={
-          <span className="portfolio-summon-grip-zone">
-            <span className="portfolio-summon-grip" />
-          </span>
+          <button
+            type="button"
+            className="portfolio-summon-grip-zone"
+            aria-label="Open launcher"
+            disabled
+          >
+            <span className="portfolio-summon-grip" aria-hidden />
+          </button>
         }
         nowPlaying={<CollectiblesNowPlayingDockChip />}
       />

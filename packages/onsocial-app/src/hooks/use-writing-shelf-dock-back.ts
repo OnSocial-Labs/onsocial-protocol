@@ -2,18 +2,25 @@
 
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { useOsInAppHrefs } from '@/components/providers/os-face-leave-provider';
+import {
+  useOsInAppHrefs,
+  useOsInAppPop,
+  useOsPreviousInAppHref,
+} from '@/components/providers/os-face-leave-provider';
 import { resolveWritingShelfLeaveHref } from '@/lib/overlay-routes';
 import { navigateAppHref } from '@/lib/profile-place-open';
 
 /**
  * Solid Writing dock Back.
- * Leave Writing for Collectibles / Drops / feed — never a drop under
- * Collectibles, and never an article under the shelf.
+ * Pops the previous screen via `router.back()` when it is the resolved shelf
+ * parent (Collectibles / Drops / feed / face), and never returns to an article
+ * under the shelf. Falls back to `resolveWritingShelfLeaveHref` otherwise.
  */
 export function useWritingShelfDockBack(accountId: string): () => void {
   const router = useRouter();
   const trail = useOsInAppHrefs();
+  const previousHref = useOsPreviousInAppHref();
+  const popInApp = useOsInAppPop();
   const accountRef = useRef(accountId);
 
   useLayoutEffect(() => {
@@ -22,9 +29,12 @@ export function useWritingShelfDockBack(accountId: string): () => void {
 
   return useCallback(() => {
     const search = typeof window === 'undefined' ? '' : window.location.search;
-    navigateAppHref(
-      router,
-      resolveWritingShelfLeaveHref(accountRef.current, search, trail())
+    const target = resolveWritingShelfLeaveHref(
+      accountRef.current,
+      search,
+      trail()
     );
-  }, [router, trail]);
+    if (previousHref() === target && popInApp()) return;
+    navigateAppHref(router, target);
+  }, [popInApp, previousHref, router, trail]);
 }

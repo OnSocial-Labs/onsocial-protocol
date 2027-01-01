@@ -97,12 +97,12 @@ describe('os leave map', () => {
     });
   });
 
-  it('leaves the portfolio face to the origin place, else Home', () => {
+  it('leaves the portfolio face to the in-tab previous screen, else Home', () => {
     expect(row('portfolio-face')).toMatchObject({
       dockBack: true,
       parent: APP_HOME_PATH,
       verdict: 'matches',
-      note: expect.stringMatching(/Origin stack/),
+      note: expect.stringMatching(/previous screen via router\.back/),
     });
   });
 
