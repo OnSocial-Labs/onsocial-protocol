@@ -1036,6 +1036,11 @@ export function isProfileGetQuery(query: string): boolean {
   return query.includes('query Profile(');
 }
 
+/** One-shot portfolio face read used by SSR shell, signals, and page config. */
+export function isPortfolioFaceBatchQuery(query: string): boolean {
+  return query.includes('query PortfolioFaceBatch(');
+}
+
 export function e2eGuildMemberRows(guild: E2eGraphGuild) {
   if (guild === 'missing') return [];
   const ownerId = e2eGuildOwnerId(guild);
@@ -1713,6 +1718,49 @@ export function resolveE2eGraphStub(opts: {
   const parsed = parseE2eGraphCookie(opts.cookieValue);
   const variables = opts.variables ?? {};
 
+  // The face batch query also names postsCurrent. Answer it before a writing
+  // or pin fixture treats that substring as a posts read.
+  if (isPortfolioFaceBatchQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id.trim()
+        : E2E_PROFILE_ACCOUNT;
+    const profileStub = resolveE2eGraphStub({
+      query: 'query Profile($id: String!) { profilesCurrent { field value } }',
+      variables: { ...variables, id },
+      cookieValue: opts.cookieValue,
+    });
+    const pageStub = resolveE2eGraphStub({
+      query:
+        'query PageConfig($accountId: String!, $dataId: String!) { pagesCurrent { value } }',
+      variables: { accountId: id, dataId: 'main' },
+      cookieValue: opts.cookieValue,
+    });
+    const lookupStub = resolveE2eGraphStub({
+      query:
+        'query ProfileLookup($id: String!) { profileSearch { accountId } }',
+      variables: { id },
+      cookieValue: opts.cookieValue,
+    });
+    if (!profileStub && !pageStub && !lookupStub) return null;
+    // A page-config-only fixture still needs the live face. Answering the
+    // batch with empty profile rows would paint a blank shell.
+    if (!profileStub) return null;
+    const writingRows = e2eWritingRows(parsed.writing) ?? [];
+    return {
+      data: {
+        profilesCurrent: profileStub.data.profilesCurrent ?? [],
+        pagesCurrent: pageStub?.data.pagesCurrent ?? [],
+        profileSearch: lookupStub?.data.profileSearch ?? [],
+        reputationScores: [],
+        postsCurrentAggregate: {
+          aggregate: { count: writingRows.length },
+        },
+        longformPosts: writingRows.map((row) => ({ value: row.value })),
+      },
+    };
+  }
+
   if (
     parsed.thread === 'alpha' &&
     (opts.query.includes('ThreadPage') || opts.query.includes('threadPage'))
@@ -2278,6 +2326,20 @@ export function resolveE2eGraphStub(opts: {
   }
   if (parsed.profile === 'links' && opts.query.includes('query PageConfig(')) {
     return { data: { pagesCurrent: [] } };
+  }
+  if (parsed.profile === 'signature' && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        profilesCurrent: [
+          e2eProfileFaceRow(id, 'name', 'Signature Face'),
+          e2eProfileFaceRow(id, 'avatar', `ipfs://${E2E_PROFILE_BANNER_CID}`),
+        ],
+      },
+    };
   }
   if (
     parsed.profile === 'signature' &&
