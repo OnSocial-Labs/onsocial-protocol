@@ -203,6 +203,16 @@ mod wnear_tests {
         );
         let storage = contract.platform.user_storage_get(&user_a());
         assert!(storage.is_none() || storage.unwrap().balance.0 == 0);
+        let logs = near_sdk::test_utils::get_logs();
+        assert!(
+            logs.iter()
+                .any(|log| log.contains("wnear_refunded_not_live")),
+            "non-Live refund must emit wnear_refunded_not_live, logs={logs:?}"
+        );
+        assert!(
+            logs.iter().any(|log| log.contains(&amount.to_string())),
+            "non-Live refund event must include amount, logs={logs:?}"
+        );
     }
 
     #[test]

@@ -115,10 +115,12 @@ impl ProposalType {
             | GroupUpdateType::GroupSponsorQuotaSet
             | GroupUpdateType::GroupSponsorDefaultSet => {
                 let owner = GroupConfig::try_from_value(&config)?.owner;
-                let mut payload = changes
-                    .get("changes")
-                    .cloned()
-                    .unwrap_or_else(|| changes.clone());
+                if changes.get("changes").is_some() {
+                    return Err(invalid_input!(
+                        "nested changes are not allowed for this update_type"
+                    ));
+                }
+                let mut payload = changes.clone();
                 if let Some(obj) = payload.as_object_mut() {
                     obj.insert("group_id".to_string(), Value::String(group_id.to_string()));
                 }

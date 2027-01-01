@@ -471,7 +471,7 @@ mod pre_mainnet_fixes_tests {
                 "group_update".to_string(),
                 json!({
                     "update_type": "group_pool_withdraw",
-                    "changes": { "amount": deposit.to_string() }
+                    "amount": deposit.to_string()
                 }),
                 None,
             ))
@@ -500,6 +500,223 @@ mod pre_mainnet_fixes_tests {
         assert_eq!(
             pool.storage_balance, 0,
             "governance withdraw must empty unused pool"
+        );
+    }
+
+    fn setup_md_withdraw_group(
+        contract: &mut crate::Contract,
+        owner: &near_sdk::AccountId,
+        group_id: &str,
+    ) -> u128 {
+        create_member_driven(contract, owner, group_id);
+        let deposit = NearToken::from_near(1).as_yoctonear();
+        fund(owner.clone(), 2);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/group_pool_deposit": {
+                    "group_id": group_id,
+                    "amount": deposit.to_string()
+                }
+            })))
+            .unwrap();
+        deposit
+    }
+
+    #[test]
+    fn governance_group_pool_withdraw_rejects_decoy_nested_payload() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let deposit = setup_md_withdraw_group(&mut contract, &owner, "md_decoy");
+        testing_env!(get_context_for_proposal(owner.clone()).build());
+        let result = contract.execute(create_proposal_request(
+            "md_decoy".to_string(),
+            "group_update".to_string(),
+            json!({
+                "update_type": "group_pool_withdraw",
+                "amount": "1",
+                "changes": { "amount": deposit.to_string() }
+            }),
+            None,
+        ));
+        assert!(
+            result.is_err(),
+            "decoy nested changes must be rejected at proposal creation, got {result:?}"
+        );
+        let pool_key = crate::state::models::SharedStoragePool::group_pool_key("md_decoy").unwrap();
+        let pool = contract.platform.shared_pool_get(&pool_key).unwrap();
+        assert_eq!(
+            pool.storage_balance, deposit,
+            "rejected decoy must leave the pool unchanged"
+        );
+    }
+
+    #[test]
+    fn governance_group_pool_withdraw_rejects_nested_only_payload() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let deposit = setup_md_withdraw_group(&mut contract, &owner, "md_nested");
+        testing_env!(get_context_for_proposal(owner.clone()).build());
+        let result = contract.execute(create_proposal_request(
+            "md_nested".to_string(),
+            "group_update".to_string(),
+            json!({
+                "update_type": "group_pool_withdraw",
+                "changes": { "amount": deposit.to_string() }
+            }),
+            None,
+        ));
+        assert!(
+            result.is_err(),
+            "nested-only changes must be rejected at proposal creation, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn governance_group_pool_withdraw_rejects_zero_amount() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        setup_md_withdraw_group(&mut contract, &owner, "md_zero");
+        testing_env!(get_context_for_proposal(owner.clone()).build());
+        let result = contract.execute(create_proposal_request(
+            "md_zero".to_string(),
+            "group_update".to_string(),
+            json!({
+                "update_type": "group_pool_withdraw",
+                "amount": "0"
+            }),
+            None,
+        ));
+        assert!(
+            result.is_err(),
+            "amount 0 must be rejected at proposal creation, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn governance_sponsor_updates_reject_nested_changes() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let target = test_account(1);
+        create_member_driven(&mut contract, &owner, "md_sponsor");
+
+        testing_env!(get_context_for_proposal(owner.clone()).build());
+        let quota = contract.execute(create_proposal_request(
+            "md_sponsor".to_string(),
+            "group_update".to_string(),
+            json!({
+                "update_type": "group_sponsor_quota_set",
+                "target_id": target.to_string(),
+                "changes": {
+                    "target_id": target.to_string(),
+                    "enabled": true,
+                    "daily_refill_bytes": 0,
+                    "allowance_max_bytes": 10_000
+                }
+            }),
+            None,
+        ));
+        assert!(
+            quota.is_err(),
+            "nested sponsor quota payload must be rejected, got {quota:?}"
+        );
+
+        testing_env!(get_context_for_proposal(owner.clone()).build());
+        let default = contract.execute(create_proposal_request(
+            "md_sponsor".to_string(),
+            "group_update".to_string(),
+            json!({
+                "update_type": "group_sponsor_default_set",
+                "changes": {
+                    "enabled": true,
+                    "daily_refill_bytes": 0,
+                    "allowance_max_bytes": 10_000
+                }
+            }),
+            None,
+        ));
+        assert!(
+            default.is_err(),
+            "nested sponsor default payload must be rejected, got {default:?}"
+        );
+    }
+
+    #[test]
+    fn resolve_pool_withdraw_restores_balance_when_transfer_fails() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        fund(owner.clone(), 10);
+        contract
+            .execute(create_group_request(
+                "cbwd".to_string(),
+                json!({"is_private": false}),
+            ))
+            .unwrap();
+        fund(owner.clone(), 3);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/deposit": { "amount": NearToken::from_near(2).as_yoctonear().to_string() }
+            })))
+            .unwrap();
+        let deposit = NearToken::from_near(1).as_yoctonear();
+        fund(owner.clone(), 2);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/group_pool_deposit": {
+                    "group_id": "cbwd",
+                    "amount": deposit.to_string()
+                }
+            })))
+            .unwrap();
+        fund(owner.clone(), 1);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/group_pool_withdraw": {
+                    "group_id": "cbwd",
+                    "amount": deposit.to_string()
+                }
+            })))
+            .unwrap();
+
+        let pool_key = crate::state::models::SharedStoragePool::group_pool_key("cbwd").unwrap();
+        assert_eq!(
+            contract
+                .platform
+                .shared_pool_get(&pool_key)
+                .unwrap()
+                .storage_balance,
+            0
+        );
+
+        let current = near_sdk::env::current_account_id();
+        testing_env!(
+            get_context(current).build(),
+            near_sdk::test_vm_config(),
+            near_sdk::RuntimeFeesConfig::test(),
+            Default::default(),
+            vec![near_sdk::PromiseResult::Failed]
+        );
+        contract.resolve_pool_withdraw(
+            pool_key.clone(),
+            near_sdk::json_types::U128(deposit),
+            "group_pool_withdraw".to_string(),
+            "group_id".to_string(),
+            "cbwd".to_string(),
+            owner,
+        );
+        assert_eq!(
+            contract
+                .platform
+                .shared_pool_get(&pool_key)
+                .unwrap()
+                .storage_balance,
+            deposit,
+            "failed transfer must restore the pool debit"
+        );
+        let logs = near_sdk::test_utils::get_logs();
+        assert!(
+            logs.iter()
+                .any(|log| log.contains("pool_withdraw_transfer_failed")),
+            "failure event must be emitted, logs={logs:?}"
         );
     }
 }

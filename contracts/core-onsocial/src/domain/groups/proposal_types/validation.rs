@@ -95,22 +95,39 @@ impl ProposalType {
                             ));
                         }
                     }
-                    GroupUpdateType::GroupPoolWithdraw => {
-                        if let Some(amount) = changes.get("amount")
-                            && amount
-                                .as_str()
-                                .and_then(|s| s.parse::<u128>().ok())
-                                .is_none()
-                        {
-                            return Err(invalid_input!("amount must be a decimal string"));
+                    GroupUpdateType::GroupPoolWithdraw
+                    | GroupUpdateType::GroupSponsorQuotaSet
+                    | GroupUpdateType::GroupSponsorDefaultSet => {
+                        if changes.get("changes").is_some() {
+                            return Err(invalid_input!(
+                                "nested changes are not allowed for this update_type"
+                            ));
+                        }
+                        match parsed_update_type {
+                            GroupUpdateType::GroupPoolWithdraw => {
+                                if let Some(amount) = changes.get("amount") {
+                                    let parsed = amount
+                                        .as_str()
+                                        .and_then(|s| s.parse::<u128>().ok())
+                                        .ok_or_else(|| {
+                                            invalid_input!("amount must be a decimal string")
+                                        })?;
+                                    if parsed == 0 {
+                                        return Err(invalid_input!(
+                                            "amount must be greater than zero"
+                                        ));
+                                    }
+                                }
+                            }
+                            GroupUpdateType::GroupSponsorQuotaSet => {
+                                if changes.get("target_id").and_then(|v| v.as_str()).is_none() {
+                                    return Err(invalid_input!("target_id is required"));
+                                }
+                            }
+                            GroupUpdateType::GroupSponsorDefaultSet => {}
+                            _ => {}
                         }
                     }
-                    GroupUpdateType::GroupSponsorQuotaSet => {
-                        if changes.get("target_id").and_then(|v| v.as_str()).is_none() {
-                            return Err(invalid_input!("target_id is required"));
-                        }
-                    }
-                    GroupUpdateType::GroupSponsorDefaultSet => {}
                     GroupUpdateType::RemoveMember
                     | GroupUpdateType::Ban
                     | GroupUpdateType::Unban => {

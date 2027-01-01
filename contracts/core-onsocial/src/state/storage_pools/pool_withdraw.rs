@@ -57,6 +57,18 @@ impl SocialPlatform {
 
         near_sdk::Promise::new(recipient.clone())
             .transfer(near_sdk::NearToken::from_yoctonear(amount))
+            .then(
+                crate::Contract::ext(near_sdk::env::current_account_id())
+                    .with_unused_gas_weight(1)
+                    .resolve_pool_withdraw(
+                        pool_key.clone(),
+                        near_sdk::json_types::U128(amount),
+                        event_name.to_string(),
+                        extra_field.0.to_string(),
+                        extra_field.1.clone(),
+                        recipient.clone(),
+                    ),
+            )
             .detach();
 
         EventBuilder::new(
@@ -155,6 +167,20 @@ impl SocialPlatform {
             ("pool_id", pool_id.to_string()),
         )?;
         Ok(())
+    }
+
+    pub(crate) fn restore_pool_withdraw(
+        &mut self,
+        pool_key: &AccountId,
+        amount: u128,
+    ) -> Result<u128, SocialError> {
+        let mut pool = self
+            .shared_pool_get(pool_key)
+            .ok_or_else(|| crate::invalid_input!("Pool not found"))?;
+        pool.storage_balance = pool.storage_balance.saturating_add(amount);
+        let restored = pool.storage_balance;
+        self.shared_pool_insert(pool_key.clone(), pool);
+        Ok(restored)
     }
 
     fn group_owner_account(&self, group_id: &str) -> Result<AccountId, SocialError> {
