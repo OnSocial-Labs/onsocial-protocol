@@ -111,6 +111,40 @@ impl ProposalType {
                     )?;
                 }
             }
+            GroupUpdateType::GroupPoolWithdraw
+            | GroupUpdateType::GroupSponsorQuotaSet
+            | GroupUpdateType::GroupSponsorDefaultSet => {
+                let owner = GroupConfig::try_from_value(&config)?.owner;
+                let mut payload = changes
+                    .get("changes")
+                    .cloned()
+                    .unwrap_or_else(|| changes.clone());
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.insert("group_id".to_string(), Value::String(group_id.to_string()));
+                }
+                let mut event_batch = EventBatch::new();
+                match update_type {
+                    GroupUpdateType::GroupPoolWithdraw => {
+                        platform.apply_group_pool_withdraw(&payload, &owner, &mut event_batch)?;
+                    }
+                    GroupUpdateType::GroupSponsorQuotaSet => {
+                        platform.apply_group_sponsor_quota_set(
+                            &payload,
+                            &owner,
+                            &mut event_batch,
+                        )?;
+                    }
+                    GroupUpdateType::GroupSponsorDefaultSet => {
+                        platform.apply_group_sponsor_default_set(
+                            &payload,
+                            &owner,
+                            &mut event_batch,
+                        )?;
+                    }
+                    _ => {}
+                }
+                event_batch.emit()?;
+            }
             GroupUpdateType::TransferOwnership => {
                 if let Some(new_owner) = changes.get("new_owner").and_then(|v| v.as_str()) {
                     let new_owner_account = crate::validation::parse_account_id_str(

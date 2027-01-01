@@ -115,8 +115,10 @@ pub fn validate_cross_account_permissions_simple(
             | ApiOperationKey::StorageDeposit
             | ApiOperationKey::StorageWithdraw
             | ApiOperationKey::StorageSharedPoolDeposit
+            | ApiOperationKey::StorageSharedPoolWithdraw
             | ApiOperationKey::StoragePlatformPoolDeposit
             | ApiOperationKey::StorageGroupPoolDeposit
+            | ApiOperationKey::StorageGroupPoolWithdraw
             | ApiOperationKey::StorageGroupSponsorQuotaSet
             | ApiOperationKey::StorageGroupSponsorDefaultSet
             | ApiOperationKey::StorageShareStorage

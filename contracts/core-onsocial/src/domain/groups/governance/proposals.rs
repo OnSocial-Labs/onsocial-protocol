@@ -24,8 +24,7 @@ impl GroupGovernance {
         let locked_amount = crate::constants::PROPOSAL_EXECUTION_LOCK;
         platform.lock_storage_balance(proposer, locked_amount)?;
 
-        let proposer_can_vote = GroupStorage::is_member(platform, group_id, proposer)
-            || GroupStorage::is_owner(platform, group_id, proposer);
+        let proposer_can_vote = GroupStorage::is_member(platform, group_id, proposer);
         let should_auto_vote = auto_vote.unwrap_or(true) && proposer_can_vote;
         let member_count = Self::get_member_count(platform, group_id)?;
         let (sequence_number, counter_path) =

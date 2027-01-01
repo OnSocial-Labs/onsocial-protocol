@@ -1,13 +1,8 @@
-//! Dual-read accessors for Step 1 V1 LookupMaps.
-//!
-//! Reads prefer the V1 destination key. If that key is absent, the legacy
-//! prefix is loaded with raw `env::storage_read`. Writes store V1 and remove
-//! the legacy source key. A present V1 key never falls back to legacy bytes.
+//! V1 LookupMap accessors. Step 2 reads and writes only the V1 prefixes.
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use near_sdk::AccountId;
 use near_sdk::env;
-use near_sdk::store::LookupMap;
 
 use crate::state::models::{
     DataEntry, DataEntryV1, GroupSponsorAccount, GroupSponsorAccountV1, GroupSponsorDefault,
@@ -15,9 +10,7 @@ use crate::state::models::{
 };
 use crate::storage::key::V1_DISCRIMINANT;
 use crate::storage::{
-    PREFIX_LEGACY_GROUP_SPONSOR_DEFAULTS, PREFIX_LEGACY_GROUP_SPONSOR_QUOTAS,
-    PREFIX_LEGACY_SHARED_STORAGE_POOLS, PREFIX_LEGACY_USER_STORAGE, PREFIX_V1_DATA_ENTRY,
-    PREFIX_V1_GROUP_SPONSOR_DEFAULTS, PREFIX_V1_GROUP_SPONSOR_QUOTAS,
+    PREFIX_V1_DATA_ENTRY, PREFIX_V1_GROUP_SPONSOR_DEFAULTS, PREFIX_V1_GROUP_SPONSOR_QUOTAS,
     PREFIX_V1_SHARED_STORAGE_POOLS, PREFIX_V1_USER_STORAGE, Storage, StorageV1,
 };
 
@@ -41,11 +34,6 @@ pub(crate) fn decode_v1_fail_loud<T: BorshDeserialize>(bytes: &[u8], what: &str)
         .unwrap_or_else(|_| env::panic_str(&format!("Failed to decode {what}")))
 }
 
-pub(crate) fn decode_legacy_fail_loud<T: BorshDeserialize>(bytes: &[u8], what: &str) -> T {
-    borsh::from_slice::<T>(bytes)
-        .unwrap_or_else(|_| env::panic_str(&format!("Failed to decode legacy {what}")))
-}
-
 pub(crate) fn encode_v1<T: BorshSerialize>(value: &T, what: &str) -> Vec<u8> {
     let encoded = borsh::to_vec(value)
         .unwrap_or_else(|_| env::panic_str(&format!("Failed to encode {what}")));
@@ -53,38 +41,6 @@ pub(crate) fn encode_v1<T: BorshSerialize>(value: &T, what: &str) -> Vec<u8> {
         env::panic_str("V1 envelope discriminant mismatch");
     }
     encoded
-}
-
-fn read_legacy_or_none<T: BorshDeserialize>(legacy_key: &[u8], what: &str) -> Option<T> {
-    env::storage_read(legacy_key).map(|bytes| decode_legacy_fail_loud::<T>(&bytes, what))
-}
-
-fn write_v1_and_drop_legacy<K, V>(map: &mut LookupMap<K, V>, key: K, value: V, legacy_key: &[u8])
-where
-    K: BorshSerialize + Ord + Clone,
-    V: BorshSerialize + BorshDeserialize,
-{
-    let had_legacy = env::storage_has_key(legacy_key);
-    map.insert(key, value);
-    if had_legacy {
-        // Callers that measure storage must migrate the legacy record to V1
-        // and flush it before opening a StorageTracker window. This write
-        // path still drops the legacy key so a later read cannot revive it.
-        env::storage_remove(legacy_key);
-    }
-}
-
-fn v1_user_storage_present(map: &LookupMap<AccountId, StorageV1>, account_id: &AccountId) -> bool {
-    map.get(account_id).is_some()
-        || env::storage_has_key(&map_storage_key(PREFIX_V1_USER_STORAGE, account_id))
-}
-
-fn v1_shared_pool_present(
-    map: &LookupMap<AccountId, SharedStoragePoolV1>,
-    pool_id: &AccountId,
-) -> bool {
-    map.get(pool_id).is_some()
-        || env::storage_has_key(&map_storage_key(PREFIX_V1_SHARED_STORAGE_POOLS, pool_id))
 }
 
 impl SocialPlatform {
@@ -98,18 +54,12 @@ impl SocialPlatform {
                 .unwrap_or_else(|| env::panic_str("V1 user_storage key disappeared"));
             return Some(decode_v1_fail_loud::<StorageV1>(&bytes, "user_storage V1").into_inner());
         }
-        let legacy_key = map_storage_key(PREFIX_LEGACY_USER_STORAGE, account_id);
-        read_legacy_or_none::<Storage>(&legacy_key, "user_storage")
+        None
     }
 
     pub(crate) fn user_storage_insert(&mut self, account_id: AccountId, storage: Storage) {
-        let legacy_key = map_storage_key(PREFIX_LEGACY_USER_STORAGE, &account_id);
-        write_v1_and_drop_legacy(
-            &mut self.user_storage,
-            account_id,
-            StorageV1::from(storage),
-            &legacy_key,
-        );
+        self.user_storage
+            .insert(account_id, StorageV1::from(storage));
     }
 
     pub(crate) fn shared_pool_get(&self, pool_id: &AccountId) -> Option<SharedStoragePool> {
@@ -125,18 +75,16 @@ impl SocialPlatform {
                     .into_inner(),
             );
         }
-        let legacy_key = map_storage_key(PREFIX_LEGACY_SHARED_STORAGE_POOLS, pool_id);
-        read_legacy_or_none::<SharedStoragePool>(&legacy_key, "shared_storage_pools")
+        None
     }
 
     pub(crate) fn shared_pool_insert(&mut self, pool_id: AccountId, pool: SharedStoragePool) {
-        let legacy_key = map_storage_key(PREFIX_LEGACY_SHARED_STORAGE_POOLS, &pool_id);
-        write_v1_and_drop_legacy(
-            &mut self.shared_storage_pools,
-            pool_id,
-            SharedStoragePoolV1::from(pool),
-            &legacy_key,
-        );
+        self.shared_storage_pools
+            .insert(pool_id, SharedStoragePoolV1::from(pool));
+    }
+
+    pub(crate) fn shared_pool_remove(&mut self, pool_id: &AccountId) {
+        self.shared_storage_pools.remove(pool_id);
     }
 
     pub(crate) fn group_sponsor_quota_get(&self, quota_key: &str) -> Option<GroupSponsorAccount> {
@@ -153,8 +101,7 @@ impl SocialPlatform {
                     .into_inner(),
             );
         }
-        let legacy_key = map_storage_key(PREFIX_LEGACY_GROUP_SPONSOR_QUOTAS, &key);
-        read_legacy_or_none::<GroupSponsorAccount>(&legacy_key, "group_sponsor_quotas")
+        None
     }
 
     pub(crate) fn group_sponsor_quota_insert(
@@ -162,13 +109,8 @@ impl SocialPlatform {
         quota_key: String,
         quota: GroupSponsorAccount,
     ) {
-        let legacy_key = map_storage_key(PREFIX_LEGACY_GROUP_SPONSOR_QUOTAS, &quota_key);
-        write_v1_and_drop_legacy(
-            &mut self.group_sponsor_quotas,
-            quota_key,
-            GroupSponsorAccountV1::from(quota),
-            &legacy_key,
-        );
+        self.group_sponsor_quotas
+            .insert(quota_key, GroupSponsorAccountV1::from(quota));
     }
 
     pub(crate) fn group_sponsor_default_get(&self, group_id: &str) -> Option<GroupSponsorDefault> {
@@ -185,8 +127,7 @@ impl SocialPlatform {
                     .into_inner(),
             );
         }
-        let legacy_key = map_storage_key(PREFIX_LEGACY_GROUP_SPONSOR_DEFAULTS, &key);
-        read_legacy_or_none::<GroupSponsorDefault>(&legacy_key, "group_sponsor_defaults")
+        None
     }
 
     pub(crate) fn group_sponsor_default_insert(
@@ -194,16 +135,11 @@ impl SocialPlatform {
         group_id: String,
         policy: GroupSponsorDefault,
     ) {
-        let legacy_key = map_storage_key(PREFIX_LEGACY_GROUP_SPONSOR_DEFAULTS, &group_id);
-        write_v1_and_drop_legacy(
-            &mut self.group_sponsor_defaults,
-            group_id,
-            GroupSponsorDefaultV1::from(policy),
-            &legacy_key,
-        );
+        self.group_sponsor_defaults
+            .insert(group_id, GroupSponsorDefaultV1::from(policy));
     }
 
-    /// Dual-read a `DataEntry`. If the V1 destination exists, decode V1 only.
+    /// Read a V1 `DataEntry`. Missing V1 keys are absent.
     pub(crate) fn read_data_entry_raw(&self, raw_key: &str) -> Option<DataEntry> {
         let v1_key = data_entry_v1_key(raw_key.as_bytes());
         if env::storage_has_key(&v1_key) {
@@ -211,68 +147,13 @@ impl SocialPlatform {
                 .unwrap_or_else(|| env::panic_str("V1 DataEntry key disappeared"));
             return Some(decode_v1_fail_loud::<DataEntryV1>(&bytes, "DataEntry V1").into_inner());
         }
-        env::storage_read(raw_key.as_bytes())
-            .map(|bytes| decode_legacy_fail_loud::<DataEntry>(&bytes, "DataEntry"))
+        None
     }
 
-    /// Write a V1 `DataEntry` and remove the legacy raw key. Call inside StorageTracker.
+    /// Write a V1 `DataEntry`. Call inside StorageTracker.
     pub(crate) fn write_data_entry_raw(&mut self, raw_key: &str, entry: &DataEntry) {
         let v1_key = data_entry_v1_key(raw_key.as_bytes());
         let encoded = encode_v1(&DataEntryV1::V1(entry.clone()), "DataEntry V1");
         env::storage_write(&v1_key, &encoded);
-        env::storage_remove(raw_key.as_bytes());
-    }
-
-    /// Move a legacy user-storage record to V1 and flush it before measurement.
-    pub(crate) fn ensure_user_storage_v1(&mut self, account_id: &AccountId) {
-        if v1_user_storage_present(&self.user_storage, account_id) {
-            return;
-        }
-        let legacy_key = map_storage_key(PREFIX_LEGACY_USER_STORAGE, account_id);
-        let Some(storage) = read_legacy_or_none::<Storage>(&legacy_key, "user_storage") else {
-            return;
-        };
-        self.user_storage
-            .insert(account_id.clone(), StorageV1::from(storage));
-        self.user_storage.flush();
-        env::storage_remove(&legacy_key);
-    }
-
-    /// Move a legacy shared-pool record to V1 and flush it before measurement.
-    pub(crate) fn ensure_shared_pool_v1(&mut self, pool_id: &AccountId) {
-        if v1_shared_pool_present(&self.shared_storage_pools, pool_id) {
-            return;
-        }
-        let legacy_key = map_storage_key(PREFIX_LEGACY_SHARED_STORAGE_POOLS, pool_id);
-        let Some(pool) = read_legacy_or_none::<SharedStoragePool>(&legacy_key, "shared_storage_pools")
-        else {
-            return;
-        };
-        self.shared_storage_pools
-            .insert(pool_id.clone(), SharedStoragePoolV1::from(pool));
-        self.shared_storage_pools.flush();
-        env::storage_remove(&legacy_key);
-    }
-
-    /// Migrate every pool/user record a tracked write may touch.
-    pub(crate) fn ensure_v1_before_track(
-        &mut self,
-        user_ids: &[&AccountId],
-        pool_ids: &[&AccountId],
-    ) {
-        for account_id in user_ids {
-            self.ensure_user_storage_v1(account_id);
-        }
-        for pool_id in pool_ids {
-            self.ensure_shared_pool_v1(pool_id);
-        }
-    }
-
-    /// Idempotently point the four versioned LookupMaps at the Step 1 prefixes.
-    pub(crate) fn rewrite_step1_lookup_prefixes(&mut self) {
-        self.shared_storage_pools = LookupMap::new(&[PREFIX_V1_SHARED_STORAGE_POOLS][..]);
-        self.user_storage = LookupMap::new(&[PREFIX_V1_USER_STORAGE][..]);
-        self.group_sponsor_quotas = LookupMap::new(&[PREFIX_V1_GROUP_SPONSOR_QUOTAS][..]);
-        self.group_sponsor_defaults = LookupMap::new(&[PREFIX_V1_GROUP_SPONSOR_DEFAULTS][..]);
     }
 }

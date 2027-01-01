@@ -56,12 +56,12 @@ Do not treat the three vaults as the whole supply.
 | `onsocial.near` | Root / council. ~10.67 NEAR. Many keys, including FullAccess. |
 | `scarces.onsocial.near` | Name parked. ~6 NEAR. One FullAccess key. |
 | `relayer.onsocial.near` | Signer only (expected). ~3 NEAR. 113 keys. |
+| `core.onsocial.near` | Name parked. ~8 NEAR. No wasm. |
 
 ### Missing accounts
 
 These IDs **do not exist** on mainnet:
 
-- `core.onsocial.near`
 - `boost.onsocial.near`
 - `social-spend.onsocial.near`
 - `founder-vesting.onsocial.near`

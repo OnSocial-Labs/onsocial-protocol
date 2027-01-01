@@ -9,8 +9,10 @@ pub(crate) enum ApiOperationKey<'a> {
     StorageDeposit,
     StorageWithdraw,
     StorageSharedPoolDeposit,
+    StorageSharedPoolWithdraw,
     StoragePlatformPoolDeposit,
     StorageGroupPoolDeposit,
+    StorageGroupPoolWithdraw,
     StorageGroupSponsorQuotaSet,
     StorageGroupSponsorDefaultSet,
     StorageShareStorage,
@@ -34,8 +36,10 @@ impl ApiOperationKey<'_> {
                 | Self::StorageDeposit
                 | Self::StorageWithdraw
                 | Self::StorageSharedPoolDeposit
+                | Self::StorageSharedPoolWithdraw
                 | Self::StoragePlatformPoolDeposit
                 | Self::StorageGroupPoolDeposit
+                | Self::StorageGroupPoolWithdraw
                 | Self::StorageGroupSponsorQuotaSet
                 | Self::StorageGroupSponsorDefaultSet
                 | Self::StorageShareStorage
@@ -66,8 +70,10 @@ pub(crate) fn classify_api_operation_key(key: &str) -> Result<ApiOperationKey<'_
         "storage/deposit" => ApiOperationKey::StorageDeposit,
         "storage/withdraw" => ApiOperationKey::StorageWithdraw,
         "storage/shared_pool_deposit" => ApiOperationKey::StorageSharedPoolDeposit,
+        "storage/shared_pool_withdraw" => ApiOperationKey::StorageSharedPoolWithdraw,
         "storage/platform_pool_deposit" => ApiOperationKey::StoragePlatformPoolDeposit,
         "storage/group_pool_deposit" => ApiOperationKey::StorageGroupPoolDeposit,
+        "storage/group_pool_withdraw" => ApiOperationKey::StorageGroupPoolWithdraw,
         "storage/group_sponsor_quota_set" => ApiOperationKey::StorageGroupSponsorQuotaSet,
         "storage/group_sponsor_default_set" => ApiOperationKey::StorageGroupSponsorDefaultSet,
         "storage/share_storage" => ApiOperationKey::StorageShareStorage,

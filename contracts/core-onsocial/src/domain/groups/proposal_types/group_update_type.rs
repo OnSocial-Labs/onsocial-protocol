@@ -6,6 +6,9 @@ pub(super) enum GroupUpdateType {
     Ban,
     Unban,
     TransferOwnership,
+    GroupPoolWithdraw,
+    GroupSponsorQuotaSet,
+    GroupSponsorDefaultSet,
 }
 
 impl GroupUpdateType {
@@ -17,6 +20,9 @@ impl GroupUpdateType {
             Self::Ban => "ban",
             Self::Unban => "unban",
             Self::TransferOwnership => "transfer_ownership",
+            Self::GroupPoolWithdraw => "group_pool_withdraw",
+            Self::GroupSponsorQuotaSet => "group_sponsor_quota_set",
+            Self::GroupSponsorDefaultSet => "group_sponsor_default_set",
         }
     }
 
@@ -28,6 +34,9 @@ impl GroupUpdateType {
             "ban" => Some(Self::Ban),
             "unban" => Some(Self::Unban),
             "transfer_ownership" => Some(Self::TransferOwnership),
+            "group_pool_withdraw" => Some(Self::GroupPoolWithdraw),
+            "group_sponsor_quota_set" => Some(Self::GroupSponsorQuotaSet),
+            "group_sponsor_default_set" => Some(Self::GroupSponsorDefaultSet),
             _ => None,
         }
     }

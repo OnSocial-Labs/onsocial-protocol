@@ -38,7 +38,6 @@ impl SocialPlatform {
         let pool_key = crate::state::models::SharedStoragePool::group_pool_key(&group_id)?;
 
         self.flush_accounting_maps();
-        self.ensure_v1_before_track(&[&pool_key], &[&pool_key]);
         let mut storage = self.user_storage_get(&pool_key).unwrap_or_default();
         storage.storage_tracker.start_tracking();
 

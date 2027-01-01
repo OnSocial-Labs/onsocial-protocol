@@ -50,8 +50,7 @@ impl GroupGovernance {
         } else {
             (false, None)
         };
-        let is_owner = GroupStorage::is_owner(platform, group_id, voter);
-        if !is_member && !is_owner {
+        if !is_member {
             return Err(permission_denied!(
                 "vote",
                 &format!("groups/{}/proposals/{}", group_id, proposal_id)
@@ -65,7 +64,7 @@ impl GroupGovernance {
             ));
         }
 
-        if !is_owner && let Some(ref member_info) = member_info {
+        if let Some(ref member_info) = member_info {
             let joined_at = member_info
                 .get("joined_at")
                 .and_then(|v| v.as_str())

@@ -1,16 +1,7 @@
-//! Explicit storage prefixes. Step 1 uses disjoint V1 prefixes so legacy keys
-//! remain readable until the batch migrator (or a V1 write) removes them.
+//! Explicit storage prefixes. Step 2 keeps the V1 prefixes and `key_index`.
 
-/// Legacy `shared_storage_pools` prefix (`BorshStorageKey` discriminant 0).
-pub const PREFIX_LEGACY_SHARED_STORAGE_POOLS: u8 = 0x00;
-/// Legacy `user_storage` prefix (`BorshStorageKey` discriminant 1).
-pub const PREFIX_LEGACY_USER_STORAGE: u8 = 0x01;
 /// `group_pool_usage` prefix. Unchanged in Step 1.
 pub const PREFIX_GROUP_POOL_USAGE: u8 = 0x02;
-/// Legacy `group_sponsor_quotas` prefix (`BorshStorageKey` discriminant 3).
-pub const PREFIX_LEGACY_GROUP_SPONSOR_QUOTAS: u8 = 0x03;
-/// Legacy `group_sponsor_defaults` prefix (`BorshStorageKey` discriminant 4).
-pub const PREFIX_LEGACY_GROUP_SPONSOR_DEFAULTS: u8 = 0x04;
 /// `key_index` prefix. Unchanged in Step 1.
 pub const PREFIX_KEY_INDEX: u8 = 0x05;
 

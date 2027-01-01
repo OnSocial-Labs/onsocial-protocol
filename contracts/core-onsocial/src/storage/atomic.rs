@@ -74,7 +74,6 @@ impl SocialPlatform {
 
         // Measure overhead from struct inserts. Legacy records must already be
         // V1 so this window cannot free a legacy key without writing V1.
-        self.ensure_v1_before_track(&[target_id], &[pool_owner]);
         let storage_before = env::storage_usage();
         self.user_storage_insert(target_id.clone(), updated_target.clone());
         self.shared_pool_insert(pool_owner.clone(), updated_pool.clone());
@@ -127,7 +126,6 @@ impl SocialPlatform {
         // Validate user can cover remaining storage without shared allocation
         storage.assert_storage_covered()?;
 
-        self.ensure_v1_before_track(&[account_id], &[&shared.pool_id]);
         let storage_before = env::storage_usage();
 
         let mut pool = self

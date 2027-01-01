@@ -40,6 +40,33 @@ impl Default for VotingConfig {
 }
 
 impl VotingConfig {
+    /// Same bounds as `VotingConfigChange` proposals. Create must store a
+    /// config that `get_voting_config` will not rewrite.
+    pub fn validate_stored(value: &serde_json::Value) -> Result<Self, crate::SocialError> {
+        let parsed = serde_json::from_value::<VotingConfig>(value.clone())
+            .map_err(|_| crate::invalid_input!("Invalid voting_config format"))?;
+        if parsed.participation_quorum_bps < MIN_VOTING_PARTICIPATION_QUORUM_BPS
+            || parsed.participation_quorum_bps > BPS_DENOMINATOR
+        {
+            return Err(crate::invalid_input!(
+                "Participation quorum bps must be between 100 and 10000"
+            ));
+        }
+        if parsed.majority_threshold_bps < MIN_VOTING_MAJORITY_THRESHOLD_BPS
+            || parsed.majority_threshold_bps > BPS_DENOMINATOR
+        {
+            return Err(crate::invalid_input!(
+                "Majority threshold bps must be between 5001 and 10000"
+            ));
+        }
+        if !(MIN_VOTING_PERIOD..=MAX_VOTING_PERIOD).contains(&parsed.voting_period.0) {
+            return Err(crate::invalid_input!(
+                "Voting period must be between 1 hour and 365 days"
+            ));
+        }
+        Ok(parsed)
+    }
+
     pub fn sanitized(self) -> Self {
         Self {
             participation_quorum_bps: self

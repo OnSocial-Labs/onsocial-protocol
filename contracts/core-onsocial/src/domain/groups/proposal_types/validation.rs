@@ -95,6 +95,22 @@ impl ProposalType {
                             ));
                         }
                     }
+                    GroupUpdateType::GroupPoolWithdraw => {
+                        if let Some(amount) = changes.get("amount")
+                            && amount
+                                .as_str()
+                                .and_then(|s| s.parse::<u128>().ok())
+                                .is_none()
+                        {
+                            return Err(invalid_input!("amount must be a decimal string"));
+                        }
+                    }
+                    GroupUpdateType::GroupSponsorQuotaSet => {
+                        if changes.get("target_id").and_then(|v| v.as_str()).is_none() {
+                            return Err(invalid_input!("target_id is required"));
+                        }
+                    }
+                    GroupUpdateType::GroupSponsorDefaultSet => {}
                     GroupUpdateType::RemoveMember
                     | GroupUpdateType::Ban
                     | GroupUpdateType::Unban => {
