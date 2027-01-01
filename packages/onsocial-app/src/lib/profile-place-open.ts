@@ -46,6 +46,12 @@ export type ProfilePlaceRouter = {
 
 let openPlace: ProfilePlaceOpenDetail | null = null;
 let cancelledOpen: (CancelledProfilePlaceOpen & { at: number }) | null = null;
+/** Last in-app profile open. Survives cover close so Back can still rewind. */
+let lastPlaceOpen: {
+  accountId: string;
+  originHref: string;
+  settled: boolean;
+} | null = null;
 const placeListeners = new Set<() => void>();
 
 function currentBrowserHref(): string | null {
@@ -262,6 +268,11 @@ export function requestProfilePlaceOpen(
     hasCoverHistorySeat = pushProfilePlaceCoverSeat(href, accountId);
   }
   openPlace = { href, accountId, seed, originHref, hasCoverHistorySeat };
+  lastPlaceOpen = {
+    accountId,
+    originHref: originHref ?? currentBrowserHref() ?? href,
+    settled: false,
+  };
   if (typeof document !== 'undefined' && document.documentElement?.dataset) {
     document.documentElement.dataset.profilePlaceOpen = accountId;
   }
@@ -315,7 +326,42 @@ export function noteProfileHopReturned(
     originHref: origin,
     at: Date.now(),
   };
+  if (lastPlaceOpen?.accountId === normalized) {
+    lastPlaceOpen = { ...lastPlaceOpen, settled: false };
+  }
   emitPlace();
+}
+
+/** Cover closed onto the live profile. Later Back is a normal history pop. */
+export function markProfilePlaceOpenSettled(accountId: string): void {
+  const normalized = accountId.trim().toLowerCase();
+  if (!normalized || lastPlaceOpen?.accountId !== normalized) return;
+  lastPlaceOpen = { ...lastPlaceOpen, settled: true };
+}
+
+export function readLastProfilePlaceOpen(): {
+  accountId: string;
+  originHref: string;
+  settled: boolean;
+} | null {
+  return lastPlaceOpen;
+}
+
+/**
+ * Browser Back left a profile whose App Router commit had not settled.
+ * Arm the rewind even if the cover had already closed.
+ */
+export function noteUnsettledProfilePlaceReturned(
+  landedHref: string
+): CancelledProfilePlaceOpen | null {
+  if (!lastPlaceOpen || lastPlaceOpen.settled) return null;
+  const landed = landedHref.trim();
+  if (!landed) return null;
+  noteProfileHopReturned(lastPlaceOpen.accountId, landed);
+  return {
+    accountId: lastPlaceOpen.accountId,
+    originHref: landed,
+  };
 }
 
 /** Account whose cover open was cancelled before commit, while within the rewind window. */
@@ -488,5 +534,6 @@ export function profilePlaceServerFaceReady(
 export function resetProfilePlaceForTests(): void {
   openPlace = null;
   cancelledOpen = null;
+  lastPlaceOpen = null;
   placeListeners.clear();
 }

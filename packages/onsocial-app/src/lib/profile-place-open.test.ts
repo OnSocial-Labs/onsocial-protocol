@@ -19,8 +19,11 @@ import {
   profileFaceAccountId,
   profilePlaceLeftOpen,
   profilePlaceServerFaceReady,
+  markProfilePlaceOpenSettled,
   noteProfileHopReturned,
+  noteUnsettledProfilePlaceReturned,
   readCancelledProfilePlaceAccountId,
+  readLastProfilePlaceOpen,
   readProfilePlace,
   requestProfilePlaceOpen,
   resetProfilePlaceForTests,
@@ -548,6 +551,28 @@ describe('profile place cover seat and pre-commit Back cancellation', () => {
       accountId: 'alice.testnet',
       originHref: '/discover?q=night',
     });
+  });
+
+  it('rewinds Back from a profile whose cover closed before the route settled', () => {
+    installHistoryWindow('/discover');
+    requestProfilePlaceOpen('/@alice.testnet');
+    closeProfilePlace();
+    expect(readLastProfilePlaceOpen()).toMatchObject({
+      accountId: 'alice.testnet',
+      settled: false,
+    });
+    expect(noteUnsettledProfilePlaceReturned('/discover?q=night')).toEqual({
+      accountId: 'alice.testnet',
+      originHref: '/discover?q=night',
+    });
+    expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toEqual({
+      accountId: 'alice.testnet',
+      originHref: '/discover?q=night',
+    });
+
+    requestProfilePlaceOpen('/@alice.testnet');
+    markProfilePlaceOpenSettled('alice.testnet');
+    expect(noteUnsettledProfilePlaceReturned('/discover?q=night')).toBeNull();
   });
 
   it('notifies subscribers with readCancelledProfilePlaceAccountId on early Back', () => {

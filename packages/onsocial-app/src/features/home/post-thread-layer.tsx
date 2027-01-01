@@ -2794,7 +2794,9 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       // Clearing the hop while the profile path is still showing drops the
       // parked essay. Wait until Back is on the underlay, then let restore run.
       const underlay = underlayRoutePath(underlayPathRef.current);
-      if (underlay != null && pathname !== underlay) return;
+      const livePath =
+        typeof window === 'undefined' ? pathname : window.location.pathname;
+      if (underlay != null && livePath !== underlay) return;
       hopPopRef.current = false;
       setHopPopped(false);
       profileHopRef.current = null;

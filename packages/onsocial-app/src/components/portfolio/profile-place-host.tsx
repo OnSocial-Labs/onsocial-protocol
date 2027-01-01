@@ -21,11 +21,14 @@ import {
   cancelProfilePlaceOpen,
   closeProfilePlace,
   consumeCancelledProfilePlaceCommit,
+  markProfilePlaceOpenSettled,
+  noteUnsettledProfilePlaceReturned,
   profileFaceAccountId,
   profilePlaceClickShouldOpen,
   profilePlaceLeftOpen,
   profilePlaceServerFaceReady,
   readCancelledProfilePlaceAccountId,
+  readLastProfilePlaceOpen,
   readProfilePlace,
   requestProfilePlaceOpen,
   subscribeProfilePlace,
@@ -115,7 +118,12 @@ export function ProfilePlaceHost() {
   useLayoutEffect(() => {
     if (!place) return;
     const maybeClose = () => {
-      if (profilePlaceServerFaceReady(place.accountId)) closeProfilePlace();
+      if (profilePlaceServerFaceReady(place.accountId)) {
+        closeProfilePlace();
+        if (profileFaceAccountId(pathname) === place.accountId) {
+          markProfilePlaceOpenSettled(place.accountId);
+        }
+      }
     };
     maybeClose();
     const observer = new MutationObserver(maybeClose);
@@ -138,7 +146,7 @@ export function ProfilePlaceHost() {
       observer.disconnect();
       document.removeEventListener('load', maybeClose, true);
     };
-  }, [place]);
+  }, [pathname, place]);
 
   useLayoutEffect(() => {
     const layer = layerRef.current;
@@ -235,6 +243,27 @@ export function ProfilePlaceHost() {
     return () => window.removeEventListener('popstate', onPop);
   }, [pathname, place]);
 
+  useEffect(() => {
+    const onPop = () => {
+      const last = readLastProfilePlaceOpen();
+      if (!last || last.settled) return;
+      const liveId = profileFaceAccountId(window.location.pathname);
+      if (liveId === last.accountId) return;
+      const landedHref = `${window.location.pathname}${window.location.search}`;
+      noteUnsettledProfilePlaceReturned(landedHref);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    const last = readLastProfilePlaceOpen();
+    if (!last || last.settled || place) return;
+    if (profileFaceAccountId(pathname) === last.accountId) {
+      markProfilePlaceOpenSettled(last.accountId);
+    }
+  }, [pathname, place]);
+
   useLayoutEffect(() => {
     const rewindCancelledCommit = (landedPath: string) => {
       const cancelled = consumeCancelledProfilePlaceCommit(landedPath);
@@ -244,10 +273,7 @@ export function ProfilePlaceHost() {
       // land on the profile a second time when the commit pushed a new entry.
       router.replace(cancelled.originHref, { scroll: false });
     };
-    rewindCancelledCommit(pathname);
-    // Cover seats update the address bar before Next's pathname. A late
-    // commit can paint that profile while usePathname is still the origin.
-    return subscribeBrowserPath(() => {
+    const rewindIfLiveProfile = () => {
       const cancelledId = readCancelledProfilePlaceAccountId();
       if (!cancelledId) return;
       const livePath = window.location.pathname;
@@ -262,7 +288,25 @@ export function ProfilePlaceHost() {
           ? livePath
           : getBrowserPath()
       );
-    });
+    };
+    rewindCancelledCommit(pathname);
+    rewindIfLiveProfile();
+    // Cover seats update the address bar before Next's pathname. A late
+    // commit can paint that profile while usePathname is still the origin.
+    // Next can also finish an in-flight push after replace, so retry while
+    // the live path is still the cancelled profile.
+    const unsubscribe = subscribeBrowserPath(rewindIfLiveProfile);
+    let retry = 0;
+    let stop = 0;
+    if (readCancelledProfilePlaceAccountId()) {
+      retry = window.setInterval(rewindIfLiveProfile, 50);
+      stop = window.setTimeout(() => window.clearInterval(retry), 2_000);
+    }
+    return () => {
+      unsubscribe();
+      if (retry) window.clearInterval(retry);
+      if (stop) window.clearTimeout(stop);
+    };
   }, [pathname, router]);
 
   useEffect(() => {
