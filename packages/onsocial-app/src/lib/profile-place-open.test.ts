@@ -32,6 +32,9 @@ import {
   readViewerRelationship,
   writeViewerRelationship,
 } from '@/lib/viewer-relationship-cache';
+import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
+import { E2E_WALLET_ACCOUNT_KEY } from '@/lib/e2e-wallet-account';
+import { shouldPreloadOwnerPayoutMarks } from '@/lib/profile-place-prefetch';
 
 function installBrowserStubs() {
   const dataset: Record<string, string> = {};
@@ -322,5 +325,30 @@ describe('viewer caches on account switch', () => {
     expect(peekOwnerPayoutMarks('alice.testnet')).toBeUndefined();
     expect(readViewerRelationship('alice.testnet', 'bob.testnet')).toBeUndefined();
     expect(peekPublicProfileFace('alice.testnet')?.displayName).toBe('Alice');
+  });
+});
+
+describe('owner payout marks prefetch gate', () => {
+  it('only preloads owner payout marks for the signed-in account', () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+      },
+    });
+    try {
+      expect(shouldPreloadOwnerPayoutMarks('alice.testnet')).toBe(false);
+
+      storage.set(APP_WALLET_ACCOUNT_KEY, 'alice.testnet');
+      expect(shouldPreloadOwnerPayoutMarks('bob.testnet')).toBe(false);
+      expect(shouldPreloadOwnerPayoutMarks('Alice.Testnet')).toBe(true);
+
+      storage.delete(APP_WALLET_ACCOUNT_KEY);
+      storage.set(E2E_WALLET_ACCOUNT_KEY, 'owner.testnet');
+      expect(shouldPreloadOwnerPayoutMarks('other.testnet')).toBe(false);
+      expect(shouldPreloadOwnerPayoutMarks('owner.testnet')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

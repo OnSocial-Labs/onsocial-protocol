@@ -54,7 +54,6 @@ import {
   ownerPayoutMarksFresh,
   ownerPayoutMarksSeedComplete,
   peekOwnerPayoutMarks,
-  preloadOwnerPayoutMarks,
   subscribeOwnerPayoutMarks,
   writeOwnerPayoutMarks,
   type OwnerPayoutMarksSnapshot,
@@ -251,9 +250,13 @@ export function PortfolioOwnerPayoutMarks({
     }
   }, [accountId]);
 
+  const mountRefreshedAccountRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (initialMarks) writeOwnerPayoutMarks(initialMarks);
-  }, [initialMarks]);
+    if (!initialMarks) return;
+    if (peekOwnerPayoutMarks(accountId) === initialMarks) return;
+    writeOwnerPayoutMarks(initialMarks);
+  }, [accountId, initialMarks]);
 
   useEffect(() => {
     if (!seedMarks) return;
@@ -278,6 +281,8 @@ export function PortfolioOwnerPayoutMarks({
   }, [claimableYocto, listingsLoaded, salesYocto, seedMarks]);
 
   useEffect(() => {
+    if (mountRefreshedAccountRef.current === accountId) return;
+    mountRefreshedAccountRef.current = accountId;
     const seeded = initialMarks ?? peekOwnerPayoutMarks(accountId);
     if (
       ownerPayoutMarksSeedComplete(seeded) &&
@@ -285,7 +290,6 @@ export function PortfolioOwnerPayoutMarks({
     ) {
       return;
     }
-    preloadOwnerPayoutMarks(accountId);
     queueMicrotask(() => {
       void refreshSupport();
       void refreshSales();
