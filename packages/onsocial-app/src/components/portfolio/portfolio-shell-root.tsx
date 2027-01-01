@@ -83,6 +83,8 @@ interface PortfolioShellRootProps {
   layoutKnown?: boolean;
   moodKnown?: boolean;
   skipConfigSoftFill?: boolean;
+  /** True on the ephemeral in-app cover so it does not mount interactive sheets. */
+  isCover?: boolean;
   config: PublicPageConfig;
   stats: PublicPageStats;
   /** SSR seed only — live guild rows stream in via the deferred shelf. */
@@ -115,6 +117,7 @@ function PortfolioShellPreviewBridge({
   deferredShelf = null,
   layoutKnown = true,
   moodKnown = true,
+  isCover = false,
   initialSongView = null,
   initialBookView = null,
   initialSongHoldsCopy = null,
@@ -221,11 +224,13 @@ function PortfolioShellPreviewBridge({
                     ) as CSSProperties
                   }
                 >
-                  <PortfolioCustomize
-                    pageAccountId={pageAccountId}
-                    isDao={isDao}
-                    config={config}
-                  />
+                  {isCover ? null : (
+                    <PortfolioCustomize
+                      pageAccountId={pageAccountId}
+                      isDao={isDao}
+                      config={config}
+                    />
+                  )}
                   <PortfolioPersonalComposer
                     pageAccountId={pageAccountId}
                     isDao={isDao}

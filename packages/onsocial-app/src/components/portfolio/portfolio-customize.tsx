@@ -13,6 +13,7 @@ import {
   useState,
   useCallback,
   useEffect,
+  useLayoutEffect,
   type CSSProperties,
 } from 'react';
 import {
@@ -145,7 +146,9 @@ export function PortfolioCustomize({
   const draftSignatureHueRef = useRef(savedSignatureHue);
   const customizeApi = usePortfolioCustomize();
   const customizeOpenRef = useRef(false);
-  customizeOpenRef.current = open;
+  useLayoutEffect(() => {
+    customizeOpenRef.current = open;
+  }, [open]);
   const revealDockAfterSheet = usePortfolioDockRevealAfterSheetClosed();
 
   // Face mood comes from preview state — skip live DOM observer while Customize opens.
@@ -180,13 +183,12 @@ export function PortfolioCustomize({
     setMoodOpen(true);
   }, [open]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!customizeApi || !canCustomizeFace) {
       return;
     }
 
-    customizeApi.registerOpen(openCustomizeSheet);
-    return () => customizeApi.unregisterOpen();
+    return customizeApi.registerOpen(openCustomizeSheet);
   }, [customizeApi, canCustomizeFace, openCustomizeSheet]);
 
   useEffect(() => {

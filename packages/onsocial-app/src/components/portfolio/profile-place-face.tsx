@@ -140,6 +140,7 @@ export function ProfilePlaceFace({ seed }: { seed: PublicProfileFaceSeed }) {
           layoutKnown={layoutKnown}
           moodKnown={moodKnown}
           skipConfigSoftFill
+          isCover
           config={config}
           stats={stats}
           profileName={liveSeed.displayName || null}

@@ -4,14 +4,15 @@ import {
   gotoApp,
   SIGNED_CHROME_VIEWER,
 } from './helpers';
+import { openCustomizeSheet } from './helpers/account-customize';
 import { setE2eGraphProfile } from './helpers/e2e-graph';
 import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
 
 type GraphBody = { query?: string };
 
-function feedRow() {
+function feedRow(accountId = 'alice.near', authorName = 'Alice') {
   return {
-    accountId: 'alice.near',
+    accountId,
     postId: 'instant-profile-post',
     value: JSON.stringify({
       v: 1,
@@ -31,7 +32,7 @@ function feedRow() {
     audiences: '',
     groupId: '',
     isGroupContent: false,
-    authorName: 'Alice',
+    authorName,
     authorAvatar: null,
     groupName: null,
     amplifyHeat: 1,
@@ -44,8 +45,12 @@ function graphField(query: string): 'postsFeed' | 'postsCurrent' | null {
   return null;
 }
 
-async function stubHomeFeed(page: Page) {
-  const row = feedRow();
+async function stubHomeFeed(
+  page: Page,
+  accountId = 'alice.near',
+  authorName = 'Alice'
+) {
+  const row = feedRow(accountId, authorName);
   await page.route('**/api/onapi/graph/query', async (route) => {
     const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody;
     const field = graphField(body.query ?? '');
@@ -127,5 +132,33 @@ test.describe('instant profile open', () => {
     await expect(
       page.locator('.portfolio-identity-gestures').first()
     ).toBeVisible();
+  });
+
+  test('keeps Customize page working after an in-app cover-to-live swap onto your own profile', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, SIGNED_CHROME_VIEWER);
+    await setE2eGraphProfile(page, 'banner');
+    await stubHomeFeed(page, SIGNED_CHROME_VIEWER, 'Viewer');
+
+    await gotoApp(page, '/home');
+    await dismissNextDevOverlay(page);
+    await page.getByRole('tab', { name: 'Global' }).click();
+
+    const path = `/@${SIGNED_CHROME_VIEWER}`;
+    const profileLink = page
+      .locator(`.home-feed-list a.post-card-identity[href="${path}"]`)
+      .first();
+    await expect(profileLink).toBeVisible({ timeout: 15_000 });
+
+    await profileLink.click();
+    await expect(page.locator('[data-profile-place="true"]')).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    await expect(page).toHaveURL(new RegExp(`${path.replace('.', '\\.')}`));
+
+    const customize = await openCustomizeSheet(page);
+    await expect(customize.locator('.customize-mood-option')).toBeVisible();
   });
 });
