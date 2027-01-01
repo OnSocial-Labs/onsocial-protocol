@@ -161,8 +161,21 @@ test.describe('unified dock Back navigation', () => {
     });
     expect(targetScroll).toBeGreaterThanOrEqual(200);
 
+    // Pick a post author link already inside the visible viewport at
+    // targetScroll so Playwright does not scroll back to the top before click.
+    const visibleBlockIndex = await scroller.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const blocks = Array.from(el.querySelectorAll('.home-feed-block'));
+      return blocks.findIndex((b) => {
+        const r = b.getBoundingClientRect();
+        return r.top >= box.top && r.top < box.bottom - 80;
+      });
+    });
+    expect(visibleBlockIndex).toBeGreaterThanOrEqual(0);
     const profileLink = page
-      .locator(`.home-feed-block a[href="/@${E2E_PROFILE_ACCOUNT}"]`)
+      .locator('.home-feed-block')
+      .nth(visibleBlockIndex)
+      .locator(`a[href="/@${E2E_PROFILE_ACCOUNT}"]`)
       .first();
     await profileLink.click();
     await expect(page).toHaveURL(
@@ -173,10 +186,9 @@ test.describe('unified dock Back navigation', () => {
     await expect(page).toHaveURL(/\/home(?:\?|$)/);
 
     await expect
-      .poll(
-        () => scroller.evaluate((el) => Math.round(el.scrollTop)),
-        { timeout: 10_000 }
-      )
+      .poll(() => scroller.evaluate((el) => Math.round(el.scrollTop)), {
+        timeout: 10_000,
+      })
       .toBeGreaterThanOrEqual(targetScroll - 40);
     const restored = await scroller.evaluate((el) => Math.round(el.scrollTop));
     expect(Math.abs(restored - targetScroll)).toBeLessThanOrEqual(40);

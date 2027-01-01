@@ -22,22 +22,31 @@ export function isRootOsTrailHref(href: string | null | undefined): boolean {
   return normalizeOsTrailHref(href) === APP_HOME_PATH;
 }
 
+export type OsInAppTrailMode = 'push' | 'replace' | 'pop';
+
 /**
  * Screens opened in this tab, oldest first.
  * Dock Back pops one. A later screen must not erase the place under it.
+ * `replace` updates the current entry without inflating history depth (so
+ * query/tab `replaceState` on a cold deep-link still falls back on Back).
  * Landing on plain `/home` resets the trail to the daily root.
  */
 export function reduceOsInAppTrail(
   hrefs: readonly string[],
   href: string,
-  popping: boolean
+  mode: OsInAppTrailMode = 'push'
 ): string[] {
   const next = normalizeOsTrailHref(href);
   if (!next) return [...hrefs];
   if (next === APP_HOME_PATH) return [APP_HOME_PATH];
-  if (popping) {
+  if (mode === 'pop') {
     const index = hrefs.lastIndexOf(next);
     return index >= 0 ? hrefs.slice(0, index + 1) : [next];
+  }
+  if (mode === 'replace') {
+    if (hrefs.length === 0) return [next];
+    if (hrefs[hrefs.length - 1] === next) return [...hrefs];
+    return [...hrefs.slice(0, -1), next];
   }
   if (hrefs[hrefs.length - 1] === next) return [...hrefs];
   const combined = [...hrefs, next];
@@ -98,5 +107,5 @@ export function restoreOsInAppTrail(
   if (saved[saved.length - 1] === next) return [...saved];
   const index = saved.lastIndexOf(next);
   if (index >= 0) return saved.slice(0, index + 1);
-  return reduceOsInAppTrail(saved, next, false);
+  return reduceOsInAppTrail(saved, next, 'push');
 }

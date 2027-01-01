@@ -11,6 +11,10 @@ import {
   type ReactNode,
 } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import {
+  ensureBrowserHistoryPatch,
+  getBrowserHistoryAction,
+} from '@/lib/browser-path';
 import { closePlaceLayerIfOpen } from '@/lib/place-history';
 import {
   loadOsInAppTrail,
@@ -18,6 +22,7 @@ import {
   previousOsInAppHref,
   reduceOsInAppTrail,
   restoreOsInAppTrail,
+  type OsInAppTrailMode,
 } from '@/lib/os-in-app-trail';
 import {
   closeProfilePlace,
@@ -57,7 +62,12 @@ export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
   const lastNotedRef = useRef<string | null>(null);
   const trailRef = useRef<string[]>([]);
 
+  useLayoutEffect(() => {
+    ensureBrowserHistoryPatch();
+  }, []);
+
   const noteArrival = useCallback((href: string) => {
+    ensureBrowserHistoryPatch();
     const popping = popPendingRef.current;
     if (lastNotedRef.current === href && !popping) return;
     if (!armedRef.current) {
@@ -70,16 +80,18 @@ export function OsFaceLeaveProvider({ children }: { children: ReactNode }) {
       persistOsInAppTrail(trailRef.current);
       return;
     }
+    const historyAction = getBrowserHistoryAction(href);
+    const mode: OsInAppTrailMode =
+      popping || historyAction === 'pop'
+        ? 'pop'
+        : historyAction === 'replace'
+          ? 'replace'
+          : 'push';
     if (popping) {
       popPendingRef.current = false;
-      lastNotedRef.current = href;
-      trailRef.current = reduceOsInAppTrail(trailRef.current, href, true);
-      depthRef.current = Math.max(1, trailRef.current.length);
-      persistOsInAppTrail(trailRef.current);
-      return;
     }
     lastNotedRef.current = href;
-    trailRef.current = reduceOsInAppTrail(trailRef.current, href, false);
+    trailRef.current = reduceOsInAppTrail(trailRef.current, href, mode);
     depthRef.current = Math.max(1, trailRef.current.length);
     persistOsInAppTrail(trailRef.current);
   }, []);
@@ -191,9 +203,7 @@ export function useOsInAppPop(): () => boolean {
     // The address bar can land before the path tracker notes the hop.
     // Record this screen so Back pops the screen that opened it.
     if (typeof window !== 'undefined') {
-      noteArrival?.(
-        `${window.location.pathname}${window.location.search}`
-      );
+      noteArrival?.(`${window.location.pathname}${window.location.search}`);
     }
     if (!beginPop?.()) return false;
     router.back();

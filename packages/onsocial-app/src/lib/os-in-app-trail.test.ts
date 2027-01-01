@@ -29,15 +29,15 @@ describe('normalizeOsTrailHref', () => {
 
 describe('os in-app trail', () => {
   it('keeps the list under a player after the player closes', () => {
-    let trail = reduceOsInAppTrail([], '/@ada.near?tab=collection', false);
-    trail = reduceOsInAppTrail(trail, '/@ada.near/collectibles', false);
+    let trail = reduceOsInAppTrail([], '/@ada.near?tab=collection', 'push');
+    trail = reduceOsInAppTrail(trail, '/@ada.near/collectibles', 'push');
     trail = reduceOsInAppTrail(
       trail,
       '/collectibles/play?play=night-drive',
-      false
+      'push'
     );
     expect(previousOsInAppHref(trail)).toBe('/@ada.near/collectibles');
-    trail = reduceOsInAppTrail(trail, '/@ada.near/collectibles', true);
+    trail = reduceOsInAppTrail(trail, '/@ada.near/collectibles', 'pop');
     expect(trail).toEqual([
       '/@ada.near?tab=collection',
       '/@ada.near/collectibles',
@@ -46,8 +46,8 @@ describe('os in-app trail', () => {
   });
 
   it('remembers another face when the vault is not that face', () => {
-    let trail = reduceOsInAppTrail([], '/@them.near?tab=collection', false);
-    trail = reduceOsInAppTrail(trail, '/@you.near/collectibles', false);
+    let trail = reduceOsInAppTrail([], '/@them.near?tab=collection', 'push');
+    trail = reduceOsInAppTrail(trail, '/@you.near/collectibles', 'push');
     expect(previousOsInAppHref(trail)).toBe('/@them.near?tab=collection');
   });
 
@@ -65,31 +65,56 @@ describe('os in-app trail', () => {
   });
 
   it('pops step-by-step across Home → Discover → Profile A → Profile B → Guilds', () => {
-    let trail = reduceOsInAppTrail([], '/home', false);
-    trail = reduceOsInAppTrail(trail, '/discover', false);
-    trail = reduceOsInAppTrail(trail, '/@alice.near', false);
-    trail = reduceOsInAppTrail(trail, '/@bob.near', false);
-    trail = reduceOsInAppTrail(trail, '/groups', false);
+    let trail = reduceOsInAppTrail([], '/home', 'push');
+    trail = reduceOsInAppTrail(trail, '/discover', 'push');
+    trail = reduceOsInAppTrail(trail, '/@alice.near', 'push');
+    trail = reduceOsInAppTrail(trail, '/@bob.near', 'push');
+    trail = reduceOsInAppTrail(trail, '/groups', 'push');
     expect(previousOsInAppHref(trail)).toBe('/@bob.near');
 
-    trail = reduceOsInAppTrail(trail, '/@bob.near', true);
+    trail = reduceOsInAppTrail(trail, '/@bob.near', 'pop');
     expect(previousOsInAppHref(trail)).toBe('/@alice.near');
 
-    trail = reduceOsInAppTrail(trail, '/@alice.near', true);
+    trail = reduceOsInAppTrail(trail, '/@alice.near', 'pop');
     expect(previousOsInAppHref(trail)).toBe('/discover');
 
-    trail = reduceOsInAppTrail(trail, '/discover', true);
+    trail = reduceOsInAppTrail(trail, '/discover', 'pop');
     expect(previousOsInAppHref(trail)).toBe('/home');
 
-    trail = reduceOsInAppTrail(trail, '/home', true);
+    trail = reduceOsInAppTrail(trail, '/home', 'pop');
     expect(trail).toEqual(['/home']);
     expect(previousOsInAppHref(trail)).toBeNull();
   });
 
+  it('replaces the top entry on replaceState without growing a cold trail', () => {
+    let trail = reduceOsInAppTrail([], '/leaderboard', 'push');
+    trail = reduceOsInAppTrail(
+      trail,
+      '/leaderboard?track=influence',
+      'replace'
+    );
+    trail = reduceOsInAppTrail(trail, '/leaderboard?track=earners', 'replace');
+    trail = reduceOsInAppTrail(trail, '/leaderboard', 'replace');
+    expect(trail).toEqual(['/leaderboard']);
+    expect(previousOsInAppHref(trail)).toBeNull();
+  });
+
+  it('preserves the opener under a screen whose tabs use replaceState', () => {
+    let trail = reduceOsInAppTrail([], '/messages', 'push');
+    trail = reduceOsInAppTrail(trail, '/leaderboard', 'push');
+    trail = reduceOsInAppTrail(
+      trail,
+      '/leaderboard?track=influence',
+      'replace'
+    );
+    expect(trail).toEqual(['/messages', '/leaderboard?track=influence']);
+    expect(previousOsInAppHref(trail)).toBe('/messages');
+  });
+
   it('resets the trail to [/home] when landing on plain Home', () => {
-    let trail = reduceOsInAppTrail([], '/discover', false);
-    trail = reduceOsInAppTrail(trail, '/groups', false);
-    trail = reduceOsInAppTrail(trail, '/home', false);
+    let trail = reduceOsInAppTrail([], '/discover', 'push');
+    trail = reduceOsInAppTrail(trail, '/groups', 'push');
+    trail = reduceOsInAppTrail(trail, '/home', 'push');
     expect(trail).toEqual(['/home']);
     expect(restoreOsInAppTrail(['/discover', '/groups'], '/home')).toEqual([
       '/home',
@@ -99,7 +124,7 @@ describe('os in-app trail', () => {
   it('caps trail length at OS_IN_APP_TRAIL_MAX', () => {
     let trail: string[] = [];
     for (let i = 0; i < OS_IN_APP_TRAIL_MAX + 15; i += 1) {
-      trail = reduceOsInAppTrail(trail, `/@user-${i}.near`, false);
+      trail = reduceOsInAppTrail(trail, `/@user-${i}.near`, 'push');
     }
     expect(trail.length).toBe(OS_IN_APP_TRAIL_MAX);
     expect(trail[trail.length - 1]).toBe(
