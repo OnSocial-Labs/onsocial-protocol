@@ -3806,22 +3806,35 @@ a.os-surface-row,
 
 /*
  * Shared route-enter animation over `--os-motion-appear`.
- * Opacity-only fade (`glass-sheet-appear`) on the page content column and the
- * instant profile cover face once on tap — no `transform` on the page column,
- * so first-frame geometry never shifts and `position: fixed` descendants
- * (dock, sheets, photo zoom) keep their viewport containing block.
- * Cold loads and settled profile cover handoffs do not replay.
- * Reduced motion = none.
+ * Subtle expand-in (`scale(0.975 → 1)` + opacity) on top-level route columns
+ * (never `.os-app-screen--embedded` inside sheets/drawers, never containing
+ * the fixed dock) and the instant profile cover face once on tap.
+ * Cold loads (`data-enter="settled"`) and settled profile cover handoffs do
+ * not replay. Reduced motion = none.
  */
+@keyframes os-page-expand-in {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   html[data-os-nav-ready='1']
     .os-page-enter:not([data-enter='settled'])
-    .os-app-screen-column,
+    .os-app-screen:not(.os-app-screen--embedded)
+    > .os-app-screen-column,
   html[data-os-nav-ready='1']
     .os-page-enter:not([data-enter='settled'])
     .portfolio-frame,
   html[data-os-nav-ready='1'] .profile-place-layer .profile-place-face {
-    animation: glass-sheet-appear var(--os-motion-appear, 280ms)
+    transform-origin: 50% 42%;
+    animation: os-page-expand-in var(--os-motion-appear, 280ms)
       var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
   }
 

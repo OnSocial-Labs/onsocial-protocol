@@ -32,6 +32,20 @@ async function readFaceBox(page: Page, root = ''): Promise<FaceBox> {
     const host = scope
       ? document.querySelector(scope)
       : document.querySelector('.portfolio-frame');
+    // Settle only the intentional route-enter scale animation before measuring
+    // layout geometry so real layout shifts still fail the <=0.5px checks.
+    for (const animation of document.getAnimations()) {
+      if (
+        animation instanceof CSSAnimation &&
+        animation.animationName === 'os-page-expand-in'
+      ) {
+        try {
+          animation.finish();
+        } catch {
+          /* Ignore animations that cannot finish synchronously. */
+        }
+      }
+    }
     const box = (selector: string) => {
       const node = host?.querySelector(selector);
       if (!(node instanceof HTMLElement)) return null;
