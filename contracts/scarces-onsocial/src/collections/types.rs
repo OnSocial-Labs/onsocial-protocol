@@ -31,7 +31,7 @@ pub enum MintMode {
     CreatorOnly,
 }
 
-#[near(serializers = [json])]
+#[near(serializers = [borsh, json])]
 #[derive(Clone)]
 pub struct LazyCollection {
     pub creator_id: AccountId,
@@ -95,26 +95,32 @@ pub struct LazyCollection {
     pub app_metadata: Option<String>,
     /// Max tokens per purchase call. Legacy collections default to MAX_BATCH_MINT.
     #[serde(default = "crate::default_max_batch_mint")]
+    #[borsh(deserialize_with = "crate::deserialize_max_per_purchase_collection")]
     pub max_per_purchase: u32,
     /// Snapshot of app `primary_sale_bps` at create time. `u16::MAX` = legacy (use live pool).
     #[serde(default = "crate::default_commission_sentinel")]
+    #[borsh(deserialize_with = "crate::deserialize_trailing_commission_bps")]
     pub app_commission_bps: u16,
     /// Random seat assignment ("random drop"): each mint draws a uniformly
     /// random unminted seat instead of the next sequential one, so rare
     /// variations cannot be sniped by timing a purchase.
     #[serde(default)]
+    #[borsh(deserialize_with = "crate::deserialize_trailing_bool")]
     pub random_assignment: bool,
     /// Door staff who may redeem (check in) tokens. Creator always can.
     /// Capped at 20. Trailing for upgrade-safe empty default.
     #[serde(default)]
+    #[borsh(deserialize_with = "crate::deserialize_trailing_account_vec_before_map_index")]
     pub redeemers: Vec<AccountId>,
     /// Rain-day door end (NEP-177 ms). Later than a sold token's own
     /// `expires_at` when the organiser postponed. Absent on pre-upgrade drops.
     #[serde(default)]
+    #[borsh(deserialize_with = "crate::deserialize_trailing_option_u64")]
     pub event_ends_at: Option<u64>,
     /// Creator cannot cancel this drop. Trailing so pre-upgrade records
     /// deserialize as cancellable (`false`).
     #[serde(default)]
+    #[borsh(deserialize_with = "crate::deserialize_trailing_bool")]
     pub uncancellable: bool,
 }
 

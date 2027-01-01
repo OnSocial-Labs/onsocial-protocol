@@ -186,7 +186,7 @@ fn legacy_borsh_defaults_random_assignment_false() {
     let mut config = random_config("legacy", 5);
     config.random_assignment = false;
     contract.create_collection(&creator(), config).unwrap();
-    let col = contract.collections.get("legacy").unwrap().clone();
+    let col = contract.collections.get("legacy").unwrap().0.clone();
 
     let mut bytes = near_sdk::borsh::to_vec(&col).unwrap();
     // Pre-random_assignment layout: drop uncancellable (1) + event_ends_at (1) +

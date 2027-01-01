@@ -170,12 +170,22 @@ const ITERABLE_MAP_KEY_INDEX_LEN: usize = 4;
 
 /// Peek remaining bytes when the reader is Borsh's `&mut &[u8]` (storage path).
 fn slice_remaining<R: near_sdk::borsh::io::Read>(reader: &mut R) -> Option<usize> {
-    if std::any::type_name::<R>() != std::any::type_name::<&[u8]>() {
-        return None;
+    if std::any::type_name::<R>() == std::any::type_name::<&[u8]>() {
+        // SAFETY: guarded by type_name; try_from_slice always uses &mut &[u8].
+        let slice: &&[u8] = unsafe { &*(reader as *const R as *const &[u8]) };
+        return Some(slice.len());
     }
-    // SAFETY: guarded by type_name; try_from_slice always uses &mut &[u8].
-    let slice: &&[u8] = unsafe { &*(reader as *const R as *const &[u8]) };
-    Some(slice.len())
+    if std::any::type_name::<R>()
+        == std::any::type_name::<crate::stored_codec::PrefixReader<'_, &[u8]>>()
+    {
+        // SAFETY: guarded by type_name; legacy stored reads re-feed a peeked prefix
+        // in front of the same &mut &[u8] reader.
+        let prefixed: &crate::stored_codec::PrefixReader<'_, &[u8]> = unsafe {
+            &*(reader as *const R as *const crate::stored_codec::PrefixReader<'_, &[u8]>)
+        };
+        return Some(prefixed.prefix.len() + prefixed.inner.len());
+    }
+    None
 }
 
 fn iterable_map_key_index_only<R: near_sdk::borsh::io::Read>(reader: &mut R) -> bool {

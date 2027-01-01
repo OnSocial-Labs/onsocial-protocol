@@ -40,12 +40,13 @@ fn draw_user_balance_full_available() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(10 * byte_cost * 1000),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     let drawn = contract.draw_user_balance(&buyer());
@@ -66,12 +67,13 @@ fn draw_user_balance_reserves_storage_cost() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(total),
             used_bytes,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     let drawn = contract.draw_user_balance(&buyer());
@@ -97,12 +99,13 @@ fn draw_user_balance_all_reserved_returns_zero() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(byte_cost * 50),
             used_bytes: 50,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     let drawn = contract.draw_user_balance(&buyer());
@@ -117,12 +120,13 @@ fn restore_user_balance_partial_use() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(0),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     let external_remaining = contract.restore_user_balance(&buyer(), 4_000, drawn);
@@ -226,12 +230,13 @@ fn execute_purchase_native_scarce_from_prepaid_balance() {
     let deposit_amount = 10_000_000_000_000_000_000_000_000u128;
     contract.user_storage.insert(
         creator(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(deposit_amount),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     testing_env!(context(creator()).build());
@@ -260,12 +265,13 @@ fn execute_purchase_insufficient_prepaid_balance_fails() {
     let small_amount = 1_000u128;
     contract.user_storage.insert(
         creator(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(small_amount),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     testing_env!(context(creator()).build());
@@ -298,12 +304,13 @@ fn execute_purchase_with_deposit_skips_prepaid() {
     let prepaid = 10_000_000_000_000_000_000_000_000u128;
     contract.user_storage.insert(
         creator(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(prepaid),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     testing_env!(context_with_deposit(creator(), price).build());
@@ -328,12 +335,13 @@ fn execute_purchase_reserves_storage_bytes() {
     let total = price + reserved + 1_000;
     contract.user_storage.insert(
         creator(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(total),
             used_bytes,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     testing_env!(context(creator()).build());

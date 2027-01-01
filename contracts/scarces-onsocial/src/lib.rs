@@ -89,22 +89,22 @@ pub struct Contract {
 
     pub owner_id: AccountId,
     pub fee_recipient: AccountId,
-    pub sales: IterableMap<String, Sale>,
+    pub sales: IterableMap<String, stored_codec::Stored<Sale>>,
     pub(crate) by_owner_id: LookupMap<AccountId, IterableSet<String>>,
     pub(crate) by_scarce_contract_id: LookupMap<AccountId, IterableSet<String>>,
 
     pub(crate) scarces_per_owner: LookupMap<AccountId, IterableSet<String>>,
-    pub scarces_by_id: IterableMap<String, Scarce>,
+    pub scarces_by_id: IterableMap<String, stored_codec::Stored<Scarce>>,
     pub next_approval_id: u64,
     // Storage key invariant: shared counter ensures unique IDs across standalone mints and lazy listings.
     pub next_token_id: u64,
 
-    pub collections: IterableMap<String, LazyCollection>,
+    pub collections: IterableMap<String, stored_codec::Stored<LazyCollection>>,
     pub collections_by_creator: LookupMap<AccountId, IterableSet<String>>,
 
     pub fee_config: FeeConfig,
 
-    pub app_pools: LookupMap<String, AppPool>,
+    pub app_pools: LookupMap<String, stored_codec::Stored<AppPool>>,
     pub app_pool_ids: IterableSet<String>,
     // Storage/accounting invariant: tracks per-(user, app) byte attribution for tiered storage reversal.
     pub(crate) app_user_usage: LookupMap<String, u64>,
@@ -115,15 +115,15 @@ pub struct Contract {
     pub(crate) app_owners: LookupMap<String, IterableSet<AccountId>>,
     pub(crate) app_owner_token_counts: LookupMap<String, u32>,
     pub platform_storage_balance: u128,
-    pub user_storage: LookupMap<AccountId, UserStorageBalance>,
+    pub user_storage: LookupMap<AccountId, stored_codec::Stored<UserStorageBalance>>,
 
     pub(crate) collection_mint_counts: LookupMap<String, u32>,
     pub collection_allowlist: LookupMap<String, u32>,
 
-    pub offers: IterableMap<String, Offer>,
-    pub collection_offers: IterableMap<String, CollectionOffer>,
+    pub offers: IterableMap<String, stored_codec::Stored<Offer>>,
+    pub collection_offers: IterableMap<String, stored_codec::Stored<CollectionOffer>>,
 
-    pub lazy_listings: IterableMap<String, LazyListingRecord>,
+    pub lazy_listings: IterableMap<String, stored_codec::Stored<LazyListingRecord>>,
 
     pub contract_metadata: external::ScarceContractMetadata,
 

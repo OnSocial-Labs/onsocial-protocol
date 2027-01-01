@@ -275,8 +275,8 @@ impl Contract {
         let sale = self
             .sales
             .get(&sale_id)
-            .ok_or_else(|| MarketplaceError::NotFound("No sale found".into()))?
-            .clone();
+            .map(|stored| stored.0.clone())
+            .ok_or_else(|| MarketplaceError::NotFound("No sale found".into()))?;
 
         match &sale.sale_type {
             SaleType::NativeScarce { .. } => {}
@@ -424,7 +424,7 @@ impl Contract {
         token_id: String,
     ) -> Option<crate::external::SaleWithMetadata> {
         let sale_id = Contract::make_sale_id(&scarce_contract_id, &token_id);
-        let sale = self.sales.get(&sale_id).cloned()?;
+        let sale = self.sales.get(&sale_id).map(|stored| stored.0.clone())?;
 
         // Cross-contract assumption: oversized callback payload is logged and treated as missing metadata.
         let scarce_token = match env::promise_result_checked(0, MAX_METADATA_LEN) {

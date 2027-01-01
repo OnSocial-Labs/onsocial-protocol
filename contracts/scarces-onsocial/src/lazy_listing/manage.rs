@@ -99,12 +99,15 @@ impl Contract {
 
         // Storage/accounting invariant: rollback listing insert if storage charge fails.
         let before = self.storage_usage_flushed();
-        self.lazy_listings.insert(listing_id.clone(), listing);
+        self.lazy_listings
+            .insert(listing_id.clone(), (listing).into());
         let bytes_used = self.storage_usage_flushed().saturating_sub(before);
         if let Err(e) =
             self.charge_storage_waterfall(creator_id, bytes_used, listing_app_id.as_deref())
         {
-            self.lazy_listings.remove(&listing_id);
+            self.lazy_listings
+                .remove(&listing_id)
+                .map(|stored| stored.0);
             return Err(e);
         }
 
@@ -148,7 +151,7 @@ impl Contract {
         let app_id = listing.app_id.clone();
 
         let before = self.storage_usage_flushed();
-        self.lazy_listings.remove(listing_id);
+        self.lazy_listings.remove(listing_id).map(|stored| stored.0);
         let bytes_freed = before.saturating_sub(self.storage_usage_flushed());
         self.release_storage_waterfall(&creator_id, bytes_freed, app_id.as_deref());
 
@@ -183,10 +186,15 @@ impl Contract {
             ));
         }
 
-        let mut listing = self.lazy_listings.remove(listing_id).unwrap();
+        let mut listing = self
+            .lazy_listings
+            .remove(listing_id)
+            .map(|stored| stored.0)
+            .unwrap();
         let old_expires_at = listing.expires_at;
         listing.expires_at = new_expires_at;
-        self.lazy_listings.insert(listing_id.to_string(), listing);
+        self.lazy_listings
+            .insert(listing_id.to_string(), (listing).into());
 
         events::emit_lazy_listing_expiry_updated(
             &creator_id,
@@ -217,10 +225,15 @@ impl Contract {
             ));
         }
 
-        let mut listing = self.lazy_listings.remove(listing_id).unwrap();
+        let mut listing = self
+            .lazy_listings
+            .remove(listing_id)
+            .map(|stored| stored.0)
+            .unwrap();
         let old_price = listing.price.0;
         listing.price = near_sdk::json_types::U128(new_price);
-        self.lazy_listings.insert(listing_id.to_string(), listing);
+        self.lazy_listings
+            .insert(listing_id.to_string(), (listing).into());
 
         events::emit_lazy_listing_price_updated(
             &creator_id,

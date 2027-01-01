@@ -73,12 +73,13 @@ fn make_offer_failure_restores_prepaid_balance() {
     let prepaid = 5_000_000_000_000_000_000_000_000u128;
     contract.user_storage.insert(
         owner(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(prepaid),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     // No attached deposit → draws prepaid; offer on own token must fail and restore.
@@ -498,14 +499,16 @@ fn grandfathered_overfull_book_blocks_new_buyers_until_under_cap() {
         let who = offer_account(i);
         contract.offers.insert(
             format!("t1\0{who}"),
-            Offer {
+            (Offer {
                 buyer_id: who,
                 amount: U128(OFFER_YOCTO),
                 expires_at: None,
                 created_at: now,
-            },
+            })
+            .into(),
         );
     }
+    contract.rebuild_token_offer_index();
 
     testing_env!(context_with_deposit(offer_account(20), OFFER_YOCTO).build());
     let err = contract

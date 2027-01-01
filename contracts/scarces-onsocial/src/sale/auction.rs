@@ -151,7 +151,7 @@ impl Contract {
         let sale = self
             .sales
             .get(&sale_id)
-            .cloned()
+            .map(|stored| stored.0.clone())
             .ok_or_else(|| MarketplaceError::NotFound("No sale found".into()))?;
         let auction = sale
             .auction
@@ -181,7 +181,11 @@ impl Contract {
             let winner_id = winner.clone().ok_or_else(|| {
                 MarketplaceError::InternalError("highest_bid > 0 but no bidder".into())
             })?;
-            match self.scarces_by_id.get(token_id).cloned() {
+            match self
+                .scarces_by_id
+                .get(token_id)
+                .map(|stored| stored.0.clone())
+            {
                 Some(token) if !self.auction_token_undeliverable(&token, token_id, &seller_id) => {
                     let (total_fee, _, _, _) = self.calculate_fee_split(
                         winning_bid,
@@ -254,7 +258,7 @@ impl Contract {
         let sale = self
             .sales
             .get(&sale_id)
-            .cloned()
+            .map(|stored| stored.0.clone())
             .ok_or_else(|| MarketplaceError::NotFound("No sale found".into()))?;
 
         if sale.owner_id != *actor_id {
@@ -329,7 +333,7 @@ impl Contract {
         let mut sale = self
             .sales
             .get(&sale_id)
-            .cloned()
+            .map(|stored| stored.0.clone())
             .ok_or_else(|| MarketplaceError::NotFound("No sale found".into()))?;
         let mut auction = sale
             .auction
@@ -394,7 +398,7 @@ impl Contract {
 
         let new_expires_at = sale.expires_at;
 
-        self.sales.insert(sale_id, sale);
+        self.sales.insert(sale_id, (sale).into());
 
         events::emit_auction_bid(bidder, &token_id, bid, auction.bid_count, new_expires_at);
 

@@ -339,7 +339,7 @@ impl Contract {
 
         let app_for_index = self.resolve_token_app_id(token_id, token_app_id.as_deref());
 
-        self.scarces_by_id.remove(token_id);
+        self.scarces_by_id.remove(token_id).map(|stored| stored.0);
 
         self.remove_token_from_owner(&owner_id, token_id);
         self.remove_sale_listing(token_id, &owner_id, "burned");
@@ -384,7 +384,7 @@ impl Contract {
 
         let app_for_index = self.resolve_token_app_id(token_id, token_app_id.as_deref());
 
-        self.scarces_by_id.remove(token_id);
+        self.scarces_by_id.remove(token_id).map(|stored| stored.0);
 
         self.remove_token_from_owner(&owner_id, token_id);
         self.remove_sale_listing(token_id, &owner_id, "burned");

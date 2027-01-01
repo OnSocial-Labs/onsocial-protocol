@@ -50,7 +50,7 @@ pub enum StorageKey {
     TokenOffers,
 }
 
-#[near(serializers = [json])]
+#[near(serializers = [borsh, json])]
 #[derive(Clone, Default)]
 pub struct UserStorageBalance {
     pub balance: U128,

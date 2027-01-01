@@ -136,7 +136,7 @@ async fn scarces_audit_accept_offer_scales_with_other_token_offers() -> Result<(
     let contract = deploy_scarces(&worker, &owner).await?;
     let (seller, token_id) = user_with_token(&worker, &contract, "Target").await?;
 
-    for i in 0..40 {
+    for i in 0..250 {
         let (other_owner, other_token) =
             user_with_token(&worker, &contract, &format!("Other {i}")).await?;
         let bidder = worker.dev_create_account().await?;
@@ -183,12 +183,96 @@ async fn scarces_audit_accept_offer_scales_with_other_token_offers() -> Result<(
             }
         }))
         .deposit(ONE_YOCTO)
-        .gas(Gas::from_tgas(80))
+        .gas(Gas::from_tgas(15))
         .transact()
         .await?
         .into_result()?;
 
     let token = nft_token(&contract, &token_id).await?.unwrap();
+    assert_eq!(token.owner_id, buyer.id().to_string());
+    Ok(())
+}
+
+#[tokio::test]
+async fn scarces_audit_zero_offer_token_after_migrate_scales() -> Result<()> {
+    let worker = create_sandbox().await?;
+    let owner = worker.dev_create_account().await?;
+    let old = old_wasm()?;
+    let contract = deploy_bytes(&worker, &owner, &old).await?;
+
+    for i in 0..40 {
+        let (_other_owner, other_token) =
+            user_with_token(&worker, &contract, &format!("Other {i}")).await?;
+        let bidder = worker.dev_create_account().await?;
+        storage_deposit(&contract, &bidder, None, DEPOSIT_LARGE)
+            .await?
+            .into_result()?;
+        make_offer(
+            &contract,
+            &bidder,
+            &other_token,
+            OFFER_AMOUNT,
+            None,
+            NearToken::from_near(2),
+        )
+        .await?
+        .into_result()?;
+    }
+
+    let (seller, empty_token) = user_with_token(&worker, &contract, "No offers").await?;
+    let new_wasm = current_wasm();
+    owner
+        .call(contract.id(), "update_contract")
+        .args(new_wasm)
+        .deposit(ONE_YOCTO)
+        .max_gas()
+        .transact()
+        .await?
+        .into_result()?;
+
+    let offers = get_offers_for_token(&contract, &empty_token, None, None).await?;
+    assert!(offers.is_empty());
+
+    let buyer = worker.dev_create_account().await?;
+    storage_deposit(&contract, &buyer, None, DEPOSIT_LARGE)
+        .await?
+        .into_result()?;
+    buyer
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "make_offer",
+                    "token_id": empty_token,
+                    "amount": OFFER_AMOUNT,
+                    "expires_at": null,
+                }
+            }
+        }))
+        .deposit(NearToken::from_near(2))
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+
+    seller
+        .call(contract.id(), "execute")
+        .args_json(json!({
+            "request": {
+                "action": {
+                    "type": "accept_offer",
+                    "token_id": empty_token,
+                    "buyer_id": buyer.id().to_string(),
+                }
+            }
+        }))
+        .deposit(ONE_YOCTO)
+        .gas(Gas::from_tgas(80))
+        .transact()
+        .await?
+        .into_result()?;
+
+    let token = nft_token(&contract, &empty_token).await?.unwrap();
     assert_eq!(token.owner_id, buyer.id().to_string());
     Ok(())
 }
@@ -381,6 +465,20 @@ async fn scarces_audit_approval_churn_keeps_platform_balance() -> Result<()> {
     let contract = deploy_scarces(&worker, &owner).await?;
     let (holder, token_id) = user_with_token(&worker, &contract, "Approve").await?;
     let before = get_platform_storage_balance(&contract).await?;
+    let refused = holder
+        .call(contract.id(), "nft_approve")
+        .args_json(json!({
+            "token_id": token_id,
+            "account_id": owner.id().to_string(),
+        }))
+        .deposit(ONE_YOCTO)
+        .max_gas()
+        .transact()
+        .await?;
+    assert!(
+        refused.is_failure(),
+        "approval must be paid from the attached deposit"
+    );
 
     for _ in 0..4 {
         holder
@@ -497,7 +595,7 @@ async fn scarces_audit_upgrade_from_live_layout() -> Result<()> {
         .call(contract.id(), "update_contract")
         .args(new_wasm)
         .deposit(ONE_YOCTO)
-        .gas(Gas::from_tgas(300))
+        .max_gas()
         .transact()
         .await?
         .into_result()?;
@@ -547,5 +645,127 @@ async fn scarces_audit_upgrade_from_live_layout() -> Result<()> {
         get_platform_storage_balance(&contract).await?,
         platform_before
     );
+    Ok(())
+}
+
+/// Live upgrade proof. Not run in CI: it imports the public testnet contract.
+/// near-workspaces `with_data` uses the standard RPC `view_state` call, which
+/// rejects state larger than 50 KiB.
+#[tokio::test]
+#[ignore = "live testnet import; run by hand, not in CI"]
+async fn scarces_audit_import_live_testnet_and_migrate() -> Result<()> {
+    let sandbox = create_sandbox().await?;
+    let testnet = near_workspaces::testnet().await?;
+    let account_id: near_workspaces::AccountId = "scarces.onsocial.testnet".parse()?;
+    let code = testnet.view_code(&account_id).await?;
+    let digest = <sha2::Sha256 as sha2::Digest>::digest(&code);
+    println!("testnet code hash {}", bs58::encode(digest).into_string());
+    println!("imported code bytes {}", code.len());
+
+    let contract = sandbox
+        .import_contract(&account_id, &testnet)
+        .with_data()
+        .transact()
+        .await?;
+
+    let tokens = nft_tokens(&contract, None, Some(3)).await?;
+    assert!(!tokens.is_empty(), "live import must include token state");
+    let sales: serde_json::Value = contract
+        .view("get_sales")
+        .args_json(json!({ "from_index": 0, "limit": 3 }))
+        .await?
+        .json()?;
+    let creator = tokens
+        .first()
+        .map(|token| token.owner_id.clone())
+        .unwrap_or_else(|| "scarces.onsocial.testnet".to_string());
+    let collections = get_collections_by_creator(&contract, &creator)
+        .await
+        .unwrap_or_default();
+    let app_ids: Vec<String> = contract
+        .view("get_all_app_ids")
+        .args_json(json!({ "from_index": 0, "limit": 3 }))
+        .await?
+        .json()?;
+    let mut pools = Vec::new();
+    for app_id in &app_ids {
+        let pool: serde_json::Value = contract
+            .view("get_app_pool")
+            .args_json(json!({ "app_id": app_id }))
+            .await?
+            .json()?;
+        pools.push(pool);
+    }
+    let owner_storage = if let Some(token) = tokens.first() {
+        get_user_storage(&contract, &token.owner_id).await?
+    } else {
+        serde_json::Value::Null
+    };
+    let mut offers = Vec::new();
+    for token in &tokens {
+        offers.push(get_offers_for_token(&contract, &token.token_id, None, Some(5)).await?);
+    }
+    println!(
+        "sample tokens={} sales={} collections={} app_pools={} offers={}",
+        tokens.len(),
+        sales.as_array().map(|rows| rows.len()).unwrap_or(0),
+        collections.len(),
+        pools.len(),
+        offers.iter().map(|rows| rows.len()).sum::<usize>()
+    );
+    assert!(!app_ids.is_empty(), "live import must include app pools");
+    let token_views: Vec<_> = tokens
+        .iter()
+        .map(|token| format!("{token:?}"))
+        .collect();
+
+    contract.as_account().deploy(&current_wasm()).await?.into_result()?;
+    contract
+        .call("migrate")
+        .max_gas()
+        .transact()
+        .await?
+        .into_result()?;
+
+    let tokens_after = nft_tokens(&contract, None, Some(3)).await?;
+    let sales_after: serde_json::Value = contract
+        .view("get_sales")
+        .args_json(json!({ "from_index": 0, "limit": 3 }))
+        .await?
+        .json()?;
+    assert_eq!(
+        tokens_after
+            .iter()
+            .map(|token| format!("{token:?}"))
+            .collect::<Vec<_>>(),
+        token_views
+    );
+    assert_eq!(sales_after, sales);
+    assert_eq!(
+        format!(
+            "{:?}",
+            get_collections_by_creator(&contract, &creator)
+                .await
+                .unwrap_or_default()
+        ),
+        format!("{:?}", collections)
+    );
+    let mut pools_after = Vec::new();
+    for app_id in &app_ids {
+        let pool: serde_json::Value = contract
+            .view("get_app_pool")
+            .args_json(json!({ "app_id": app_id }))
+            .await?
+            .json()?;
+        pools_after.push(pool);
+    }
+    assert_eq!(pools_after, pools);
+    if let Some(token) = tokens.first() {
+        assert_eq!(get_user_storage(&contract, &token.owner_id).await?, owner_storage);
+    }
+    for (token, before) in tokens.iter().zip(offers.iter()) {
+        let after = get_offers_for_token(&contract, &token.token_id, None, Some(5)).await?;
+        assert_eq!(format!("{after:?}"), format!("{before:?}"));
+    }
     Ok(())
 }

@@ -31,6 +31,7 @@ impl Contract {
         let sale = self
             .sales
             .remove(&sale_id)
+            .map(|stored| stored.0)
             .ok_or_else(|| MarketplaceError::NotFound("No sale found".into()))?;
         let mut timestamps = Self::sale_created_at_store();
         timestamps.remove(&sale_id);
@@ -64,7 +65,7 @@ impl Contract {
         };
 
         let sale_id = Contract::make_sale_id(&scarce_contract_id, &token_id);
-        self.sales.insert(sale_id.clone(), sale.clone());
+        self.sales.insert(sale_id.clone(), sale.clone().into());
         self.set_sale_created_at(&sale_id, env::block_timestamp());
 
         let mut by_owner_id = self.by_owner_id.remove(&sale.owner_id).unwrap_or_else(|| {

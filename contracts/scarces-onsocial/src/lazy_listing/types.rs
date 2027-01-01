@@ -6,7 +6,7 @@ use crate::{ScarceOptions, TokenMetadata};
 
 /// On-chain lazy listing. Edition size is NEP-177 `metadata.copies`;
 /// progress is first-class `minted_count` (collections-aligned).
-#[near(serializers = [json])]
+#[near(serializers = [borsh, json])]
 #[derive(Clone)]
 pub struct LazyListingRecord {
     pub creator_id: AccountId,
@@ -25,12 +25,15 @@ pub struct LazyListingRecord {
     pub created_at: u64,
     /// Editions already minted from this listing. Remaining = copies − minted_count.
     #[serde(default)]
+    #[borsh(deserialize_with = "crate::deserialize_minted_count")]
     pub minted_count: u32,
     /// Max editions a buyer may purchase in one call. Default 1 (social).
     #[serde(default = "crate::default_one")]
+    #[borsh(deserialize_with = "crate::deserialize_max_per_purchase_listing")]
     pub max_per_purchase: u32,
     /// Snapshot of app `primary_sale_bps` at create time. `u16::MAX` = legacy (use live pool).
     #[serde(default = "crate::default_commission_sentinel")]
+    #[borsh(deserialize_with = "crate::deserialize_trailing_commission_bps")]
     pub app_commission_bps: u16,
 }
 

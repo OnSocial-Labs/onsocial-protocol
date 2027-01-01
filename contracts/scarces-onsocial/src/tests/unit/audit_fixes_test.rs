@@ -192,13 +192,16 @@ fn legacy_sale_bytes_deserialize() {
         expires_at: None,
         auction: None,
     };
-    let enveloped = borsh_to_vec(&sale);
-    assert!(enveloped.starts_with(crate::stored_codec::MAGIC_SALE));
-    let legacy = &enveloped[crate::stored_codec::MAGIC_SALE.len()..];
-    let decoded = Sale::try_from_slice(legacy).unwrap();
+    let legacy = borsh_to_vec(&sale);
+    assert!(!legacy.starts_with(crate::stored_codec::MAGIC_SALE));
+    let decoded = Sale::try_from_slice(&legacy).unwrap();
     assert_eq!(decoded.sale_conditions, U128(42));
-    let roundtrip = Sale::try_from_slice(&enveloped).unwrap();
+    let mut enveloped = crate::stored_codec::MAGIC_SALE.to_vec();
+    enveloped.extend_from_slice(&legacy);
+    let roundtrip = crate::stored_codec::Stored::<Sale>::try_from_slice(&enveloped).unwrap();
     assert_eq!(roundtrip.owner_id, owner());
+    let legacy_wrapped = crate::stored_codec::Stored::<Sale>::try_from_slice(&legacy).unwrap();
+    assert_eq!(legacy_wrapped.sale_conditions, U128(42));
 }
 
 fn borsh_to_vec<T: BorshSerialize>(value: &T) -> Vec<u8> {

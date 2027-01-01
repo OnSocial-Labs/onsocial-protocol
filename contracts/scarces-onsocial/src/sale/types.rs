@@ -28,7 +28,7 @@ pub struct AuctionState {
     pub buy_now_price: Option<U128>,
 }
 
-#[near(serializers = [json])]
+#[near(serializers = [borsh, json])]
 #[derive(Clone)]
 pub struct Sale {
     pub owner_id: AccountId,

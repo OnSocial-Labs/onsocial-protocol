@@ -67,7 +67,10 @@ impl Contract {
         seller_id: &AccountId,
         buyer_id: &AccountId,
     ) -> Result<PrimarySaleResult, MarketplaceError> {
-        let token_clone = self.scarces_by_id.get(token_id).cloned();
+        let token_clone = self
+            .scarces_by_id
+            .get(token_id)
+            .map(|stored| stored.0.clone());
         let app_id = self.resolve_token_app_id(
             token_id,
             token_clone.as_ref().and_then(|t| t.app_id.as_deref()),
@@ -146,9 +149,9 @@ impl Contract {
         if app_amount > 0
             && let Some(app) = app_id
         {
-            if let Some(mut pool) = self.app_pools.remove(app) {
+            if let Some(mut pool) = self.app_pools.remove(app).map(|stored| stored.0) {
                 pool.balance.0 = pool.balance.0.saturating_add(app_amount);
-                self.app_pools.insert(app.to_string(), pool);
+                self.app_pools.insert(app.to_string(), (pool).into());
             } else {
                 env::log_str(&format!(
                     "WARN: app pool '{}' missing during route_fee; {} yN → platform pool",

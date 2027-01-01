@@ -20,7 +20,7 @@ fn fee_split_with_app_pool() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -32,7 +32,8 @@ fn fee_split_with_app_pool() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let price: u128 = 10_000_000_000_000_000_000_000_000;
@@ -113,7 +114,7 @@ fn route_fee_with_app_funds_pool() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -125,7 +126,8 @@ fn route_fee_with_app_funds_pool() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let price: u128 = 2_000_000_000_000_000_000_000_000;
@@ -314,7 +316,7 @@ fn app_commission_pool_zero_bps() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -326,7 +328,8 @@ fn app_commission_pool_zero_bps() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
     assert_eq!(
         contract
@@ -342,7 +345,7 @@ fn app_commission_computed() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -354,7 +357,8 @@ fn app_commission_computed() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let price: u128 = 10_000;
@@ -370,7 +374,7 @@ fn app_commission_snapshot_overrides_live_pool() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -382,7 +386,8 @@ fn app_commission_snapshot_overrides_live_pool() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let price: u128 = 10_000;
@@ -400,7 +405,7 @@ fn app_commission_sentinel_falls_back_to_live_pool() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -412,7 +417,8 @@ fn app_commission_sentinel_falls_back_to_live_pool() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let price: u128 = 10_000;

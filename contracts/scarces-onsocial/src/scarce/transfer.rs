@@ -84,7 +84,10 @@ impl Contract {
         }
 
         // State-transition guarantee: resolver must tolerate token mutation/deletion during callback window.
-        let token_opt = self.scarces_by_id.get(&token_id).cloned();
+        let token_opt = self
+            .scarces_by_id
+            .get(&token_id)
+            .map(|stored| stored.0.clone());
         let mut token = match token_opt {
             Some(t) => t,
             None => {
@@ -111,7 +114,7 @@ impl Contract {
         }
 
         self.add_token_to_owner(&previous_owner_id, &token_id);
-        self.scarces_by_id.insert(token_id.clone(), token);
+        self.scarces_by_id.insert(token_id.clone(), (token).into());
 
         if let Some(app) = app_for_index
             && previous_owner_id != receiver_id

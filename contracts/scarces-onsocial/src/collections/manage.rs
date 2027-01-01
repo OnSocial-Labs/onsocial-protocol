@@ -181,7 +181,9 @@ impl Contract {
         }
 
         let before = self.storage_usage_flushed();
-        self.collections.remove(collection_id);
+        self.collections
+            .remove(collection_id)
+            .map(|stored| stored.0);
 
         if let Some(creator_set) = self.collections_by_creator.get_mut(&collection.creator_id) {
             creator_set.remove(collection_id);
@@ -209,10 +211,14 @@ impl Contract {
     }
 
     pub(crate) fn set_collection_banned(&mut self, collection_id: &str, banned: bool) {
-        if let Some(mut collection) = self.collections.get(collection_id).cloned() {
+        if let Some(mut collection) = self
+            .collections
+            .get(collection_id)
+            .map(|stored| stored.0.clone())
+        {
             collection.banned = banned;
             self.collections
-                .insert(collection_id.to_string(), collection);
+                .insert(collection_id.to_string(), collection.into());
         }
     }
 }

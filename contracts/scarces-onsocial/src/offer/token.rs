@@ -16,7 +16,7 @@ fn offer_is_expired(expires_at: Option<u64>, now: u64) -> bool {
 impl Contract {
     pub fn get_offer(&self, token_id: String, buyer_id: AccountId) -> Option<Offer> {
         let key = offer_key(&token_id, &buyer_id);
-        self.offers.get(&key).cloned()
+        self.offers.get(&key).map(|stored| stored.0.clone())
     }
 
     /// Expired offers stay in the map until cancel, a later make, or accept/sale cleanup.
@@ -35,15 +35,22 @@ impl Contract {
                 .into_iter()
                 .skip(start)
                 .take(limit)
-                .filter_map(|buyer| self.offers.get(&offer_key(&token_id, &buyer)).cloned())
+                .filter_map(|buyer| {
+                    self.offers
+                        .get(&offer_key(&token_id, &buyer))
+                        .map(|stored| stored.0.clone())
+                })
                 .collect();
+        }
+        if self.offer_index_ready {
+            return Vec::new();
         }
         self.offers
             .iter()
             .filter(|(k, _)| k.starts_with(&prefix))
             .skip(start)
             .take(limit)
-            .map(|(_, o)| o.clone())
+            .map(|(_, o)| o.0.clone())
             .collect()
     }
 }
@@ -91,6 +98,9 @@ impl Contract {
     fn ensure_token_offer_index(&mut self, token_id: &str) -> Vec<AccountId> {
         if let Some(buyers) = self.token_offer_index(token_id) {
             return buyers;
+        }
+        if self.offer_index_ready {
+            return Vec::new();
         }
         let prefix = token_offer_prefix(token_id);
         let buyers: Vec<AccountId> = self
@@ -145,9 +155,9 @@ impl Contract {
         let mut live = 0u32;
         for buyer in buyers {
             let key = offer_key(token_id, &buyer);
-            match self.offers.get(&key).cloned() {
+            match self.offers.get(&key).map(|stored| stored.0.clone()) {
                 Some(offer) if offer_is_expired(offer.expires_at, now) => {
-                    self.offers.remove(&key);
+                    self.offers.remove(&key).map(|stored| stored.0);
                     self.refund_offer(token_id, offer);
                 }
                 Some(_) => {
@@ -172,7 +182,7 @@ impl Contract {
         let buyers = self.ensure_token_offer_index(token_id);
         for buyer in buyers {
             let key = offer_key(token_id, &buyer);
-            if let Some(offer) = self.offers.remove(&key) {
+            if let Some(offer) = self.offers.remove(&key).map(|stored| stored.0) {
                 self.refund_offer(token_id, offer);
             }
         }
@@ -222,7 +232,7 @@ impl Contract {
             )));
         }
 
-        if let Some(old_offer) = self.offers.remove(&key) {
+        if let Some(old_offer) = self.offers.remove(&key).map(|stored| stored.0) {
             self.refund_offer(token_id, old_offer);
             self.remove_token_offer_index(token_id, buyer_id);
         }
@@ -236,11 +246,11 @@ impl Contract {
 
         // Token accounting invariant: offer amount must exceed its storage footprint.
         let before = self.storage_usage_flushed();
-        self.offers.insert(key.clone(), offer);
+        self.offers.insert(key.clone(), (offer).into());
         let bytes_used = self.storage_usage_flushed().saturating_sub(before);
         let storage_cost = (bytes_used as u128) * storage_byte_cost();
         if amount <= storage_cost {
-            let removed = self.offers.remove(&key);
+            let removed = self.offers.remove(&key).map(|stored| stored.0);
             if let Some(o) = removed {
                 let _ = Promise::new(o.buyer_id).transfer(NearToken::from_yoctonear(o.amount.0));
             }
@@ -271,6 +281,7 @@ impl Contract {
         let offer = self
             .offers
             .remove(&key)
+            .map(|stored| stored.0)
             .ok_or_else(|| MarketplaceError::NotFound("Offer not found".into()))?;
 
         if !offer_is_expired(offer.expires_at, env::block_timestamp()) {
@@ -302,6 +313,7 @@ impl Contract {
         let offer = self
             .offers
             .remove(&key)
+            .map(|stored| stored.0)
             .ok_or_else(|| MarketplaceError::NotFound("Offer not found".into()))?;
         self.remove_token_offer_index(token_id, buyer_id);
 
