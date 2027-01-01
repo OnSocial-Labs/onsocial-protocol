@@ -92,7 +92,6 @@ interface PortfolioShellRootProps {
   drawerMeta: PageDrawerMeta;
   /** Streamed below-fold peeks (Suspense). */
   deferredShelf?: ReactNode;
-  reserveShelf?: boolean;
   initialSongView?:
     | import('@/features/scarces/collections-data').CollectionView
     | null;
@@ -114,7 +113,6 @@ function PortfolioShellPreviewBridge({
   stats,
   profileName,
   deferredShelf = null,
-  reserveShelf = false,
   layoutKnown = true,
   moodKnown = true,
   initialSongView = null,
@@ -254,27 +252,7 @@ function PortfolioShellPreviewBridge({
                 </div>
                 {/* Suspense owned here — keys on prop-passed elements are ignored. */}
                 {deferredShelf != null ? (
-                  <Suspense
-                    fallback={
-                      reserveShelf ? (
-                        <div
-                          className="portfolio-shelf-seat"
-                          data-shelf-seat="reserved"
-                        >
-                          <span className="profile-avatar__shimmer" />
-                        </div>
-                      ) : null
-                    }
-                  >
-                    {deferredShelf}
-                  </Suspense>
-                ) : reserveShelf ? (
-                  <div
-                    className="portfolio-shelf-seat"
-                    data-shelf-seat="reserved"
-                  >
-                    <span className="profile-avatar__shimmer" />
-                  </div>
+                  <Suspense fallback={null}>{deferredShelf}</Suspense>
                 ) : null}
               </>
             </PortfolioBookMarkProvider>
@@ -297,7 +275,6 @@ export function PortfolioShellRoot({
   skipConfigSoftFill = false,
   layoutKnown = true,
   moodKnown = true,
-  reserveShelf = false,
   ...props
 }: PortfolioShellRootProps) {
   // Soft-fill only when SSR config was empty (indexer lag). Once props have
@@ -367,7 +344,6 @@ export function PortfolioShellRoot({
                   pageAccountId={pageAccountId}
                   layoutKnown={layoutKnown}
                   moodKnown={moodKnown}
-                  reserveShelf={reserveShelf}
                   {...props}
                 />
               </DaoFaceEligibilityProvider>
@@ -377,7 +353,6 @@ export function PortfolioShellRoot({
                 pageAccountId={pageAccountId}
                 layoutKnown={layoutKnown}
                 moodKnown={moodKnown}
-                reserveShelf={reserveShelf}
                 {...props}
               />
             )}

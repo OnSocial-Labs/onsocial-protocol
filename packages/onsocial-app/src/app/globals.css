@@ -5506,33 +5506,11 @@ a.os-surface-row,
     min-height: 2.75rem;
   }
 
-  .portfolio-depth-links[data-depth-seat='reserved'] {
-    display: flex;
-    min-height: calc(var(--os-control-label-compact-size, 0.8125rem) * 1.3);
-  }
-
-  .portfolio-offers-line[data-offers-seat='reserved'],
-  .portfolio-location[data-offers-seat='reserved'],
-  .portfolio-org-meta-offers[data-offers-seat='reserved'] {
-    min-height: 1.15rem;
-    min-width: 3.25rem;
-  }
-
-  .portfolio-shelf-seat .profile-avatar__shimmer {
-    position: absolute;
-    inset: 0;
-  }
-
   .portfolio-hero-wash,
   .portfolio-banner-region .ipfs-blur-preview {
     position: absolute;
     inset: 0;
     background: var(--mood-bg, var(--bg));
-  }
-
-  .portfolio-shelf-seat {
-    position: relative;
-    min-height: var(--portfolio-face-slot-size);
   }
 
   .portfolio-frame[data-hero-layout='unknown'] {
@@ -5566,16 +5544,46 @@ a.os-surface-row,
     transition: none;
   }
 
-  /* Hold the face photo with the banner until both decode, or 300ms. */
-  .portfolio-frame[data-face-media='waiting'] .portfolio-avatar img {
+  /* Hold an uncached face photo with the banner until both decode, or 300ms.
+     Cached avatars paint immediately with zero fade across reload and swap. */
+  .portfolio-frame[data-face-media='waiting']
+    .portfolio-avatar:not(.is-cached)
+    img {
     opacity: 0;
   }
 
-  .portfolio-frame[data-face-media='ready'] .portfolio-avatar img,
-  .portfolio-frame[data-face-media='late'] .portfolio-avatar img {
+  .portfolio-frame[data-face-media='waiting']
+    .portfolio-avatar.is-loaded:not(.is-cached)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    background: linear-gradient(
+      110deg,
+      rgb(var(--fg-rgb) / 0.04) 25%,
+      rgb(var(--fg-rgb) / 0.1) 50%,
+      rgb(var(--fg-rgb) / 0.04) 75%
+    );
+    background-size: 220% 100%;
+    animation: profile-avatar-shimmer 1.3s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  .portfolio-frame[data-face-media='ready']
+    .portfolio-avatar:not(.is-cached)
+    img,
+  .portfolio-frame[data-face-media='late']
+    .portfolio-avatar:not(.is-cached)
+    img {
     opacity: 1;
     transition: opacity var(--os-motion-appear, 280ms)
       var(--os-motion-ease-standard, cubic-bezier(0.22, 0.61, 0.36, 1));
+  }
+
+  .portfolio-frame .portfolio-avatar.is-cached img {
+    opacity: 1;
+    transition: none;
   }
 
   .portfolio-frame[data-face-media='late']
@@ -5596,8 +5604,14 @@ a.os-surface-row,
     .portfolio-banner-region .portfolio-profile-banner.is-decoded,
     .portfolio-banner-region .portfolio-avatar-cover.is-decoded,
     .portfolio-banner-region .portfolio-hero-video.is-decoded,
-    .portfolio-frame[data-face-media='ready'] .portfolio-avatar img,
-    .portfolio-frame[data-face-media='late'] .portfolio-avatar img,
+    .portfolio-frame[data-face-media='ready']
+      .portfolio-avatar:not(.is-cached)
+      img,
+    .portfolio-frame[data-face-media='late']
+      .portfolio-avatar:not(.is-cached)
+      img,
+    .portfolio-frame[data-face-media='waiting']
+      .portfolio-avatar.is-loaded:not(.is-cached)::before,
     .portfolio-frame[data-face-media='late']
       .portfolio-banner-region
       .portfolio-profile-banner,
@@ -5608,6 +5622,7 @@ a.os-surface-row,
       .portfolio-banner-region
       .portfolio-hero-video {
       transition: none;
+      animation: none;
     }
   }
 
@@ -8441,8 +8456,6 @@ a.os-surface-row,
   .portfolio-frame:not(.is-portfolio-swipe) {
     --portfolio-face-clearance: 0px;
   }
-
-  /* .portfolio-hero--strip-overlap — legacy class; overlap lives on .portfolio-identity. */
 
   /* Rail tabs inside the page drawer header. */
   .page-drawer-rail-tabs {
@@ -11350,8 +11363,8 @@ a.os-surface-row,
 
   /*
    * Face depth doors — About · Writing.
-   * Vertical rhythm from `.portfolio-identity-copy` gap (0.28rem);
-   * middot matches `.portfolio-identity-gesture-sep` quietness.
+   * Placed below signals and links so optional presence never shifts identity,
+   * gestures, or counts, and omitted completely when both doors are absent.
    */
   .portfolio-depth-links {
     display: flex;
@@ -11359,7 +11372,7 @@ a.os-surface-row,
     justify-content: center;
     align-items: center;
     gap: 0;
-    margin: 0;
+    margin: calc(var(--portfolio-hero-gap) * -0.35) 0 0;
   }
 
   .portfolio-depth-sep {
@@ -11376,23 +11389,14 @@ a.os-surface-row,
     pointer-events: none;
   }
 
-  /* Writing stays in the tree. Hidden until an article exists (every viewer).
-     Compose owns create — empty shelves are not advertised on the face. */
+  /* Writing link inside About panel stays hidden until an article exists.
+     Compose owns create — empty shelves are not advertised. */
   .portfolio-writing-slot {
     display: contents;
   }
 
   .portfolio-writing-slot[data-articles='false'],
   .portfolio-writing-slot[data-articles='unknown'] {
-    display: none;
-  }
-
-  .portfolio-depth-links[data-articles='false']:not(
-      :has(> .portfolio-about-link)
-    ):not([data-depth-seat='reserved']),
-  .portfolio-depth-links[data-articles='unknown']:not(
-      :has(> .portfolio-about-link)
-    ):not([data-depth-seat='reserved']) {
     display: none;
   }
 

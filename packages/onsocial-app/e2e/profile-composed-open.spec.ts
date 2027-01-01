@@ -198,6 +198,24 @@ test.describe('composed profile open', () => {
       'banner'
     );
     await settleHardLoad(page, first);
+    // No empty reserved rows when About, Writing, location, and offers are absent.
+    await expect(page.locator('.portfolio-depth-links')).toHaveCount(0);
+    await expect(page.locator('[data-offers-seat="reserved"]')).toHaveCount(0);
+    const cachedAvatar = await page.evaluate(() => {
+      const av = document.querySelector('.portfolio-avatar');
+      const img = av?.querySelector('img');
+      if (!av || !(img instanceof HTMLImageElement)) return null;
+      const cs = getComputedStyle(img);
+      return {
+        isCached: av.classList.contains('is-cached'),
+        opacity: Number(cs.opacity),
+        transitionDuration: cs.transitionDuration,
+      };
+    });
+    if (cachedAvatar?.isCached) {
+      expect(cachedAvatar.opacity).toBe(1);
+      expect(cachedAvatar.transitionDuration).toBe('0s');
+    }
   });
 
   test('a cold profile keeps the face top still', async ({ page }) => {
