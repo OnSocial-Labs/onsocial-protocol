@@ -229,12 +229,6 @@ export async function PortfolioAccountFace({
   if (avatarPreloadSrc && avatarPreloadSrc !== heroPreloadSrc) {
     preload(avatarPreloadSrc, { as: 'image', fetchPriority: 'high' });
   }
-  const safeAccountLiteral = JSON.stringify(accountId).replace(
-    /</g,
-    '\\u003c'
-  );
-  const faceMediaRevealScript = `(function(a){var f=document.querySelector('.portfolio-frame[data-page-account='+JSON.stringify(a)+']');if(!f)return;var h=f.querySelector('.portfolio-profile-banner,.portfolio-avatar-cover');var av=f.querySelector('.portfolio-avatar img');function ok(el){return !el||(el.complete&&el.naturalWidth>0);}function sync(){if(h&&h.complete&&h.naturalWidth>0)h.classList.add('is-decoded');if(ok(h)&&ok(av))f.setAttribute('data-face-media','ready');}if(h&&!h.complete){h.addEventListener('load',sync,{once:true});h.addEventListener('error',sync,{once:true});}if(av&&!av.complete){av.addEventListener('load',sync,{once:true});av.addEventListener('error',sync,{once:true});}sync();})(${safeAccountLiteral});`;
-
   // DAO memberships soft-fill beside the @handle after paint so SSR never
   // blocks TTFB on DAO policy RPC.
 
@@ -409,9 +403,6 @@ export async function PortfolioAccountFace({
             articlePresence={articlePresence}
           />
         </PortfolioShellRoot>
-        <script
-          dangerouslySetInnerHTML={{ __html: faceMediaRevealScript }}
-        />
       </FeedDaoMembershipsProvider>
     </>
   );

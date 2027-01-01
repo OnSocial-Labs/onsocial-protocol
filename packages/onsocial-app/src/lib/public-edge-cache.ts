@@ -4,9 +4,11 @@
  * Rules:
  * - Browser `max-age=0` ensures phones always validate against the nearby edge
  *   instead of trapping stale data in local browser HTTP cache.
- * - `s-maxage=15, stale-while-revalidate=60` absorbs traffic spikes at Vercel
- *   Edge while capping worst-case public lag to ≤15s (and ~1–2s after
- *   `revalidateProfileEdgeCache`).
+ * - `s-maxage=15, stale-while-revalidate=60` absorbs traffic spikes at the edge.
+ *   A public copy can stay fresh for 15s, then be served stale for up to 60s
+ *   while the edge revalidates. There is no public purge endpoint: CDN copies
+ *   are not cleared by Next `revalidateTag`, and an unauthenticated purge
+ *   would let anyone force origin reads.
  * - Viewer-specific or financial routes MUST use `PRIVATE_NO_STORE_HEADER`.
  */
 export const PUBLIC_EDGE_CACHE_HEADER =
@@ -28,21 +30,4 @@ export function publicEdgeCacheHeaders(options?: {
       ? PRIVATE_NO_STORE_HEADER
       : PUBLIC_EDGE_CACHE_HEADER,
   };
-}
-
-/**
- * Best-effort background purge after an owner commits a public profile, mood,
- * face layout, or offer change so visitors see the update immediately.
- */
-export function revalidateProfileEdgeCache(accountId: string): void {
-  const id = accountId.trim().toLowerCase();
-  if (!id || typeof window === 'undefined' || typeof fetch !== 'function') {
-    return;
-  }
-  void fetch('/api/revalidate/profile', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ accountId: id }),
-    keepalive: true,
-  }).catch(() => undefined);
 }

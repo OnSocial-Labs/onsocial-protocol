@@ -241,9 +241,12 @@ async function fetchAuthorPostCount(
 }
 
 export const fetchProfileSignals = cache(
-  async (accountId: string): Promise<ProfileSignals | null> => {
+  async (
+    accountId: string,
+    fresh = false
+  ): Promise<ProfileSignals | null> => {
     try {
-      const batch = await loadPortfolioFaceBatch(accountId);
+      const batch = await loadPortfolioFaceBatch(accountId, { fresh });
       if (batch && batch.profileRow) {
         const row = batch.profileRow;
         return {
@@ -268,7 +271,9 @@ export const fetchProfileSignals = cache(
             batch.postCount,
           ]
         : await Promise.all([
-            loadProfileSearchRow(accountId),
+            fresh
+              ? os.query.profiles.lookup(accountId)
+              : loadProfileSearchRow(accountId),
             fetchReputationRow(os, accountId),
             os.query.standings.counts(accountId),
             fetchAuthorPostCount(os, accountId),

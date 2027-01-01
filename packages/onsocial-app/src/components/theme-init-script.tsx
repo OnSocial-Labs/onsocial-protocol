@@ -11,6 +11,7 @@ import {
 import { themeInitScript } from '@/lib/theme-init';
 import { appPasskeyLockInitScript } from '@/lib/app-passkey-lock-init';
 import { osChromeStateScript } from '@/lib/os-chrome-state';
+import { faceMediaRevealScript } from '@/lib/face-media-reveal';
 
 /** One blocking insertion. A second hook in the root layout splits the stream. */
 export function ThemeInitScript() {
@@ -44,6 +45,10 @@ export function ThemeInitScript() {
       <script
         id="onsocial-chrome-state"
         dangerouslySetInnerHTML={{ __html: osChromeStateScript }}
+      />
+      <script
+        id="onsocial-face-media-reveal"
+        dangerouslySetInnerHTML={{ __html: faceMediaRevealScript }}
       />
     </>
   ));

@@ -44,6 +44,12 @@ function openFaceDb(): Promise<IDBDatabase | null> {
           db.close();
           dbPromise = null;
         };
+        // A blocked open can still succeed after the other tab closes.
+        // If this attempt already gave up, close the late handle.
+        if (dbPromise == null) {
+          db.close();
+          return;
+        }
         resolve(db);
       };
       request.onerror = () => {
@@ -51,6 +57,8 @@ function openFaceDb(): Promise<IDBDatabase | null> {
         resolve(null);
       };
       request.onblocked = () => {
+        // Do not pin the session to a failed open. The next read retries.
+        dbPromise = null;
         resolve(null);
       };
     } catch {
@@ -129,6 +137,39 @@ export function sanitizePersistedFace(
   };
 }
 
+function pruneFaceStore(store: IDBObjectStore, now: number): void {
+  const cutoff = now - PUBLIC_FACE_IDB_TTL_MS;
+  const index = store.index(SAVED_AT_INDEX);
+  const expired = index.openCursor(IDBKeyRange.upperBound(cutoff, true));
+  expired.onsuccess = () => {
+    const cursor = expired.result;
+    if (!cursor) {
+      trimFaceStore(store);
+      return;
+    }
+    cursor.delete();
+    cursor.continue();
+  };
+}
+
+function trimFaceStore(store: IDBObjectStore): void {
+  const countReq = store.count();
+  countReq.onsuccess = () => {
+    const overflow = countReq.result - PUBLIC_FACE_IDB_MAX_ENTRIES;
+    if (overflow <= 0) return;
+    const index = store.index(SAVED_AT_INDEX);
+    let removed = 0;
+    const cursorReq = index.openKeyCursor();
+    cursorReq.onsuccess = () => {
+      const cursor = cursorReq.result;
+      if (!cursor || removed >= overflow) return;
+      store.delete(cursor.primaryKey);
+      removed += 1;
+      cursor.continue();
+    };
+  };
+}
+
 async function flushPendingWrites(): Promise<void> {
   flushTimer = null;
   if (pendingWrites.size === 0) return;
@@ -153,22 +194,7 @@ async function flushPendingWrites(): Promise<void> {
         store.put(record);
       }
 
-      // Bounded LRU trim by oldest savedAt.
-      const countReq = store.count();
-      countReq.onsuccess = () => {
-        const overflow = countReq.result - PUBLIC_FACE_IDB_MAX_ENTRIES;
-        if (overflow <= 0) return;
-        const index = store.index(SAVED_AT_INDEX);
-        let removed = 0;
-        const cursorReq = index.openKeyCursor();
-        cursorReq.onsuccess = () => {
-          const cursor = cursorReq.result;
-          if (!cursor || removed >= overflow) return;
-          store.delete(cursor.primaryKey);
-          removed += 1;
-          cursor.continue();
-        };
-      };
+      pruneFaceStore(store, now);
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
@@ -236,11 +262,28 @@ export async function readPersistedPublicProfileFaces(
           }
         }
         resolve(fresh);
+        void pruneExpiredPublicProfileFaces(now);
       };
       req.onerror = () => resolve([]);
     });
   } catch {
     return [];
+  }
+}
+
+async function pruneExpiredPublicProfileFaces(now: number): Promise<void> {
+  const db = await openFaceDb();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      pruneFaceStore(tx.objectStore(STORE_NAME), now);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch {
+    // Quota or private-browsing errors stay silent.
   }
 }
 

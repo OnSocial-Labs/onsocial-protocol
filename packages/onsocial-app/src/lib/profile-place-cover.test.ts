@@ -35,6 +35,10 @@ describe('profile cover stays compatible with the shared page-enter animation', 
     expect(face).toContain('peekOwnerPayoutMarks(liveSeed.accountId)');
     expect(face).not.toContain('() => null');
     expect(live).toContain('<PortfolioIdentity');
+    expect(live).not.toContain('<script');
+    expect(read('components/theme-init-script.tsx')).toContain(
+      'faceMediaRevealScript'
+    );
     expect(identity).toContain("'portfolio-avatar'");
     expect(identity).toContain('size="face"');
     expect(identity).toContain('portfolioHandleForMood');

@@ -454,6 +454,7 @@ jobs:
             indexers/chain-index/combined_schema.sql \
             indexers/chain-index/migrations/20261124_feed_keyset_indexes.sql \
             indexers/chain-index/migrations/20261125_saves_feed_keyset_index.sql \
+            indexers/chain-index/migrations/20270101_profile_face_indexes.sql \
             "root@${{ env.DEPLOY_HOST }}:/opt/onsocial/indexer-views/"
           scp -i ~/.ssh/deploy_key /tmp/deploy_gsm.env \
             "root@${{ env.DEPLOY_HOST }}:/opt/onsocial/deploy_gsm.env"
@@ -614,7 +615,8 @@ jobs:
             apply_keyset_indexes() {
               for index_sql in \
                 20261124_feed_keyset_indexes.sql \
-                20261125_saves_feed_keyset_index.sql
+                20261125_saves_feed_keyset_index.sql \
+                20270101_profile_face_indexes.sql
               do
                 echo "  $index_sql"
                 apply_sql_file \

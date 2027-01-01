@@ -33,7 +33,7 @@ Status checked against `main` `f9061e8ea` (Dec 31, 2026) and open work.
 
 Suggested, not yet approved:
 
-- **Done (`cursor/portfolio-arrival-and-unified-focus-in`)** — Public-only Edge CDN caching (`public, max-age=0, s-maxage=15, stale-while-revalidate=60`) on `/api/profile/shell`, `/api/offers`, and anonymous `/api/discover`, plus tag-based Next.js Data Cache (`profile-face:<accountId>`) on `loadPortfolioFaceBatch` with instant `POST /api/revalidate/profile` (`revalidateTag`) on profile/mood/layout/offer saves; all personal/viewer/financial routes remain `private, no-store`.
+- **Done (`cursor/portfolio-arrival-and-unified-focus-in`)** — Public-only Edge CDN caching (`public, max-age=0, s-maxage=15, stale-while-revalidate=60`) on `/api/profile/shell`, `/api/offers`, and anonymous `/api/discover`, plus a 15s Next.js Data Cache on `loadPortfolioFaceBatch`. There is no public purge endpoint: a save can stay behind the edge TTL, and viewer, fresh, and failed reads stay `private, no-store`.
 
 ## Decisions and rules
 

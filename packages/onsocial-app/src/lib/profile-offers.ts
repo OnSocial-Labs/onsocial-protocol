@@ -1,6 +1,5 @@
 import type { OfferRecord } from '@onsocial/sdk';
 import { createAppCache } from '@/lib/app-cache';
-import { revalidateProfileEdgeCache } from '@/lib/public-edge-cache';
 
 export const OFFERS_CHANGED_EVENT = 'onsocial:offers-changed';
 
@@ -14,7 +13,6 @@ export function notifyOffersChanged(accountId: string): void {
   const key = accountId.trim().toLowerCase();
   if (key) {
     offersCache.delete(key);
-    revalidateProfileEdgeCache(key);
   }
   if (typeof window === 'undefined') return;
   window.dispatchEvent(

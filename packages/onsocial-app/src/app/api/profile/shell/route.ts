@@ -33,7 +33,6 @@ export async function GET(request: NextRequest) {
     const fresh =
       request.nextUrl.searchParams.get('fresh') === '1' ||
       process.env.E2E_GRAPH_STUBS === '1';
-    const cacheHeaders = publicEdgeCacheHeaders({ bypass: fresh });
 
     if (!face) {
       const batch = fresh
@@ -47,7 +46,7 @@ export async function GET(request: NextRequest) {
           avatarUrl: shell?.avatarUrl ?? null,
           kind: shell?.kind ?? null,
         },
-        { headers: cacheHeaders }
+        { headers: publicEdgeCacheHeaders({ bypass: fresh }) }
       );
     }
 
@@ -55,9 +54,10 @@ export async function GET(request: NextRequest) {
       loadPortfolioFaceBatch(accountId, { fresh }),
       loadPortfolioFaceOffers(accountId),
     ]);
+    const faceKnown = batch != null;
     const [shell, signals] = await Promise.all([
       batch ? Promise.resolve(batch.shell) : loadProfileShell(accountId),
-      fetchProfileSignals(accountId),
+      fetchProfileSignals(accountId, fresh),
     ]);
 
     return NextResponse.json(
@@ -80,12 +80,22 @@ export async function GET(request: NextRequest) {
         photoCount: shell?.photos.length ?? 0,
         photos: shell?.photos ?? [],
         signals,
-        pageConfig: batch?.pageConfig ?? null,
+        // A failed batch is unknown. Omitting pageConfig keeps the client
+        // from treating null as a finished default layout.
+        ...(faceKnown
+          ? {
+              pageConfig: batch.pageConfig,
+              articlePresence: batch.articlePresence,
+            }
+          : {}),
         offers: offersResult.offers,
         offersKnown: offersResult.known,
-        articlePresence: batch?.articlePresence ?? null,
       },
-      { headers: cacheHeaders }
+      {
+        headers: publicEdgeCacheHeaders({
+          bypass: fresh || !faceKnown,
+        }),
+      }
     );
   } catch {
     return NextResponse.json(

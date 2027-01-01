@@ -227,4 +227,49 @@ describe('profile-place-prefetch articlePresence cooldown', () => {
     });
     expect(publicProfileFaceLayoutKnown(seed)).toBe(true);
   });
+
+  it('does not treat a shell response without pageConfig as a finished default layout', async () => {
+    const requestedUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.includes('/api/profile/shell')) {
+          return new Response(
+            JSON.stringify({
+              displayName: 'Alice',
+              avatarUrl: null,
+              offers: [],
+              offersKnown: true,
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('key=page%2Fmain')) {
+          return new Response(
+            JSON.stringify({
+              value: JSON.stringify({
+                mood: { id: 'moss' },
+                face: { avatarMode: 'cover', heroSource: 'banner' },
+              }),
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      })
+    );
+
+    await prefetchProfilePlace('alice.near');
+
+    expect(
+      requestedUrls.filter((url) => url.includes('key=page%2Fmain'))
+    ).toHaveLength(1);
+    const seed = peekPublicProfileFace('alice.near')!;
+    expect(seed.moodId).toBe('moss');
+    expect(seed.avatarMode).toBe('cover');
+    expect(seed.heroSource).toBe('banner');
+    expect(seed.pinsKnown).toBe(true);
+  });
 });

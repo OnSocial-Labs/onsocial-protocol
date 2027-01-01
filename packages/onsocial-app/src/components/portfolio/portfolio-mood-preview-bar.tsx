@@ -23,7 +23,6 @@ import {
   daoPageMoodUnlockPriceYocto,
 } from '@/features/protocol/dao-page-mood';
 import { moodPreviewFailMessage } from '@/lib/mood-preview-fail';
-import { revalidateProfileEdgeCache } from '@/lib/public-edge-cache';
 import { PAGE_MOOD_CATALOG as APP_MOOD_CATALOG } from '@/lib/moods/presets';
 import { txToastSuccess } from '@/lib/transaction-toast-copy';
 import { nearExplorerTxHref } from '@/lib/app-config';
@@ -203,7 +202,6 @@ export function PortfolioMoodPreviewBar({
       commitTintPreview(moodId, hue);
       setFarewellSnapshot(null);
     }, SAVED_DISMISS_MS);
-    revalidateProfileEdgeCache(pageAccountId);
   }
 
   async function commitMood() {
@@ -247,7 +245,6 @@ export function PortfolioMoodPreviewBar({
       explorerHref,
     });
     clearAccountSheetPreviewRestore();
-    revalidateProfileEdgeCache(pageAccountId);
     setFarewellSnapshot(snapshot);
     dismissTimerRef.current = setTimeout(() => {
       commitMoodPreview(activePreviewId);

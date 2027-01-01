@@ -52,24 +52,11 @@ CREATE INDEX IF NOT EXISTS idx_data_updates_post_group_kind
 CREATE INDEX IF NOT EXISTS idx_data_updates_profile_dedup
   ON data_updates(account_id, data_id, block_height DESC) WHERE data_type = 'profile';
 
-CREATE INDEX IF NOT EXISTS idx_data_updates_profile_dedup_full
-  ON data_updates(account_id, data_id, block_height DESC, block_timestamp DESC, receipt_id DESC, id DESC)
-  WHERE data_type = 'profile';
-
-CREATE INDEX IF NOT EXISTS idx_data_updates_page_dedup
-  ON data_updates(account_id, data_id, block_height DESC, block_timestamp DESC, receipt_id DESC, id DESC)
-  WHERE data_type = 'page';
-
-CREATE INDEX IF NOT EXISTS idx_data_updates_profile_since
-  ON data_updates(account_id, block_timestamp ASC)
-  WHERE data_type = 'profile'
-    AND operation = 'set'
-    AND value IS NOT NULL
-    AND data_id IN ('name', 'bio', 'avatar', 'banner');
-
-CREATE INDEX IF NOT EXISTS idx_posts_current_author_longform
-  ON posts_current(account_id, block_height DESC)
-  WHERE kind = 'longform' AND parent_path = '' AND ref_type <> 'repost';
+-- Face dedup indexes live in
+-- migrations/20270101_profile_face_indexes.sql (CREATE INDEX CONCURRENTLY).
+-- Do not create them here: views deploy uses --single-transaction, and
+-- CONCURRENTLY cannot run inside a transaction. A blocking CREATE INDEX
+-- would stall indexer writes while it builds.
 
 CREATE INDEX IF NOT EXISTS idx_data_updates_post_dedup
   ON data_updates(account_id, data_id, block_height DESC) WHERE data_type = 'post';
@@ -1073,6 +1060,26 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.data_type = 'profile' OR (OLD.data_type = 'page' AND OLD.data_id = 'main') THEN
+      PERFORM refresh_profile_face_row(OLD.account_id);
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF TG_OP = 'UPDATE'
+    AND (
+      OLD.account_id IS DISTINCT FROM NEW.account_id
+      OR OLD.data_type IS DISTINCT FROM NEW.data_type
+      OR OLD.data_id IS DISTINCT FROM NEW.data_id
+    )
+    AND (
+      OLD.data_type = 'profile'
+      OR (OLD.data_type = 'page' AND OLD.data_id = 'main')
+    ) THEN
+    PERFORM refresh_profile_face_row(OLD.account_id);
+  END IF;
+
   IF NEW.data_type = 'profile' OR (NEW.data_type = 'page' AND NEW.data_id = 'main') THEN
     PERFORM refresh_profile_face_row(NEW.account_id);
   END IF;
@@ -1082,9 +1089,8 @@ $$;
 
 DROP TRIGGER IF EXISTS trg_profile_faces_current_sync ON data_updates;
 CREATE TRIGGER trg_profile_faces_current_sync
-  AFTER INSERT OR UPDATE ON data_updates
+  AFTER INSERT OR UPDATE OR DELETE ON data_updates
   FOR EACH ROW
-  WHEN (NEW.data_type IN ('profile', 'page'))
   EXECUTE FUNCTION apply_profile_face_delta();
 
 -- Backfill on schema apply (idempotent).

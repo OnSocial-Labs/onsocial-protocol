@@ -14,7 +14,6 @@ import { usePortfolioFacePreview } from '@/contexts/portfolio-face-preview-conte
 import { usePortfolioCustomize } from '@/contexts/portfolio-customize-context';
 import { txToastError, txToastSuccess } from '@/lib/transaction-toast-copy';
 import { nearExplorerTxHref } from '@/lib/app-config';
-import { revalidateProfileEdgeCache } from '@/lib/public-edge-cache';
 import type {
   PageAvatarMode,
   PageHeroSource,
@@ -174,7 +173,6 @@ export function PortfolioFacePreviewBar({
         ? snapshot.previewHeroSource
         : snapshot.committedHeroSource,
     });
-    revalidateProfileEdgeCache(pageAccountId);
     setFarewellSnapshot(snapshot);
     dismissTimerRef.current = setTimeout(() => {
       discardPreview();
