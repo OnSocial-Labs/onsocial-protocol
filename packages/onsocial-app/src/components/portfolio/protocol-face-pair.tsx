@@ -26,6 +26,9 @@ const ProtocolFacePairActiveContext = createContext<string | null>(null);
 const ProtocolFacePairSelectContext = createContext<
   ((kind: ProtocolFaceDaoKind) => void) | null
 >(null);
+const ProtocolFacePairRegisterTrackContext = createContext<
+  ((track: HTMLElement) => () => void) | null
+>(null);
 
 /**
  * Account id of the face currently settled in the pair.
@@ -44,6 +47,16 @@ export function useProtocolFacePairSelect():
   return useContext(ProtocolFacePairSelectContext);
 }
 
+/**
+ * Register a hydrated kind-switch track so `ProtocolFacePair` only mutates
+ * thumb styles after the streamed child boundary has hydrated.
+ */
+export function useProtocolFacePairRegisterTrack():
+  | ((track: HTMLElement) => () => void)
+  | null {
+  return useContext(ProtocolFacePairRegisterTrackContext);
+}
+
 const PAIR_ACCOUNT: Record<ProtocolFaceDaoKind, string> = {
   governance: GOVERNANCE_DAO_ACCOUNT,
   treasury: TREASURY_DAO_ACCOUNT,
@@ -56,15 +69,17 @@ function pairMotion(): ScrollBehavior {
     : 'smooth';
 }
 
-function placeProtocolFaceChrome(pair: HTMLElement, pager: HTMLElement): void {
+function placeProtocolFaceChrome(
+  pair: HTMLElement,
+  pager: HTMLElement,
+  tracks: Iterable<HTMLElement>
+): void {
   const progress = protocolFacePairProgress(
     pager.scrollLeft,
     pager.clientWidth
   );
-  const switches = [
-    ...pair.querySelectorAll<HTMLElement>('.portfolio-entity-kind-switch'),
-  ];
-  for (const track of switches) {
+  for (const track of tracks) {
+    if (!track.isConnected) continue;
     const buttons = [...track.querySelectorAll<HTMLElement>('[role="tab"]')];
     const thumb = track.querySelector<HTMLElement>('.protocol-face-pair-thumb');
     const sample = buttons[0];
@@ -139,9 +154,21 @@ export function ProtocolFacePair({
   const [settled, setSettled] = useState<ProtocolFaceDaoKind>(initialKind);
   const pagerRef = useRef<HTMLDivElement | null>(null);
   const pairRef = useRef<HTMLDivElement | null>(null);
+  const tracksRef = useRef<Set<HTMLElement>>(new Set());
   const sourceRef = useRef<'open' | 'select' | 'pager'>('open');
   const settledRef = useRef(initialKind);
   const selectingRef = useRef(false);
+
+  const registerTrack = useCallback((track: HTMLElement) => {
+    const tracks = tracksRef.current;
+    tracks.add(track);
+    if (pairRef.current && pagerRef.current) {
+      placeProtocolFaceChrome(pairRef.current, pagerRef.current, tracks);
+    }
+    return () => {
+      tracks.delete(track);
+    };
+  }, []);
 
   const alignPager = useCallback((behavior: ScrollBehavior) => {
     const pager = pagerRef.current;
@@ -177,20 +204,20 @@ export function ProtocolFacePair({
     if (!pager || !pair) return;
     if (sourceRef.current === 'pager') {
       sourceRef.current = 'open';
-      placeProtocolFaceChrome(pair, pager);
+      placeProtocolFaceChrome(pair, pager, tracksRef.current);
       return;
     }
     const behavior = sourceRef.current === 'select' ? pairMotion() : 'auto';
     sourceRef.current = 'open';
     alignPager(behavior);
-    placeProtocolFaceChrome(pair, pager);
+    placeProtocolFaceChrome(pair, pager, tracksRef.current);
   }, [alignPager, settled]);
 
   useEffect(() => {
     const pager = pagerRef.current;
     const pair = pairRef.current;
     if (!pager || !pair) return;
-    const place = () => placeProtocolFaceChrome(pair, pager);
+    const place = () => placeProtocolFaceChrome(pair, pager, tracksRef.current);
     const onScroll = () => {
       place();
       if (selectingRef.current) {
@@ -249,35 +276,37 @@ export function ProtocolFacePair({
   );
 
   return (
-    <ProtocolFacePairSelectContext.Provider value={selectKind}>
-      <ProtocolFacePairActiveContext.Provider value={PAIR_ACCOUNT[settled]}>
-        <div
-          ref={pairRef}
-          className="protocol-face-pair"
-          suppressHydrationWarning
-        >
-          <div ref={pagerRef} className="protocol-face-pager os-scrollbar-none">
-            <div
-              id="protocol-face-governance"
-              className={`protocol-face-page${settled === 'governance' ? ' is-active' : ''}`}
-              data-face="governance"
-              aria-hidden={settled === 'governance' ? undefined : true}
-              inert={settled === 'governance' ? undefined : true}
-            >
-              {governance}
-            </div>
-            <div
-              id="protocol-face-treasury"
-              className={`protocol-face-page${settled === 'treasury' ? ' is-active' : ''}`}
-              data-face="treasury"
-              aria-hidden={settled === 'treasury' ? undefined : true}
-              inert={settled === 'treasury' ? undefined : true}
-            >
-              {treasury}
+    <ProtocolFacePairRegisterTrackContext.Provider value={registerTrack}>
+      <ProtocolFacePairSelectContext.Provider value={selectKind}>
+        <ProtocolFacePairActiveContext.Provider value={PAIR_ACCOUNT[settled]}>
+          <div
+            ref={pairRef}
+            className="protocol-face-pair"
+            suppressHydrationWarning
+          >
+            <div ref={pagerRef} className="protocol-face-pager os-scrollbar-none">
+              <div
+                id="protocol-face-governance"
+                className={`protocol-face-page${settled === 'governance' ? ' is-active' : ''}`}
+                data-face="governance"
+                aria-hidden={settled === 'governance' ? undefined : true}
+                inert={settled === 'governance' ? undefined : true}
+              >
+                {governance}
+              </div>
+              <div
+                id="protocol-face-treasury"
+                className={`protocol-face-page${settled === 'treasury' ? ' is-active' : ''}`}
+                data-face="treasury"
+                aria-hidden={settled === 'treasury' ? undefined : true}
+                inert={settled === 'treasury' ? undefined : true}
+              >
+                {treasury}
+              </div>
             </div>
           </div>
-        </div>
-      </ProtocolFacePairActiveContext.Provider>
-    </ProtocolFacePairSelectContext.Provider>
+        </ProtocolFacePairActiveContext.Provider>
+      </ProtocolFacePairSelectContext.Provider>
+    </ProtocolFacePairRegisterTrackContext.Provider>
   );
 }

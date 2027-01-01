@@ -1,5 +1,6 @@
 'use client';
 
+import { useLayoutEffect, useRef } from 'react';
 import Link from 'next/link';
 import { GOVERNANCE_DAO_ACCOUNT, TREASURY_DAO_ACCOUNT } from '@/lib/app-config';
 import { daoPath } from '@/lib/app-routes';
@@ -9,6 +10,7 @@ import {
 } from '@/lib/portfolio-dao-entity';
 import {
   useProtocolFacePairActiveAccount,
+  useProtocolFacePairRegisterTrack,
   useProtocolFacePairSelect,
 } from '@/components/portfolio/protocol-face-pair';
 
@@ -28,9 +30,17 @@ export function PortfolioDaoKindSwitch({
 }) {
   const selectKind = useProtocolFacePairSelect();
   const activePairAccount = useProtocolFacePairActiveAccount();
+  const registerTrack = useProtocolFacePairRegisterTrack();
+  const trackRef = useRef<HTMLParagraphElement | null>(null);
   const settledGovernance = isProtocolGovernanceFace(
     activePairAccount ?? pairActiveAccountId ?? accountId
   );
+
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track || !registerTrack) return;
+    return registerTrack(track);
+  }, [registerTrack]);
 
   const softSelect = (kind: ProtocolFaceDaoKind) => {
     if (!selectKind) return false;
@@ -40,6 +50,7 @@ export function PortfolioDaoKindSwitch({
 
   return (
     <p
+      ref={trackRef}
       className="portfolio-entity-kind portfolio-entity-kind-switch protocol-face-pair-switch"
       role="tablist"
       aria-label="Protocol DAO"

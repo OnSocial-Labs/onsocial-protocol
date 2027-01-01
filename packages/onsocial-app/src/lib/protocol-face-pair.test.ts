@@ -114,6 +114,18 @@ describe('protocol face pair chrome', () => {
     expect(css).toContain('--portfolio-hero-height: min(30svh, 15rem)');
   });
 
+  it('only positions kind-switch thumbs after the child switch hydrates', () => {
+    const pair = read('../components/portfolio/protocol-face-pair.tsx');
+    const kind = read('../components/portfolio/portfolio-dao-kind-switch.tsx');
+    expect(pair).toContain('useProtocolFacePairRegisterTrack');
+    expect(pair).not.toContain(
+      "pair.querySelectorAll<HTMLElement>('.portfolio-entity-kind-switch')"
+    );
+    expect(kind).toContain('useProtocolFacePairRegisterTrack');
+    expect(kind).toContain('registerTrack(track)');
+    expect(kind).not.toContain('suppressHydrationWarning');
+  });
+
   it('does not resurrect the off-screen face kind switch', () => {
     const css = read('../app/globals.css');
     expect(css).toContain(
