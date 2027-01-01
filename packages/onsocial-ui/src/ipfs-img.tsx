@@ -12,6 +12,7 @@ import {
 } from 'react';
 import {
   ipfsImgLoadState,
+  ipfsImgOriginalUrl,
   nextIpfsImgLoadOnError,
   type IpfsImgLoadState,
 } from './ipfs-img-variants.js';
@@ -125,10 +126,17 @@ export const IpfsImg = forwardRef<HTMLImageElement, IpfsImgProps>(
       !waiting &&
       state.phase === 'primary' &&
       Boolean(state.avifSrcSet || state.webpSrcSet);
+    // Keep one <img> node across same-asset rung upgrades (e.g. 128px -> 384px)
+    // so the painted bitmap stays visible while the sharper variant commits.
+    const assetKey = ipfsImgOriginalUrl(requestedSrc) ?? requestedSrc ?? '';
+    const imgKey =
+      state.phase === 'primary' && !waiting
+        ? `primary:${assetKey}`
+        : `${state.phase}:${waiting ? 'wait' : 'go'}:${state.src}:${state.srcSet ?? ''}`;
     const image = (
       <img
         {...rest}
-        key={`${state.phase}:${waiting ? 'wait' : 'go'}:${state.src}:${state.srcSet ?? ''}`}
+        key={imgKey}
         ref={setNode}
         src={waiting ? undefined : state.src || undefined}
         srcSet={waiting ? undefined : state.srcSet}

@@ -253,7 +253,7 @@ export function ProfileAvatar({
           alt=""
           className="profile-avatar__img"
           loading={eager ? 'eager' : 'lazy'}
-          decoding="async"
+          decoding={showCached ? 'sync' : 'async'}
           fetchPriority={eager ? 'high' : 'low'}
           onLoad={(event) => {
             markProfileAvatarSrcLoaded(
