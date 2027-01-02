@@ -1,3 +1,5 @@
+import { historyOwner } from './history-owner';
+
 type Listener = () => void;
 
 export type BrowserHistoryAction = 'initial' | 'push' | 'replace' | 'pop';
@@ -64,7 +66,7 @@ export function ensureBrowserHistoryPatch(): void {
     emit('replace');
     return result;
   };
-  window.addEventListener('popstate', () => emit('pop'));
+  historyOwner.listenPop(() => emit('pop'));
 }
 
 /**

@@ -51,6 +51,10 @@ Place stack history: each opened post, quotes, drop, or Read screen **pushes** o
 
 Summon dock auto-hide follows the top screen's scroller. A covered screen's scroll does not tuck it. Opening or closing the top screen shows the dock again.
 
+- **One Back path.** System Back, dock Back and header ‹ share one pop path through `historyOwner` in `packages/onsocial-app/src/lib/history-owner.ts`. Dock Back and header ‹ pop one history entry, and the same `popstate` handling that serves system Back closes only the topmost surface. Drawers still close first, dirty create forms still ask Discard, and a cold deep link with no earlier in-app screen still opens its canonical parent. New Back paths use this owner; paths that have not migrated keep their current behaviour until their own stage moves them.
+- **Rewinds pop history.** Returning to an earlier screen pops history (`historyOwner.pop()` or `historyOwner.go(-n)`) and never rewrites the current entry with `router.replace()` or `history.replaceState()`. Replace only to update the current entry itself, such as filters and query state, canonical URLs, reclaiming a place entry, or stripping a dummy seat in place.
+- **Feed restore anchors to a row.** When Back returns to a feed, restore the saved row (`data-feed-key` or a catalog key) at its saved position in the viewport, using `packages/onsocial-app/src/features/home/home-feed-scroll-anchor.ts`. Do not restore a feed from a saved `scrollTop` alone; use that offset only as a fallback when the saved row is gone. Don't set `history.scrollRestoration`.
+
 ## Drawer open focus
 
 - A drawer whose job is **one typed value** opens with the caret in that field: `markSheetInitialField` on the input (Series, Place, Per wallet, Check-ins, Location, Craft / Industry write-in, Add token, Add member, Door / Redeem staff, Transfer hub, Send, Change price, Recovery words, Bid). A secondary toggle beside it is fine (Content labels). A field behind a load is marked the same way; the sheet focuses it when it mounts or enables, unless the person already tapped or moved focus.

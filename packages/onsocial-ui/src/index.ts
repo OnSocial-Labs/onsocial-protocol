@@ -461,6 +461,8 @@ export {
   BACK_STACK_HISTORY_WRITE_EVENT,
   backStackDummyLive,
   backStackLayerCount,
+  connectBackStackHistory,
+  type BackStackHistoryBridge,
   consumeBackStackDummyDrop,
   ensureBackStackDummy,
   settleIdleBackStackDummy,

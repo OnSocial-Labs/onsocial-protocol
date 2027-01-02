@@ -12,10 +12,25 @@
 import {
   BACK_STACK_HISTORY_WRITE_EVENT,
   backStackLayerCount,
+  connectBackStackHistory,
   consumeBackStackDummyDrop,
   ensureBackStackDummy,
   settleIdleBackStackDummy,
 } from '@onsocial/ui';
+import { historyOwner } from './history-owner';
+
+connectBackStackHistory({
+  pop: () => {
+    historyOwner.pop();
+  },
+  push: (state, url, write) => {
+    historyOwner.push(state, url, write);
+  },
+  replace: (state, url, write) => {
+    historyOwner.replace(state, url, write);
+  },
+  listenPop: (listener, options) => historyOwner.listenPop(listener, options),
+});
 
 const PLACE_LAYER_STATE_KEY = 'onsocialPostLayer';
 const PLACE_LAYER_DEPTH_KEY = 'onsocialPostLayerDepth';
@@ -367,108 +382,104 @@ export function getPlaceHistoryGuard(): PlaceHistoryGuard {
     window.addEventListener(BACK_STACK_HISTORY_WRITE_EVENT, () => {
       holdCurrentEntry();
     });
-    window.addEventListener(
-      'popstate',
-      (event) => {
-        const before = heldEntry;
-        holdCurrentEntry();
-        noteAppHistoryChange();
-        if (guard!.suppressPops > 0) {
-          event.stopImmediatePropagation();
-          event.stopPropagation();
-          guard!.suppressPops -= 1;
-          if (guard!.suppressPops === 0) {
-            clearPlaceJumpTimer(guard!);
-            settlePlaceHistoryPop(guard!);
-          }
-          return;
+    historyOwner.listenPop((event) => {
+      const before = heldEntry;
+      holdCurrentEntry();
+      noteAppHistoryChange();
+      if (guard!.suppressPops > 0) {
+        event.stopImmediatePropagation();
+        event.stopPropagation();
+        guard!.suppressPops -= 1;
+        if (guard!.suppressPops === 0) {
+          clearPlaceJumpTimer(guard!);
+          settlePlaceHistoryPop(guard!);
         }
-        /*
-         * After Back, event.state is the landing entry.
-         * In-app face close already dismissed the UI and only needs the peel
-         * swallowed — never onPop the place underneath.
-         */
-        if (expectMediaFaceSeatPop) {
-          expectMediaFaceSeatPop = false;
-          topSeatKind = seatKindFromState(event.state);
-          event.stopImmediatePropagation();
-          event.stopPropagation();
-          return;
-        }
-        // An open menu or drawer takes this Back; the screen stays put.
-        if (before && guard!.closeDrawer?.()) {
-          event.stopImmediatePropagation();
-          event.stopPropagation();
-          const state =
-            before.state && typeof before.state === 'object'
-              ? before.state
-              : { __NA: true };
-          nativeHistoryPushState(state, before.href);
-          holdCurrentEntry();
-          return;
-        }
-        // UI close already dropped the drawer. Popping its dummy entry must
-        // not close the post underneath. Browser Back still has to reach the
-        // sheet stack. A close that already dropped the dummy must not reach
-        // the App Router, or the page under the sheet remounts unlocked.
-        if (before && placeSheetDummyPeel(before.state, event.state)) {
-          if (consumeBackStackDummyDrop()) {
-            event.stopImmediatePropagation();
-            event.stopPropagation();
-            return;
-          }
-          return;
-        }
-        // Mint and other hug sheets copy the place seat. If that copy lost
-        // the place keys, popping it must still leave the drop open.
-        if (
-          before &&
-          backStackDummyLive(before.state) &&
-          !backStackDummyLive(event.state) &&
-          guard!.depth > 0 &&
-          before.href.split('#')[0] === currentBrowserHref()
-        ) {
-          if (consumeBackStackDummyDrop()) {
-            event.stopImmediatePropagation();
-            event.stopPropagation();
-            return;
-          }
-          return;
-        }
-        /*
-         * Decide by the peeled seat, not the landing's media flag.
-         * Media peel → close that face only. Place peel → onPop the place
-         * even when a yielded face claim is still live underneath.
-         */
-        const peeled = topSeatKind;
+        return;
+      }
+      /*
+       * After Back, event.state is the landing entry.
+       * In-app face close already dismissed the UI and only needs the peel
+       * swallowed — never onPop the place underneath.
+       */
+      if (expectMediaFaceSeatPop) {
+        expectMediaFaceSeatPop = false;
         topSeatKind = seatKindFromState(event.state);
-        /*
-         * Media peel only when a face still claims. A stale 'media' kind
-         * after App Router push (or a released face) must not swallow Back.
-         */
-        if (peeled === 'media' && readMediaFaceClaimCount() > 0) {
-          noteMediaFacePop?.();
-          closeTopMediaFaceUi?.();
+        event.stopImmediatePropagation();
+        event.stopPropagation();
+        return;
+      }
+      // An open menu or drawer takes this Back; the screen stays put.
+      if (before && guard!.closeDrawer?.()) {
+        event.stopImmediatePropagation();
+        event.stopPropagation();
+        const state =
+          before.state && typeof before.state === 'object'
+            ? before.state
+            : { __NA: true };
+        nativeHistoryPushState(state, before.href);
+        holdCurrentEntry();
+        return;
+      }
+      // UI close already dropped the drawer. Popping its dummy entry must
+      // not close the post underneath. Browser Back still has to reach the
+      // sheet stack. A close that already dropped the dummy must not reach
+      // the App Router, or the page under the sheet remounts unlocked.
+      if (before && placeSheetDummyPeel(before.state, event.state)) {
+        if (consumeBackStackDummyDrop()) {
           event.stopImmediatePropagation();
           event.stopPropagation();
           return;
         }
-        /*
-         * Live place ownership, or an abandoned place seat we still owe a
-         * peel for (catalog soft-nav). Depth may already be 0.
-         * Underlay / App Router peel: leave a parked hop stack alone —
-         * never closeTop a reader that is waiting for restore, and never
-         * swallow routing when peeled 'place' was only a leftover flag.
-         */
-        if (guard!.depth > 0 || peeled === 'place') {
+        return;
+      }
+      // Mint and other hug sheets copy the place seat. If that copy lost
+      // the place keys, popping it must still leave the drop open.
+      if (
+        before &&
+        backStackDummyLive(before.state) &&
+        !backStackDummyLive(event.state) &&
+        guard!.depth > 0 &&
+        before.href.split('#')[0] === currentBrowserHref()
+      ) {
+        if (consumeBackStackDummyDrop()) {
           event.stopImmediatePropagation();
           event.stopPropagation();
-          guard!.onPop();
           return;
         }
-      },
-      true
-    );
+        return;
+      }
+      /*
+       * Decide by the peeled seat, not the landing's media flag.
+       * Media peel → close that face only. Place peel → onPop the place
+       * even when a yielded face claim is still live underneath.
+       */
+      const peeled = topSeatKind;
+      topSeatKind = seatKindFromState(event.state);
+      /*
+       * Media peel only when a face still claims. A stale 'media' kind
+       * after App Router push (or a released face) must not swallow Back.
+       */
+      if (peeled === 'media' && readMediaFaceClaimCount() > 0) {
+        noteMediaFacePop?.();
+        closeTopMediaFaceUi?.();
+        event.stopImmediatePropagation();
+        event.stopPropagation();
+        return;
+      }
+      /*
+       * Live place ownership, or an abandoned place seat we still owe a
+       * peel for (catalog soft-nav). Depth may already be 0.
+       * Underlay / App Router peel: leave a parked hop stack alone —
+       * never closeTop a reader that is waiting for restore, and never
+       * swallow routing when peeled 'place' was only a leftover flag.
+       */
+      if (guard!.depth > 0 || peeled === 'place') {
+        event.stopImmediatePropagation();
+        event.stopPropagation();
+        guard!.onPop();
+        return;
+      }
+    }, true);
   }
   return guard;
 }
@@ -484,7 +495,7 @@ export function closePlaceLayerIfOpen(): boolean {
 export function nativeHistoryPushState(state: object, url: string): void {
   beginPlaceHistoryWrite();
   try {
-    History.prototype.pushState.call(window.history, state, '', url);
+    historyOwner.push(state, url);
   } finally {
     endPlaceHistoryWrite();
     holdCurrentEntry();
@@ -495,7 +506,7 @@ export function nativeHistoryPushState(state: object, url: string): void {
 export function nativeHistoryReplaceState(state: object, url: string): void {
   beginPlaceHistoryWrite();
   try {
-    History.prototype.replaceState.call(window.history, state, '', url);
+    historyOwner.replace(state, url);
   } finally {
     endPlaceHistoryWrite();
     holdCurrentEntry();
@@ -842,7 +853,7 @@ function settlePlaceHistoryPop(guard: PlaceHistoryGuard): void {
     guard.issuedDelta = rest;
     guard.suppressPops = 1;
     armPlaceJumpTimer(guard);
-    window.history.go(rest);
+    historyOwner.go(rest);
     return;
   }
   finishPlaceHistoryJump(guard);
@@ -891,7 +902,7 @@ export function schedulePlaceHistoryGo(
   guard.issuedDelta = capped;
   guard.suppressPops = 1;
   armPlaceJumpTimer(guard);
-  window.history.go(capped);
+  historyOwner.go(capped);
 }
 
 /**

@@ -11,10 +11,12 @@ import {
   type ReactNode,
 } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { connectBackStackHistory } from '@onsocial/ui';
 import {
   ensureBrowserHistoryPatch,
   getBrowserHistoryAction,
 } from '@/lib/browser-path';
+import { historyOwner } from '@/lib/history-owner';
 import { closePlaceLayerIfOpen } from '@/lib/place-history';
 import {
   loadOsInAppTrail,
@@ -32,6 +34,19 @@ import {
   profileFaceAccountId,
   readProfilePlace,
 } from '@/lib/profile-place-open';
+
+connectBackStackHistory({
+  pop: () => {
+    historyOwner.pop();
+  },
+  push: (state, url, write) => {
+    historyOwner.push(state, url, write);
+  },
+  replace: (state, url, write) => {
+    historyOwner.replace(state, url, write);
+  },
+  listenPop: (listener, options) => historyOwner.listenPop(listener, options),
+});
 
 type OsInAppTrailContextValue = {
   noteArrival: (href: string) => void;
@@ -198,7 +213,7 @@ export function useOsInAppPop(): () => boolean {
     if (activeCover && typeof window !== 'undefined') {
       if (isProfilePlaceCoverSeatLive(activeCover.accountId)) {
         cancelProfilePlaceOpen();
-        router.back();
+        historyOwner.pop(router);
         return true;
       }
       const liveAccount = profileFaceAccountId(window.location.pathname);
@@ -220,7 +235,7 @@ export function useOsInAppPop(): () => boolean {
       noteArrival?.(`${window.location.pathname}${window.location.search}`);
     }
     if (!beginPop?.()) return false;
-    router.back();
+    historyOwner.pop(router);
     return true;
   }, [beginPop, noteArrival, router]);
 }
@@ -257,7 +272,7 @@ export function useOsDockBack(fallbackHref: string): () => void {
       const live = `${window.location.pathname}${window.location.search}`;
       const trail = restoreOsInAppTrail(loadOsInAppTrail(), live);
       if (previousOsInAppHref(trail)) {
-        router.back();
+        historyOwner.pop(router);
         return;
       }
     }
