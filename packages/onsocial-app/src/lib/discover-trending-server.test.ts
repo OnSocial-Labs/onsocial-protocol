@@ -1,7 +1,17 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/headers', () => ({
+  cookies: () => {
+    throw new Error(
+      'cookies() must not run on the shared Discover seed cache path'
+    );
+  },
+  headers: () => {
+    throw new Error(
+      'headers() must not run on the shared Discover seed cache path'
+    );
+  },
+}));
 
 const tickersTrending = vi.fn();
 const hashtagsTrending = vi.fn();
@@ -149,24 +159,12 @@ describe('loadDiscoverTrendingSeed shared cache', () => {
     expect(tickersTrending).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps cookies and headers out of the cached read', () => {
-    const source = readFileSync(
-      join(
-        dirname(fileURLToPath(import.meta.url)),
-        'discover-trending-server.ts'
-      ),
-      'utf8'
-    );
-    const cachedStart = source.indexOf(
-      'async function readSharedDiscoverTrendingSeed'
-    );
-    const cachedEnd = source.indexOf('const loadDiscoverTrendingSeedCached');
-    const cached = source.slice(cachedStart, cachedEnd);
-    expect(cached).not.toContain('cookies(');
-    expect(cached).not.toContain('headers(');
-    expect(source).toContain('e2eGraphStubsAllowed()');
-    expect(source.indexOf('e2eGraphStubsAllowed()')).toBeLessThan(
-      source.indexOf('unstable_cache(')
-    );
+  it('returns and reuses the shared seed when cookies and headers throw', async () => {
+    const first = await loadDiscoverTrendingSeed();
+    const second = await loadDiscoverTrendingSeed();
+
+    expect(first?.posts).toEqual([{ postId: 'hot-1' }]);
+    expect(second).toEqual(first);
+    expect(tickersTrending).toHaveBeenCalledTimes(1);
   });
 });

@@ -34,7 +34,7 @@ Status checked against `main` `f9061e8ea` (Dec 31, 2026) and open work.
 Suggested, not yet approved:
 
 - **Done (`cursor/portfolio-arrival-and-unified-focus-in`)** — Public-only Edge CDN caching (`public, max-age=0, s-maxage=15, stale-while-revalidate=60`) on `/api/profile/shell`, `/api/offers`, and anonymous `/api/discover`, plus a 15s Next.js Data Cache on `loadPortfolioFaceBatch`. There is no public purge endpoint: a save can stay behind the edge TTL, and viewer, fresh, and failed reads stay `private, no-store`.
-- **Done (`cursor/caching-stage1-discover-851e`)** — Discover Moving seed and the anonymous no-query first profiles page share a 15s Next.js Data Cache. `GET /api/discover/trending` serves that seed with the default public edge header. Viewer, free-text query, fresh, failed, and degraded reads stay live and `private, no-store`.
+- **Done (`cursor/caching-stage1-discover-851e`)** — Discover Moving seed and the anonymous no-query first profiles page share a 15s Next.js Data Cache. `GET /api/discover/trending` serves that seed with the default public edge header. An anonymous free-text `/api/discover` read stays live and keeps today's public header. Failed `/api/discover` 502/503 responses send no Cache-Control. Only a null or degraded trending seed gets `private, no-store`.
 
 ## Decisions and rules
 

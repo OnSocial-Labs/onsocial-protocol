@@ -1,5 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('next/headers', () => ({
+  cookies: () => {
+    throw new Error(
+      'cookies() must not run on the shared Discover profiles cache path'
+    );
+  },
+  headers: () => {
+    throw new Error(
+      'headers() must not run on the shared Discover profiles cache path'
+    );
+  },
+}));
+
 const discoverPage = vi.fn();
 const cacheCalls: Array<{ keys: string[]; revalidate: number | undefined }> =
   [];
@@ -168,5 +181,18 @@ describe('loadDiscoverProfilesPage shared cache', () => {
     await loadDiscoverProfilesPage('', null, 0, 24, { face: 'daos' });
     await loadDiscoverProfilesPage('', null, 0, 24, { face: 'daos' });
     expect(discoverPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns and reuses the anonymous first page when cookies and headers throw', async () => {
+    const first = await loadDiscoverProfilesPage('', null, 0, 24, {
+      face: 'all',
+    });
+    const second = await loadDiscoverProfilesPage('', null, 0, 24, {
+      face: 'all',
+    });
+
+    expect(first.profiles).toEqual([{ accountId: 'alice.near' }]);
+    expect(second).toEqual(first);
+    expect(discoverPage).toHaveBeenCalledTimes(1);
   });
 });
