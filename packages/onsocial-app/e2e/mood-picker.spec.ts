@@ -308,6 +308,30 @@ async function stubDaoCouncilCall(page: Page) {
   });
 }
 
+/**
+ * Pin `page/main.mood` the same way the Signature ink test and messages
+ * peer-mood stub do: cookie fixture for SSR/graph, get-one for the client
+ * soft-fill. `links` leaves mood unset so the sheet starts on Protocol.
+ */
+async function stubStartingMood(page: Page, moodId = 'protocol') {
+  await setE2eGraphProfile(page, 'links');
+  await page.route('**/api/onapi/data/get-one**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('key') !== 'page/main') {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        deleted: false,
+        value: { mood: { id: moodId, since: 1 } },
+      }),
+    });
+  });
+}
+
 const BUILT_IN_ROWS = [
   'Protocol',
   'Lead',
@@ -403,6 +427,7 @@ function cssContrast(a: CssRgba, b: CssRgba): number {
 
 test.describe('mood picker', () => {
   test.beforeEach(async ({ page }) => {
+    await stubStartingMood(page);
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
     await expectPortfolioIdentityOrSkip(page, COLLECTIBLES_VAULT_OWNER);
@@ -797,6 +822,10 @@ test.describe('mood picker', () => {
 });
 
 test.describe('mood picker after save', () => {
+  test.beforeEach(async ({ page }) => {
+    await stubStartingMood(page);
+  });
+
   test('Customize mood row stays compact, like Moods', async ({ page }) => {
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
     await gotoApp(page, `/@${COLLECTIBLES_VAULT_OWNER}`);
@@ -2028,6 +2057,10 @@ test.describe('mood picker after save', () => {
 });
 
 test.describe('mood light signals', () => {
+  test.beforeEach(async ({ page }) => {
+    await stubStartingMood(page);
+  });
+
   test('light Home signals mix toward ink like the face', async ({ page }) => {
     await seedE2eWallet(page, COLLECTIBLES_VAULT_OWNER);
     await gotoApp(page, '/home');
