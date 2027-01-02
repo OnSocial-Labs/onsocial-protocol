@@ -1309,6 +1309,7 @@ mod groups_audit_fixes_tests {
                 .block_timestamp(TEST_BASE_TIMESTAMP + crate::constants::DEFAULT_VOTING_PERIOD + 1)
                 .build()
         );
+        let _ = near_sdk::test_utils::get_logs();
         let fresh_id = contract
             .execute(create_proposal_request(
                 "cap_stale".into(),
@@ -1316,30 +1317,76 @@ mod groups_audit_fixes_tests {
                 json!({"title": "fresh", "description": "after prune", "custom_data": {}}),
                 Some(false),
             ))
-            .expect("create must succeed after stale proposals are pruned")
+            .expect("create must succeed after one stale proposal is pruned")
             .as_str()
             .unwrap()
             .to_string();
 
-        for proposal_id in &stale_ids {
+        let pruned_id = &stale_ids[0];
+        assert_eq!(
+            proposal_status(&contract, "cap_stale", pruned_id),
+            "expired",
+            "the oldest stale proposal must be expired during the cap prune"
+        );
+        for proposal_id in stale_ids.iter().skip(1) {
             assert_eq!(
                 proposal_status(&contract, "cap_stale", proposal_id),
-                "expired",
-                "stale indexed proposal must be expired during the cap prune"
+                "active",
+                "remaining stale proposals must stay active until expired normally"
             );
         }
         assert_eq!(proposal_status(&contract, "cap_stale", &fresh_id), "active");
+
+        let indexed = contract
+            .platform
+            .storage_get("groups/cap_stale/active_proposals")
+            .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
+            .unwrap_or_default();
         assert_eq!(
-            locked_of(&contract, &alice),
-            crate::constants::PROPOSAL_EXECUTION_LOCK,
-            "pruned proposals must release their bonds; only the new proposal stays locked"
+            indexed.len(),
+            crate::constants::MAX_ACTIVE_PROPOSALS_PER_GROUP
+        );
+        assert!(!indexed.iter().any(|id| id == pruned_id));
+        assert!(indexed.iter().any(|id| id == &fresh_id));
+        for proposal_id in stale_ids.iter().skip(1) {
+            assert!(indexed.iter().any(|id| id == proposal_id));
+        }
+
+        let expired_event = near_sdk::test_utils::get_logs().into_iter().any(|line| {
+            let Some(json) = line.strip_prefix(crate::constants::EVENT_JSON_PREFIX) else {
+                return false;
+            };
+            let Ok(event) = near_sdk::serde_json::from_str::<near_sdk::serde_json::Value>(json)
+            else {
+                return false;
+            };
+            let Some(data) = event.get("data").and_then(|v| v.get(0)) else {
+                return false;
+            };
+            data.get("operation").and_then(|v| v.as_str()) == Some("proposal_status_updated")
+                && data.get("status").and_then(|v| v.as_str()) == Some("expired")
+                && data.get("proposal_id").and_then(|v| v.as_str()) == Some(pruned_id.as_str())
+        });
+        assert!(
+            expired_event,
+            "prune must emit the normal proposal_status_updated Expired event"
         );
 
-        let locked_after_prune = locked_of(&contract, &alice);
-        as_user(&alice);
+        let lock = crate::constants::PROPOSAL_EXECUTION_LOCK;
+        assert_eq!(
+            locked_of(&contract, &alice),
+            lock * crate::constants::MAX_ACTIVE_PROPOSALS_PER_GROUP as u128,
+            "one pruned bond released and the new proposal locked"
+        );
+
+        testing_env!(
+            get_context_with_deposit(alice.clone(), ten_near())
+                .block_timestamp(TEST_BASE_TIMESTAMP + crate::constants::DEFAULT_VOTING_PERIOD + 1)
+                .build()
+        );
         let expire_again = contract.execute(expire_proposal_request(
             "cap_stale".into(),
-            stale_ids[0].clone(),
+            pruned_id.clone(),
         ));
         assert!(
             expire_again.is_err(),
@@ -1348,8 +1395,19 @@ mod groups_audit_fixes_tests {
         );
         assert_eq!(
             locked_of(&contract, &alice),
-            locked_after_prune,
+            lock * crate::constants::MAX_ACTIVE_PROPOSALS_PER_GROUP as u128,
             "expire after prune must not unlock the bond a second time"
+        );
+
+        contract
+            .execute(expire_proposal_request(
+                "cap_stale".into(),
+                stale_ids[1].clone(),
+            ))
+            .expect("a remaining stale proposal can still be expired normally");
+        assert_eq!(
+            proposal_status(&contract, "cap_stale", &stale_ids[1]),
+            "expired"
         );
     }
 

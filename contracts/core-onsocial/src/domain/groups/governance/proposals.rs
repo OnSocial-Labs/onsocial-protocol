@@ -277,23 +277,6 @@ impl GroupGovernance {
         Ok(())
     }
 
-    /// Same state transition as [`Self::expire_proposal`], without the status
-    /// event. Create-time prune can expire a full index; 64 status events would
-    /// exceed the receipt log limit and abort the new proposal.
-    fn expire_proposal_for_prune(
-        platform: &mut SocialPlatform,
-        group_id: &str,
-        proposal_id: &str,
-    ) -> Result<(), SocialError> {
-        Self::update_proposal_status_inner(
-            platform,
-            group_id,
-            proposal_id,
-            ProposalStatus::Expired,
-            false,
-        )
-    }
-
     fn get_member_count(platform: &SocialPlatform, group_id: &str) -> Result<u64, SocialError> {
         let stats = GroupStorage::get_group_stats(platform, group_id)
             .ok_or_else(|| invalid_input!("Group stats not found"))?;
@@ -325,16 +308,6 @@ impl GroupGovernance {
         group_id: &str,
         proposal_id: &str,
         status: ProposalStatus,
-    ) -> Result<(), SocialError> {
-        Self::update_proposal_status_inner(platform, group_id, proposal_id, status, true)
-    }
-
-    fn update_proposal_status_inner(
-        platform: &mut SocialPlatform,
-        group_id: &str,
-        proposal_id: &str,
-        status: ProposalStatus,
-        emit_event: bool,
     ) -> Result<(), SocialError> {
         let proposal_path = format!("groups/{}/proposals/{}", group_id, proposal_id);
 
@@ -397,23 +370,21 @@ impl GroupGovernance {
             (0, 0, 0)
         };
 
-        if emit_event {
-            let event_initiator = proposer.unwrap_or_else(env::predecessor_account_id);
+        let event_initiator = proposer.unwrap_or_else(env::predecessor_account_id);
 
-            events::ProposalStatusUpdated {
-                group_id,
-                proposal_id,
-                proposer: &event_initiator,
-                status: status.as_str(),
-                final_total_votes: total_votes,
-                final_yes_votes: yes_votes,
-                locked_member_count,
-                unlocked_deposit,
-                proposal_path: &proposal_path,
-                proposal_value: proposal_data.clone(),
-            }
-            .emit()?;
+        events::ProposalStatusUpdated {
+            group_id,
+            proposal_id,
+            proposer: &event_initiator,
+            status: status.as_str(),
+            final_total_votes: total_votes,
+            final_yes_votes: yes_votes,
+            locked_member_count,
+            unlocked_deposit,
+            proposal_path: &proposal_path,
+            proposal_value: proposal_data.clone(),
         }
+        .emit()?;
 
         Ok(())
     }
@@ -450,15 +421,16 @@ impl GroupGovernance {
         Ok(())
     }
 
-    /// Expire indexed proposals whose voting period has elapsed. Work is
-    /// bounded by `MAX_ACTIVE_PROPOSALS_PER_GROUP`. Reuses `expire_proposal`
-    /// so the bond release and index removal stay on the existing path.
+    /// Expire only enough stale indexed proposals to get back under the cap.
+    /// Oldest stale first. Each expiry uses `expire_proposal`, so the bond,
+    /// index removal, and Expired event match the normal expire path.
     fn prune_expired_active_proposals(
         platform: &mut SocialPlatform,
         group_id: &str,
     ) -> Result<(), SocialError> {
         let ids = Self::group_active_proposal_ids(platform, group_id);
-        for proposal_id in ids {
+        let mut stale = Vec::new();
+        for (index, proposal_id) in ids.into_iter().enumerate() {
             let proposal_path = format!("groups/{group_id}/proposals/{proposal_id}");
             let Some(proposal_data) = platform.storage_get(&proposal_path) else {
                 continue;
@@ -477,11 +449,18 @@ impl GroupGovernance {
             let voting_config = Self::parse_proposal_voting_config(&proposal_data)?;
             let expires_at = created_at.saturating_add(voting_config.voting_period.0);
             if env::block_timestamp() > expires_at {
-                // Full Expired events for a whole 64-proposal index exceed the
-                // 16 KiB receipt log limit, which would abort the new proposal.
-                // Bond release, status, and index removal still use the expire path.
-                Self::expire_proposal_for_prune(platform, group_id, &proposal_id)?;
+                stale.push((created_at, index, proposal_id));
             }
+        }
+        stale.sort_by_key(|(created_at, index, _)| (*created_at, *index));
+
+        for (_, _, proposal_id) in stale {
+            if Self::group_active_proposal_ids(platform, group_id).len()
+                < crate::constants::MAX_ACTIVE_PROPOSALS_PER_GROUP
+            {
+                break;
+            }
+            Self::expire_proposal(platform, group_id, &proposal_id)?;
         }
         Ok(())
     }
