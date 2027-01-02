@@ -204,9 +204,33 @@ END $$;
 UPDATE data_updates
   SET
     data_type = 'profile',
-    data_id = 'location',
-    path = 'face-filter-a.near/profile/location',
-    value = 'Oslo'
+    data_id = 'name',
+    path = 'face-filter-a.near/profile/name',
+    value = 'Moved Face Name',
+    block_height = 45,
+    block_timestamp = 45
+WHERE id = 'face-filter-fixture-a-post';
+
+DO $$
+DECLARE
+  face_name text;
+BEGIN
+  SELECT name INTO face_name
+  FROM profile_faces_current
+  WHERE account_id = 'face-filter-a.near';
+  IF face_name IS DISTINCT FROM 'Moved Face Name' THEN
+    RAISE EXCEPTION 'post to profile/name move did not refresh face name %', face_name;
+  END IF;
+END $$;
+
+UPDATE data_updates
+  SET
+    data_type = 'post',
+    data_id = 'hello',
+    path = 'face-filter-a.near/post/hello',
+    value = '{"text":"hello"}',
+    block_height = 34,
+    block_timestamp = 34
 WHERE id = 'face-filter-fixture-a-post';
 
 DO $$
@@ -217,7 +241,7 @@ BEGIN
   FROM profile_faces_current
   WHERE account_id = 'face-filter-a.near';
   IF face_name IS DISTINCT FROM 'Filter A refreshed' THEN
-    RAISE EXCEPTION 'post to profile move lost face name %', face_name;
+    RAISE EXCEPTION 'profile/name to post left stale moved name %', face_name;
   END IF;
 END $$;
 

@@ -151,6 +151,60 @@ async function stubHomeFeed(page: Page): Promise<void> {
   });
 }
 
+async function stubProfileAuthorFeed(page: Page): Promise<void> {
+  await page.route('**/api/onapi/graph/query', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}') as GraphBody;
+    const query = body.query ?? '';
+    const field = query.includes('feedPulse')
+      ? 'feedPulse'
+      : query.includes('postsFeed')
+        ? 'postsFeed'
+        : query.includes('postsCurrent')
+          ? 'postsCurrent'
+          : null;
+    if (!field) {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        data: {
+          [field]: [
+            {
+              accountId: E2E_PROFILE_ACCOUNT,
+              postId: 'account-switch-profile-face',
+              value: JSON.stringify({
+                v: 1,
+                text: 'A feed row whose author opens the saved face.',
+              }),
+              blockHeight: 200,
+              blockTimestamp: 1_700_000_000,
+              receiptId: 'receipt-account-switch-profile-face',
+              parentPath: '',
+              parentAuthor: '',
+              parentType: '',
+              refPath: '',
+              refAuthor: '',
+              refType: '',
+              channel: '',
+              kind: 'post',
+              audiences: '',
+              groupId: '',
+              isGroupContent: false,
+              authorName: '',
+              authorAvatar: null,
+              groupName: null,
+              amplifyHeat: 1,
+            },
+          ],
+        },
+      }),
+    });
+  });
+}
+
 /** Log out confirms inline in the Account shortcuts, not in a second sheet. */
 async function confirmLogOut(page: Page): Promise<void> {
   await openWalletFromDock(page);
@@ -274,15 +328,40 @@ test.describe('account switch and log out', () => {
       [E2E_PROFILE_ACCOUNT, persistedName] as const
     );
 
+    const readPersistedFaceName = async () =>
+      page.evaluate(async (accountId) => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const req = indexedDB.open('onsocial-public-faces-v1', 1);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        const record = await new Promise<
+          { seed?: { displayName?: string } } | undefined
+        >((resolve, reject) => {
+          const tx = db.transaction('faces', 'readonly');
+          const req = tx.objectStore('faces').get(accountId);
+          req.onsuccess = () =>
+            resolve(
+              req.result as { seed?: { displayName?: string } } | undefined
+            );
+          req.onerror = () => reject(req.error);
+        });
+        db.close();
+        return record?.seed?.displayName ?? null;
+      }, E2E_PROFILE_ACCOUNT);
+    await expect.poll(readPersistedFaceName).toBe(persistedName);
+
     const holdProfileNetwork = async () => {
       let release: (() => void) | undefined;
       const held = new Promise<void>((resolve) => {
         release = resolve;
       });
-      await page.route('**/api/profile/shell**', async (route) => {
+      const hold = async (route: { continue: () => Promise<void> }) => {
         await held;
         await route.continue();
-      });
+      };
+      await page.route('**/api/profile/shell**', hold);
+      await page.route('**/api/offers**', hold);
       await page.route(`**${profilePath}**`, async (route) => {
         if (route.request().resourceType() === 'document') {
           await route.continue();
@@ -294,16 +373,27 @@ test.describe('account switch and log out', () => {
       return () => release?.();
     };
 
-    let releaseHeld = await holdProfileNetwork();
-    await gotoApp(page, profilePath);
+    await stubProfileAuthorFeed(page);
+    await gotoApp(page, '/home');
     await dismissNextDevOverlay(page);
+    await page.getByRole('tab', { name: 'Global' }).click();
+    const profileLink = page
+      .locator(`.home-feed-list a.post-card-identity[href="${profilePath}"]`)
+      .first();
+    await expect(profileLink).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect.poll(readPersistedFaceName).toBe(persistedName);
+    let releaseHeld = await holdProfileNetwork();
+    await profileLink.click();
     await expect(page).toHaveURL(new RegExp(profilePath.replace('.', '\\.')));
     await expect(page.getByText(persistedName).first()).toBeVisible({
       timeout: E2E_CHROME_TIMEOUT_MS,
     });
     releaseHeld();
     await page.unroute('**/api/profile/shell**');
+    await page.unroute('**/api/offers**');
     await page.unroute(`**${profilePath}**`);
+    await gotoApp(page, profilePath);
+    await dismissNextDevOverlay(page);
 
     await confirmLogOut(page);
     await expect(
@@ -333,11 +423,29 @@ test.describe('account switch and log out', () => {
       },
       [E2E_WALLET_ACCOUNT_KEY, 'bob.near'] as const
     );
-    releaseHeld = await holdProfileNetwork();
-    await gotoApp(page, profilePath);
+    await stubProfileAuthorFeed(page);
+    await gotoApp(page, '/home');
     await dismissNextDevOverlay(page);
+    await page.getByRole('tab', { name: 'Global' }).click();
+    const signedOutProfileLink = page
+      .locator(`.home-feed-list a.post-card-identity[href="${profilePath}"]`)
+      .first();
+    await expect(signedOutProfileLink).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    releaseHeld = await holdProfileNetwork();
+    await signedOutProfileLink.click();
     await expect(page).toHaveURL(new RegExp(profilePath.replace('.', '\\.')));
+    const heldCover = page.locator('[data-profile-place="true"]');
+    await expect(heldCover).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(
+      heldCover.locator('[data-hero-layout="unknown"]')
+    ).toBeVisible();
+    await expect(heldCover.locator('.portfolio-hero-wash')).toBeVisible();
     await expect(page.getByText(persistedName)).toHaveCount(0);
+    await expect(heldCover.locator('.portfolio-name')).not.toHaveText(
+      persistedName
+    );
     releaseHeld();
     await expect(page.locator('.portfolio-name').first()).toHaveText(
       'Banner E2E',
