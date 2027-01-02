@@ -110,6 +110,61 @@ describe('profile shell face route', () => {
     expect(fetchProfileSignals).toHaveBeenCalledWith('alice.near', false);
   });
 
+  it('keeps the public edge cache on a successful non-face read', async () => {
+    const { GET } = await import('./route');
+    const response = await GET(
+      new NextRequest('http://localhost/api/profile/shell?accountId=alice.near')
+    );
+    const body = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe(
+      PUBLIC_EDGE_CACHE_HEADER
+    );
+    expect(body.displayName).toBe('Alice');
+    expect(loadProfileShell).toHaveBeenCalledWith('alice.near');
+  });
+
+  it('skips the public cache on a fresh non-face read', async () => {
+    loadPortfolioFaceBatch.mockResolvedValue({
+      shell: {
+        name: 'Alice',
+        avatarUrl: null,
+        kind: null,
+      },
+      pageConfig: null,
+      articlePresence: false,
+    });
+    const { GET } = await import('./route');
+    const response = await GET(
+      new NextRequest(
+        'http://localhost/api/profile/shell?accountId=alice.near&fresh=1'
+      )
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe(PRIVATE_NO_STORE_HEADER);
+    expect(loadPortfolioFaceBatch).toHaveBeenCalledWith('alice.near', {
+      fresh: true,
+    });
+  });
+
+  it('leaves 400 and 502 responses without Cache-Control', async () => {
+    const { GET } = await import('./route');
+    const bad = await GET(
+      new NextRequest('http://localhost/api/profile/shell?accountId=')
+    );
+    expect(bad.status).toBe(400);
+    expect(bad.headers.get('Cache-Control')).toBeNull();
+
+    loadProfileShell.mockRejectedValue(new Error('shell failed'));
+    const failed = await GET(
+      new NextRequest('http://localhost/api/profile/shell?accountId=alice.near')
+    );
+    expect(failed.status).toBe(502);
+    expect(failed.headers.get('Cache-Control')).toBeNull();
+  });
+
   it('skips the public cache when the offers read fails', async () => {
     loadPortfolioFaceBatch.mockResolvedValue({
       shell: null,

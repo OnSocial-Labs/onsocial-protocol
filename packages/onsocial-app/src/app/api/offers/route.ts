@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { OfferRecord } from '@onsocial/sdk';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
-import { publicEdgeCacheHeaders } from '@/lib/public-edge-cache';
+import { cachePolicyHeaders } from '@/lib/public-edge-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     const fresh =
       request.nextUrl.searchParams.get('fresh') === '1' ||
       process.env.E2E_GRAPH_STUBS === '1';
-    const cacheHeaders = publicEdgeCacheHeaders({ bypass: fresh });
+    const cacheHeaders = cachePolicyHeaders({ known: true, fresh });
     const os = createServerOnSocialClient();
     if (single) {
       if (!accountIdOk(single)) {

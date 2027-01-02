@@ -31,3 +31,39 @@ export function publicEdgeCacheHeaders(options?: {
       : PUBLIC_EDGE_CACHE_HEADER,
   };
 }
+
+export const CACHE_TTL = {
+  default: { sMaxAge: 15, swr: 60 },
+  medium: { sMaxAge: 30, swr: 60 },
+  long: { sMaxAge: 60, swr: 120 },
+  rallyShort: { sMaxAge: 15, swr: 45 },
+} as const;
+
+export type CachePolicy = {
+  known: boolean;
+  viewer?: boolean;
+  failed?: boolean;
+  fresh?: boolean;
+  ttl?: keyof typeof CACHE_TTL;
+};
+
+export function cachePolicyHeaders(
+  policy: CachePolicy
+): Record<string, string> {
+  if (
+    policy.known !== true ||
+    policy.viewer === true ||
+    policy.failed === true ||
+    policy.fresh === true
+  ) {
+    return { 'Cache-Control': PRIVATE_NO_STORE_HEADER };
+  }
+  const ttlName = policy.ttl ?? 'default';
+  const ttl = CACHE_TTL[ttlName];
+  if (!ttl) {
+    return { 'Cache-Control': PRIVATE_NO_STORE_HEADER };
+  }
+  return {
+    'Cache-Control': `public, max-age=0, s-maxage=${ttl.sMaxAge}, stale-while-revalidate=${ttl.swr}`,
+  };
+}
