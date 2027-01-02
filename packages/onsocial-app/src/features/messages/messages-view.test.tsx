@@ -580,6 +580,47 @@ describe('DM backup and QR screens', () => {
     ).toBeTruthy();
   });
 
+  it('shows a restore failure with Try again, and omits retry when the passkey is unavailable', () => {
+    const onRetry = vi.fn();
+    render(
+      <DmRestoreChoices
+        hasBackup
+        passkey={false}
+        onPasskey={vi.fn()}
+        onWords={vi.fn()}
+        onQr={vi.fn()}
+        onFresh={vi.fn()}
+        pending={false}
+        freshPending={false}
+        error="This device didn't register."
+        onRetry={onRetry}
+      />
+    );
+    expect(screen.getByRole('alert').textContent).toContain(
+      "This device didn't register."
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+    cleanup();
+    render(
+      <DmRestoreChoices
+        hasBackup
+        passkey
+        onPasskey={vi.fn()}
+        onWords={vi.fn()}
+        onQr={vi.fn()}
+        onFresh={vi.fn()}
+        pending={false}
+        freshPending={false}
+        error="This passkey isn't available. Enter recovery words or choose Receive on this device."
+      />
+    );
+    expect(screen.getByRole('alert').textContent).toContain(
+      "This passkey isn't available."
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it('names an unread row without labeling the pip', () => {
     render(
       <DmInbox

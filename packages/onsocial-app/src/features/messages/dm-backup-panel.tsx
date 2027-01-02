@@ -639,6 +639,81 @@ function skippedCopy(skipped: number): string {
     : `${skipped} messages could not be opened.`;
 }
 
+const RESTORE_REGISTER_COPY = "This device didn't register.";
+const RESTORE_PASSKEY_CANCELLED_COPY =
+  "Passkey unlock didn't finish. Try again or enter recovery words.";
+const RESTORE_PASSKEY_UNAVAILABLE_COPY =
+  "This passkey isn't available. Enter recovery words or choose Receive on this device.";
+const RESTORE_PASSKEY_MISMATCH_COPY = "This passkey doesn't match your backup.";
+const RESTORE_PASSKEY_GENERIC_COPY = "That passkey didn't restore.";
+
+type RestoreAttempt = 'fresh' | 'receive' | 'passkey';
+type PasskeyRestoreStage =
+  | 'setup'
+  | 'passkey'
+  | 'unwrap'
+  | 'register'
+  | 'import';
+
+function caughtName(caught: unknown): string {
+  if (caught && typeof caught === 'object' && 'name' in caught) {
+    const name = (caught as { name?: unknown }).name;
+    return typeof name === 'string' ? name : '';
+  }
+  return '';
+}
+
+function caughtMessage(caught: unknown): string {
+  if (typeof caught === 'string') return caught;
+  if (caught && typeof caught === 'object' && 'message' in caught) {
+    const message = (caught as { message?: unknown }).message;
+    return typeof message === 'string' ? message : '';
+  }
+  return '';
+}
+
+function caughtCode(caught: unknown): string {
+  if (caught instanceof DmBackupError) return caught.code;
+  if (caught && typeof caught === 'object' && 'code' in caught) {
+    const code = (caught as { code?: unknown }).code;
+    return typeof code === 'string' ? code : '';
+  }
+  return '';
+}
+
+function passkeyRestoreCopy(
+  caught: unknown,
+  stage: PasskeyRestoreStage
+): string {
+  if (stage === 'register') return RESTORE_REGISTER_COPY;
+  const name = caughtName(caught);
+  const message = caughtMessage(caught);
+  if (stage === 'passkey') {
+    if (
+      name === 'NotAllowedError' ||
+      name === 'AbortError' ||
+      message === 'Passkey was cancelled.'
+    ) {
+      return RESTORE_PASSKEY_CANCELLED_COPY;
+    }
+    if (
+      name === 'NotSupportedError' ||
+      name === 'SecurityError' ||
+      name === 'ConstraintError' ||
+      message === 'This browser cannot use a passkey.' ||
+      message === 'Unlock the passkey again to show the recovery words.'
+    ) {
+      return RESTORE_PASSKEY_UNAVAILABLE_COPY;
+    }
+    return RESTORE_PASSKEY_GENERIC_COPY;
+  }
+  if (message === 'No passkey backup is stored.') {
+    return RESTORE_PASSKEY_UNAVAILABLE_COPY;
+  }
+  if (caughtCode(caught) === 'MISMATCH') return RESTORE_PASSKEY_MISMATCH_COPY;
+  return RESTORE_PASSKEY_GENERIC_COPY;
+}
+
 function MethodChoice({
   pending,
   error,
@@ -721,11 +796,13 @@ function MethodChoice({
 export function DmRestorePanel({
   backup,
   freshPending,
+  freshError = null,
   onStartFresh,
   onRestored,
 }: {
   backup: DmDeviceRecord | null;
   freshPending: boolean;
+  freshError?: string | null;
   onStartFresh: () => void;
   onRestored: () => void;
 }) {
@@ -734,6 +811,7 @@ export function DmRestorePanel({
   const [step, setStep] = useState<SetupStep>('choose');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState<RestoreAttempt | null>(null);
   const [qr, setQr] = useState<QrSession | null>(null);
   const [receiveStatus, setReceiveStatus] = useState<string | null>(null);
   const { startIntake, stopIntake } = useQrIntake(setReceiveStatus);
@@ -784,21 +862,26 @@ export function DmRestorePanel({
     if (!backup) return;
     setPending(true);
     setError(null);
+    let stage: PasskeyRestoreStage = 'setup';
     try {
       const { client, accountId } = await getDmClient(true);
       const blob = await client.dm.getBackupBlob();
       if (!blob) throw new Error('No passkey backup is stored.');
+      stage = 'passkey';
       const prf = await requestPasskeyPrf({
         accountId,
         mode: 'get',
         credentialId: blob.credentialId,
       });
+      stage = 'unwrap';
       const opened = unwrapBackupRoot({
         blob: { nonce: blob.nonce, ciphertext: blob.ciphertext },
         prfOut: prf.prf,
       });
       const backupKeys = restoreBackupFromRoot(opened.root, backup);
+      stage = 'register';
       const { device } = await registerThisDevice();
+      stage = 'import';
       const imported = await importBackupMailbox({
         list: async (cursor) =>
           client.dm.list({
@@ -819,11 +902,7 @@ export function DmRestorePanel({
       }
       onRestored();
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "That passkey didn't restore."
-      );
+      setError(passkeyRestoreCopy(caught, stage));
     } finally {
       setPending(false);
     }
@@ -921,16 +1000,56 @@ export function DmRestorePanel({
       </DmBackupSheet>
     );
   }
+  const busy = pending || freshPending;
+  const recordedError = busy
+    ? null
+    : attempt === 'fresh'
+      ? (freshError ?? null)
+      : attempt === 'receive' || attempt === 'passkey'
+        ? error
+        : null;
+  const choicesError =
+    recordedError === RESTORE_REGISTER_COPY ||
+    recordedError === RESTORE_PASSKEY_CANCELLED_COPY ||
+    recordedError === RESTORE_PASSKEY_UNAVAILABLE_COPY ||
+    recordedError === RESTORE_PASSKEY_MISMATCH_COPY ||
+    recordedError === RESTORE_PASSKEY_GENERIC_COPY
+      ? recordedError
+      : null;
+  const choicesRetry =
+    !choicesError || choicesError === RESTORE_PASSKEY_UNAVAILABLE_COPY
+      ? undefined
+      : attempt === 'fresh'
+        ? onStartFresh
+        : attempt === 'receive'
+          ? () => void receive()
+          : attempt === 'passkey'
+            ? () => void restorePasskey()
+            : undefined;
   return (
     <DmRestoreChoices
       hasBackup={backup?.device_id === DM_BACKUP_DEVICE_ID}
       passkey={passkeyPrfAvailable() && Boolean(backup)}
-      onPasskey={() => void restorePasskey()}
-      onWords={() => setStep('words')}
-      onQr={() => void receive()}
-      onFresh={onStartFresh}
+      onPasskey={() => {
+        setAttempt('passkey');
+        void restorePasskey();
+      }}
+      onWords={() => {
+        setAttempt(null);
+        setStep('words');
+      }}
+      onQr={() => {
+        setAttempt('receive');
+        void receive();
+      }}
+      onFresh={() => {
+        setAttempt('fresh');
+        onStartFresh();
+      }}
       pending={pending}
       freshPending={freshPending}
+      error={choicesError}
+      onRetry={choicesRetry}
     />
   );
 }

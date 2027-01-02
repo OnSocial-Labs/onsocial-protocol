@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   OsField,
   OsGestureSheet,
@@ -11,6 +11,7 @@ import {
   OsSurfaceRowList,
   osFieldBorderedClassName,
 } from '@onsocial/ui';
+import { ListLoadError } from '@/components/panels/list-load-error';
 import { useDmQrScan } from '@/features/messages/use-dm-qr-scan';
 import { markSheetInitialField } from '@/lib/hold-drawer-still';
 import { SHEET_Z } from '@/lib/sheet-z';
@@ -94,6 +95,8 @@ export function DmRestoreChoices({
   onFresh,
   pending,
   freshPending,
+  error,
+  onRetry,
 }: {
   hasBackup: boolean;
   passkey: boolean;
@@ -103,15 +106,38 @@ export function DmRestoreChoices({
   onFresh: () => void;
   pending: boolean;
   freshPending: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }) {
+  const headingRef = useRef<HTMLParagraphElement>(null);
+  const retrying = useRef(false);
+  useEffect(() => {
+    if (!pending && !freshPending) retrying.current = false;
+  }, [pending, freshPending]);
+  const retry = () => {
+    if (!onRetry || pending || freshPending || retrying.current) return;
+    retrying.current = true;
+    const active = document.activeElement;
+    const retryHadFocus =
+      active instanceof HTMLElement &&
+      Boolean(active.closest('[role="alert"]')) &&
+      (active.textContent ?? '').includes('Try again');
+    if (retryHadFocus) headingRef.current?.focus({ preventScroll: true });
+    onRetry();
+  };
   return (
     <div className="messages-backup">
-      <p className="messages-backup-title">Restore history</p>
+      <p className="messages-backup-title" ref={headingRef} tabIndex={-1}>
+        Restore history
+      </p>
       <p className="messages-register-note">
         This device has no messages yet. Restore a backup, or take a code from a
         device that already has them.
       </p>
       <p className="messages-register-note">{DM_BACKUP_WALLET_COPY}</p>
+      {error ? (
+        <ListLoadError message={error} onRetry={onRetry ? retry : undefined} />
+      ) : null}
       <OsSheetActions layout="stack" tone="frosted-primary" borderless>
         {hasBackup && passkey ? (
           <OsSheetAction
