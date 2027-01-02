@@ -1,10 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  openDoorCamera,
-  qrTextFromVideoFrame,
-} from '@/features/scarces/ticket-door-camera';
+
+type DoorCamera = typeof import('@/features/scarces/ticket-door-camera');
+
+let doorCameraLoader: Promise<DoorCamera> | null = null;
+
+function loadDoorCamera(): Promise<DoorCamera> {
+  if (doorCameraLoader) return doorCameraLoader;
+  doorCameraLoader = import('@/features/scarces/ticket-door-camera');
+  return doorCameraLoader;
+}
 
 type BarcodeDetectorLike = {
   detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
@@ -72,6 +78,8 @@ export function useDmQrScan({
       return;
     }
     try {
+      const { openDoorCamera, qrTextFromVideoFrame } = await loadDoorCamera();
+      if (cameraGenRef.current !== generation) return;
       const stream = await openDoorCamera();
       if (cameraGenRef.current !== generation) {
         for (const track of stream.getTracks()) track.stop();
