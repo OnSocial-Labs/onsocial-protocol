@@ -125,24 +125,42 @@ async function fetchShellFace(
   return (await response.json().catch(() => null)) as ShellFacePayload | null;
 }
 
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === 'AbortError') ||
+    (error instanceof Error && error.name === 'AbortError')
+  );
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  throw new DOMException('The operation was aborted.', 'AbortError');
+}
+
 async function fetchPageMainUncached(
   accountId: string,
   signal?: AbortSignal
 ): Promise<PublicPageConfig | null> {
+  throwIfAborted(signal);
   // Indexer-first read (pages_current); fall back to gateway RPC only when
   // the indexer client is unavailable or fails.
   try {
-    const os = createReadOnlyOnSocialClient();
+    const os = createReadOnlyOnSocialClient(signal ? { signal } : undefined);
     if (typeof os?.query?.pages?.getConfig === 'function') {
       const indexed = await os.query.pages.getConfig(accountId);
+      throwIfAborted(signal);
       if (indexed != null) {
         return indexed as PublicPageConfig;
       }
       return {};
     }
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || isAbortError(error)) {
+      throw error;
+    }
     // Fall through to gateway proxy.
   }
+  throwIfAborted(signal);
   const params = new URLSearchParams({ key: 'page/main', accountId });
   const response = await fetch(
     `${BROWSER_GATEWAY_PROXY}/data/get-one?${params}`,
@@ -152,10 +170,18 @@ async function fetchPageMainUncached(
       signal,
     }
   );
+  throwIfAborted(signal);
   if (!response.ok) return null;
-  const entry = (await response.json().catch(() => null)) as {
-    value?: unknown;
-  } | null;
+  let entry: { value?: unknown } | null;
+  try {
+    entry = (await response.json()) as { value?: unknown } | null;
+  } catch (error) {
+    if (signal?.aborted || isAbortError(error)) {
+      throw error;
+    }
+    entry = null;
+  }
+  throwIfAborted(signal);
   return parsePageConfig(entry?.value);
 }
 
@@ -169,8 +195,8 @@ async function fetchPageMain(
   if (cached !== undefined) return cached;
   const value = await pageMainInflight.load(
     id,
-    () => fetchPageMainUncached(id, signal),
-    { finish: true }
+    (loadSignal) => fetchPageMainUncached(id, loadSignal),
+    signal ? { signal } : undefined
   );
   if (value == null) {
     pageMainInflight.delete(id);

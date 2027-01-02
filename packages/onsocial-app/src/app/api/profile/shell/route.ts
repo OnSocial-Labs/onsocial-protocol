@@ -4,7 +4,7 @@ import { loadPortfolioFaceBatch } from '@/lib/load-portfolio-face-batch';
 import { loadPortfolioFaceOffers } from '@/lib/portfolio-face-facts';
 import { loadProfileShell } from '@/lib/profile-shell';
 import { fetchProfileSignals } from '@/lib/profile-signals';
-import { publicEdgeCacheHeaders } from '@/lib/public-edge-cache';
+import { cachePolicyHeaders } from '@/lib/public-edge-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
           avatarUrl: shell?.avatarUrl ?? null,
           kind: shell?.kind ?? null,
         },
-        { headers: publicEdgeCacheHeaders({ bypass: fresh }) }
+        { headers: cachePolicyHeaders({ known: true, fresh }) }
       );
     }
 
@@ -92,8 +92,9 @@ export async function GET(request: NextRequest) {
         offersKnown: offersResult.known,
       },
       {
-        headers: publicEdgeCacheHeaders({
-          bypass: fresh || !faceKnown || !offersResult.known,
+        headers: cachePolicyHeaders({
+          known: faceKnown && offersResult.known,
+          fresh,
         }),
       }
     );
