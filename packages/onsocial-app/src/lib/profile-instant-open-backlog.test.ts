@@ -67,7 +67,9 @@ describe('profile instant-open backlog contracts', () => {
     expect(writing).toContain('startWritingShelfWarm');
     expect(writing).toContain('PortfolioWritingList');
     expect(writing).toContain('writingArticlePath');
-    expect(writing).toContain('? warm.articles.length');
+    expect(writing).toContain(
+      '? filterDeletedPersonalPosts(warm.articles).length'
+    );
     expect(writing).toContain(': null;');
     expect(writing).toContain('onDockBack={dismiss}');
     expect(writing).toContain('useOverlayDismiss');
