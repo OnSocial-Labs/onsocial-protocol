@@ -1,23 +1,20 @@
 /** Pure payload builders for shared-storage offer actions. */
 
-export function buildAcceptSharedStorageData(poolId: string): Record<
-  string,
-  { pool_id: string }
-> {
+export function buildAcceptSharedStorageData(
+  poolId: string
+): Record<string, { pool_id: string }> {
   return { 'storage/accept_shared_storage': { pool_id: poolId } };
 }
 
-export function buildDeclineSharedStorageData(poolId: string): Record<
-  string,
-  { pool_id: string }
-> {
+export function buildDeclineSharedStorageData(
+  poolId: string
+): Record<string, { pool_id: string }> {
   return { 'storage/decline_shared_storage': { pool_id: poolId } };
 }
 
-export function buildWithdrawSharedStorageOfferData(targetId: string): Record<
-  string,
-  { target_id: string }
-> {
+export function buildWithdrawSharedStorageOfferData(
+  targetId: string
+): Record<string, { target_id: string }> {
   return {
     'storage/withdraw_shared_storage_offer': { target_id: targetId },
   };

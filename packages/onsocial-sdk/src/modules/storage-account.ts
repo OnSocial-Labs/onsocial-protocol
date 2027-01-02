@@ -28,9 +28,7 @@ import type {
   RelayResponse,
 } from '../types.js';
 import type { QueryModule } from '../query/index.js';
-import type {
-  PendingSharedStorageOffers,
-} from '../query/storage.js';
+import type { PendingSharedStorageOffers } from '../query/storage.js';
 
 /** Live per-member group sponsor quota from `get_group_sponsor_quota`. */
 export interface GroupSponsorQuotaInfo {
@@ -332,10 +330,7 @@ export class StorageAccountModule {
   }
 
   /** Withdraw a pending shared-storage offer. Sponsor only. */
-  withdrawOffer(
-    targetId: string,
-    opts?: WriteOptions
-  ): Promise<RelayResponse> {
+  withdrawOffer(targetId: string, opts?: WriteOptions): Promise<RelayResponse> {
     return this._adminSet(
       'storage/withdraw_shared_storage_offer',
       { target_id: targetId },

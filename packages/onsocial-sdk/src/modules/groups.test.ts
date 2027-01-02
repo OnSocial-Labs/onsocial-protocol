@@ -570,7 +570,9 @@ describe('GroupsModule sponsor proposals', () => {
         allowance_max_bytes: 4096,
       },
     });
-    expect(call.actions[0].args.request.action.changes.group_id).toBeUndefined();
+    expect(
+      call.actions[0].args.request.action.changes.group_id
+    ).toBeUndefined();
   });
 
   it('sends nothing when sponsor proposal input is invalid', async () => {

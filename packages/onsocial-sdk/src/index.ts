@@ -448,9 +448,7 @@ export {
   probeFile,
   resolveStorageProvider,
 } from './storage/provider.js';
-export type {
-  SponsorPolicy,
-} from './builders/storage-offer.js';
+export type { SponsorPolicy } from './builders/storage-offer.js';
 export type {
   PendingSharedStorageOffers,
   SentSharedStorageOffers,

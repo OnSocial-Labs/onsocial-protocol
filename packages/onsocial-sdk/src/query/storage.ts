@@ -329,13 +329,11 @@ export class StorageQuery {
     }
     const confirmed = await this._confirmOffers([...candidates.entries()]);
     return {
-      offers: confirmed
-        .slice(0, limit)
-        .map((row) => ({
-          poolId: row.poolId,
-          maxBytes: row.maxBytes,
-          offeredAtNs: row.offeredAtNs,
-        })),
+      offers: confirmed.slice(0, limit).map((row) => ({
+        poolId: row.poolId,
+        maxBytes: row.maxBytes,
+        offeredAtNs: row.offeredAtNs,
+      })),
       truncated: events.length >= OFFER_EVENT_CAP,
     };
   }
