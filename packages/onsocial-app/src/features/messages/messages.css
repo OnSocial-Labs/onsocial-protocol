@@ -581,6 +581,25 @@ a.messages-thread-subject {
   color: rgb(var(--fg-rgb) / 0.96);
 }
 
+.messages-backup-title:focus {
+  outline: none;
+}
+
+.messages-backup .standing-panel-error {
+  color: var(--protocol-red-ink);
+}
+
+/* Light --protocol-red-ink is under 4.5:1 on this fill; #b91c1c is the existing light red ink. */
+:root[data-theme='light'] .messages-backup .standing-panel-error {
+  color: #b91c1c;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .messages-backup .standing-panel-error {
+    color: #b91c1c;
+  }
+}
+
 .messages-backup-error {
   margin: 0;
   font-size: var(--os-stamp-size);

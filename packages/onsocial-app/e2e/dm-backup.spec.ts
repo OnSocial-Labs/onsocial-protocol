@@ -840,7 +840,9 @@ test.describe('DM restore history errors', () => {
     await page.keyboard.press('Enter');
     await expectRestoreAlert(page, REGISTER_COPY, true);
     await expect(page.locator('body')).not.toBeFocused();
-    await expect(restorePanel(page)).toBeFocused();
+    await expect(
+      restorePanel(page).locator('.messages-backup-title')
+    ).toBeFocused();
     await walkthroughStill(page, 'after-try-again-focus');
   });
 });

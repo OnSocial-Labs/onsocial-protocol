@@ -109,7 +109,7 @@ export function DmRestoreChoices({
   error?: string | null;
   onRetry?: () => void;
 }) {
-  const rootRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLParagraphElement>(null);
   const retrying = useRef(false);
   useEffect(() => {
     if (!pending && !freshPending) retrying.current = false;
@@ -122,12 +122,14 @@ export function DmRestoreChoices({
       active instanceof HTMLElement &&
       Boolean(active.closest('[role="alert"]')) &&
       (active.textContent ?? '').includes('Try again');
-    if (retryHadFocus) rootRef.current?.focus({ preventScroll: true });
+    if (retryHadFocus) headingRef.current?.focus({ preventScroll: true });
     onRetry();
   };
   return (
-    <div className="messages-backup" ref={rootRef} tabIndex={-1}>
-      <p className="messages-backup-title">Restore history</p>
+    <div className="messages-backup">
+      <p className="messages-backup-title" ref={headingRef} tabIndex={-1}>
+        Restore history
+      </p>
       <p className="messages-register-note">
         This device has no messages yet. Restore a backup, or take a code from a
         device that already has them.
