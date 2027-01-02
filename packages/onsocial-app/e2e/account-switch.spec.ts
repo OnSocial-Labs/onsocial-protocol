@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { E2E_WALLET_ACCOUNT_KEY } from '../src/lib/e2e-wallet-account';
+import { E2E_PROFILE_ACCOUNT } from '../src/lib/e2e-graph-stubs';
 import {
   ACCOUNT_MENU_BUTTON,
   openAccountMenu,
   openWalletFromDock,
 } from './helpers/account-customize';
 import { seedE2eMockSigner } from './helpers/e2e-mock-signer';
+import { setE2eGraphProfile } from './helpers/e2e-graph';
 import {
   dismissNextDevOverlay,
   E2E_CHROME_TIMEOUT_MS,
@@ -192,6 +194,155 @@ test.describe('account switch and log out', () => {
         )
       )
       .toBeNull();
+  });
+
+  test('does not paint a previous viewer saved profile face after sign-out', async ({
+    page,
+  }) => {
+    const persistedName = 'Persisted Only Face';
+    const profilePath = `/@${E2E_PROFILE_ACCOUNT}`;
+
+    await setE2eGraphProfile(page, 'banner');
+    await gotoApp(page, '/home');
+    await page.evaluate(
+      ([key, accountId]) => {
+        window.localStorage.setItem(key, accountId);
+      },
+      [E2E_WALLET_ACCOUNT_KEY, ACCOUNT] as const
+    );
+    await gotoApp(page, profilePath);
+    await dismissNextDevOverlay(page);
+    await expect(page.locator('.portfolio-name').first()).toHaveText(
+      'Banner E2E',
+      { timeout: E2E_CHROME_TIMEOUT_MS }
+    );
+
+    await expect
+      .poll(async () =>
+        page.evaluate(async (accountId) => {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open('onsocial-public-faces-v1', 1);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          const rows = await new Promise<Array<{ accountId: string }>>(
+            (resolve, reject) => {
+              const tx = db.transaction('faces', 'readonly');
+              const req = tx.objectStore('faces').getAll();
+              req.onsuccess = () =>
+                resolve((req.result as Array<{ accountId: string }>) ?? []);
+              req.onerror = () => reject(req.error);
+            }
+          );
+          db.close();
+          return rows.some((row) => row.accountId === accountId);
+        }, E2E_PROFILE_ACCOUNT)
+      )
+      .toBe(true);
+
+    await page.evaluate(
+      async ([accountId, displayName]) => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const req = indexedDB.open('onsocial-public-faces-v1', 1);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction('faces', 'readwrite');
+          const store = tx.objectStore('faces');
+          const req = store.get(accountId);
+          req.onsuccess = () => {
+            const record = req.result as
+              | {
+                  accountId: string;
+                  savedAt: number;
+                  seed: { displayName: string };
+                }
+              | undefined;
+            if (!record) {
+              reject(new Error('missing persisted face'));
+              return;
+            }
+            record.seed.displayName = displayName;
+            store.put(record);
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      },
+      [E2E_PROFILE_ACCOUNT, persistedName] as const
+    );
+
+    const holdProfileNetwork = async () => {
+      let release: (() => void) | undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/api/profile/shell**', async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.route(`**${profilePath}**`, async (route) => {
+        if (route.request().resourceType() === 'document') {
+          await route.continue();
+          return;
+        }
+        await held;
+        await route.continue();
+      });
+      return () => release?.();
+    };
+
+    let releaseHeld = await holdProfileNetwork();
+    await gotoApp(page, profilePath);
+    await dismissNextDevOverlay(page);
+    await expect(page).toHaveURL(new RegExp(profilePath.replace('.', '\\.')));
+    await expect(page.getByText(persistedName).first()).toBeVisible({
+      timeout: E2E_CHROME_TIMEOUT_MS,
+    });
+    releaseHeld();
+    await page.unroute('**/api/profile/shell**');
+    await page.unroute(`**${profilePath}**`);
+
+    await confirmLogOut(page);
+    await expect(
+      page.locator('.portfolio-summon-account[aria-label="Connect"]').first()
+    ).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+
+    const remainingFaces = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open('onsocial-public-faces-v1', 1);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const count = await new Promise<number>((resolve, reject) => {
+        const tx = db.transaction('faces', 'readonly');
+        const req = tx.objectStore('faces').count();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      return count;
+    });
+    expect(remainingFaces).toBe(0);
+
+    await page.evaluate(
+      ([key, accountId]) => {
+        window.localStorage.setItem(key, accountId);
+      },
+      [E2E_WALLET_ACCOUNT_KEY, 'bob.near'] as const
+    );
+    releaseHeld = await holdProfileNetwork();
+    await gotoApp(page, profilePath);
+    await dismissNextDevOverlay(page);
+    await expect(page).toHaveURL(new RegExp(profilePath.replace('.', '\\.')));
+    await expect(page.getByText(persistedName)).toHaveCount(0);
+    releaseHeld();
+    await expect(page.locator('.portfolio-name').first()).toHaveText(
+      'Banner E2E',
+      { timeout: E2E_CHROME_TIMEOUT_MS }
+    );
   });
 
   test('opens the wallet picker from Switch wallet on the e2e paint wallet', async ({

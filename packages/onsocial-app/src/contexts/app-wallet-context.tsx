@@ -1260,10 +1260,14 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       invalidateAppSocialSessionCache();
       clearAppGatewayAuth(previousAccountId);
       if (previousAccountId) clearStoredPendingSessionKey(previousAccountId);
-      resetViewerScopedClientState({
-        previousAccountId,
-        nextAccountId: null,
-      });
+      try {
+        await resetViewerScopedClientState({
+          previousAccountId,
+          nextAccountId: null,
+        });
+      } catch {
+        // Sign-out still finishes if the face store cannot be cleared.
+      }
       clearSessionFeedback();
     }
   }, [clearSessionFeedback, commitSocialSession]);

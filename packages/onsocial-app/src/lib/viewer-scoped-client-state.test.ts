@@ -48,6 +48,12 @@ import {
   ownedTokenIsHidden,
 } from '@/features/market/owned-token-hide';
 import { resetViewerScopedClientState } from '@/lib/viewer-scoped-client-state';
+import {
+  clearPublicProfileFaceCacheForTests,
+  peekPublicProfileFace,
+  seedPublicProfileFace,
+} from '@/lib/public-profile-face-seed';
+import { resolveProfilePlaceSeed } from '@/lib/profile-place-open';
 import type { Notification, PostRow } from '@onsocial/sdk';
 
 function feedRow(accountId: string, postId: string): PostRow {
@@ -79,6 +85,7 @@ function feedRow(accountId: string, postId: string): PostRow {
 describe('resetViewerScopedClientState', () => {
   afterEach(() => {
     resetViewerScopedClientState({ nextAccountId: null });
+    clearPublicProfileFaceCacheForTests();
   });
 
   it('clears feed and activity inbox memory and rebinds scarce saves', () => {
@@ -196,6 +203,51 @@ describe('resetViewerScopedClientState', () => {
     ).toEqual(['Hi']);
     clearComposerThreadDraft(composerNewPostDraftKey());
     bindWriteDockDraftViewer(null);
+  });
+
+  it('drops visited public profile faces when a signed-in viewer signs out', async () => {
+    seedPublicProfileFace({
+      accountId: 'visited.near',
+      displayName: 'Saved Face Name',
+      moodId: 'broadsheet',
+    });
+    expect(peekPublicProfileFace('visited.near')?.displayName).toBe(
+      'Saved Face Name'
+    );
+
+    await resetViewerScopedClientState({
+      previousAccountId: 'viewer-a.near',
+      nextAccountId: null,
+    });
+
+    expect(peekPublicProfileFace('visited.near')).toBeUndefined();
+    expect(resolveProfilePlaceSeed('visited.near').displayName).not.toBe(
+      'Saved Face Name'
+    );
+  });
+
+  it('keeps visited public profile faces on login and a direct account switch', async () => {
+    seedPublicProfileFace({
+      accountId: 'visited.near',
+      displayName: 'Saved Face Name',
+      moodId: 'broadsheet',
+    });
+
+    await resetViewerScopedClientState({
+      previousAccountId: null,
+      nextAccountId: 'viewer-a.near',
+    });
+    expect(peekPublicProfileFace('visited.near')?.displayName).toBe(
+      'Saved Face Name'
+    );
+
+    await resetViewerScopedClientState({
+      previousAccountId: 'viewer-a.near',
+      nextAccountId: 'viewer-b.near',
+    });
+    expect(peekPublicProfileFace('visited.near')?.displayName).toBe(
+      'Saved Face Name'
+    );
   });
 
   it('drops this browser push seat only when an account leaves', () => {

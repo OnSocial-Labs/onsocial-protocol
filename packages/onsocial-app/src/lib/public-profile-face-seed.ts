@@ -10,6 +10,7 @@ import {
   queuePublicProfileFacePersist,
   queuePublicProfileFacesPersist,
   readPersistedPublicProfileFaces,
+  registerPublicProfileFaceMemoryClear,
   resetPublicProfileFaceIdbForTests,
 } from '@/lib/public-profile-face-idb';
 import type {
@@ -353,6 +354,14 @@ function mergePinHold(
 }
 
 let idbHydrationStarted = false;
+let idbHydrationEpoch = 0;
+
+function discardHydratedPublicProfileFaces(): void {
+  idbHydrationEpoch += 1;
+  faces.clear();
+}
+
+registerPublicProfileFaceMemoryClear(discardHydratedPublicProfileFaces);
 
 /**
  * Hydrate previously visited public profile faces from IndexedDB on browser
@@ -361,8 +370,10 @@ let idbHydrationStarted = false;
 export function hydratePublicProfileFacesFromIdb(): Promise<number> {
   if (idbHydrationStarted) return Promise.resolve(0);
   idbHydrationStarted = true;
+  const epoch = idbHydrationEpoch;
   return readPersistedPublicProfileFaces()
     .then((persisted) => {
+      if (epoch !== idbHydrationEpoch) return 0;
       if (persisted.length === 0) return 0;
       const writes: Record<string, PublicProfileFaceSeed> = {};
       for (const seed of persisted) {

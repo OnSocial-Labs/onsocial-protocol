@@ -13,6 +13,8 @@ import { clearGlobalViewerEndorsement } from '@/lib/viewer-endorsement-global';
 import { clearGlobalViewerMuteState } from '@/lib/viewer-mute-global';
 import { clearGlobalViewerStanding } from '@/lib/viewer-standing-global';
 import { invalidateViewerCommittedMoodCache } from '@/hooks/use-viewer-wallet-mood-vars';
+import { clearPersistedPublicProfileFaces } from '@/lib/public-profile-face-idb';
+import '@/lib/public-profile-face-seed';
 import { unbindWebPushDevice } from '@/lib/web-push-device';
 
 /**
@@ -23,11 +25,14 @@ import { unbindWebPushDevice } from '@/lib/web-push-device';
  * Scarce collection saves also rebind from `useScarceCollectionSaves` when
  * `accountId` changes; this reset wins on switch/disconnect before that effect.
  */
+let publicFacesClearedForSignOut = false;
+
 export function resetViewerScopedClientState(input: {
   nextAccountId: string | null;
   previousAccountId?: string | null;
-}): void {
+}): Promise<void> {
   const previous = input.previousAccountId?.trim().toLowerCase();
+  const next = input.nextAccountId?.trim() || null;
   if (previous) {
     invalidateViewerCommittedMoodCache(input.previousAccountId!);
     if (previous !== input.nextAccountId?.trim().toLowerCase()) {
@@ -48,6 +53,13 @@ export function resetViewerScopedClientState(input: {
   bindScarceCollectionSavesViewer(input.nextAccountId);
   bindViewerScopedDrafts(input.nextAccountId);
   clearAppShellHtmlCache();
+  if (previous && !next) {
+    if (publicFacesClearedForSignOut) return Promise.resolve();
+    publicFacesClearedForSignOut = true;
+    return clearPersistedPublicProfileFaces().catch(() => undefined);
+  }
+  if (next || !previous) publicFacesClearedForSignOut = false;
+  return Promise.resolve();
 }
 
 function clearAppShellHtmlCache(): void {
