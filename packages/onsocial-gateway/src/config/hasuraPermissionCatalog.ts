@@ -267,6 +267,7 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
       'last_profile_timestamp',
       'last_activity_block',
       'search_text',
+      'page_config',
     ],
   },
   {
@@ -294,6 +295,7 @@ export const PUBLIC_TABLES: HasuraTableDefinition[] = [
       'reputation',
       'confidence_score',
       'discover_score',
+      'page_config',
     ],
   },
   {

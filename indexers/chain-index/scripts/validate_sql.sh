@@ -85,7 +85,8 @@ assert_testnet_deploy_applies_indexer_schema() {
   fi
   for migration in \
     20261124_feed_keyset_indexes.sql \
-    20261125_saves_feed_keyset_index.sql
+    20261125_saves_feed_keyset_index.sql \
+    20270101_profile_face_indexes.sql
   do
     if ! grep -F "indexers/chain-index/migrations/${migration}" "$deploy" >/dev/null; then
       echo "error: Deploy Testnet does not copy ${migration}." >&2
@@ -327,6 +328,7 @@ note-drop:4|||"
       validate_profile_search_jobs_columns "$db"
       validate_posts_current_root "$db"
       validate_current_actor_id "$db"
+      validate_profile_face_delete "$db"
       validate_permissions_current "$db"
       validate_apps_relpath "$db"
     }
@@ -427,6 +429,11 @@ profile|actor-id-fixture.near|delegate.near"
         echo "  actual:   ${actor_rows:-missing}" >&2
         exit 1
       fi
+    }
+
+    validate_profile_face_delete() {
+      db="$1"
+      apply_sql "$db" /work/tests/fixtures/profile_face_delete_check.sql
     }
 
     validate_permissions_current() {

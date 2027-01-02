@@ -100,6 +100,16 @@ export function PortfolioShell({
   useLayoutEffect(() => {
     if (!frame) return;
     let settled = false;
+    let observer: MutationObserver | null = null;
+    let cap = 0;
+    const stopWatching = () => {
+      observer?.disconnect();
+      observer = null;
+      if (cap) {
+        window.clearTimeout(cap);
+        cap = 0;
+      }
+    };
     const mark = () => {
       const heroNode = frame.querySelector(
         '.portfolio-profile-banner, .portfolio-avatar-cover, .portfolio-hero-video'
@@ -109,9 +119,7 @@ export function PortfolioShell({
         !heroNode ||
         heroNode.classList.contains('is-decoded') ||
         heroNode.getAttribute('data-banner-cached') === 'true' ||
-        (heroNode instanceof HTMLImageElement &&
-          heroNode.complete &&
-          heroNode.naturalWidth === 0);
+        (heroNode instanceof HTMLImageElement && heroNode.complete);
       const avatarReady =
         !avatar ||
         avatar.classList.contains('is-loaded') ||
@@ -124,22 +132,26 @@ export function PortfolioShell({
       if (heroReady && avatarReady) {
         settled = true;
         setFaceMedia('ready');
+        stopWatching();
       }
     };
     mark();
-    const observer = new MutationObserver(mark);
+    if (settled) return;
+    observer = new MutationObserver(mark);
     observer.observe(frame, {
       attributes: true,
       subtree: true,
       attributeFilter: ['class', 'data-banner-cached'],
     });
-    const cap = window.setTimeout(() => {
-      if (!settled) setFaceMedia('late');
+    cap = window.setTimeout(() => {
+      cap = 0;
+      if (!settled) {
+        settled = true;
+        setFaceMedia('late');
+        stopWatching();
+      }
     }, 300);
-    return () => {
-      observer.disconnect();
-      window.clearTimeout(cap);
-    };
+    return stopWatching;
   }, [frame, hero?.url, avatarMedia?.url]);
 
   return (

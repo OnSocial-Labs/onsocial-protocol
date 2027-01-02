@@ -1,8 +1,24 @@
-import type { MaterialisedProfile, OnSocial, PageMoodId } from '@onsocial/sdk';
+import type {
+  MaterialisedProfile,
+  OnSocial,
+  PageConfig,
+  PageMoodId,
+} from '@onsocial/sdk';
 import type {
   DiscoverProfileSummary,
   DiscoverProfilesResponse,
 } from '@/lib/discover-profiles';
+import { resolvePortfolioMood } from '@/lib/moods/resolve';
+import {
+  resolvePageAvatarMode,
+  type PublicPageConfig,
+} from '@/lib/page-data';
+import {
+  readPageHeroSourceExplicit,
+  readPinnedBookId,
+  readPinnedSongId,
+  readPinnedSongStart,
+} from '@/lib/page-face';
 
 type DiscoverPageResult = Awaited<
   ReturnType<OnSocial['query']['profiles']['discoverPage']>
@@ -26,13 +42,18 @@ export async function mapDiscoverPageToResponse(
     page.viewer?.endorsementTargets ?? []
   );
 
+  let pageConfigs: Partial<Record<string, PageConfig>> | null = null;
   let moodIds: Partial<Record<string, PageMoodId>> = {};
   const accountIds = page.profiles.map((row) => row.accountId);
   if (accountIds.length > 0) {
     try {
-      moodIds = await os.query.pages.getMoodIdsForAccounts(accountIds);
+      if (typeof os.query.pages.getConfigsForAccounts === 'function') {
+        pageConfigs = await os.query.pages.getConfigsForAccounts(accountIds);
+      } else {
+        moodIds = await os.query.pages.getMoodIdsForAccounts(accountIds);
+      }
     } catch {
-      // Mood hints are optional.
+      // Page config hints are optional.
     }
   }
 
@@ -48,12 +69,31 @@ export async function mapDiscoverPageToResponse(
     };
 
     const outgoing = viewerOutgoingByTarget.get(row.accountId);
+    const config = pageConfigs
+      ? ((pageConfigs[row.accountId] ?? {}) as PublicPageConfig)
+      : null;
 
     return {
       accountId: row.accountId,
       name: row.name ?? null,
       bio: row.bio ?? null,
       avatarUrl: os.profiles.avatarUrl(profile),
+      bannerUrl: os.profiles.bannerUrl(profile),
+      avatarMedia: os.profiles.avatarMedia(profile),
+      bannerMedia: os.profiles.bannerMedia(profile),
+      ...(config != null
+        ? {
+            avatarMode: resolvePageAvatarMode(config, null),
+            heroSource: readPageHeroSourceExplicit(config),
+            linkNotes: config.linkNotes ?? null,
+            linkLines: config.linkLines ?? null,
+            linkImages: config.linkImages ?? null,
+            songId: readPinnedSongId(config),
+            songStart: readPinnedSongStart(config),
+            bookId: readPinnedBookId(config),
+            pinsKnown: true,
+          }
+        : {}),
       kind: profile.kind ?? null,
       industry: row.industry ?? null,
       openJobsCount: row.openJobsCount ?? 0,
@@ -67,7 +107,10 @@ export async function mapDiscoverPageToResponse(
       mutualStandingCount: row.mutualStandingCount,
       endorsementsReceivedCount: row.endorsementsReceivedCount,
       endorsementsGivenCount: row.endorsementsGivenCount,
-      moodId: moodIds[row.accountId] ?? 'protocol',
+      moodId:
+        config != null
+          ? (resolvePortfolioMood(config).id as PageMoodId)
+          : (moodIds[row.accountId] ?? 'protocol'),
       viewerStanding: Boolean(outgoing),
       theyStandWithViewer: viewerIncomingSet.has(row.accountId),
       targetEndorsedViewer: viewerEndorsementIssuerSet.has(row.accountId),

@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  createContext,
   Suspense,
+  useContext,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -43,12 +45,13 @@ import { PortfolioCustomize } from '@/components/portfolio/portfolio-customize';
 import { PortfolioBookMarkProvider } from '@/components/portfolio/portfolio-book-mark';
 import { PortfolioShell } from '@/components/portfolio/portfolio-shell';
 import { PortfolioSongMarkProvider } from '@/components/portfolio/portfolio-song-mark';
-import type {
-  PageAvatarMode,
-  PageHeroSource,
-  PublicPageConfig,
-  PublicPageStats,
-  ResolvedPageHero,
+import {
+  resolvePageAvatarMode,
+  type PageAvatarMode,
+  type PageHeroSource,
+  type PublicPageConfig,
+  type PublicPageStats,
+  type ResolvedPageHero,
 } from '@/lib/page-data';
 import type { ProfileGuildSummary } from '@/lib/profile-guilds';
 import type { PageDrawerMeta } from '@/lib/page-drawer-meta';
@@ -56,11 +59,18 @@ import type { ProfileKind } from '@onsocial/sdk';
 import type { ResolvedMood } from '@/lib/moods/types';
 import { usePortfolioFacePreview } from '@/contexts/portfolio-face-preview-context';
 import {
+  readPageHeroSourceExplicit,
   readPinnedBookId,
   readPinnedSongId,
   readPinnedSongStart,
   resolvePageFace,
 } from '@/lib/page-face';
+
+const PortfolioCoverLayoutContext = createContext(false);
+
+export function usePortfolioCoverLayout(): boolean {
+  return useContext(PortfolioCoverLayoutContext);
+}
 import {
   portfolioMoodShellStyle,
   resolvePortfolioMood,
@@ -162,13 +172,14 @@ function PortfolioShellPreviewBridge({
       heroSource: effectiveHeroSource,
     },
   };
-  const { hero } = resolvePageFace({
+  const { hero, isCoverLayout } = resolvePageFace({
     config: previewConfig,
     avatarMode: effectiveAvatarMode,
     avatarMedia: avatarMedia ?? null,
     bannerMedia: liveBannerMedia ?? null,
   });
   const hasBanner = Boolean(hero);
+  const coverLayout = layoutKnown && isCoverLayout;
   const songId = readPinnedSongId(previewConfig);
   const bookId = readPinnedBookId(previewConfig);
   const openProfilePlace = useSyncExternalStore(
@@ -202,22 +213,24 @@ function PortfolioShellPreviewBridge({
               initialHoldsCopy={bookId ? initialBookHoldsCopy : null}
             >
               <>
-                <PortfolioShell
-                  pageAccountId={pageAccountId}
-                  isDao={isDao}
-                  profileKind={liveProfileKind}
-                  mood={effectiveMood}
-                  config={previewConfig}
-                  avatarMode={effectiveAvatarMode}
-                  avatarMedia={avatarMedia}
-                  bannerMedia={liveBannerMedia}
-                  isPreviewing={isPreviewing}
-                  isPreviewingMood={isPreviewingMood}
-                  layoutKnown={layoutKnown}
-                  moodKnown={moodKnown}
-                >
-                  {children}
-                </PortfolioShell>
+                <PortfolioCoverLayoutContext.Provider value={coverLayout}>
+                  <PortfolioShell
+                    pageAccountId={pageAccountId}
+                    isDao={isDao}
+                    profileKind={liveProfileKind}
+                    mood={effectiveMood}
+                    config={previewConfig}
+                    avatarMode={effectiveAvatarMode}
+                    avatarMedia={avatarMedia}
+                    bannerMedia={liveBannerMedia}
+                    isPreviewing={isPreviewing}
+                    isPreviewingMood={isPreviewingMood}
+                    layoutKnown={layoutKnown}
+                    moodKnown={moodKnown}
+                  >
+                    {children}
+                  </PortfolioShell>
+                </PortfolioCoverLayoutContext.Provider>
                 <DismissWalletForPagePreview />
                 <ViewerWalletMoodSync
                   pageAccountId={pageAccountId}
@@ -339,6 +352,18 @@ export function PortfolioShellRoot({
       : softFillConfig
         ? resolvePortfolioMood(softFillConfig)
         : mood;
+  const liveCommittedAvatarMode =
+    Object.keys(config).length > 0
+      ? committedAvatarMode
+      : softFillConfig
+        ? resolvePageAvatarMode(softFillConfig, null)
+        : committedAvatarMode;
+  const liveCommittedHeroSource =
+    Object.keys(config).length > 0
+      ? committedHeroSource
+      : softFillConfig
+        ? readPageHeroSourceExplicit(softFillConfig)
+        : committedHeroSource;
 
   return (
     <PortfolioDrawerDataProvider
@@ -347,9 +372,13 @@ export function PortfolioShellRoot({
     >
       <PageContentDrawerProvider>
         <PortfolioFacePreviewProvider
-          committedAvatarMode={committedAvatarMode}
-          committedHeroSource={committedHeroSource}
-          initialAvatarMode={initialAvatarMode}
+          committedAvatarMode={liveCommittedAvatarMode}
+          committedHeroSource={liveCommittedHeroSource}
+          initialAvatarMode={
+            Object.keys(config).length > 0
+              ? initialAvatarMode
+              : liveCommittedAvatarMode
+          }
         >
           <PortfolioMoodPreviewProvider
             committedMood={liveMood}

@@ -52,6 +52,12 @@ CREATE INDEX IF NOT EXISTS idx_data_updates_post_group_kind
 CREATE INDEX IF NOT EXISTS idx_data_updates_profile_dedup
   ON data_updates(account_id, data_id, block_height DESC) WHERE data_type = 'profile';
 
+-- Face dedup indexes live in
+-- migrations/20270101_profile_face_indexes.sql (CREATE INDEX CONCURRENTLY).
+-- Do not create them here: views deploy uses --single-transaction, and
+-- CONCURRENTLY cannot run inside a transaction. A blocking CREATE INDEX
+-- would stall indexer writes while it builds.
+
 CREATE INDEX IF NOT EXISTS idx_data_updates_post_dedup
   ON data_updates(account_id, data_id, block_height DESC) WHERE data_type = 'post';
 
@@ -798,37 +804,304 @@ WHERE data_type = 'offers'
 ORDER BY account_id, data_id, block_height DESC, block_timestamp DESC, receipt_id DESC, id DESC;
 
 -- ────────────────────────────────────────────────────────────────────────────
+-- 6b0. profile_faces_current — table-maintained 1-row-per-account face state
+--      Keeps profile_search & portfolio face reads O(1) by account_id PK
+--      without rescanning data_updates on every profile/page lookup.
+-- ────────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS profile_faces_current (
+  account_id              TEXT PRIMARY KEY,
+  name                    TEXT,
+  bio                     TEXT,
+  avatar                  TEXT,
+  banner                  TEXT,
+  kind                    TEXT,
+  industry                TEXT,
+  tags_json               TEXT,
+  page_config             TEXT,
+  first_profile_timestamp BIGINT,
+  last_profile_block      BIGINT,
+  last_profile_timestamp  BIGINT
+);
+
+CREATE OR REPLACE FUNCTION refresh_profile_face_row(p_account_id TEXT)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_name                    TEXT;
+  v_bio                     TEXT;
+  v_avatar                  TEXT;
+  v_banner                  TEXT;
+  v_kind                    TEXT;
+  v_industry                TEXT;
+  v_tags_json               TEXT;
+  v_page_config             TEXT;
+  v_first_profile_timestamp BIGINT;
+  v_last_profile_block      BIGINT;
+  v_last_profile_timestamp  BIGINT;
+BEGIN
+  IF p_account_id IS NULL OR p_account_id = '' THEN
+    RETURN;
+  END IF;
+
+  SELECT
+    MAX(value) FILTER (WHERE field = 'name'),
+    MAX(value) FILTER (WHERE field = 'bio'),
+    MAX(value) FILTER (WHERE field = 'avatar'),
+    MAX(value) FILTER (WHERE field = 'banner'),
+    MAX(value) FILTER (WHERE field = 'kind'),
+    MAX(value) FILTER (WHERE field = 'industry'),
+    MAX(value) FILTER (WHERE field = 'tags'),
+    MAX(block_height),
+    MAX(block_timestamp)
+  INTO
+    v_name,
+    v_bio,
+    v_avatar,
+    v_banner,
+    v_kind,
+    v_industry,
+    v_tags_json,
+    v_last_profile_block,
+    v_last_profile_timestamp
+  FROM profiles_current
+  WHERE account_id = p_account_id
+    AND operation = 'set'
+    AND value IS NOT NULL;
+
+  IF v_name IS NULL AND v_bio IS NULL AND v_avatar IS NULL AND v_banner IS NULL THEN
+    DELETE FROM profile_faces_current WHERE account_id = p_account_id;
+    RETURN;
+  END IF;
+
+  SELECT value
+  INTO v_page_config
+  FROM pages_current
+  WHERE account_id = p_account_id
+    AND data_id = 'main'
+    AND operation = 'set'
+  LIMIT 1;
+
+  SELECT MIN(block_timestamp)
+  INTO v_first_profile_timestamp
+  FROM data_updates
+  WHERE account_id = p_account_id
+    AND data_type = 'profile'
+    AND operation = 'set'
+    AND value IS NOT NULL
+    AND data_id IN ('name', 'bio', 'avatar', 'banner');
+
+  INSERT INTO profile_faces_current (
+    account_id,
+    name,
+    bio,
+    avatar,
+    banner,
+    kind,
+    industry,
+    tags_json,
+    page_config,
+    first_profile_timestamp,
+    last_profile_block,
+    last_profile_timestamp
+  )
+  VALUES (
+    p_account_id,
+    v_name,
+    v_bio,
+    v_avatar,
+    v_banner,
+    v_kind,
+    v_industry,
+    v_tags_json,
+    v_page_config,
+    v_first_profile_timestamp,
+    v_last_profile_block,
+    v_last_profile_timestamp
+  )
+  ON CONFLICT (account_id) DO UPDATE SET
+    name                    = EXCLUDED.name,
+    bio                     = EXCLUDED.bio,
+    avatar                  = EXCLUDED.avatar,
+    banner                  = EXCLUDED.banner,
+    kind                    = EXCLUDED.kind,
+    industry                = EXCLUDED.industry,
+    tags_json               = EXCLUDED.tags_json,
+    page_config             = EXCLUDED.page_config,
+    first_profile_timestamp = EXCLUDED.first_profile_timestamp,
+    last_profile_block      = EXCLUDED.last_profile_block,
+    last_profile_timestamp  = EXCLUDED.last_profile_timestamp;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION refresh_profile_faces_current()
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  LOCK TABLE profile_faces_current IN EXCLUSIVE MODE;
+
+  WITH active_profile_fields AS (
+    SELECT account_id, field, value, block_height, block_timestamp
+    FROM profiles_current
+    WHERE operation = 'set'
+      AND value IS NOT NULL
+  ),
+  profile_rows AS (
+    SELECT
+      account_id,
+      MAX(value) FILTER (WHERE field = 'name')      AS name,
+      MAX(value) FILTER (WHERE field = 'bio')       AS bio,
+      MAX(value) FILTER (WHERE field = 'avatar')    AS avatar,
+      MAX(value) FILTER (WHERE field = 'banner')    AS banner,
+      MAX(value) FILTER (WHERE field = 'kind')      AS kind,
+      MAX(value) FILTER (WHERE field = 'industry')  AS industry,
+      MAX(value) FILTER (WHERE field = 'tags')      AS tags_json,
+      MAX(block_height)                             AS last_profile_block,
+      MAX(block_timestamp)                          AS last_profile_timestamp
+    FROM active_profile_fields
+    GROUP BY account_id
+  ),
+  profile_since AS (
+    SELECT
+      account_id,
+      MIN(block_timestamp) AS first_profile_timestamp
+    FROM data_updates
+    WHERE data_type = 'profile'
+      AND operation = 'set'
+      AND value IS NOT NULL
+      AND data_id IN ('name', 'bio', 'avatar', 'banner')
+    GROUP BY account_id
+  ),
+  main_pages AS (
+    SELECT account_id, value AS page_config
+    FROM pages_current
+    WHERE data_id = 'main'
+      AND operation = 'set'
+  ),
+  live_faces AS (
+    SELECT
+      p.account_id,
+      p.name,
+      p.bio,
+      p.avatar,
+      p.banner,
+      p.kind,
+      p.industry,
+      p.tags_json,
+      mp.page_config,
+      ps.first_profile_timestamp,
+      p.last_profile_block,
+      p.last_profile_timestamp
+    FROM profile_rows p
+    LEFT JOIN profile_since ps ON ps.account_id = p.account_id
+    LEFT JOIN main_pages mp ON mp.account_id = p.account_id
+    WHERE p.name IS NOT NULL
+       OR p.bio IS NOT NULL
+       OR p.avatar IS NOT NULL
+       OR p.banner IS NOT NULL
+  )
+  INSERT INTO profile_faces_current (
+    account_id,
+    name,
+    bio,
+    avatar,
+    banner,
+    kind,
+    industry,
+    tags_json,
+    page_config,
+    first_profile_timestamp,
+    last_profile_block,
+    last_profile_timestamp
+  )
+  SELECT
+    account_id,
+    name,
+    bio,
+    avatar,
+    banner,
+    kind,
+    industry,
+    tags_json,
+    page_config,
+    first_profile_timestamp,
+    last_profile_block,
+    last_profile_timestamp
+  FROM live_faces
+  ON CONFLICT (account_id) DO UPDATE SET
+    name                    = EXCLUDED.name,
+    bio                     = EXCLUDED.bio,
+    avatar                  = EXCLUDED.avatar,
+    banner                  = EXCLUDED.banner,
+    kind                    = EXCLUDED.kind,
+    industry                = EXCLUDED.industry,
+    tags_json               = EXCLUDED.tags_json,
+    page_config             = EXCLUDED.page_config,
+    first_profile_timestamp = EXCLUDED.first_profile_timestamp,
+    last_profile_block      = EXCLUDED.last_profile_block,
+    last_profile_timestamp  = EXCLUDED.last_profile_timestamp;
+
+  DELETE FROM profile_faces_current AS state
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM profiles_current pc
+    WHERE pc.account_id = state.account_id
+      AND pc.operation = 'set'
+      AND pc.value IS NOT NULL
+      AND pc.field IN ('name', 'bio', 'avatar', 'banner')
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION apply_profile_face_delta()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.data_type = 'profile' OR (OLD.data_type = 'page' AND OLD.data_id = 'main') THEN
+      PERFORM refresh_profile_face_row(OLD.account_id);
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF TG_OP = 'UPDATE'
+    AND (
+      OLD.account_id IS DISTINCT FROM NEW.account_id
+      OR OLD.data_type IS DISTINCT FROM NEW.data_type
+      OR OLD.data_id IS DISTINCT FROM NEW.data_id
+    )
+    AND (
+      OLD.data_type = 'profile'
+      OR (OLD.data_type = 'page' AND OLD.data_id = 'main')
+    ) THEN
+    PERFORM refresh_profile_face_row(OLD.account_id);
+  END IF;
+
+  IF NEW.data_type = 'profile' OR (NEW.data_type = 'page' AND NEW.data_id = 'main') THEN
+    PERFORM refresh_profile_face_row(NEW.account_id);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_profile_faces_current_sync ON data_updates;
+CREATE TRIGGER trg_profile_faces_current_sync
+  AFTER INSERT OR UPDATE OR DELETE ON data_updates
+  FOR EACH ROW
+  EXECUTE FUNCTION apply_profile_face_delta();
+
+-- Backfill on schema apply (idempotent).
+SELECT refresh_profile_faces_current();
+
+-- ────────────────────────────────────────────────────────────────────────────
 -- 6b. profile_search — one row per profile for discovery/search
 -- ────────────────────────────────────────────────────────────────────────────
 
 CREATE OR REPLACE VIEW profile_search AS
-WITH active_profile_fields AS (
-  SELECT
-    account_id,
-    field,
-    value,
-    block_height,
-    block_timestamp
-  FROM profiles_current
-  WHERE operation = 'set'
-    AND value IS NOT NULL
-),
-profile_rows AS (
-  SELECT
-    account_id,
-    MAX(value) FILTER (WHERE field = 'name')      AS name,
-    MAX(value) FILTER (WHERE field = 'bio')       AS bio,
-    MAX(value) FILTER (WHERE field = 'avatar')    AS avatar,
-    MAX(value) FILTER (WHERE field = 'banner')    AS banner,
-    MAX(value) FILTER (WHERE field = 'kind')      AS kind,
-    MAX(value) FILTER (WHERE field = 'industry')  AS industry,
-    MAX(value) FILTER (WHERE field = 'tags')      AS tags_json,
-    MAX(block_height)                             AS last_profile_block,
-    MAX(block_timestamp)                          AS last_profile_timestamp
-  FROM active_profile_fields
-  GROUP BY account_id
-),
-open_job_counts AS (
+WITH open_job_counts AS (
   SELECT
     account_id,
     COUNT(*) AS open_jobs_count
@@ -845,17 +1118,6 @@ offer_counts AS (
   FROM offers_current
   WHERE operation = 'set'
     AND COALESCE(NULLIF(value_json ->> 'title', ''), '') <> ''
-  GROUP BY account_id
-),
-profile_since AS (
-  SELECT
-    account_id,
-    MIN(block_timestamp) AS first_profile_timestamp
-  FROM data_updates
-  WHERE data_type = 'profile'
-    AND operation = 'set'
-    AND value IS NOT NULL
-    AND data_id IN ('name', 'bio', 'avatar', 'banner')
   GROUP BY account_id
 ),
 mutual_standing_counts AS (
@@ -930,24 +1192,20 @@ SELECT
   COALESCE(msc.mutual_standing_count, 0)      AS mutual_standing_count,
   COALESCE(erc.endorsements_received_count, 0) AS endorsements_received_count,
   COALESCE(egc.endorsements_given_count, 0)   AS endorsements_given_count,
-  ps.first_profile_timestamp,
+  p.first_profile_timestamp,
   p.kind,
   p.industry,
   COALESCE(ojc.open_jobs_count, 0)            AS open_jobs_count,
-  COALESCE(oc.offer_count, 0)                 AS offer_count
-FROM profile_rows p
-LEFT JOIN profile_since ps ON ps.account_id = p.account_id
+  COALESCE(oc.offer_count, 0)                 AS offer_count,
+  p.page_config
+FROM profile_faces_current p
 LEFT JOIN standing_counts sc ON sc.account_id = p.account_id
 LEFT JOIN standing_out_counts soc ON soc.account_id = p.account_id
 LEFT JOIN mutual_standing_counts msc ON msc.account_id = p.account_id
 LEFT JOIN endorsement_received_counts erc ON erc.account_id = p.account_id
 LEFT JOIN endorsement_given_counts egc ON egc.account_id = p.account_id
 LEFT JOIN open_job_counts ojc ON ojc.account_id = p.account_id
-LEFT JOIN offer_counts oc ON oc.account_id = p.account_id
-WHERE p.name IS NOT NULL
-   OR p.bio IS NOT NULL
-   OR p.avatar IS NOT NULL
-   OR p.banner IS NOT NULL;
+LEFT JOIN offer_counts oc ON oc.account_id = p.account_id;
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- 6b2. jobs_search — open roles joined to the org face

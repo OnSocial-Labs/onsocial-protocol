@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { hasuraFloat, hasuraSafeInt } from '@onsocial/sdk';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
+import { loadPortfolioFaceBatch } from '@/lib/load-portfolio-face-batch';
 
 export interface ProfileReputation {
   reputation: number;
@@ -197,6 +198,10 @@ async function fetchReputationRow(
 
 export const loadProfileSearchRow = cache(async (accountId: string) => {
   try {
+    const batch = await loadPortfolioFaceBatch(accountId);
+    if (batch) {
+      return batch.profileRow;
+    }
     const os = createServerOnSocialClient();
     return await os.query.profiles.lookup(accountId);
   } catch {
@@ -236,15 +241,43 @@ async function fetchAuthorPostCount(
 }
 
 export const fetchProfileSignals = cache(
-  async (accountId: string): Promise<ProfileSignals | null> => {
+  async (
+    accountId: string,
+    fresh = false
+  ): Promise<ProfileSignals | null> => {
     try {
+      const batch = await loadPortfolioFaceBatch(accountId, { fresh });
+      if (batch && batch.profileRow) {
+        const row = batch.profileRow;
+        return {
+          standingCount: coercedCount(row.standingCount),
+          standingWithCount: coercedCount(row.standingWithCount),
+          mutualStandingCount: coercedCount(row.mutualStandingCount),
+          endorsementsReceivedCount: coercedCount(
+            row.endorsementsReceivedCount
+          ),
+          endorsementsGivenCount: coercedCount(row.endorsementsGivenCount),
+          postCount: batch.postCount,
+          reputation: batch.reputation,
+        };
+      }
+
       const os = createServerOnSocialClient();
-      const [row, reputation, standingCounts, postCount] = await Promise.all([
-        loadProfileSearchRow(accountId),
-        fetchReputationRow(os, accountId),
-        os.query.standings.counts(accountId),
-        fetchAuthorPostCount(os, accountId),
-      ]);
+      const [row, reputation, standingCounts, postCount] = batch
+        ? [
+            batch.profileRow,
+            batch.reputation,
+            await os.query.standings.counts(accountId),
+            batch.postCount,
+          ]
+        : await Promise.all([
+            fresh
+              ? os.query.profiles.lookup(accountId)
+              : loadProfileSearchRow(accountId),
+            fetchReputationRow(os, accountId),
+            os.query.standings.counts(accountId),
+            fetchAuthorPostCount(os, accountId),
+          ]);
 
       const hasStandingActivity =
         standingCounts.incoming > 0 || standingCounts.outgoing > 0;

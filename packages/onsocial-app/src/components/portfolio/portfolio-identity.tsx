@@ -8,6 +8,7 @@ import { PortfolioFaceBio } from '@/components/portfolio/portfolio-face-bio';
 import { PortfolioOffersLine } from '@/components/portfolio/portfolio-offers-line';
 import { PortfolioOrgMetaLine } from '@/components/portfolio/portfolio-org-meta-line';
 import { usePortfolioMoodPreviewOptional } from '@/contexts/portfolio-mood-preview-context';
+import { usePortfolioCoverLayout } from '@/components/portfolio/portfolio-shell-root';
 import { usePortfolioProfileSaveCommitForFace } from '@/contexts/portfolio-profile-save-commit-context';
 import { ProtocolNameTrailing } from '@/features/protocol/protocol-name-trailing';
 import { rememberDaoStandingTarget } from '@/lib/dao-standing-account';
@@ -89,6 +90,7 @@ export function PortfolioIdentity({
     [avatarUrl, bio, industry, location, profileKind, profileName]
   );
   const face = usePortfolioProfileSaveCommitForFace(accountId, ssrFace);
+  const coverLayout = usePortfolioCoverLayout();
   const moodPreview = usePortfolioMoodPreviewOptional();
   const mood = moodPreview?.effectiveMood ?? savedMood;
   const displayKind = resolveDisplayProfileKind(
@@ -111,23 +113,25 @@ export function PortfolioIdentity({
 
   return (
     <section className="portfolio-identity" data-profile-kind={displayKind}>
-      <AccountAvatar
-        accountId={accountId}
-        kind={displayKind}
-        isDao={isDao}
-        src={face.avatarUrl}
-        fallbackInitial={titleLabel}
-        fallbackText={initials(titleLabel)}
-        size="face"
-        rung="face"
-        priority="eager"
-        seat="host"
-        className={
-          face.avatarUrl
-            ? 'portfolio-avatar'
-            : 'portfolio-avatar portfolio-avatar-fallback'
-        }
-      />
+      {coverLayout ? null : (
+        <AccountAvatar
+          accountId={accountId}
+          kind={displayKind}
+          isDao={isDao}
+          src={face.avatarUrl}
+          fallbackInitial={titleLabel}
+          fallbackText={initials(titleLabel)}
+          size="face"
+          rung="face"
+          priority="eager"
+          seat="host"
+          className={
+            face.avatarUrl
+              ? 'portfolio-avatar'
+              : 'portfolio-avatar portfolio-avatar-fallback'
+          }
+        />
+      )}
 
       <div className="portfolio-identity-copy">
         {displayKind !== 'org' && isDao && isProtocolFacePairDao(accountId) ? (

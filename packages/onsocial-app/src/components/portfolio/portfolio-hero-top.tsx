@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  IpfsBlurPreview,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import {
   IpfsImg,
   markProfileBannerSrcLoaded,
   profileBannerCacheServerSnapshot,
@@ -31,7 +35,7 @@ export function PortfolioHeroTop({ hero, layout }: PortfolioHeroTopProps) {
   const mediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
   const decoded = cached || ready;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = mediaRef.current;
     if (!node) return;
     if (node instanceof HTMLVideoElement) {
@@ -47,65 +51,56 @@ export function PortfolioHeroTop({ hero, layout }: PortfolioHeroTopProps) {
     }
   }, [heroSrc, hero.kind]);
 
-  const wash =
-    mediaUrl && !decoded ? (
-      <IpfsBlurPreview src={mediaUrl} />
-    ) : null;
-
   if (hero.kind === 'video') {
     const poster = heroSrc || undefined;
     return (
-      <>
-        {wash}
-        <video
-          ref={(node) => {
-            mediaRef.current = node;
-          }}
-          className={`portfolio-hero-video ${className}${
-            decoded ? ' is-decoded' : ''
-          }`}
-          data-banner-cached={cached ? 'true' : undefined}
-          src={hero.url}
-          poster={poster}
-          muted
-          loop
-          playsInline
-          autoPlay
-          aria-hidden
-          onLoadedData={() => {
-            markProfileBannerSrcLoaded(heroSrc);
-            setReady(true);
-          }}
-          onError={() => {
-            setReady(true);
-          }}
-        />
-      </>
-    );
-  }
-
-  return (
-    <>
-      {wash}
-      <IpfsImg
+      <video
         ref={(node) => {
           mediaRef.current = node;
         }}
-        className={`${className}${decoded ? ' is-decoded' : ''}`}
+        className={`portfolio-hero-video ${className}${
+          decoded ? ' is-decoded' : ''
+        }`}
+        suppressHydrationWarning
         data-banner-cached={cached ? 'true' : undefined}
-        src={heroSrc || hero.url}
-        alt=""
-        aria-hidden="true"
-        decoding="async"
-        fetchPriority="high"
-        onLoad={(event) => {
-          markProfileBannerSrcLoaded(event.currentTarget.currentSrc || heroSrc);
+        src={hero.url}
+        poster={poster}
+        muted
+        loop
+        playsInline
+        autoPlay
+        aria-hidden
+        onLoadedData={() => {
+          markProfileBannerSrcLoaded(heroSrc);
           setReady(true);
         }}
         onError={() => {
           setReady(true);
         }}
       />
-    </>
+    );
+  }
+
+  return (
+    <IpfsImg
+      ref={(node) => {
+        mediaRef.current = node;
+      }}
+      className={`${className}${decoded ? ' is-decoded' : ''}`}
+      suppressHydrationWarning
+      data-banner-cached={cached ? 'true' : undefined}
+      src={heroSrc || hero.url}
+      alt=""
+      aria-hidden="true"
+      decoding="async"
+      fetchPriority="high"
+      onLoad={(event) => {
+        markProfileBannerSrcLoaded(event.currentTarget.currentSrc || heroSrc);
+        setReady(true);
+      }}
+      onError={() => {
+        setReady(true);
+      }}
+    />
   );
 }

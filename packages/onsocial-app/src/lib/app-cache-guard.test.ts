@@ -45,6 +45,8 @@ const NOT_CACHES: Record<string, string> = {
   'features/messages/dm-deleted-ids.ts:caches':
     'deleted-id walk for the signed-in mailbox',
   'lib/link-preview-guard.ts:hits': 'preview rate-limit window',
+  'lib/public-profile-face-idb.ts:pendingWrites':
+    'debounced IndexedDB write batch',
   'lib/scarce-collection-saves-global.ts:overrides': 'viewer state',
   'lib/viewer-block-global.ts:globalOutgoingLedger': 'viewer state',
   'lib/viewer-endorsement-global.ts:globalLedger': 'viewer state',

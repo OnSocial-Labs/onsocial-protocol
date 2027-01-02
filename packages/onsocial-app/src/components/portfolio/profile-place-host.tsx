@@ -122,6 +122,7 @@ export function ProfilePlaceHost() {
 
   useLayoutEffect(() => {
     if (!place) return;
+    let rafId = 0;
     const maybeClose = () => {
       if (profilePlaceServerFaceReady(place.accountId)) {
         closeProfilePlace();
@@ -130,8 +131,22 @@ export function ProfilePlaceHost() {
         }
       }
     };
+    const scheduleClose = () => {
+      if (
+        typeof window === 'undefined' ||
+        typeof window.requestAnimationFrame !== 'function'
+      ) {
+        maybeClose();
+        return;
+      }
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        maybeClose();
+      });
+    };
     maybeClose();
-    const observer = new MutationObserver(maybeClose);
+    const observer = new MutationObserver(scheduleClose);
     observer.observe(document.body, {
       childList: true,
       subtree: true,
@@ -148,6 +163,9 @@ export function ProfilePlaceHost() {
     });
     document.addEventListener('load', maybeClose, true);
     return () => {
+      if (rafId && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(rafId);
+      }
       observer.disconnect();
       document.removeEventListener('load', maybeClose, true);
     };

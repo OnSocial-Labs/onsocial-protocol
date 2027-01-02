@@ -84,9 +84,9 @@ export function profileFaceLayoutsMatch(
 ): boolean {
   if (!cover || !server) return false;
   if (server.getAttribute('data-hero-layout') === 'unknown') return false;
-  // Hold the reserved cover until it has learned the same layout as the
-  // decoded server face. Swapping from unknown to a banner jumps the name.
-  if (cover.getAttribute('data-hero-layout') === 'unknown') return false;
+  // Let a decoded, known server face win immediately instead of holding an
+  // unknown-layout cover behind a slower duplicate client shell fill.
+  if (cover.getAttribute('data-hero-layout') === 'unknown') return true;
   return (
     profileFaceLayoutSignature(cover) === profileFaceLayoutSignature(server)
   );

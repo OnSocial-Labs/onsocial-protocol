@@ -16,6 +16,7 @@ import { resolvePortfolioMood } from '@/lib/moods/resolve';
 import type { ResolvedMood } from '@/lib/moods/types';
 import type { PublicPageConfig } from '@/lib/page-data';
 import { displayName } from '@/lib/profile-display';
+import { loadPortfolioFaceBatch } from '@/lib/load-portfolio-face-batch';
 import { loadProfileShell } from '@/lib/profile-shell';
 import { moreWritingByAuthor } from '@/lib/more-writing-by-author';
 import { resolveAccountId } from '@/lib/resolve-account';
@@ -123,6 +124,10 @@ export const fetchAccountArticles = cache(
  */
 export const fetchAuthorArticlePresence = cache(
   async (accountId: string): Promise<boolean | null> => {
+    const batch = await loadPortfolioFaceBatch(accountId);
+    if (batch && batch.articlePresence !== null) {
+      return batch.articlePresence;
+    }
     const page = await fetchAccountArticles(accountId);
     if (!page.known) return null;
     if (page.articles.length > 0) return true;

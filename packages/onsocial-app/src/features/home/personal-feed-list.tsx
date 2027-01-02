@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Divider } from '@onsocial/ui';
 import {
   postContentPath,
@@ -13,6 +20,7 @@ import type { PersonalPostSubmitResult } from '@/features/home/submit-personal-p
 import type { WriteDockSubmit } from '@/contexts/compose-launcher-context';
 import { seedScarceEmbedsFromSsr } from '@/features/scarces/scarce-embed-ledger';
 import {
+  prefetchPublicProfileFaceSummaries,
   seedPostAuthorProfilesFromFeed,
   usePostAuthorProfiles,
 } from '@/hooks/use-post-author-profiles';
@@ -191,6 +199,14 @@ export function PersonalFeedList({
   }, [posts, showGuildAttribution]);
 
   const postAuthorProfiles = usePostAuthorProfiles(authorIds);
+  const authorIdsKey = useMemo(
+    () => Array.from(new Set(authorIds)).sort().join('\n'),
+    [authorIds]
+  );
+  useEffect(() => {
+    if (!authorIdsKey) return;
+    void prefetchPublicProfileFaceSummaries(authorIdsKey.split('\n'));
+  }, [authorIdsKey]);
   const guildNameById = useGuildDisplayNames(guildIds);
   const blockKeys = useStableFeedBlockKeys(feedBlocks, onBlockKeyState);
   const rowEstimates = useMemo(

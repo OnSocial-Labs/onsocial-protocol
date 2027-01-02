@@ -5,6 +5,7 @@ import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-cli
 import { readE2eWalletAccountId } from '@/lib/e2e-wallet-account';
 import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
 import { fetchAuthorArticleWindow } from '@/lib/load-portfolio-writing';
+import { fetchAccountOffers } from '@/lib/profile-offers';
 import { profileFaceAccountId } from '@/lib/profile-place-open';
 import {
   decodeProfileFaceAvatar,
@@ -47,6 +48,12 @@ const pinPrefetchInflight = createAppCache<true>({
   idleMs: null,
 });
 
+const pageMainInflight = createAppCache<PublicPageConfig | null>({
+  name: 'profile-place-page-main',
+  max: 64,
+  ttlMs: 30_000,
+});
+
 const articlePresenceChecked = createAppCache<true>({
   name: 'profile-article-presence-checked',
   max: 256,
@@ -82,6 +89,10 @@ type ShellFacePayload = {
   photoCount?: number | null;
   photos?: ProfileAboutPhoto[] | null;
   signals?: ProfileSignals | null;
+  pageConfig?: PublicPageConfig | null;
+  offers?: OfferRecord[] | null;
+  offersKnown?: boolean;
+  articlePresence?: boolean | null;
 };
 
 function parsePageConfig(value: unknown): PublicPageConfig {
@@ -114,10 +125,24 @@ async function fetchShellFace(
   return (await response.json().catch(() => null)) as ShellFacePayload | null;
 }
 
-async function fetchPageMain(
+async function fetchPageMainUncached(
   accountId: string,
   signal?: AbortSignal
-): Promise<PublicPageConfig> {
+): Promise<PublicPageConfig | null> {
+  // Indexer-first read (pages_current); fall back to gateway RPC only when
+  // the indexer client is unavailable or fails.
+  try {
+    const os = createReadOnlyOnSocialClient();
+    if (typeof os?.query?.pages?.getConfig === 'function') {
+      const indexed = await os.query.pages.getConfig(accountId);
+      if (indexed != null) {
+        return indexed as PublicPageConfig;
+      }
+      return {};
+    }
+  } catch {
+    // Fall through to gateway proxy.
+  }
   const params = new URLSearchParams({ key: 'page/main', accountId });
   const response = await fetch(
     `${BROWSER_GATEWAY_PROXY}/data/get-one?${params}`,
@@ -127,27 +152,41 @@ async function fetchPageMain(
       signal,
     }
   );
-  if (!response.ok) return {};
+  if (!response.ok) return null;
   const entry = (await response.json().catch(() => null)) as {
     value?: unknown;
   } | null;
   return parsePageConfig(entry?.value);
 }
 
+async function fetchPageMain(
+  accountId: string,
+  signal?: AbortSignal
+): Promise<PublicPageConfig | null> {
+  const id = accountId.trim().toLowerCase();
+  if (!id) return null;
+  const cached = pageMainInflight.get(id);
+  if (cached !== undefined) return cached;
+  const value = await pageMainInflight.load(
+    id,
+    () => fetchPageMainUncached(id, signal),
+    { finish: true }
+  );
+  if (value == null) {
+    pageMainInflight.delete(id);
+  }
+  return value;
+}
+
 async function fetchPrefetchOffers(
   accountId: string,
   signal?: AbortSignal
 ): Promise<OfferRecord[] | null> {
-  const params = new URLSearchParams({ accountId });
-  const response = await fetch(`/api/offers?${params.toString()}`, {
-    cache: 'no-store',
-    signal,
-  });
-  if (!response.ok) return null;
-  const body = (await response.json().catch(() => null)) as {
-    offers?: OfferRecord[];
-  } | null;
-  return Array.isArray(body?.offers) ? body.offers : null;
+  try {
+    return await fetchAccountOffers(accountId, signal);
+  } catch {
+    return null;
+  }
 }
 
 async function fetchPrefetchArticlePresence(
@@ -169,21 +208,22 @@ async function fetchPrefetchArticlePresence(
 function seedFromFill(
   accountId: string,
   shell: ShellFacePayload | null,
-  config: PublicPageConfig,
+  config: PublicPageConfig | null,
   extras: {
     offers: OfferRecord[] | null;
     articlePresence: boolean | null;
   }
 ): void {
+  const hasConfig = config != null && Object.keys(config).length > 0;
   if (
     !shell &&
-    Object.keys(config).length === 0 &&
+    !hasConfig &&
     extras.offers == null &&
     extras.articlePresence == null
   ) {
     return;
   }
-  if (!shell && Object.keys(config).length === 0) {
+  if (!shell && !hasConfig) {
     seedPublicProfileFace(
       {
         accountId,
@@ -198,10 +238,22 @@ function seedFromFill(
   }
   // Empty page/main is still a finished read. The server face paints the
   // same defaults, so the cover must learn them or it never lifts.
-  const avatarMode = resolvePageAvatarMode(config, null);
-  const heroSource = readPageHeroSourceExplicit(config);
-  const moodId = resolvePortfolioMood(config)
-    .id as PublicProfileFaceSeed['moodId'];
+  const configFields =
+    config != null
+      ? {
+          linkNotes: config.linkNotes ?? null,
+          linkLines: config.linkLines ?? null,
+          linkImages: config.linkImages ?? null,
+          moodId: resolvePortfolioMood(config)
+            .id as PublicProfileFaceSeed['moodId'],
+          avatarMode: resolvePageAvatarMode(config, null),
+          heroSource: readPageHeroSourceExplicit(config),
+          songId: readPinnedSongId(config),
+          songStart: readPinnedSongStart(config),
+          bookId: readPinnedBookId(config),
+          pinsKnown: true,
+        }
+      : {};
   seedPublicProfileFace(
     {
       accountId,
@@ -213,16 +265,7 @@ function seedFromFill(
       bannerMedia: shell?.bannerMedia ?? null,
       avatarMedia: shell?.avatarMedia ?? null,
       links: shell ? (shell.links ?? null) : undefined,
-      linkNotes: config.linkNotes ?? null,
-      linkLines: config.linkLines ?? null,
-      linkImages: config.linkImages ?? null,
-      moodId,
-      avatarMode,
-      heroSource,
-      songId: readPinnedSongId(config),
-      songStart: readPinnedSongStart(config),
-      bookId: readPinnedBookId(config),
-      pinsKnown: true,
+      ...configFields,
       location: shell?.location,
       industry: shell?.industry,
       about: shell?.about,
@@ -262,7 +305,9 @@ function readKnownViewerAccountId(): string | null {
 
 export function shouldPreloadOwnerPayoutMarks(accountId: string): boolean {
   const viewerAccountId = readKnownViewerAccountId();
-  return Boolean(viewerAccountId && accountIdsEqual(viewerAccountId, accountId));
+  return Boolean(
+    viewerAccountId && accountIdsEqual(viewerAccountId, accountId)
+  );
 }
 
 async function warmMedia(accountId: string): Promise<void> {
@@ -330,16 +375,24 @@ function pinHoldsKnown(seed: PublicProfileFaceSeed | undefined): boolean {
   );
 }
 
-/** Pins live on page/main. Seed them before the slower shell read returns. */
+/** Page config lives on page/main. Seed mood, layout hints, and pins before the slower shell read returns. */
 async function seedPinsFromPageMain(
   id: string,
   signal?: AbortSignal
-): Promise<PublicPageConfig> {
+): Promise<PublicPageConfig | null> {
   const config = await fetchPageMain(id, signal);
   if (signal?.aborted) return config;
+  if (!config) return config;
   seedPublicProfileFace(
     {
       accountId: id,
+      moodId: resolvePortfolioMood(config)
+        .id as PublicProfileFaceSeed['moodId'],
+      avatarMode: resolvePageAvatarMode(config, null),
+      heroSource: readPageHeroSourceExplicit(config),
+      linkNotes: config.linkNotes ?? null,
+      linkLines: config.linkLines ?? null,
+      linkImages: config.linkImages ?? null,
       songId: readPinnedSongId(config),
       songStart: readPinnedSongStart(config),
       bookId: readPinnedBookId(config),
@@ -353,7 +406,13 @@ async function seedPinsFromPageMain(
 
 async function fillProfilePlacePins(id: string): Promise<void> {
   const seed = peekPublicProfileFace(id);
-  if (seed?.pinsKnown === true && pinHoldsKnown(seed)) {
+  if (
+    seed?.pinsKnown === true &&
+    seed.moodId != null &&
+    seed.avatarMode != null &&
+    seed.heroSource != null &&
+    pinHoldsKnown(seed)
+  ) {
     await warmMedia(id);
     return;
   }
@@ -367,18 +426,22 @@ async function fillProfilePlace(
 ): Promise<void> {
   if (signal?.aborted) return;
   const seed = peekPublicProfileFace(id);
-  const layoutKnown = Boolean(seed?.avatarMode && seed?.heroSource);
-  const moodKnown = seed?.moodId != null;
+  const configKnown = Boolean(
+    seed?.avatarMode &&
+      seed?.heroSource &&
+      seed?.moodId != null &&
+      seed?.pinsKnown === true
+  );
+  const shellKnown = seed?.aboutKnown === true;
   const aboutPhotosMissing =
     Boolean(seed) && (seed?.photoCount ?? 0) > 0 && seed?.photos == null;
-  const pinsKnown = seed?.pinsKnown === true;
+  const fresh = !publicProfileFaceIsStale(id);
   if (
     seed &&
-    layoutKnown &&
-    moodKnown &&
-    pinsKnown &&
+    configKnown &&
+    shellKnown &&
     pinHoldsKnown(seed) &&
-    !publicProfileFaceIsStale(id) &&
+    fresh &&
     !aboutPhotosMissing
   ) {
     const needsArticlePresence =
@@ -393,22 +456,56 @@ async function fillProfilePlace(
           : Promise.resolve(null),
       ]);
       if (signal?.aborted) return;
-      seedFromFill(id, null, {}, { offers, articlePresence });
+      seedFromFill(id, null, null, { offers, articlePresence });
     }
     if (signal?.aborted) return;
     await warmMedia(id);
     return;
   }
-  const pageMain = seedPinsFromPageMain(id, signal);
-  const [shell, config, memberships, offers, articlePresence] =
+  // One round trip: /api/profile/shell?face=1 returns shell, signals,
+  // pageConfig (pages_current), offers, and articlePresence together.
+  const [shell, memberships] = await Promise.all([
+    fetchShellFace(id, signal).catch(() => null),
+    fetchDaoMembershipsClient(id).catch(() => null),
+  ]);
+  if (signal?.aborted) return;
+
+  const shellHasConfig = Boolean(shell && 'pageConfig' in shell);
+  const shellHasOffers = Boolean(
+    shell && shell.offersKnown && Array.isArray(shell.offers)
+  );
+  const shellHasArticlePresence = Boolean(
+    shell && typeof shell.articlePresence === 'boolean'
+  );
+  if (shellHasArticlePresence) {
+    articlePresenceChecked.set(id, true);
+  }
+
+  // Fallback reads only when the shell payload did not supply a field.
+  const [fallbackConfig, fallbackOffers, fallbackArticlePresence] =
     await Promise.all([
-      fetchShellFace(id, signal).catch(() => null),
-      pageMain.catch(() => ({}) as PublicPageConfig),
-      fetchDaoMembershipsClient(id).catch(() => null),
-      fetchPrefetchOffers(id, signal).catch(() => null),
-      fetchPrefetchArticlePresence(id),
+      shellHasConfig || (configKnown && fresh)
+        ? Promise.resolve<PublicPageConfig | null>(null)
+        : seedPinsFromPageMain(id, signal).catch(() => null),
+      shellHasOffers || seed?.offersKnown
+        ? Promise.resolve<OfferRecord[] | null>(null)
+        : fetchPrefetchOffers(id, signal).catch(() => null),
+      shellHasArticlePresence ||
+      seed?.articlePresence != null ||
+      articlePresenceChecked.has(id)
+        ? Promise.resolve<boolean | null>(null)
+        : fetchPrefetchArticlePresence(id),
     ]);
   if (signal?.aborted) return;
+
+  const config: PublicPageConfig | null = shellHasConfig
+    ? (shell?.pageConfig ?? {})
+    : fallbackConfig;
+  const offers = shellHasOffers ? (shell?.offers ?? null) : fallbackOffers;
+  const articlePresence = shellHasArticlePresence
+    ? (shell?.articlePresence ?? null)
+    : fallbackArticlePresence;
+
   seedFromFill(id, shell, config, { offers, articlePresence });
   if (memberships) {
     seedPublicProfileFace({ accountId: id, memberships }, { notify: true });
@@ -495,4 +592,5 @@ export function resetProfilePlacePrefetchForTests(): void {
   activePrefetchControllers.clear();
   prefetchInflight.clear();
   pinPrefetchInflight.clear();
+  pageMainInflight.clear();
 }

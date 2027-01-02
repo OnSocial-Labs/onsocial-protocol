@@ -1,10 +1,19 @@
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { preload } from 'react-dom';
+import {
+  ipfsImgVariantUrl,
+  profileAvatarRequestUrl,
+  profileBannerRequestUrl,
+} from '@onsocial/ui';
 import { resolvePortfolioMood } from '@/lib/moods/resolve';
 import { displayName } from '@/lib/profile-display';
 import { fetchPublicPageData, resolvePageAvatarMode } from '@/lib/page-data';
 import type { PageDrawerMeta } from '@/lib/page-drawer-meta';
-import { readPageHeroSourceExplicit } from '@/lib/page-face';
+import {
+  readPageHeroSourceExplicit,
+  resolvePageFace,
+} from '@/lib/page-face';
 import { loadProfileShell } from '@/lib/profile-shell';
 import {
   fetchProfileSignals,
@@ -71,7 +80,9 @@ export async function PortfolioAccountFace({
   /** Protocol pair URL face — SSR both kind switches to the same selection. */
   pairActiveAccountId?: string | null;
 }) {
-  // Signals and offers share the shell wait so they cannot insert above links.
+  // Signals, offers, owner payout marks, and pinned drops overlap with the
+  // shell and page-config waits so SSR avoids sequential post-shell waterfalls.
+  const pageDataPromise = fetchPublicPageData(accountId);
   const shellPromise = loadProfileShell(accountId);
   const daoPromise = shellPromise.then(async (shell) => {
     const daoContext = await loadPortfolioHeroDaoContext(accountId, shell);
@@ -82,9 +93,51 @@ export async function PortfolioAccountFace({
     return { daoContext, openJobs };
   });
   daoPromise.catch(() => undefined);
+  const ownerMarksPromise = cookies().then(async (jar) => {
+    const walletHintAccountId = walletAccountHintFromCookie(
+      jar.get(APP_WALLET_ACCOUNT_HINT_COOKIE)?.value
+    );
+    const ownerPayoutMarks =
+      walletHintAccountId && accountIdsEqual(walletHintAccountId, accountId)
+        ? await loadOwnerPayoutMarksServer(accountId).catch(() => null)
+        : null;
+    return { walletHintAccountId, ownerPayoutMarks };
+  });
+  ownerMarksPromise.catch(() => undefined);
+  const pinnedDropsPromise = pageDataPromise.then(async (data) => {
+    if (!data) {
+      return {
+        songId: null,
+        bookId: null,
+        songView: null,
+        bookView: null,
+        songHoldsCopy: null,
+        bookHoldsCopy: null,
+      };
+    }
+    const songId = readPinnedSongId(data.config);
+    const bookId = readPinnedBookId(data.config);
+    const [songView, bookView] = await Promise.all([
+      songId ? fetchCollectionCached(songId).catch(() => null) : null,
+      bookId ? fetchCollectionCached(bookId).catch(() => null) : null,
+    ]);
+    const [songHoldsCopy, bookHoldsCopy] = await Promise.all([
+      loadPinnedDropHoldServer(accountId, songView),
+      loadPinnedDropHoldServer(accountId, bookView),
+    ]);
+    return {
+      songId,
+      bookId,
+      songView,
+      bookView,
+      songHoldsCopy,
+      bookHoldsCopy,
+    };
+  });
+  pinnedDropsPromise.catch(() => undefined);
   const [data, shell, signals, offersResult, profileRow, articlePresence] =
     await Promise.all([
-      fetchPublicPageData(accountId),
+      pageDataPromise,
       shellPromise,
       fetchProfileSignals(accountId),
       loadPortfolioFaceOffers(accountId),
@@ -104,7 +157,11 @@ export async function PortfolioAccountFace({
     data.config,
     search?.avatarMode ?? search?.avatar ?? null
   );
-  const { daoContext, openJobs } = await daoPromise;
+  const [
+    { daoContext, openJobs },
+    { walletHintAccountId, ownerPayoutMarks },
+    { songId, bookId, songView, bookView, songHoldsCopy, bookHoldsCopy },
+  ] = await Promise.all([daoPromise, ownerMarksPromise, pinnedDropsPromise]);
   const { entity: daoEntity, page: daoPage } = daoContext;
   const portfolioBio = resolveDaoPortfolioSummary({
     tagline,
@@ -140,24 +197,38 @@ export async function PortfolioAccountFace({
     outgoing: signals?.standingWithCount,
     mutual: signals?.mutualStandingCount,
   };
-  const jar = await cookies();
-  const walletHintAccountId = walletAccountHintFromCookie(
-    jar.get(APP_WALLET_ACCOUNT_HINT_COOKIE)?.value
-  );
-  const ownerPayoutMarks =
-    walletHintAccountId && accountIdsEqual(walletHintAccountId, accountId)
-      ? await loadOwnerPayoutMarksServer(accountId).catch(() => null)
+  const resolvedAvatarMedia =
+    shell?.avatarMedia ?? daoPage?.branding.avatarMedia ?? null;
+  const resolvedBannerMedia =
+    shell?.bannerMedia ?? daoPage?.branding.bannerMedia ?? null;
+  const resolvedFace = resolvePageFace({
+    config: data.config,
+    avatarMode,
+    avatarMedia: resolvedAvatarMedia,
+    bannerMedia: resolvedBannerMedia,
+  });
+  const heroPreloadRaw = resolvedFace.hero
+    ? resolvedFace.hero.kind === 'video'
+      ? resolvedFace.hero.poster?.trim() || ''
+      : resolvedFace.hero.url
+    : '';
+  const heroPreloadSrc = heroPreloadRaw
+    ? (ipfsImgVariantUrl(heroPreloadRaw, 1080, null, 'avif') ??
+      profileBannerRequestUrl(heroPreloadRaw, 'hero') ??
+      heroPreloadRaw)
+    : null;
+  if (heroPreloadSrc) {
+    preload(heroPreloadSrc, { as: 'image', fetchPriority: 'high' });
+  }
+  const avatarPreloadSrc =
+    !resolvedFace.isCoverLayout && avatarUrl
+      ? (ipfsImgVariantUrl(avatarUrl, 384, null, 'avif') ??
+        profileAvatarRequestUrl(avatarUrl, 'face') ??
+        avatarUrl)
       : null;
-  const songId = readPinnedSongId(data.config);
-  const bookId = readPinnedBookId(data.config);
-  const [songView, bookView] = await Promise.all([
-    songId ? fetchCollectionCached(songId).catch(() => null) : null,
-    bookId ? fetchCollectionCached(bookId).catch(() => null) : null,
-  ]);
-  const [songHoldsCopy, bookHoldsCopy] = await Promise.all([
-    loadPinnedDropHoldServer(accountId, songView),
-    loadPinnedDropHoldServer(accountId, bookView),
-  ]);
+  if (avatarPreloadSrc && avatarPreloadSrc !== heroPreloadSrc) {
+    preload(avatarPreloadSrc, { as: 'image', fetchPriority: 'high' });
+  }
   // DAO memberships soft-fill beside the @handle after paint so SSR never
   // blocks TTFB on DAO policy RPC.
 

@@ -7,6 +7,7 @@ import {
   hasOsPageEnterSettled,
   hasProfilePlaceCoverEntered,
   markOsPageEnterReady,
+  morphTargetAvatarFromRect,
   noteProfilePlaceCoverEntered,
   resetOsPageEnterForTests,
 } from '@/lib/os-page-enter';
@@ -99,7 +100,7 @@ describe('Build Order #5 launcher pages performance contracts', () => {
     }
   });
 
-  it('R5: one shared OsPageEnter covers (app) and [accountId] with opacity-only enter and silent cover handoff', () => {
+  it('R5: one shared OsPageEnter covers (app) and [accountId] with transform-free dock ancestors, inner content focus-in, and silent cover handoff', () => {
     expect(read('app/(app)/template.tsx')).toContain('<OsPageEnter>');
     expect(read('components/account/account-layout-client.tsx')).toContain(
       '<OsPageEnter remountOnPathname={false}>'
@@ -111,7 +112,15 @@ describe('Build Order #5 launcher pages performance contracts', () => {
       '<OsPageEnterHost />'
     );
     const css = read('app/globals.css');
+    expect(css).toContain('@keyframes os-content-focus-in');
+    expect(css).toContain('transform: scale(0.98)');
     expect(css).toContain('animation: glass-sheet-appear var(--os-motion-appear');
+    expect(css).toContain('animation: os-content-focus-in var(--os-motion-appear');
+    expect(css).toContain(
+      "> .os-app-screen-column:not(\n      :has(> .os-app-screen-body > [aria-busy='true'])\n    )"
+    );
+    expect(css).not.toMatch(/\.os-app-screen-body:has\(/);
+    expect(css).toContain('.portfolio-frame\n    > .portfolio-page');
     expect(css).not.toContain('@keyframes os-page-expand-in');
     expect(css).toContain(
       'html[data-profile-place-open] .os-page-enter .portfolio-frame'
@@ -129,6 +138,31 @@ describe('Build Order #5 launcher pages performance contracts', () => {
     expect(hasProfilePlaceCoverEntered('/home')).toBe(false);
     expect(hasProfilePlaceCoverEntered('/@alice.near')).toBe(false);
     expect(consumePendingAvatarMorph('/@alice.near')).toBeNull();
+
+    // Avatar FLIP uses unscaled offsetWidth/offsetHeight so inner focus-in scale never skews it.
+    const animateMock = vi.fn(() => ({ cancel: vi.fn() }));
+    const fakeAvatar = {
+      offsetWidth: 96,
+      offsetHeight: 96,
+      getBoundingClientRect: () => ({
+        left: 100,
+        top: 80,
+        width: 94.56,
+        height: 94.56,
+      }),
+      animate: animateMock,
+    } as unknown as HTMLElement;
+    morphTargetAvatarFromRect(fakeAvatar, {
+      left: 20,
+      top: 40,
+      width: 48,
+      height: 48,
+    });
+    expect(animateMock).toHaveBeenCalledTimes(1);
+    const keyframes = (
+      animateMock.mock.calls[0] as unknown as [Array<{ transform: string }>]
+    )[0];
+    expect(keyframes[0]?.transform).toContain('scale(0.5, 0.5)');
   });
 
   it('R6 & R7: launcher caches + root metadata fetches use createAppCache and passkey lock avoids duplicate h1', () => {

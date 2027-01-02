@@ -34,6 +34,7 @@ import {
   isGroupFeedQuery,
   isGroupsByIdsQuery,
   isMarketShopCatalogQuery,
+  isPortfolioFaceBatchQuery,
   parseE2eGraphCookie,
   resolveE2eGraphStub,
   serializeE2eGraphCookie,
@@ -207,6 +208,64 @@ describe('resolveE2eGraphStub', () => {
         cookieValue: 'profile=links',
       })
     ).toEqual({ data: { postsFeed: [] } });
+  });
+
+  it('answers the portfolio face batch from the same profile fixture', () => {
+    const query = `query PortfolioFaceBatch($id: String!) {
+      profilesCurrent { field value }
+      postsCurrentAggregate { aggregate { count } }
+      longformPosts: postsCurrent { value }
+    }`;
+    expect(isPortfolioFaceBatchQuery(query)).toBe(true);
+    const links = resolveE2eGraphStub({
+      query,
+      variables: { id: 'alice.testnet' },
+      cookieValue: 'profile=links',
+    });
+    const rows = links?.data.profilesCurrent as Array<{
+      field: string;
+      value: string;
+    }>;
+    expect(
+      rows?.some((row) => row.field === 'name' && row.value === 'Link Face')
+    ).toBe(true);
+    expect(rows?.some((row) => row.field === 'links')).toBe(true);
+    expect(
+      resolveE2eGraphStub({
+        query,
+        variables: { id: 'alice.testnet' },
+      })
+    ).toBeNull();
+
+    const signature = resolveE2eGraphStub({
+      query,
+      variables: { id: 'greenghost.onsocial.testnet' },
+      cookieValue: 'profile=signature',
+    });
+    const pages = signature?.data.pagesCurrent as Array<{ value: string }>;
+    expect(JSON.parse(pages?.[0]?.value ?? '{}')).toEqual({
+      mood: { id: 'signature', since: 1 },
+      moodUnlocks: { signature: { since: 1 } },
+    });
+
+    const writing = resolveE2eGraphStub({
+      query,
+      variables: { id: 'alice.testnet' },
+      cookieValue: 'profile=links&writing=shelf',
+    });
+    const writingRows = writing?.data.profilesCurrent as Array<{
+      field: string;
+      value: string;
+    }>;
+    expect(
+      writingRows?.some(
+        (row) => row.field === 'name' && row.value === 'Link Face'
+      )
+    ).toBe(true);
+    const longform = writing?.data.longformPosts as Array<{ value: string }>;
+    expect(longform?.some((row) => row.value.includes('Night drive'))).toBe(
+      true
+    );
   });
 
   it('returns an empty catalog when opted in', () => {

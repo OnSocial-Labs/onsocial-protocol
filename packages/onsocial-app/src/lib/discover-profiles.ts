@@ -8,7 +8,9 @@ import {
   type ProfileDiscoverPageResult,
   type ProfileKind,
   type MaterialisedProfile,
+  type ResolvedProfileMedia,
 } from '@onsocial/sdk';
+import type { PageAvatarMode, PageHeroSource } from '@/lib/page-data';
 import {
   discoverProfileToProfileListAccount as toProfileListAccount,
   positiveListReputation,
@@ -55,6 +57,18 @@ export interface DiscoverProfileSummary {
   name: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  bannerUrl?: string | null;
+  avatarMedia?: ResolvedProfileMedia | null;
+  bannerMedia?: ResolvedProfileMedia | null;
+  avatarMode?: PageAvatarMode | null;
+  heroSource?: PageHeroSource | null;
+  linkNotes?: Record<string, string> | null;
+  linkLines?: Record<string, string> | null;
+  linkImages?: Record<string, string> | null;
+  songId?: string | null;
+  songStart?: number | null;
+  bookId?: string | null;
+  pinsKnown?: boolean;
   kind?: ProfileKind | null;
   industry?: string | null;
   openJobsCount?: number;

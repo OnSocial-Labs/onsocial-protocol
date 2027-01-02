@@ -85,6 +85,23 @@ function expectSameBox(
   expect(Math.abs(a.h - b.h), `${label} h`).toBeLessThanOrEqual(0.5);
 }
 
+async function waitForFaceEnterSettled(page: Page) {
+  // `os-content-focus-in` scales `.portfolio-page` from 0.98 to 1.
+  // getBoundingClientRect includes that transform, so sample after it ends.
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const inner = document.querySelector(
+          '[data-profile-place="true"] .portfolio-page, .portfolio-frame .portfolio-page'
+        );
+        if (!(inner instanceof HTMLElement)) return false;
+        const transform = getComputedStyle(inner).transform;
+        return transform === 'none' || transform === 'matrix(1, 0, 0, 1, 0, 0)';
+      })
+    )
+    .toBe(true);
+}
+
 async function expectStableFace(page: Page, first: FaceBox) {
   const next = await readFaceBox(page);
   expectSameBox(first.banner, next.banner, 'banner');
@@ -380,6 +397,7 @@ test.describe('composed profile open', () => {
     await expect(page.locator('.portfolio-identity').first()).toBeVisible({
       timeout: 5_000,
     });
+    await waitForFaceEnterSettled(page);
     const coverOpen =
       (await page.locator('[data-profile-place="true"]').count()) > 0;
     const first = await readFaceBox(
@@ -443,6 +461,7 @@ test.describe('composed profile open', () => {
     await expect(page.locator('.portfolio-identity').first()).toBeVisible({
       timeout: 5_000,
     });
+    await waitForFaceEnterSettled(page);
     const coverOpen =
       (await page.locator('[data-profile-place="true"]').count()) > 0;
     const first = await readFaceBox(

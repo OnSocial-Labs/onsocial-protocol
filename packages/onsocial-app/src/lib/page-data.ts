@@ -4,6 +4,7 @@ import type { OnSocial } from '@onsocial/sdk';
 import { ACTIVE_API_URL } from '@/lib/app-config';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
 import { isHeuristicDaoAccountId } from '@/lib/enrich-standing-with-dao';
+import { loadPortfolioFaceBatch } from '@/lib/load-portfolio-face-batch';
 import { loadProfileShell, type AppProfileShell } from '@/lib/profile-shell';
 
 export interface PublicPageProfile {
@@ -233,12 +234,15 @@ async function fetchPublicPageDataFromIndexer(
   os: OnSocial,
   accountId: string
 ): Promise<PublicPageData | null> {
-  // Indexer page/main + React-cached shell (shared with /@account and About).
-  // Never SSR chain. Empty/lag still soft-fills once exists allows it.
-  const [shell, indexedConfig] = await Promise.all([
-    loadProfileShell(accountId),
-    os.query.pages.getConfig(accountId).catch(() => null),
-  ]);
+  // Single batched Hasura read (shared with shell, signals, and metadata via React cache).
+  // Falls back to individual indexer queries if the batch fails.
+  const batch = await loadPortfolioFaceBatch(accountId);
+  const [shell, indexedConfig] = batch
+    ? [batch.shell, batch.pageConfig]
+    : await Promise.all([
+        loadProfileShell(accountId),
+        os.query.pages.getConfig(accountId).catch(() => null),
+      ]);
 
   const config = (indexedConfig ?? {}) as PublicPageConfig;
   const activated = hasPageActivationData(

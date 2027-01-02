@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { OfferRecord } from '@onsocial/sdk';
 import { createServerOnSocialClient } from '@/lib/create-server-onsocial-client';
+import { publicEdgeCacheHeaders } from '@/lib/public-edge-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,16 +30,17 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const fresh =
+      request.nextUrl.searchParams.get('fresh') === '1' ||
+      process.env.E2E_GRAPH_STUBS === '1';
+    const cacheHeaders = publicEdgeCacheHeaders({ bypass: fresh });
     const os = createServerOnSocialClient();
     if (single) {
       if (!accountIdOk(single)) {
         return NextResponse.json({ offers: [] }, { status: 400 });
       }
       const offers = await os.offers.list(single);
-      return NextResponse.json(
-        { offers },
-        { headers: { 'Cache-Control': 'no-store' } }
-      );
+      return NextResponse.json({ offers }, { headers: cacheHeaders });
     }
 
     const counts: Record<string, number> = {};
@@ -59,10 +61,7 @@ export async function GET(request: NextRequest) {
       }
     );
     await Promise.all(workers);
-    return NextResponse.json(
-      { counts },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
+    return NextResponse.json({ counts }, { headers: cacheHeaders });
   } catch (error) {
     const detail = error instanceof Error ? error.message : 'Offers failed';
     const missingKey = detail.includes('ONSOCIAL_API_KEY');
