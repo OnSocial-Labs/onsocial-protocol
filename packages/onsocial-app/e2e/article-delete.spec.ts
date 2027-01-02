@@ -48,6 +48,28 @@ async function openMenuDelete(page: Page) {
   });
 }
 
+async function expectDeletedPlaceholderClearOfBack(
+  page: Page,
+  backName: string
+) {
+  const placeholder = page.getByText('This post was deleted');
+  await expect(placeholder).toBeVisible({ timeout: 20_000 });
+  const back = page
+    .getByRole('button', { name: backName })
+    .or(page.getByRole('link', { name: backName }));
+  await expect(back).toBeVisible();
+  const placeholderBox = await placeholder.boundingBox();
+  const backBox = await back.boundingBox();
+  expect(placeholderBox).not.toBeNull();
+  expect(backBox).not.toBeNull();
+  const overlap =
+    placeholderBox!.x < backBox!.x + backBox!.width &&
+    placeholderBox!.x + placeholderBox!.width > backBox!.x &&
+    placeholderBox!.y < backBox!.y + backBox!.height &&
+    placeholderBox!.y + placeholderBox!.height > backBox!.y;
+  expect(overlap).toBe(false);
+}
+
 test.describe('article delete', () => {
   test('deletes Quiet print from the shelf reader and drops it from the shelf', async ({
     page,
@@ -69,9 +91,7 @@ test.describe('article delete', () => {
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await still(page, '390-article-confirm');
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect(page.getByText('This post was deleted')).toBeVisible({
-      timeout: 20_000,
-    });
+    await expectDeletedPlaceholderClearOfBack(page, 'Back from article');
     await expect(page.getByText('Delete this article?')).toHaveCount(0);
     await still(page, '390-reader-placeholder');
     await page.getByRole('button', { name: 'Back from article' }).click();
@@ -102,9 +122,7 @@ test.describe('article delete', () => {
     await still(page, '390-permalink-menu-delete');
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect(page.getByText('This post was deleted')).toBeVisible({
-      timeout: 20_000,
-    });
+    await expectDeletedPlaceholderClearOfBack(page, 'Back');
     await setE2eGraphWritingGone(page, 'print');
     await gotoApp(page, writingPath);
     await waitForPortfolioClientReady(page);
@@ -122,9 +140,7 @@ test.describe('article delete', () => {
     );
     await gotoApp(page, `/@${ACCOUNT}/writing/print`);
     await dismissNextDevOverlay(page);
-    await expect(page.getByText('This post was deleted')).toBeVisible({
-      timeout: 20_000,
-    });
+    await expectDeletedPlaceholderClearOfBack(page, 'Back');
     await expect(page.getByText('Walking the Tagus.')).toHaveCount(0);
   });
 
@@ -172,9 +188,7 @@ test.describe('article delete', () => {
     await openMenuDelete(page);
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect(page.getByText('This post was deleted')).toBeVisible({
-      timeout: 20_000,
-    });
+    await expectDeletedPlaceholderClearOfBack(page, 'Back from article');
     await page.getByRole('button', { name: 'Back from article' }).click();
     await expect(page.getByRole('dialog', { name: 'Quiet print' })).toHaveCount(
       0
@@ -288,9 +302,7 @@ test.describe('article delete', () => {
       await openMenuDelete(page);
       await page.getByRole('menuitem', { name: 'Delete' }).click();
       await page.getByRole('button', { name: 'Delete', exact: true }).click();
-      await expect(page.getByText('This post was deleted')).toBeVisible({
-        timeout: 20_000,
-      });
+      await expectDeletedPlaceholderClearOfBack(page, 'Back from article');
       await expect(page.getByText('Delete this article?')).toHaveCount(0);
       await still(page, `${size.tag}-reader-placeholder`);
       await page.getByRole('button', { name: 'Back from article' }).click();
@@ -309,9 +321,7 @@ test.describe('article delete', () => {
       await openMenuDelete(page);
       await page.getByRole('menuitem', { name: 'Delete' }).click();
       await page.getByRole('button', { name: 'Delete', exact: true }).click();
-      await expect(page.getByText('This post was deleted')).toBeVisible({
-        timeout: 20_000,
-      });
+      await expectDeletedPlaceholderClearOfBack(page, 'Back from article');
       await page.getByRole('button', { name: 'Back from article' }).click();
       await expect(
         page.getByRole('button', { name: 'Back from article' })

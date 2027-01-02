@@ -120,6 +120,15 @@ describe('article reader core', () => {
     );
   });
 
+  it('seats the deleted placeholder in the padded article panel', () => {
+    expect(screen).toContain('article-read-deleted');
+    expect(screen).toContain(
+      'portfolio-writing portfolio-writing-article article-read-deleted'
+    );
+    expect(screen).toContain('<DeletedPostPlaceholder />');
+    expect(screen).toContain('deletedSeatRef.current?.focus()');
+  });
+
   it('seats the delete failure alert in the padded article panel', () => {
     expect(screen).toContain('article-read-delete-alert');
     expect(screen).toContain('role="alert"');

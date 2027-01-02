@@ -329,12 +329,18 @@ function ArticleReadBody({
   progress: number;
   deleted?: boolean;
   deleteError?: string | null;
-  deletedSeatRef?: RefObject<HTMLDivElement | null>;
+  deletedSeatRef?: RefObject<HTMLElement | null>;
 }) {
   if (deleted) {
     return (
-      <div ref={deletedSeatRef} tabIndex={-1} className="article-read-deleted">
-        <DeletedPostPlaceholder />
+      <div className="feed-article-read">
+        <article
+          ref={deletedSeatRef}
+          tabIndex={-1}
+          className="portfolio-writing portfolio-writing-article article-read-deleted"
+        >
+          <DeletedPostPlaceholder />
+        </article>
       </div>
     );
   }
@@ -516,7 +522,7 @@ export function ArticleReadOverlay({
   usePersonalPostDeleteEpoch();
   const deleted = isPersonalPostDeleted(current);
   const deleteError = peekPersonalPostDeleteFailure(current);
-  const deletedSeatRef = useRef<HTMLDivElement | null>(null);
+  const deletedSeatRef = useRef<HTMLElement | null>(null);
   const liveArticles = panel.articles
     ? filterDeletedPersonalPosts(panel.articles)
     : panel.articles;
@@ -680,7 +686,7 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
   usePersonalPostDeleteEpoch();
   const deleted = isPersonalPostDeleted(current);
   const deleteError = peekPersonalPostDeleteFailure(current);
-  const deletedSeatRef = useRef<HTMLDivElement | null>(null);
+  const deletedSeatRef = useRef<HTMLElement | null>(null);
   const liveArticles = panel.articles
     ? filterDeletedPersonalPosts(panel.articles)
     : panel.articles;
@@ -800,7 +806,7 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
 /** Permalink after a proven tombstone — Back stays, the essay does not. */
 export function ArticleDeletedPage({ accountId }: { accountId: string }) {
   const scrollRootRef = useRef<HTMLElement | null>(null);
-  const deletedSeatRef = useRef<HTMLDivElement | null>(null);
+  const deletedSeatRef = useRef<HTMLElement | null>(null);
   const returnSearch = useEssayReturnSearch();
   const shelfHref = withEssayReturnSearch(writingPath(accountId), returnSearch);
   useRegisterImmersiveChromeQuiet(true);
@@ -822,8 +828,14 @@ export function ArticleDeletedPage({ accountId }: { accountId: string }) {
         </OsIconAction>
       }
     >
-      <div ref={deletedSeatRef} tabIndex={-1} className="article-read-deleted">
-        <DeletedPostPlaceholder />
+      <div className="feed-article-read">
+        <article
+          ref={deletedSeatRef}
+          tabIndex={-1}
+          className="portfolio-writing portfolio-writing-article article-read-deleted"
+        >
+          <DeletedPostPlaceholder />
+        </article>
       </div>
     </OsAppScreen>
   );
