@@ -49,6 +49,8 @@ import {
   writeDockShowTextCount,
   writeDockTextRemaining,
   writeDockShouldSendOnEnter,
+  DM_TEXT_MAX_LENGTH,
+  DM_TEXT_OVER_LIMIT_MESSAGE,
 } from '@/lib/os-write-dock';
 import {
   POST_MEDIA_MAX_FILES,
@@ -178,6 +180,7 @@ export interface OsWriteDockProps {
   above?: ReactNode;
   accept?: string;
   draftKey?: string;
+  preserveOverLimitDraft?: boolean;
   onExpand?: (payload: WriteDockSubmit) => void;
   /** Empty dismiss — keyboard down or a tap outside drops the reply chip. */
   onClearReply?: () => void;
@@ -196,11 +199,14 @@ export function OsWriteDock({
   above,
   accept = WRITE_DOCK_MEDIA_ACCEPT,
   draftKey,
+  preserveOverLimitDraft = false,
   onExpand,
   onClearReply,
   onSubmit,
 }: OsWriteDockProps) {
   const fieldId = useId();
+  const clipDraft = (value: string) =>
+    preserveOverLimitDraft ? value : value.slice(0, POST_TEXT_MAX_LENGTH);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const {
@@ -214,14 +220,12 @@ export function OsWriteDock({
   const [initialDraft] = useState(() =>
     draftKey ? readWriteDockDraft(draftKey) : emptyWriteDockDraft()
   );
-  const [text, setText] = useState(() =>
-    initialDraft.text.slice(0, POST_TEXT_MAX_LENGTH)
-  );
+  const [text, setText] = useState(() => clipDraft(initialDraft.text));
   const [mediaFiles, setMediaFiles] = useState<File[]>(() => [
     ...initialDraft.files,
   ]);
-  const [hideLinkPreview, setHideLinkPreview] = useState(
-    () => Boolean(initialDraft.hideLinkPreview)
+  const [hideLinkPreview, setHideLinkPreview] = useState(() =>
+    Boolean(initialDraft.hideLinkPreview)
   );
   const [mediaError, setMediaError] = useState<string | null>(null);
   const mediaFilesRef = useRef(mediaFiles);
@@ -234,7 +238,7 @@ export function OsWriteDock({
     const next = draftKey
       ? readWriteDockDraft(draftKey)
       : emptyWriteDockDraft();
-    setText(next.text.slice(0, POST_TEXT_MAX_LENGTH));
+    setText(clipDraft(next.text));
     setMediaFiles([...next.files]);
     setHideLinkPreview(Boolean(next.hideLinkPreview));
     setMediaError(null);
@@ -244,12 +248,16 @@ export function OsWriteDock({
     return subscribeWriteDockDraft((key) => {
       if (key !== draftKey) return;
       const next = readWriteDockDraft(key);
-      setText(next.text.slice(0, POST_TEXT_MAX_LENGTH));
+      setText(
+        preserveOverLimitDraft
+          ? next.text
+          : next.text.slice(0, POST_TEXT_MAX_LENGTH)
+      );
       setMediaFiles([...next.files]);
       setHideLinkPreview(Boolean(next.hideLinkPreview));
       setMediaError(null);
     });
-  }, [draftKey]);
+  }, [draftKey, preserveOverLimitDraft]);
   const [fieldFocused, setFieldFocused] = useState(false);
   /** Keep vv tracking until keys finish closing after blur. */
   const [trackKeyboard, setTrackKeyboard] = useState(false);
@@ -267,9 +275,11 @@ export function OsWriteDock({
       focusInsideDock,
     });
   const viewport = useVisualViewportSheetMetrics(trackKeyboard);
-  const hasContent = Boolean(text.trim() || mediaFiles.length);
+  const dmOverLimit =
+    preserveOverLimitDraft && text.length > DM_TEXT_MAX_LENGTH;
+  const hasContent = Boolean(text.trim() || mediaFiles.length || dmOverLimit);
   const hasReplyChrome = Boolean(above);
-  const hasErrorChrome = Boolean(error);
+  const hasErrorChrome = Boolean(error) || dmOverLimit;
   const keyboardOpen = fieldFocused && viewport.isMobile && viewport.lift > 0;
   /** Press → tuck immediately; stay tucked until focus ends and keys are down. */
   const keysChromeOpen =
@@ -297,7 +307,8 @@ export function OsWriteDock({
   const showMedia = writeDockShowMedia(footerOpen) && !accessPending;
   const showExpand =
     writeDockShowExpand(Boolean(onExpand), footerOpen) && !accessPending;
-  const directMessage = Boolean(draftKey?.startsWith('dm:'));
+  const directMessage =
+    preserveOverLimitDraft || Boolean(draftKey?.startsWith('dm:'));
   const textRemaining = writeDockTextRemaining(text, directMessage);
   const showTextCount = writeDockShowTextCount(text);
 
@@ -342,7 +353,8 @@ export function OsWriteDock({
     fieldLocked,
     directMessage
   );
-  const showSend = writeDockShowSend(canSend, pending) && !accessPending;
+  const showSend =
+    (writeDockShowSend(canSend, pending) || dmOverLimit) && !accessPending;
   const showTighten = tighten.show && !accessPending;
 
   if (
@@ -603,7 +615,7 @@ export function OsWriteDock({
 
   const handleSubmit = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (!canSend || submitLockRef.current) return;
+    if (dmOverLimit || !canSend || submitLockRef.current) return;
     if (!isConnected) {
       await connect();
       return;
@@ -650,7 +662,9 @@ export function OsWriteDock({
   };
 
   const mediaAtMax = mediaFiles.length >= mediaCap;
-  const chromeError = error ?? mediaError;
+  const chromeError = dmOverLimit
+    ? DM_TEXT_OVER_LIMIT_MESSAGE
+    : (error ?? mediaError);
   const craftPending = Boolean(tighten.pendingMode);
   const aboveOpen = Boolean(above || chromeError || craftPending);
   useLayoutEffect(() => {
@@ -738,8 +752,11 @@ export function OsWriteDock({
     <button
       type="submit"
       className={`os-write-dock-send os-disabled-ink${pending ? ' is-pending' : ''}`}
-      disabled={disabled || pending || tightenBusy || craftFanOpen}
+      disabled={
+        disabled || pending || tightenBusy || craftFanOpen || dmOverLimit
+      }
       onMouseDown={(event) => event.preventDefault()}
+      aria-describedby={dmOverLimit ? `${fieldId}-limit` : undefined}
       aria-label={
         pending ? 'Sending' : !isConnected ? 'Connect to send' : 'Send'
       }
@@ -782,7 +799,11 @@ export function OsWriteDock({
             />
           ) : null}
           {chromeError ? (
-            <p className="os-write-dock-error" role="alert">
+            <p
+              className={`os-write-dock-error${dmOverLimit ? ' is-dm-limit' : ''}`}
+              id={dmOverLimit ? `${fieldId}-limit` : undefined}
+              role="alert"
+            >
               {chromeError}
             </p>
           ) : null}
@@ -838,16 +859,19 @@ export function OsWriteDock({
                 disabled={fieldLocked}
                 placeholder={placeholder}
                 aria-label={ariaLabel || placeholder}
-                maxLength={POST_TEXT_MAX_LENGTH}
+                aria-invalid={dmOverLimit || undefined}
+                aria-describedby={dmOverLimit ? `${fieldId}-limit` : undefined}
+                maxLength={
+                  preserveOverLimitDraft ? undefined : POST_TEXT_MAX_LENGTH
+                }
                 enterKeyHint="send"
                 autoComplete="off"
                 autoCorrect="on"
                 rows={1}
                 onChange={(event) => {
-                  const next = event.target.value.slice(
-                    0,
-                    POST_TEXT_MAX_LENGTH
-                  );
+                  const next = preserveOverLimitDraft
+                    ? event.target.value
+                    : event.target.value.slice(0, POST_TEXT_MAX_LENGTH);
                   tighten.onTextChange(text, next);
                   setText(next);
                   if (mediaError) setMediaError(null);
@@ -963,9 +987,12 @@ export function OsWriteDock({
                 className={[
                   'os-write-dock-char-count',
                   showTextCount ? '' : 'is-idle',
-                  showTextCount && textRemaining <= POST_TEXT_WARN_REMAINING
+                  showTextCount &&
+                  textRemaining <= POST_TEXT_WARN_REMAINING &&
+                  textRemaining >= 0
                     ? 'is-warn'
                     : '',
+                  dmOverLimit ? 'is-error' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
@@ -973,7 +1000,9 @@ export function OsWriteDock({
                 aria-hidden={!showTextCount}
                 aria-label={
                   showTextCount
-                    ? `${textRemaining} characters remaining`
+                    ? dmOverLimit
+                      ? `${-textRemaining} characters over the limit`
+                      : `${textRemaining} characters remaining`
                     : undefined
                 }
               >

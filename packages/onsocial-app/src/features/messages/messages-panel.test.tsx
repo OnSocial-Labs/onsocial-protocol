@@ -37,6 +37,7 @@ function WriteDockHost() {
       draftKey={surface.entry.draftKey}
       onClearReply={surface.entry.onClearReply}
       onSubmit={surface.entry.onSubmit}
+      preserveOverLimitDraft={surface.entry.preserveOverLimitDraft}
     />
   );
 }
@@ -378,6 +379,17 @@ describe('MessagesPanel deep links', () => {
     expect((field as HTMLTextAreaElement).rows).toBe(1);
     expect(document.querySelector('.os-write-dock')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Messages' })).toBeNull();
+    const over = `${'t'.repeat(4092)}THREADU1`;
+    fireEvent.change(field, { target: { value: over } });
+    expect((field as HTMLTextAreaElement).value).toBe(over);
+    expect(screen.getByText('-100')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Messages can be at most 4,000 characters.'
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
   });
 
   it('ignores ?peer= when it is this account', async () => {

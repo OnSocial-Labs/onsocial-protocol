@@ -63,6 +63,8 @@ export interface WriteDockRegistration {
   revision?: string;
   /** Persist type/media across enlarge open/close and reply-target swaps. */
   draftKey?: string;
+  /** DM docks keep text past 4,000 and block send until it is shortened. */
+  preserveOverLimitDraft?: boolean;
   /** Open the full composer with the current dock draft. A DM opens that thread. */
   onExpand?: (payload: WriteDockSubmit) => void;
   /**
@@ -430,6 +432,7 @@ export function useRegisterWriteDock(entry: WriteDockRegistration | null) {
         Boolean(entry.above) ? '1' : '0',
         Boolean(entry.onExpand) ? '1' : '0',
         Boolean(entry.onClearReply) ? '1' : '0',
+        entry.preserveOverLimitDraft ? '1' : '',
       ].join('\0')
     : '';
 

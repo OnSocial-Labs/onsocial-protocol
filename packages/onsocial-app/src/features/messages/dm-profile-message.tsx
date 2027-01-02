@@ -32,7 +32,7 @@ import { sendDmPlaintext } from '@/features/messages/dm-send';
 import { activeDmMessagingDevices } from '@/features/messages/dm-conversations';
 import { APP_MESSAGES_PATH, messagesPath } from '@/lib/app-routes';
 import { createAppOnSocialClient } from '@/lib/create-app-onsocial-client';
-import { writeDockDraftKey } from '@/lib/os-write-dock';
+import { DM_TEXT_MAX_LENGTH, writeDockDraftKey } from '@/lib/os-write-dock';
 import {
   DM_DEVICE_INDEX_LIMIT,
   DM_DEVICE_INDEX_TYPE,
@@ -258,6 +258,7 @@ export function DmProfileMessageProvider({
   const handleSubmit = useCallback(
     async (payload: { text: string; files: File[] }) => {
       if (!target || !accountId || phase !== 'ready' || pending) return false;
+      if (payload.text.length > DM_TEXT_MAX_LENGTH) return false;
       const problem = dmComposePayloadError(payload.text, payload.files);
       if (problem === '') return false;
       if (problem) {
@@ -319,6 +320,7 @@ export function DmProfileMessageProvider({
             phase === 'ready'
               ? writeDockDraftKey('dm', target.peer)
               : undefined,
+          preserveOverLimitDraft: true,
           onExpand: phase === 'ready' ? handleExpand : undefined,
           onClearReply: clear,
           onSubmit: handleSubmit,

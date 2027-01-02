@@ -17989,7 +17989,19 @@ a.os-surface-row,
     margin: 0;
     font-size: var(--os-stamp-size, 0.75rem);
     line-height: 1.35;
-    color: var(--signal-error, var(--protocol-red));
+    color: var(--protocol-red-ink);
+  }
+
+  /* Limit line beside a chip takes the next full row so 390 can read it. */
+  .os-write-dock-above:has(.os-write-dock-reply):has(
+      .os-write-dock-error.is-dm-limit
+    ) {
+    flex-wrap: wrap;
+  }
+
+  .os-write-dock-above:has(.os-write-dock-reply)
+    > .os-write-dock-error.is-dm-limit {
+    flex: 1 1 100%;
   }
 
   /* Compose open — text row on top, pen-style toolbar footer below. */
@@ -18132,7 +18144,7 @@ a.os-surface-row,
   }
 
   .os-write-dock-char-count.is-error {
-    color: color-mix(in srgb, var(--protocol-red) 92%, transparent);
+    color: var(--protocol-red-ink);
   }
 
   /* ── Page content drawer (sections inside GlassSheet) ─── */

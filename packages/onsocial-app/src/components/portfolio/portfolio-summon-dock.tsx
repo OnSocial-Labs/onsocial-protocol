@@ -287,6 +287,7 @@ export function PortfolioSummonDock({
                   above={write.above}
                   accept={write.accept}
                   draftKey={write.draftKey}
+                  preserveOverLimitDraft={write.preserveOverLimitDraft}
                   onExpand={write.onExpand}
                   onClearReply={write.onClearReply}
                   onSubmit={write.onSubmit}

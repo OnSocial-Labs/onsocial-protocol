@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OsWriteDock } from '@/components/os/os-write-dock';
 import {
   ComposeLauncherProvider,
@@ -124,6 +124,7 @@ function WriteDockHost() {
       onExpand={surface.entry.onExpand}
       onClearReply={surface.entry.onClearReply}
       onSubmit={surface.entry.onSubmit}
+      preserveOverLimitDraft={surface.entry.preserveOverLimitDraft}
     />
   );
 }
@@ -147,6 +148,19 @@ function renderMessage() {
     </ComposeLauncherProvider>
   );
 }
+
+beforeEach(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+    onchange: null,
+  })) as typeof window.matchMedia;
+});
 
 afterEach(() => {
   cleanup();
@@ -197,5 +211,25 @@ describe('Profile Message dock', () => {
     fireEvent.change(field, { target: { value: 'hello from the face' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open full composer' }));
     expect(push).toHaveBeenCalledWith(messagesPath({ peer: BOB }));
+  });
+
+  it('keeps a 4,100-character profile draft and blocks send', async () => {
+    renderMessage();
+    fireEvent.click(screen.getByRole('button', { name: 'Message Bob' }));
+    const field = await screen.findByRole('textbox', { name: 'Message' });
+    const over = `${'p'.repeat(4091)}PROFILEU1`;
+    fireEvent.change(field, { target: { value: over } });
+    expect((field as HTMLTextAreaElement).value).toBe(over);
+    expect(screen.getByText('-100')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Messages can be at most 4,000 characters.'
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(push).not.toHaveBeenCalled();
+    expect((field as HTMLTextAreaElement).value).toBe(over);
   });
 });
