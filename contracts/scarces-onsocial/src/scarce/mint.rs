@@ -65,7 +65,7 @@ impl Contract {
             app_id: ovr.app_id.clone(),
         };
 
-        self.scarces_by_id.insert(token_id.clone(), token);
+        self.scarces_by_id.insert(token_id.clone(), (token).into());
         self.add_token_to_owner(&owner_id, &token_id);
 
         if let Some(app) = self.resolve_token_app_id(&token_id, ovr.app_id.as_deref()) {
@@ -124,7 +124,7 @@ impl Contract {
             if let Some(app) = self.resolve_token_app_id(&token_id, app_id.as_deref()) {
                 self.untrack_app_owner(&app, actor_id);
             }
-            self.scarces_by_id.remove(&token_id);
+            self.scarces_by_id.remove(&token_id).map(|stored| stored.0);
             self.remove_token_from_owner(actor_id, &token_id);
             return Err(e);
         }

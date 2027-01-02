@@ -6,7 +6,7 @@ use near_sdk::testing_env;
 fn fee_split_no_app_id() {
     let contract = new_contract();
     let price: u128 = 1_000_000_000_000_000_000_000_000;
-    let (total, app, platform, revenue) = contract.calculate_fee_split(price, None);
+    let (total, app, platform, revenue) = contract.calculate_fee_split(price, None).unwrap();
 
     assert_eq!(total, price * 200 / 10_000);
     assert_eq!(app, 0, "no app → no app split");
@@ -20,7 +20,7 @@ fn fee_split_with_app_pool() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -32,12 +32,14 @@ fn fee_split_with_app_pool() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let price: u128 = 10_000_000_000_000_000_000_000_000;
-    let (total, app_amt, platform, revenue) =
-        contract.calculate_fee_split(price, Some(app.as_str()));
+    let (total, app_amt, platform, revenue) = contract
+        .calculate_fee_split(price, Some(app.as_str()))
+        .unwrap();
 
     assert_eq!(total, price * 200 / 10_000);
     assert_eq!(app_amt, price * 50 / 10_000);
@@ -49,8 +51,9 @@ fn fee_split_with_app_pool() {
 fn fee_split_missing_app_pool_falls_to_platform() {
     let contract = new_contract();
     let app = "app".to_string();
-    let (total, app_amt, platform, revenue) =
-        contract.calculate_fee_split(1_000_000, Some(app.as_str()));
+    let (total, app_amt, platform, revenue) = contract
+        .calculate_fee_split(1_000_000, Some(app.as_str()))
+        .unwrap();
 
     assert_eq!(app_amt, 0, "pool not found → no app share");
     assert!(platform > 0, "falls back to platform");
@@ -60,7 +63,7 @@ fn fee_split_missing_app_pool_falls_to_platform() {
 #[test]
 fn fee_split_zero_price() {
     let contract = new_contract();
-    let (total, app, platform, revenue) = contract.calculate_fee_split(0, None);
+    let (total, app, platform, revenue) = contract.calculate_fee_split(0, None).unwrap();
     assert_eq!((total, app, platform, revenue), (0, 0, 0, 0));
 }
 
@@ -71,7 +74,7 @@ fn route_fee_no_app_funds_platform() {
 
     let before = contract.platform_storage_balance;
     let price: u128 = 1_000_000_000_000_000_000_000_000;
-    let (revenue, app_amt) = contract.route_fee(price, None);
+    let (revenue, app_amt) = contract.route_fee(price, None).unwrap();
 
     assert!(revenue > 0);
     assert_eq!(app_amt, 0);
@@ -111,7 +114,7 @@ fn route_fee_with_app_funds_pool() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -123,11 +126,12 @@ fn route_fee_with_app_funds_pool() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let price: u128 = 2_000_000_000_000_000_000_000_000;
-    let (_revenue, app_amt) = contract.route_fee(price, Some(app.as_str()));
+    let (_revenue, app_amt) = contract.route_fee(price, Some(app.as_str())).unwrap();
 
     assert!(app_amt > 0);
     let pool = contract.app_pools.get(&app).unwrap();
@@ -142,7 +146,7 @@ fn route_fee_missing_pool_falls_to_platform() {
     let app = "ghost".to_string();
     let before = contract.platform_storage_balance;
 
-    let (_revenue, app_amt) = contract.route_fee(1_000_000, Some(app.as_str()));
+    let (_revenue, app_amt) = contract.route_fee(1_000_000, Some(app.as_str())).unwrap();
     assert_eq!(app_amt, 0, "pool missing → 0 returned for app_amt");
     assert!(contract.platform_storage_balance > before);
 }
@@ -298,7 +302,12 @@ fn update_fee_config_total_below_min_fails() {
 #[test]
 fn app_commission_no_app() {
     let contract = new_contract();
-    assert_eq!(contract.calculate_app_commission(1_000_000, None, None), 0);
+    assert_eq!(
+        contract
+            .calculate_app_commission(1_000_000, None, None)
+            .unwrap(),
+        0
+    );
 }
 
 #[test]
@@ -307,7 +316,7 @@ fn app_commission_pool_zero_bps() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -319,10 +328,13 @@ fn app_commission_pool_zero_bps() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
     assert_eq!(
-        contract.calculate_app_commission(1_000_000, Some("app"), None),
+        contract
+            .calculate_app_commission(1_000_000, Some("app"), None)
+            .unwrap(),
         0
     );
 }
@@ -333,7 +345,7 @@ fn app_commission_computed() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -345,11 +357,14 @@ fn app_commission_computed() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let price: u128 = 10_000;
-    let commission = contract.calculate_app_commission(price, Some(app.as_str()), None);
+    let commission = contract
+        .calculate_app_commission(price, Some(app.as_str()), None)
+        .unwrap();
     assert_eq!(commission, price * 500 / 10_000);
 }
 
@@ -359,7 +374,7 @@ fn app_commission_snapshot_overrides_live_pool() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -371,12 +386,15 @@ fn app_commission_snapshot_overrides_live_pool() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let price: u128 = 10_000;
     assert_eq!(
-        contract.calculate_app_commission(price, Some(app.as_str()), Some(250)),
+        contract
+            .calculate_app_commission(price, Some(app.as_str()), Some(250))
+            .unwrap(),
         price * 250 / 10_000
     );
 }
@@ -387,7 +405,7 @@ fn app_commission_sentinel_falls_back_to_live_pool() {
     let app = "app".to_string();
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -399,12 +417,15 @@ fn app_commission_sentinel_falls_back_to_live_pool() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let price: u128 = 10_000;
     assert_eq!(
-        contract.calculate_app_commission(price, Some(app.as_str()), Some(u16::MAX)),
+        contract
+            .calculate_app_commission(price, Some(app.as_str()), Some(u16::MAX))
+            .unwrap(),
         price * 400 / 10_000
     );
 }

@@ -80,3 +80,5 @@ pub mod test_edge_cases;
 pub mod test_hardening;
 
 pub mod test_rollback;
+
+pub mod test_audit_fixes;

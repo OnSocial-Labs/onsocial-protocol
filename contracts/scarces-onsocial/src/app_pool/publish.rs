@@ -43,7 +43,7 @@ impl Contract {
     fn load_pool(&self, app_id: &str) -> Result<AppPool, MarketplaceError> {
         self.app_pools
             .get(app_id)
-            .cloned()
+            .map(|stored| stored.0.clone())
             .ok_or_else(|| MarketplaceError::NotFound(format!("App pool not found: {app_id}")))
     }
 

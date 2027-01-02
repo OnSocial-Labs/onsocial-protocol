@@ -57,19 +57,37 @@ impl Contract {
 
         let owner_id = sale.owner_id.clone();
 
-        if let Some(tgas) = scarce_transfer_gas_tgas
-            && tgas > 300
-        {
-            return Err(MarketplaceError::InvalidInput(
-                "scarce_transfer_gas_tgas exceeds maximum of 300".into(),
-            ));
+        let max_payout_recipients = max_len_payout.unwrap_or(10).clamp(10, 20);
+        let min_resolve_gas = if max_payout_recipients <= 10 {
+            MIN_RESOLVE_PURCHASE_GAS
+        } else {
+            MAX_RESOLVE_PURCHASE_GAS
+        };
+        if let Some(tgas) = scarce_transfer_gas_tgas {
+            if tgas < MIN_SCARCE_TRANSFER_GAS {
+                return Err(MarketplaceError::InvalidInput(format!(
+                    "scarce_transfer_gas_tgas is below minimum of {}",
+                    MIN_SCARCE_TRANSFER_GAS
+                )));
+            }
+            if tgas > MAX_PURCHASE_GAS_TGAS {
+                return Err(MarketplaceError::InvalidInput(
+                    "scarce_transfer_gas_tgas exceeds maximum of 300".into(),
+                ));
+            }
         }
-        if let Some(tgas) = resolve_purchase_gas_tgas
-            && tgas > 300
-        {
-            return Err(MarketplaceError::InvalidInput(
-                "resolve_purchase_gas_tgas exceeds maximum of 300".into(),
-            ));
+        if let Some(tgas) = resolve_purchase_gas_tgas {
+            if tgas < min_resolve_gas {
+                return Err(MarketplaceError::InvalidInput(format!(
+                    "resolve_purchase_gas_tgas is below minimum of {}",
+                    min_resolve_gas
+                )));
+            }
+            if tgas > MAX_PURCHASE_GAS_TGAS {
+                return Err(MarketplaceError::InvalidInput(
+                    "resolve_purchase_gas_tgas exceeds maximum of 300".into(),
+                ));
+            }
         }
 
         // Security boundary: remove sale before XCC; failed resolution refunds buyer.
@@ -78,7 +96,6 @@ impl Contract {
         let bytes_freed = before_remove.saturating_sub(self.storage_usage_flushed());
         self.release_storage_waterfall(&owner_id, bytes_freed, None);
 
-        let max_payout_recipients = max_len_payout.unwrap_or(10).clamp(10, 20);
         let transfer_gas = scarce_transfer_gas_tgas.unwrap_or(DEFAULT_SCARCE_TRANSFER_GAS);
         let default_resolve_gas = if max_payout_recipients <= 10 {
             DEFAULT_RESOLVE_PURCHASE_GAS
@@ -86,7 +103,7 @@ impl Contract {
             MAX_RESOLVE_PURCHASE_GAS
         };
         let resolve_gas = resolve_purchase_gas_tgas.unwrap_or(default_resolve_gas);
-        let (total_fee, _, _, _) = self.calculate_fee_split(price, None);
+        let (total_fee, _, _, _) = self.calculate_fee_split(price, None)?;
         let payout_balance = price.saturating_sub(total_fee);
 
         Ok(ext_scarce_contract::ext(contract_id.clone())
@@ -183,7 +200,9 @@ impl Contract {
             }
         };
 
-        let (revenue, app_pool_amount) = self.route_fee(payout_context.price.0, None);
+        let (revenue, app_pool_amount) = self
+            .route_fee(payout_context.price.0, None)
+            .unwrap_or_else(|err| env::panic_str(&err.to_string()));
         let amount_after_fee = payout_context.payout_balance.0;
 
         if let Some(payout) = payout_option {
@@ -256,8 +275,8 @@ impl Contract {
         let sale = self
             .sales
             .get(&sale_id)
-            .ok_or_else(|| MarketplaceError::NotFound("No sale found".into()))?
-            .clone();
+            .map(|stored| stored.0.clone())
+            .ok_or_else(|| MarketplaceError::NotFound("No sale found".into()))?;
 
         match &sale.sale_type {
             SaleType::NativeScarce { .. } => {}
@@ -335,7 +354,7 @@ impl Contract {
             price,
             self.resolve_token_app_id(&token_id, token.app_id.as_deref())
                 .as_deref(),
-        );
+        )?;
         let amount_after_fee = price.saturating_sub(total_fee);
         let _ = self.compute_payout(&token, &seller_id, amount_after_fee, Some(10))?;
 
@@ -405,7 +424,7 @@ impl Contract {
         token_id: String,
     ) -> Option<crate::external::SaleWithMetadata> {
         let sale_id = Contract::make_sale_id(&scarce_contract_id, &token_id);
-        let sale = self.sales.get(&sale_id).cloned()?;
+        let sale = self.sales.get(&sale_id).map(|stored| stored.0.clone())?;
 
         // Cross-contract assumption: oversized callback payload is logged and treated as missing metadata.
         let scarce_token = match env::promise_result_checked(0, MAX_METADATA_LEN) {

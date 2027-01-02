@@ -26,6 +26,7 @@ mod storage;
 
 mod admin;
 mod dollar;
+mod stored_codec;
 pub(crate) use dollar::{DOLLAR_SCOPE_COLLECTION, DOLLAR_SCOPE_LAZY, DOLLAR_SCOPE_SALE};
 mod dispatch;
 mod execute;
@@ -65,7 +66,8 @@ pub use validation::{
     deserialize_trailing_commission_bps, deserialize_trailing_creator_access,
     deserialize_trailing_option_account_id, deserialize_trailing_option_u64,
     deserialize_trailing_publish_request_accounts, deserialize_trailing_publish_requests,
-    deserialize_trailing_u16_or, deserialize_trailing_u32_or,
+    deserialize_trailing_state_bool, deserialize_trailing_u16_or, deserialize_trailing_u32_or,
+    deserialize_trailing_u32_or_zero,
 };
 
 #[near(
@@ -87,22 +89,22 @@ pub struct Contract {
 
     pub owner_id: AccountId,
     pub fee_recipient: AccountId,
-    pub sales: IterableMap<String, Sale>,
+    pub sales: IterableMap<String, stored_codec::Stored<Sale>>,
     pub(crate) by_owner_id: LookupMap<AccountId, IterableSet<String>>,
     pub(crate) by_scarce_contract_id: LookupMap<AccountId, IterableSet<String>>,
 
     pub(crate) scarces_per_owner: LookupMap<AccountId, IterableSet<String>>,
-    pub scarces_by_id: IterableMap<String, Scarce>,
+    pub scarces_by_id: IterableMap<String, stored_codec::Stored<Scarce>>,
     pub next_approval_id: u64,
     // Storage key invariant: shared counter ensures unique IDs across standalone mints and lazy listings.
     pub next_token_id: u64,
 
-    pub collections: IterableMap<String, LazyCollection>,
+    pub collections: IterableMap<String, stored_codec::Stored<LazyCollection>>,
     pub collections_by_creator: LookupMap<AccountId, IterableSet<String>>,
 
     pub fee_config: FeeConfig,
 
-    pub app_pools: LookupMap<String, AppPool>,
+    pub app_pools: LookupMap<String, stored_codec::Stored<AppPool>>,
     pub app_pool_ids: IterableSet<String>,
     // Storage/accounting invariant: tracks per-(user, app) byte attribution for tiered storage reversal.
     pub(crate) app_user_usage: LookupMap<String, u64>,
@@ -113,15 +115,15 @@ pub struct Contract {
     pub(crate) app_owners: LookupMap<String, IterableSet<AccountId>>,
     pub(crate) app_owner_token_counts: LookupMap<String, u32>,
     pub platform_storage_balance: u128,
-    pub user_storage: LookupMap<AccountId, UserStorageBalance>,
+    pub user_storage: LookupMap<AccountId, stored_codec::Stored<UserStorageBalance>>,
 
     pub(crate) collection_mint_counts: LookupMap<String, u32>,
     pub collection_allowlist: LookupMap<String, u32>,
 
-    pub offers: IterableMap<String, Offer>,
-    pub collection_offers: IterableMap<String, CollectionOffer>,
+    pub offers: IterableMap<String, stored_codec::Stored<Offer>>,
+    pub collection_offers: IterableMap<String, stored_codec::Stored<CollectionOffer>>,
 
-    pub lazy_listings: IterableMap<String, LazyListingRecord>,
+    pub lazy_listings: IterableMap<String, stored_codec::Stored<LazyListingRecord>>,
 
     pub contract_metadata: external::ScarceContractMetadata,
 
@@ -143,6 +145,14 @@ pub struct Contract {
     /// Accounts with a publish-request row, per app, so the inbox can be listed.
     #[borsh(deserialize_with = "crate::deserialize_trailing_publish_request_accounts")]
     pub(crate) publish_request_accounts: LookupMap<String, IterableSet<AccountId>>,
+
+    /// Schema version written by `migrate`. Absent on the current on-chain layout.
+    #[borsh(deserialize_with = "crate::deserialize_trailing_u32_or_zero")]
+    pub state_version: u32,
+
+    /// True after the offer-index backfill covers the whole book.
+    #[borsh(deserialize_with = "crate::deserialize_trailing_state_bool")]
+    pub offer_index_ready: bool,
 
     // Persistence invariant: transient execution balance is non-persistent and excluded from serialization.
     #[borsh(skip)]

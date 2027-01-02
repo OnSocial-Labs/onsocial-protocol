@@ -122,12 +122,13 @@ fn on_wnear_unwrapped_adds_to_existing_balance() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(existing),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     let mut user = contract.user_storage.get(&buyer()).cloned().unwrap();
@@ -145,12 +146,13 @@ fn wnear_deposit_enables_prepaid_purchase() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(price * 2),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     testing_env!(context(creator()).build());
@@ -202,12 +204,13 @@ fn wnear_deposit_respects_spending_cap() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(deposit),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: Some(U128(cap)),
-        },
+        })
+        .into(),
     );
 
     testing_env!(context(buyer()).build());

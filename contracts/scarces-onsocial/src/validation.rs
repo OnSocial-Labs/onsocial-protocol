@@ -170,12 +170,22 @@ const ITERABLE_MAP_KEY_INDEX_LEN: usize = 4;
 
 /// Peek remaining bytes when the reader is Borsh's `&mut &[u8]` (storage path).
 fn slice_remaining<R: near_sdk::borsh::io::Read>(reader: &mut R) -> Option<usize> {
-    if std::any::type_name::<R>() != std::any::type_name::<&[u8]>() {
-        return None;
+    if std::any::type_name::<R>() == std::any::type_name::<&[u8]>() {
+        // SAFETY: guarded by type_name; try_from_slice always uses &mut &[u8].
+        let slice: &&[u8] = unsafe { &*(reader as *const R as *const &[u8]) };
+        return Some(slice.len());
     }
-    // SAFETY: guarded by type_name; try_from_slice always uses &mut &[u8].
-    let slice: &&[u8] = unsafe { &*(reader as *const R as *const &[u8]) };
-    Some(slice.len())
+    if std::any::type_name::<R>()
+        == std::any::type_name::<crate::stored_codec::PrefixReader<'_, &[u8]>>()
+    {
+        // SAFETY: guarded by type_name; legacy stored reads re-feed a peeked prefix
+        // in front of the same &mut &[u8] reader.
+        let prefixed: &crate::stored_codec::PrefixReader<'_, &[u8]> = unsafe {
+            &*(reader as *const R as *const crate::stored_codec::PrefixReader<'_, &[u8]>)
+        };
+        return Some(prefixed.prefix.len() + prefixed.inner.len());
+    }
+    None
 }
 
 fn iterable_map_key_index_only<R: near_sdk::borsh::io::Read>(reader: &mut R) -> bool {
@@ -183,6 +193,29 @@ fn iterable_map_key_index_only<R: near_sdk::borsh::io::Read>(reader: &mut R) -> 
         slice_remaining(reader),
         Some(n) if n > 0 && n <= ITERABLE_MAP_KEY_INDEX_LEN
     )
+}
+
+/// Trailing bool on contract state: EOF → false. Unlike map values, a final
+/// byte is the field itself, not an IterableMap key index.
+pub fn deserialize_trailing_state_bool<R: near_sdk::borsh::io::Read>(
+    reader: &mut R,
+) -> Result<bool, near_sdk::borsh::io::Error> {
+    let mut buf = [0u8; 1];
+    match near_sdk::borsh::io::Read::read(reader, &mut buf)? {
+        0 => Ok(false),
+        1 => match buf[0] {
+            0 => Ok(false),
+            1 => Ok(true),
+            other => Err(near_sdk::borsh::io::Error::new(
+                near_sdk::borsh::io::ErrorKind::InvalidData,
+                format!("unexpected trailing bool {other}"),
+            )),
+        },
+        n => Err(near_sdk::borsh::io::Error::new(
+            near_sdk::borsh::io::ErrorKind::InvalidData,
+            format!("unexpected trailing bool length {n}"),
+        )),
+    }
 }
 
 /// Append-compatible Borsh read for trailing `u32` (EOF → `default`).
@@ -202,6 +235,12 @@ pub fn deserialize_trailing_u32_or<R: near_sdk::borsh::io::Read>(
             format!("unexpected trailing u32 length {n}"),
         )),
     }
+}
+
+pub fn deserialize_trailing_u32_or_zero<R: near_sdk::borsh::io::Read>(
+    reader: &mut R,
+) -> Result<u32, near_sdk::borsh::io::Error> {
+    deserialize_trailing_u32_or(reader, 0)
 }
 
 pub fn deserialize_max_per_purchase_collection<R: near_sdk::borsh::io::Read>(

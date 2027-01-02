@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'contracts/scarces-onsocial/**'
+      - 'tests/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/scarces-onsocial-ci.yml'
@@ -14,6 +15,7 @@ on:
     branches: [main]
     paths:
       - 'contracts/scarces-onsocial/**'
+      - 'tests/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/scarces-onsocial-ci.yml'
@@ -56,3 +58,45 @@ jobs:
           name: scarces-onsocial.wasm
           path: target/near/scarces_onsocial/scarces_onsocial.wasm
           retention-days: 7
+
+  sandbox:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    name: Sandbox audit tests
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@1.93.0
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev libudev-dev
+
+      - name: Install cargo-near
+        run: cargo install cargo-near --locked --version 0.22.0
+
+      - name: Build cargo wasm
+        run: cargo build -p scarces-onsocial --release --target wasm32-unknown-unknown
+
+      - name: Build cargo-near wasm
+        run: |
+          cd contracts/scarces-onsocial
+          cargo near build non-reproducible-wasm
+
+      - name: Build pre-upgrade scarces wasm from a234f6d
+        run: |
+          git fetch --no-tags --depth=1 origin a234f6d55f5ca5df017b10f565a3164a97a39093
+          git worktree add /tmp/scarces-onsocial-old a234f6d55f5ca5df017b10f565a3164a97a39093
+          cargo build --manifest-path /tmp/scarces-onsocial-old/contracts/scarces-onsocial/Cargo.toml --release --target wasm32-unknown-unknown --target-dir /tmp/scarces-onsocial-old-target
+
+      - name: Sandbox audit tests on cargo wasm
+        run: |
+          SCARCES_ONSOCIAL_WASM_PATH="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/scarces_onsocial.wasm" SCARCES_OLD_WASM="/tmp/scarces-onsocial-old-target/wasm32-unknown-unknown/release/scarces_onsocial.wasm" cargo test -p onsocial-integration-tests scarces_audit_ -- --test-threads=1
+
+      - name: Sandbox audit tests on cargo-near wasm
+        run: |
+          SCARCES_ONSOCIAL_WASM_PATH="${GITHUB_WORKSPACE}/target/near/scarces_onsocial/scarces_onsocial.wasm" SCARCES_OLD_WASM="/tmp/scarces-onsocial-old-target/wasm32-unknown-unknown/release/scarces_onsocial.wasm" cargo test -p onsocial-integration-tests scarces_audit_ -- --test-threads=1

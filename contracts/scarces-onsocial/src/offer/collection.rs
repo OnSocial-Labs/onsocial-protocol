@@ -11,7 +11,9 @@ impl Contract {
         buyer_id: AccountId,
     ) -> Option<CollectionOffer> {
         let key = collection_offer_key(&collection_id, &buyer_id);
-        self.collection_offers.get(&key).cloned()
+        self.collection_offers
+            .get(&key)
+            .map(|stored| stored.0.clone())
     }
 
     /// Persistence guarantee: expired offers remain queryable until explicit cancellation or acceptance path cleanup.
@@ -30,7 +32,7 @@ impl Contract {
             .filter(|(k, _)| k.starts_with(&prefix))
             .skip(start)
             .take(limit)
-            .map(|(_, o)| o.clone())
+            .map(|(_, o)| o.0.clone())
             .collect()
     }
 }
@@ -57,7 +59,7 @@ impl Contract {
 
         let key = collection_offer_key(collection_id, buyer_id);
 
-        if let Some(old_offer) = self.collection_offers.remove(&key) {
+        if let Some(old_offer) = self.collection_offers.remove(&key).map(|stored| stored.0) {
             events::emit_collection_offer_cancelled(buyer_id, collection_id, old_offer.amount.0);
             let _ = Promise::new(old_offer.buyer_id)
                 .transfer(NearToken::from_yoctonear(old_offer.amount.0));
@@ -72,11 +74,11 @@ impl Contract {
 
         // Token accounting invariant: offer amount must exceed its storage footprint.
         let before = self.storage_usage_flushed();
-        self.collection_offers.insert(key.clone(), offer);
+        self.collection_offers.insert(key.clone(), (offer).into());
         let bytes_used = self.storage_usage_flushed().saturating_sub(before);
         let storage_cost = (bytes_used as u128) * storage_byte_cost();
         if amount <= storage_cost {
-            let removed = self.collection_offers.remove(&key);
+            let removed = self.collection_offers.remove(&key).map(|stored| stored.0);
             if let Some(o) = removed {
                 let _ = Promise::new(o.buyer_id).transfer(NearToken::from_yoctonear(o.amount.0));
             }
@@ -99,9 +101,11 @@ impl Contract {
         let offer = self
             .collection_offers
             .remove(&key)
+            .map(|stored| stored.0)
             .ok_or_else(|| MarketplaceError::NotFound("Collection offer not found".into()))?;
 
-        let _ = Promise::new(offer.buyer_id).transfer(NearToken::from_yoctonear(offer.amount.0));
+        let _ = Promise::new(offer.buyer_id.clone())
+            .transfer(NearToken::from_yoctonear(offer.amount.0));
 
         events::emit_collection_offer_cancelled(buyer_id, collection_id, offer.amount.0);
         Ok(())
@@ -136,16 +140,17 @@ impl Contract {
         let offer = self
             .collection_offers
             .remove(&key)
+            .map(|stored| stored.0)
             .ok_or_else(|| MarketplaceError::NotFound("Collection offer not found".into()))?;
 
         if let Some(exp) = offer.expires_at
             && env::block_timestamp() > exp
         {
-            let _ =
-                Promise::new(offer.buyer_id).transfer(NearToken::from_yoctonear(offer.amount.0));
-            return Err(MarketplaceError::InvalidState(
-                "Collection offer has expired".into(),
-            ));
+            let _ = Promise::new(offer.buyer_id.clone())
+                .transfer(NearToken::from_yoctonear(offer.amount.0));
+            events::emit_collection_offer_cancelled(buyer_id, collection_id, offer.amount.0);
+            // Persist cleanup: returning Err would roll the refund and removal back.
+            return Ok(());
         }
 
         let amount = offer.amount.0;

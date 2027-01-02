@@ -4,7 +4,7 @@ use crate::*;
 impl Contract {
     pub fn get_sale(&self, scarce_contract_id: AccountId, token_id: String) -> Option<Sale> {
         let sale_id = Contract::make_sale_id(&scarce_contract_id, &token_id);
-        self.sales.get(&sale_id).cloned()
+        self.sales.get(&sale_id).map(|stored| stored.0.clone())
     }
 
     pub fn get_supply_sales(&self) -> u64 {
@@ -110,7 +110,7 @@ impl Contract {
             .skip(start)
             .filter(|(_, sale)| sale.expires_at.is_some_and(|exp| now > exp))
             .take(limit as usize)
-            .map(|(id, sale)| (id.clone(), sale.clone()))
+            .map(|(id, sale)| (id.clone(), sale.0.clone()))
             .collect()
     }
 

@@ -158,12 +158,13 @@ fn clear_spending_cap_via_execute() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(100_000),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: Some(U128(5_000)),
-        },
+        })
+        .into(),
     );
 
     testing_env!(context_with_deposit(buyer(), 1).build());
@@ -183,12 +184,13 @@ fn draw_user_balance_capped() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(balance),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: Some(U128(cap)),
-        },
+        })
+        .into(),
     );
 
     let drawn = contract.draw_user_balance(&buyer());
@@ -208,12 +210,13 @@ fn draw_user_balance_cap_exceeds_available() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(balance),
             used_bytes: 50,
             tier2_used_bytes: 0,
             spending_cap: Some(U128(cap)),
-        },
+        })
+        .into(),
     );
 
     let drawn = contract.draw_user_balance(&buyer());
@@ -227,12 +230,13 @@ fn draw_user_balance_no_cap_draws_all() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(balance),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     let drawn = contract.draw_user_balance(&buyer());
@@ -247,12 +251,13 @@ fn spending_cap_allows_purchase_within_cap() {
 
     contract.user_storage.insert(
         creator(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(100_000),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: Some(U128(price)),
-        },
+        })
+        .into(),
     );
 
     testing_env!(context(creator()).build());
@@ -274,12 +279,13 @@ fn spending_cap_blocks_purchase_exceeding_cap() {
 
     contract.user_storage.insert(
         creator(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(100_000),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: Some(U128(price - 1)),
-        },
+        })
+        .into(),
     );
 
     testing_env!(context(creator()).build());
@@ -302,12 +308,13 @@ fn spending_cap_does_not_affect_direct_deposit() {
 
     contract.user_storage.insert(
         creator(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(100_000),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: Some(U128(1)),
-        },
+        })
+        .into(),
     );
 
     testing_env!(context_with_deposit(creator(), 10_000).build());
@@ -332,12 +339,13 @@ fn spending_cap_with_exact_price_succeeds() {
 
     contract.user_storage.insert(
         creator(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(100_000),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: Some(U128(price)),
-        },
+        })
+        .into(),
     );
 
     testing_env!(context(creator()).build());

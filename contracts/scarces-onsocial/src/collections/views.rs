@@ -3,7 +3,9 @@ use crate::*;
 #[near]
 impl Contract {
     pub fn get_collection(&self, collection_id: String) -> Option<LazyCollection> {
-        self.collections.get(&collection_id).cloned()
+        self.collections
+            .get(&collection_id)
+            .map(|stored| stored.0.clone())
     }
 
     pub fn get_collection_availability(&self, collection_id: String) -> u32 {
@@ -64,7 +66,11 @@ impl Contract {
             .iter()
             .skip(start)
             .take(limit)
-            .filter_map(|collection_id| self.collections.get(collection_id.as_str()).cloned())
+            .filter_map(|collection_id| {
+                self.collections
+                    .get(collection_id.as_str())
+                    .map(|stored| stored.0.clone())
+            })
             .collect()
     }
 
@@ -88,7 +94,7 @@ impl Contract {
             .filter(|(_, collection)| self.is_collection_active(collection))
             .skip(start)
             .take(limit)
-            .map(|(_, collection)| collection.clone())
+            .map(|(_, collection)| collection.0.clone())
             .collect()
     }
 
@@ -108,7 +114,7 @@ impl Contract {
             .iter()
             .skip(start)
             .take(limit)
-            .map(|(_, collection)| collection.clone())
+            .map(|(_, collection)| collection.0.clone())
             .collect()
     }
 
@@ -117,12 +123,15 @@ impl Contract {
             let current = crate::fees::compute_dutch_price(collection);
             let total_revenue = collection.total_revenue.0;
             let marketplace_fees =
-                (total_revenue * self.fee_config.total_fee_bps as u128) / BASIS_POINTS as u128;
-            let app_commission = self.calculate_app_commission(
-                total_revenue,
-                collection.app_id.as_deref(),
-                Some(collection.app_commission_bps),
-            );
+                Contract::bps_amount(total_revenue, self.fee_config.total_fee_bps)
+                    .unwrap_or_else(|err| env::panic_str(&err.to_string()));
+            let app_commission = self
+                .calculate_app_commission(
+                    total_revenue,
+                    collection.app_id.as_deref(),
+                    Some(collection.app_commission_bps),
+                )
+                .unwrap_or_else(|err| env::panic_str(&err.to_string()));
             let creator_revenue = total_revenue
                 .saturating_sub(marketplace_fees)
                 .saturating_sub(app_commission);

@@ -29,11 +29,11 @@ impl Contract {
         let mut user = self
             .user_storage
             .get(account_id)
-            .cloned()
+            .map(|stored| stored.0.clone())
             .unwrap_or_default();
         user.balance.0 = user.balance.0.saturating_add(deposit);
         let new_balance = user.balance.0;
-        self.user_storage.insert(account_id.clone(), user);
+        self.user_storage.insert(account_id.clone(), (user).into());
 
         events::emit_storage_deposit(account_id, deposit, new_balance);
         Ok(())
@@ -43,7 +43,11 @@ impl Contract {
         &mut self,
         actor_id: &AccountId,
     ) -> Result<(), MarketplaceError> {
-        let user = self.user_storage.get(actor_id).cloned().unwrap_or_default();
+        let user = self
+            .user_storage
+            .get(actor_id)
+            .map(|stored| stored.0.clone())
+            .unwrap_or_default();
 
         let used_cost = (user.used_bytes as u128) * storage_byte_cost();
         let available = user.balance.0.saturating_sub(used_cost);
@@ -55,11 +59,11 @@ impl Contract {
 
         let new_balance = used_cost;
         if new_balance == 0 && user.used_bytes == 0 {
-            self.user_storage.remove(actor_id);
+            self.user_storage.remove(actor_id).map(|stored| stored.0);
         } else {
             let mut updated = user;
             updated.balance = U128(new_balance);
-            self.user_storage.insert(actor_id.clone(), updated);
+            self.user_storage.insert(actor_id.clone(), (updated).into());
         }
 
         let _ = Promise::new(actor_id.clone()).transfer(NearToken::from_yoctonear(available));
@@ -71,7 +75,11 @@ impl Contract {
 impl Contract {
     // Relayer funding invariant: move only non-reserved user balance into pending_attached_balance; output is the exact drawn amount.
     pub(crate) fn draw_user_balance(&mut self, actor_id: &AccountId) -> u128 {
-        if let Some(user) = self.user_storage.get(actor_id).cloned() {
+        if let Some(user) = self
+            .user_storage
+            .get(actor_id)
+            .map(|stored| stored.0.clone())
+        {
             let used_cost = (user.used_bytes as u128) * storage_byte_cost();
             let mut available = user.balance.0.saturating_sub(used_cost);
             if let Some(cap) = user.spending_cap {
@@ -81,7 +89,7 @@ impl Contract {
                 let mut updated = user;
                 updated.balance.0 -= available;
                 let new_balance = updated.balance.0;
-                self.user_storage.insert(actor_id.clone(), updated);
+                self.user_storage.insert(actor_id.clone(), (updated).into());
                 self.pending_attached_balance =
                     self.pending_attached_balance.saturating_add(available);
                 events::emit_prepaid_balance_drawn(actor_id, available, new_balance);
@@ -100,19 +108,27 @@ impl Contract {
     ) -> u128 {
         let refund = remaining.min(drawn);
         if refund > 0 {
-            let mut user = self.user_storage.get(actor_id).cloned().unwrap_or_default();
+            let mut user = self
+                .user_storage
+                .get(actor_id)
+                .map(|stored| stored.0.clone())
+                .unwrap_or_default();
             user.balance.0 += refund;
             let new_balance = user.balance.0;
-            self.user_storage.insert(actor_id.clone(), user);
+            self.user_storage.insert(actor_id.clone(), (user).into());
             events::emit_prepaid_balance_restored(actor_id, refund, new_balance);
         }
         remaining.saturating_sub(drawn)
     }
 
     pub(crate) fn set_spending_cap(&mut self, actor_id: &AccountId, cap: Option<u128>) {
-        let mut user = self.user_storage.get(actor_id).cloned().unwrap_or_default();
+        let mut user = self
+            .user_storage
+            .get(actor_id)
+            .map(|stored| stored.0.clone())
+            .unwrap_or_default();
         user.spending_cap = cap.map(U128);
-        self.user_storage.insert(actor_id.clone(), user);
+        self.user_storage.insert(actor_id.clone(), (user).into());
         events::emit_spending_cap_set(actor_id, cap);
     }
 

@@ -14,7 +14,7 @@ impl Contract {
         }
 
         if let Some(app) = app_id
-            && let Some(mut pool) = self.app_pools.remove(app)
+            && let Some(mut pool) = self.app_pools.remove(app).map(|stored| stored.0)
         {
             let usage_key = format!("{}:{}", account_id, app);
             let user_used = self.app_user_usage.get(&usage_key).copied().unwrap_or(0);
@@ -26,7 +26,7 @@ impl Contract {
             if can_cover_cost > 0 && pool.balance.0 >= can_cover_cost {
                 pool.balance.0 -= can_cover_cost;
                 pool.used_bytes += can_cover_bytes;
-                self.app_pools.insert(app.to_string(), pool);
+                self.app_pools.insert(app.to_string(), (pool).into());
                 self.app_user_usage
                     .insert(usage_key, user_used + can_cover_bytes);
 
@@ -39,7 +39,7 @@ impl Contract {
                 return Ok(());
             }
 
-            self.app_pools.insert(app.to_string(), pool);
+            self.app_pools.insert(app.to_string(), (pool).into());
         }
 
         if app_id.is_none() {
@@ -73,7 +73,7 @@ impl Contract {
 
         if let Some(app) = app_id {
             let usage_key = format!("{}:{}", account_id, app);
-            if let Some(mut pool) = self.app_pools.remove(app) {
+            if let Some(mut pool) = self.app_pools.remove(app).map(|stored| stored.0) {
                 let user_used = self.app_user_usage.get(&usage_key).copied().unwrap_or(0);
 
                 let returnable = user_used.min(bytes_freed);
@@ -82,14 +82,15 @@ impl Contract {
                 pool.used_bytes = pool.used_bytes.saturating_sub(returnable);
                 self.app_user_usage
                     .insert(usage_key, user_used.saturating_sub(returnable));
-                self.app_pools.insert(app.to_string(), pool);
+                self.app_pools.insert(app.to_string(), (pool).into());
 
                 let remainder = bytes_freed.saturating_sub(returnable);
                 if remainder > 0
-                    && let Some(mut user) = self.user_storage.remove(account_id)
+                    && let Some(mut user) =
+                        self.user_storage.remove(account_id).map(|stored| stored.0)
                 {
                     user.used_bytes = user.used_bytes.saturating_sub(remainder);
-                    self.user_storage.insert(account_id.clone(), user);
+                    self.user_storage.insert(account_id.clone(), (user).into());
                 }
                 return;
             }
@@ -99,20 +100,20 @@ impl Contract {
             self.app_user_usage
                 .insert(usage_key, pool_bytes.saturating_sub(from_pool));
             if from_user > 0
-                && let Some(mut user) = self.user_storage.remove(account_id)
+                && let Some(mut user) = self.user_storage.remove(account_id).map(|stored| stored.0)
             {
                 user.used_bytes = user.used_bytes.saturating_sub(from_user);
-                self.user_storage.insert(account_id.clone(), user);
+                self.user_storage.insert(account_id.clone(), (user).into());
             }
             return;
         }
 
-        if let Some(mut user) = self.user_storage.remove(account_id) {
+        if let Some(mut user) = self.user_storage.remove(account_id).map(|stored| stored.0) {
             let from_tier2 = user.tier2_used_bytes.min(bytes_freed);
             let from_tier3 = bytes_freed - from_tier2;
             user.tier2_used_bytes = user.tier2_used_bytes.saturating_sub(from_tier2);
             user.used_bytes = user.used_bytes.saturating_sub(from_tier3);
-            self.user_storage.insert(account_id.clone(), user);
+            self.user_storage.insert(account_id.clone(), (user).into());
             if from_tier2 > 0 {
                 let cost = (from_tier2 as u128) * storage_byte_cost();
                 self.platform_storage_balance = self.platform_storage_balance.saturating_add(cost);
@@ -123,7 +124,7 @@ impl Contract {
         self.platform_storage_balance = self.platform_storage_balance.saturating_add(cost);
     }
 
-    fn charge_user_storage(
+    pub(crate) fn charge_user_storage(
         &mut self,
         account_id: &AccountId,
         bytes_used: u64,
@@ -132,7 +133,7 @@ impl Contract {
         let mut user = self
             .user_storage
             .get(account_id)
-            .cloned()
+            .map(|stored| stored.0.clone())
             .unwrap_or_default();
 
         let available = user
@@ -153,7 +154,35 @@ impl Contract {
         }
 
         user.used_bytes += bytes_used;
-        self.user_storage.insert(account_id.clone(), user);
+        self.user_storage.insert(account_id.clone(), (user).into());
         Ok(())
+    }
+
+    /// Record approval bytes against the caller without touching `platform_storage_balance`.
+    pub(crate) fn credit_approval_storage(
+        &mut self,
+        account_id: &AccountId,
+        bytes_used: u64,
+        cost: u128,
+    ) {
+        let mut user = self
+            .user_storage
+            .get(account_id)
+            .map(|stored| stored.0.clone())
+            .unwrap_or_default();
+        user.balance.0 = user.balance.0.saturating_add(cost);
+        user.used_bytes = user.used_bytes.saturating_add(bytes_used);
+        self.user_storage.insert(account_id.clone(), (user).into());
+    }
+
+    /// Return approval bytes to the caller's user storage without crediting the platform pool.
+    pub(crate) fn release_approval_storage(&mut self, account_id: &AccountId, bytes_freed: u64) {
+        if bytes_freed == 0 {
+            return;
+        }
+        if let Some(mut user) = self.user_storage.remove(account_id).map(|stored| stored.0) {
+            user.used_bytes = user.used_bytes.saturating_sub(bytes_freed);
+            self.user_storage.insert(account_id.clone(), (user).into());
+        }
     }
 }

@@ -3,7 +3,7 @@ use crate::*;
 #[near]
 impl Contract {
     pub fn get_app_pool(&self, app_id: String) -> Option<AppPool> {
-        self.app_pools.get(&app_id).cloned()
+        self.app_pools.get(&app_id).map(|stored| stored.0.clone())
     }
 
     pub fn get_app_user_usage(&self, account_id: AccountId, app_id: String) -> u64 {
@@ -24,7 +24,7 @@ impl Contract {
     pub fn get_user_storage(&self, account_id: AccountId) -> UserStorageBalance {
         self.user_storage
             .get(&account_id)
-            .cloned()
+            .map(|stored| stored.0.clone())
             .unwrap_or_default()
     }
 

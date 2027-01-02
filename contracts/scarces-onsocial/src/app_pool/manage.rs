@@ -117,7 +117,7 @@ impl Contract {
             approved_creators: Vec::new(),
         };
 
-        self.app_pools.insert(app_id.clone(), pool);
+        self.app_pools.insert(app_id.clone(), (pool).into());
         self.app_pool_ids.insert(app_id.clone());
 
         if let Some(p) = self.app_pools.get(&app_id) {

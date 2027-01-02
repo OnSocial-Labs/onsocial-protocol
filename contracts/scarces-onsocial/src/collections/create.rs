@@ -210,7 +210,8 @@ impl Contract {
 
         let before = self.storage_usage_flushed();
 
-        self.collections.insert(collection_id.clone(), collection);
+        self.collections
+            .insert(collection_id.clone(), (collection).into());
 
         if !self.collections_by_creator.contains_key(creator_id) {
             self.collections_by_creator.insert(
@@ -233,7 +234,9 @@ impl Contract {
             if let Some(set) = self.collections_by_creator.get_mut(creator_id) {
                 set.remove(&collection_id);
             }
-            self.collections.remove(&collection_id);
+            self.collections
+                .remove(&collection_id)
+                .map(|stored| stored.0);
             return Err(e);
         }
 

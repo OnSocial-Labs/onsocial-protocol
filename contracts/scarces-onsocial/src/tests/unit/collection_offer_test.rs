@@ -274,14 +274,19 @@ fn accept_collection_offer_expired_refunds() {
             .build()
     );
 
-    let err = contract
+    contract
         .execute(make_request(Action::AcceptCollectionOffer {
             collection_id: "accol4".to_string(),
             token_id: tid,
             buyer_id: buyer(),
         }))
-        .unwrap_err();
-    assert!(matches!(err, MarketplaceError::InvalidState(_)));
+        .unwrap();
+    assert!(
+        contract
+            .get_collection_offer("accol4".to_string(), buyer())
+            .is_none(),
+        "expired collection offer is removed and refunded"
+    );
 }
 
 #[test]

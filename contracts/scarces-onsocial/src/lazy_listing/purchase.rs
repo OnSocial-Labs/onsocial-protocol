@@ -16,7 +16,11 @@ impl Contract {
             )));
         }
 
-        let Some(mut listing) = self.lazy_listings.get(&listing_id).cloned() else {
+        let Some(mut listing) = self
+            .lazy_listings
+            .get(&listing_id)
+            .map(|stored| stored.0.clone())
+        else {
             self.pending_attached_balance += deposit;
             return Err(MarketplaceError::NotFound("Lazy listing not found".into()));
         };
@@ -129,7 +133,7 @@ impl Contract {
                         if let Some(app) = self.resolve_token_app_id(tid, app_id.as_deref()) {
                             self.untrack_app_owner(&app, buyer_id);
                         }
-                        self.scarces_by_id.remove(tid);
+                        self.scarces_by_id.remove(tid).map(|stored| stored.0);
                         self.remove_token_from_owner(buyer_id, tid);
                     }
                 }
@@ -154,7 +158,7 @@ impl Contract {
                     if let Some(app) = self.resolve_token_app_id(tid, app_id.as_deref()) {
                         self.untrack_app_owner(&app, buyer_id);
                     }
-                    self.scarces_by_id.remove(tid);
+                    self.scarces_by_id.remove(tid).map(|stored| stored.0);
                     self.remove_token_from_owner(buyer_id, tid);
                 }
                 self.pending_attached_balance += deposit;
@@ -167,7 +171,7 @@ impl Contract {
         if listing.minted_count < total_editions {
             let before_update = self.storage_usage_flushed();
             self.lazy_listings
-                .insert(listing_id.clone(), listing.clone());
+                .insert(listing_id.clone(), listing.clone().into());
             let after_update = self.storage_usage_flushed();
             match after_update.cmp(&before_update) {
                 std::cmp::Ordering::Greater => {
@@ -189,7 +193,9 @@ impl Contract {
             }
         } else {
             let before_remove = self.storage_usage_flushed();
-            self.lazy_listings.remove(&listing_id);
+            self.lazy_listings
+                .remove(&listing_id)
+                .map(|stored| stored.0);
             let bytes_freed = before_remove.saturating_sub(self.storage_usage_flushed());
             self.release_storage_waterfall(&creator_id, bytes_freed, app_id.as_deref());
             if self.dollar_unit_override.is_some() {
@@ -233,7 +239,7 @@ impl Contract {
             .iter()
             .filter(|(_, l)| l.expires_at.map(|e| e <= now).unwrap_or(false))
             .take(limit)
-            .map(|(id, l)| (id.clone(), l.clone()))
+            .map(|(id, l)| (id.clone(), l.0.clone()))
             .collect();
 
         let mut count = 0u64;
@@ -244,7 +250,9 @@ impl Contract {
             let creator_id = listing.creator_id.clone();
             let app_id = listing.app_id.clone();
             let before = self.storage_usage_flushed();
-            self.lazy_listings.remove(&listing_id);
+            self.lazy_listings
+                .remove(&listing_id)
+                .map(|stored| stored.0);
             let bytes_freed = before.saturating_sub(self.storage_usage_flushed());
             self.release_storage_waterfall(&creator_id, bytes_freed, app_id.as_deref());
             events::emit_lazy_listing_expired(&creator_id, &listing_id);

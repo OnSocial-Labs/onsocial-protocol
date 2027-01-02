@@ -287,7 +287,7 @@ fn create_collection_invite_only_blocks_outsider() {
     let mut contract = new_contract();
     contract.app_pools.insert(
         "gated".to_string(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(10u128.pow(24)),
             used_bytes: 0,
@@ -299,7 +299,8 @@ fn create_collection_invite_only_blocks_outsider() {
             metadata: None,
             creator_access: CreatorAccess::InviteOnly,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let mut cfg = minimal_config("gated-col");
@@ -330,7 +331,7 @@ fn create_collection_snapshots_commission_bps() {
     let mut contract = new_contract();
     contract.app_pools.insert(
         "snap".to_string(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(10u128.pow(24)),
             used_bytes: 0,
@@ -342,7 +343,8 @@ fn create_collection_snapshots_commission_bps() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let mut cfg = minimal_config("snap-col");
@@ -357,11 +359,15 @@ fn create_collection_snapshots_commission_bps() {
     let col = contract.collections.get("snap-col").unwrap();
     assert_eq!(col.app_commission_bps, 400);
     assert_eq!(
-        contract.calculate_app_commission(10_000, Some("snap"), Some(col.app_commission_bps)),
+        contract
+            .calculate_app_commission(10_000, Some("snap"), Some(col.app_commission_bps))
+            .unwrap(),
         400
     );
     assert_eq!(
-        contract.calculate_app_commission(10_000, Some("snap"), None),
+        contract
+            .calculate_app_commission(10_000, Some("snap"), None)
+            .unwrap(),
         900,
         "live pool fallback uses updated bps"
     );

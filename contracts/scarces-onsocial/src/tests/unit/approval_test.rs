@@ -39,7 +39,7 @@ fn approve_scarce_happy() {
     let mut contract = setup_contract();
     let tid = mint_token_via_execute(&mut contract, &owner());
 
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
     contract
         .execute(make_request(Action::ApproveScarce {
             token_id: tid.clone(),
@@ -57,7 +57,7 @@ fn approve_scarce_reapproval_increments_id() {
     let mut contract = setup_contract();
     let tid = mint_token_via_execute(&mut contract, &owner());
 
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
     contract
         .execute(make_request(Action::ApproveScarce {
             token_id: tid.clone(),
@@ -95,7 +95,7 @@ fn approve_scarce_reapproval_increments_id() {
 fn approve_scarce_rejects_too_many_approvals() {
     let mut contract = setup_contract();
     let tid = mint_token_via_execute(&mut contract, &owner());
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
 
     for index in 0..MAX_APPROVED_ACCOUNT_IDS_PER_TOKEN {
         contract
@@ -122,7 +122,7 @@ fn approve_scarce_rejects_non_json_safe_approval_id() {
     let mut contract = setup_contract();
     let tid = mint_token_via_execute(&mut contract, &owner());
     contract.next_approval_id = MAX_APPROVAL_ID_JSON_SAFE + 1;
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
 
     let err = contract
         .execute(make_request(Action::ApproveScarce {
@@ -153,7 +153,7 @@ fn approve_scarce_not_owner_fails() {
 #[test]
 fn approve_scarce_token_not_found_fails() {
     let mut contract = setup_contract();
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
 
     let err = contract
         .execute(make_request(Action::ApproveScarce {
@@ -195,7 +195,7 @@ fn approve_scarce_soulbound_fails() {
         .mint("soul1".to_string(), ctx, metadata, Some(ovr))
         .unwrap();
 
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
     let err = contract
         .execute(make_request(Action::ApproveScarce {
             token_id: "soul1".to_string(),
@@ -210,7 +210,7 @@ fn approve_scarce_soulbound_fails() {
 fn revoke_scarce_happy() {
     let mut contract = setup_contract();
     let tid = mint_token_via_execute(&mut contract, &owner());
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
     contract
         .execute(make_request(Action::ApproveScarce {
             token_id: tid.clone(),
@@ -234,7 +234,7 @@ fn revoke_scarce_happy() {
 fn revoke_scarce_not_owner_fails() {
     let mut contract = setup_contract();
     let tid = mint_token_via_execute(&mut contract, &owner());
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
     contract
         .execute(make_request(Action::ApproveScarce {
             token_id: tid.clone(),
@@ -256,7 +256,7 @@ fn revoke_scarce_not_owner_fails() {
 #[test]
 fn revoke_scarce_token_not_found_fails() {
     let mut contract = setup_contract();
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
 
     let err = contract
         .execute(make_request(Action::RevokeScarce {
@@ -271,7 +271,7 @@ fn revoke_scarce_token_not_found_fails() {
 fn revoke_all_scarce_happy() {
     let mut contract = setup_contract();
     let tid = mint_token_via_execute(&mut contract, &owner());
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
     contract
         .execute(make_request(Action::ApproveScarce {
             token_id: tid.clone(),
@@ -312,7 +312,7 @@ fn revoke_all_scarce_not_owner_fails() {
 #[test]
 fn revoke_all_scarce_token_not_found_fails() {
     let mut contract = setup_contract();
-    testing_env!(context_with_deposit(owner(), 1).build());
+    testing_env!(context_with_deposit(owner(), 5_000_000_000_000_000_000_000_000).build());
 
     let err = contract
         .execute(make_request(Action::RevokeAllScarce {

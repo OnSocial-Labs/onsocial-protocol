@@ -66,6 +66,8 @@ impl Contract {
             publish_request_accounts: LookupMap::new(StorageKey::PublishRequestAccounts),
             pending_attached_balance: 0,
             dollar_unit_override: None,
+            state_version: crate::stored_codec::STATE_VERSION,
+            offer_index_ready: true,
         }
     }
 

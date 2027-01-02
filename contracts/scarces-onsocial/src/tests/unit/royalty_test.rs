@@ -20,7 +20,7 @@ fn merge_app_only() {
 
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -32,7 +32,8 @@ fn merge_app_only() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let result = contract
@@ -77,7 +78,7 @@ fn merge_disjoint_accounts() {
 
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -89,7 +90,8 @@ fn merge_disjoint_accounts() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let mut creator_royalty = HashMap::new();
@@ -125,7 +127,7 @@ fn merge_shared_account_summed() {
 
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -137,7 +139,8 @@ fn merge_shared_account_summed() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let mut creator_royalty = HashMap::new();
@@ -161,7 +164,7 @@ fn merge_exceeds_max_royalty_bps_fails() {
 
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -173,7 +176,8 @@ fn merge_exceeds_max_royalty_bps_fails() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let mut creator_royalty = HashMap::new();
@@ -195,7 +199,7 @@ fn merge_exactly_max_royalty_bps_ok() {
 
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(0),
             used_bytes: 0,
@@ -207,7 +211,8 @@ fn merge_exactly_max_royalty_bps_ok() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     let mut creator_royalty = HashMap::new();
@@ -371,7 +376,7 @@ fn settle_secondary_emits_royalty_paid() {
 
     let mut token = make_token(Some(royalty));
     token.owner_id = seller.clone();
-    contract.scarces_by_id.insert("s:1".into(), token);
+    contract.scarces_by_id.insert("s:1".into(), (token).into());
 
     let sale_price: u128 = 1_000_000_000_000_000_000_000_000; // 1 NEAR
     let _ = contract
@@ -412,7 +417,7 @@ fn settle_secondary_creator_seller_still_emits_royalty_only() {
 
     let mut token = make_token(Some(royalty));
     token.owner_id = creator();
-    contract.scarces_by_id.insert("s:2".into(), token);
+    contract.scarces_by_id.insert("s:2".into(), (token).into());
 
     let sale_price: u128 = 1_000_000_000_000_000_000_000_000;
     let _ = contract

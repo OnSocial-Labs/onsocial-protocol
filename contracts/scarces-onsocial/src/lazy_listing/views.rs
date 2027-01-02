@@ -3,7 +3,9 @@ use crate::*;
 #[near]
 impl Contract {
     pub fn get_lazy_listing(&self, listing_id: String) -> Option<LazyListingRecord> {
-        self.lazy_listings.get(&listing_id).cloned()
+        self.lazy_listings
+            .get(&listing_id)
+            .map(|stored| stored.0.clone())
     }
 
     pub fn get_lazy_listings_by_creator(
@@ -19,7 +21,7 @@ impl Contract {
             .filter(|(_, l)| l.creator_id == creator_id)
             .skip(start)
             .take(limit)
-            .map(|(id, l)| (id.clone(), l.clone()))
+            .map(|(id, l)| (id.clone(), l.0.clone()))
             .collect()
     }
 
@@ -36,7 +38,7 @@ impl Contract {
             .filter(|(_, l)| l.app_id.as_deref() == Some(&app_id))
             .skip(start)
             .take(limit)
-            .map(|(id, l)| (id.clone(), l.clone()))
+            .map(|(id, l)| (id.clone(), l.0.clone()))
             .collect()
     }
 

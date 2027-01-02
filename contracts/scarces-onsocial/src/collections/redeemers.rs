@@ -38,9 +38,14 @@ impl Contract {
             && let Err(e) = self.charge_storage_waterfall(actor_id, bytes_used, app_id.as_deref())
         {
             // Roll back the roster write if storage charge fails.
-            if let Some(mut rolled) = self.collections.get(collection_id).cloned() {
+            if let Some(mut rolled) = self
+                .collections
+                .get(collection_id)
+                .map(|stored| stored.0.clone())
+            {
                 rolled.redeemers.retain(|id| id != &account_id);
-                self.collections.insert(collection_id.to_string(), rolled);
+                self.collections
+                    .insert(collection_id.to_string(), (rolled).into());
             }
             return Err(e);
         }
@@ -130,9 +135,14 @@ impl Contract {
         if bytes_used > 0
             && let Err(e) = self.charge_storage_waterfall(actor_id, bytes_used, app_id.as_deref())
         {
-            if let Some(mut rolled) = self.collections.get(collection_id).cloned() {
+            if let Some(mut rolled) = self
+                .collections
+                .get(collection_id)
+                .map(|stored| stored.0.clone())
+            {
                 rolled.redeemers = previous;
-                self.collections.insert(collection_id.to_string(), rolled);
+                self.collections
+                    .insert(collection_id.to_string(), (rolled).into());
             }
             return Err(e);
         }

@@ -124,7 +124,7 @@ impl Contract {
         let mut collection = self
             .collections
             .get(collection_id)
-            .cloned()
+            .map(|stored| stored.0.clone())
             .ok_or_else(|| MarketplaceError::NotFound("Collection not found".into()))?;
 
         self.check_collection_authority(actor_id, &collection)?;
@@ -143,7 +143,7 @@ impl Contract {
 
         let before = self.storage_usage_flushed();
         self.collections
-            .insert(collection_id.to_string(), collection.clone());
+            .insert(collection_id.to_string(), collection.clone().into());
         let after = self.storage_usage_flushed();
 
         match after.cmp(&before) {
@@ -193,7 +193,7 @@ impl Contract {
         let mut collection = self
             .collections
             .get(collection_id)
-            .cloned()
+            .map(|stored| stored.0.clone())
             .ok_or_else(|| MarketplaceError::NotFound("Collection not found".into()))?;
 
         self.check_collection_authority(actor_id, &collection)?;
@@ -315,7 +315,7 @@ impl Contract {
 
         let before = self.storage_usage_flushed();
         self.collections
-            .insert(collection_id.to_string(), collection.clone());
+            .insert(collection_id.to_string(), collection.clone().into());
         let after = self.storage_usage_flushed();
 
         match after.cmp(&before) {
@@ -384,7 +384,7 @@ impl Contract {
         let mut collection = self
             .collections
             .get(collection_id)
-            .cloned()
+            .map(|stored| stored.0.clone())
             .ok_or_else(|| MarketplaceError::NotFound("Collection not found".into()))?;
 
         if collection.app_id.as_deref() != Some(app_id) {
@@ -407,7 +407,7 @@ impl Contract {
 
         let before = self.storage_usage_flushed();
         self.collections
-            .insert(collection_id.to_string(), collection.clone());
+            .insert(collection_id.to_string(), collection.clone().into());
         let after = self.storage_usage_flushed();
 
         match after.cmp(&before) {

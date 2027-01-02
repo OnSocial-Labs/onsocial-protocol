@@ -27,12 +27,13 @@ fn tier3_user_balance_covers_storage() {
 
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(byte_cost * 100),
             used_bytes: 0,
             tier2_used_bytes: 0,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     contract
@@ -83,7 +84,7 @@ fn tier1_app_pool_covers_storage() {
 
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: creator(),
             balance: U128(byte_cost * 200),
             used_bytes: 0,
@@ -95,7 +96,8 @@ fn tier1_app_pool_covers_storage() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     contract
@@ -121,7 +123,7 @@ fn tier1_per_user_cap_falls_to_tier3() {
 
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: creator(),
             balance: U128(byte_cost * 1000),
             used_bytes: 0,
@@ -133,7 +135,8 @@ fn tier1_per_user_cap_falls_to_tier3() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
 
     contract.pending_attached_balance = byte_cost * 20;
@@ -156,12 +159,13 @@ fn release_tier2_credits_platform_pool() {
     contract.platform_storage_balance = 0;
     contract.user_storage.insert(
         buyer(),
-        UserStorageBalance {
+        (UserStorageBalance {
             balance: U128(0),
             used_bytes: 0,
             tier2_used_bytes: 50,
             spending_cap: None,
-        },
+        })
+        .into(),
     );
 
     contract.release_storage_waterfall(&buyer(), 30, None);
@@ -179,7 +183,7 @@ fn release_tier1_credits_app_pool() {
 
     contract.app_pools.insert(
         app.clone(),
-        AppPool {
+        (AppPool {
             owner_id: creator(),
             balance: U128(byte_cost * 100),
             used_bytes: 40,
@@ -191,7 +195,8 @@ fn release_tier1_credits_app_pool() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
     let usage_key = format!("{}:{}", buyer(), app);
     contract.app_user_usage.insert(usage_key.clone(), 40);

@@ -230,7 +230,7 @@ impl Contract {
                     if let Some(app) = self.resolve_token_app_id(tid, app_id.as_deref()) {
                         self.untrack_app_owner(&app, buyer_id);
                     }
-                    self.scarces_by_id.remove(tid);
+                    self.scarces_by_id.remove(tid).map(|stored| stored.0);
                     self.remove_token_from_owner(buyer_id, tid);
                 }
                 let mut restored = self.collections.get(&collection_id).unwrap().clone();
@@ -381,7 +381,7 @@ impl Contract {
                 if let Some(app) = self.resolve_token_app_id(tid, app_id.as_deref()) {
                     self.untrack_app_owner(&app, recipient);
                 }
-                self.scarces_by_id.remove(tid);
+                self.scarces_by_id.remove(tid).map(|stored| stored.0);
                 self.remove_token_from_owner(recipient, tid);
             }
             let mut restored = self.collections.get(collection_id).unwrap().clone();
@@ -510,7 +510,7 @@ impl Contract {
                 if let Some(app) = self.resolve_token_app_id(tid, app_id.as_deref()) {
                     self.untrack_app_owner(&app, &receivers[i]);
                 }
-                self.scarces_by_id.remove(tid);
+                self.scarces_by_id.remove(tid).map(|stored| stored.0);
                 self.remove_token_from_owner(&receivers[i], tid);
             }
             let mut restored = self.collections.get(collection_id).unwrap().clone();

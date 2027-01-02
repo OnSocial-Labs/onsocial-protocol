@@ -15,9 +15,9 @@ impl Contract {
         self.charge_storage_waterfall(payer_id, bytes_used, app_id)?;
 
         if price > 0 {
-            let (rev, app_amt) = self.route_fee(price, app_id);
+            let (rev, app_amt) = self.route_fee(price, app_id)?;
 
-            let app_commission = self.calculate_app_commission(price, app_id, commission_bps);
+            let app_commission = self.calculate_app_commission(price, app_id, commission_bps)?;
             if app_commission > 0
                 && let Some(aid) = app_id
                 && let Some(pool) = self.app_pools.get(aid)
@@ -67,14 +67,17 @@ impl Contract {
         seller_id: &AccountId,
         buyer_id: &AccountId,
     ) -> Result<PrimarySaleResult, MarketplaceError> {
-        let token_clone = self.scarces_by_id.get(token_id).cloned();
+        let token_clone = self
+            .scarces_by_id
+            .get(token_id)
+            .map(|stored| stored.0.clone());
         let app_id = self.resolve_token_app_id(
             token_id,
             token_clone.as_ref().and_then(|t| t.app_id.as_deref()),
         );
 
-        let (total_fee, _, _, _) = self.calculate_fee_split(sale_price, app_id.as_deref());
-        let (revenue, app_pool_amount) = self.route_fee(sale_price, app_id.as_deref());
+        let (total_fee, _, _, _) = self.calculate_fee_split(sale_price, app_id.as_deref())?;
+        let (revenue, app_pool_amount) = self.route_fee(sale_price, app_id.as_deref())?;
         let amount_after_fee = sale_price.saturating_sub(total_fee);
 
         if let Some(ref token) = token_clone {
@@ -108,38 +111,47 @@ impl Contract {
         })
     }
 
+    pub(crate) fn bps_amount(price: u128, bps: u16) -> Result<u128, MarketplaceError> {
+        price
+            .checked_mul(bps as u128)
+            .and_then(|scaled| scaled.checked_div(BASIS_POINTS as u128))
+            .ok_or_else(|| MarketplaceError::InvalidInput("Fee calculation overflow".into()))
+    }
+
     pub(crate) fn calculate_fee_split(
         &self,
         price: u128,
         app_id: Option<&str>,
-    ) -> (u128, u128, u128, u128) {
-        let total_fee = (price * self.fee_config.total_fee_bps as u128) / BASIS_POINTS as u128;
+    ) -> Result<(u128, u128, u128, u128), MarketplaceError> {
+        let total_fee = Self::bps_amount(price, self.fee_config.total_fee_bps)?;
 
         if let Some(app) = app_id
             && self.app_pools.contains_key(app)
         {
-            let app_amount =
-                (price * self.fee_config.app_pool_fee_bps as u128) / BASIS_POINTS as u128;
+            let app_amount = Self::bps_amount(price, self.fee_config.app_pool_fee_bps)?;
             let revenue = total_fee.saturating_sub(app_amount);
-            return (total_fee, app_amount, 0, revenue);
+            return Ok((total_fee, app_amount, 0, revenue));
         }
 
-        let platform_amount =
-            (price * self.fee_config.platform_storage_fee_bps as u128) / BASIS_POINTS as u128;
+        let platform_amount = Self::bps_amount(price, self.fee_config.platform_storage_fee_bps)?;
         let revenue = total_fee.saturating_sub(platform_amount);
-        (total_fee, 0, platform_amount, revenue)
+        Ok((total_fee, 0, platform_amount, revenue))
     }
 
     // Token accounting guarantee: if app pool is unavailable at settlement, its fee share is redirected to platform storage.
-    pub(crate) fn route_fee(&mut self, price: u128, app_id: Option<&str>) -> (u128, u128) {
-        let (_, app_amount, platform_amount, revenue) = self.calculate_fee_split(price, app_id);
+    pub(crate) fn route_fee(
+        &mut self,
+        price: u128,
+        app_id: Option<&str>,
+    ) -> Result<(u128, u128), MarketplaceError> {
+        let (_, app_amount, platform_amount, revenue) = self.calculate_fee_split(price, app_id)?;
 
         if app_amount > 0
             && let Some(app) = app_id
         {
-            if let Some(mut pool) = self.app_pools.remove(app) {
+            if let Some(mut pool) = self.app_pools.remove(app).map(|stored| stored.0) {
                 pool.balance.0 = pool.balance.0.saturating_add(app_amount);
-                self.app_pools.insert(app.to_string(), pool);
+                self.app_pools.insert(app.to_string(), (pool).into());
             } else {
                 env::log_str(&format!(
                     "WARN: app pool '{}' missing during route_fee; {} yN → platform pool",
@@ -160,7 +172,7 @@ impl Contract {
             self.transfer_marketplace_revenue(revenue);
         }
 
-        (revenue, app_amount)
+        Ok((revenue, app_amount))
     }
 
     /// Pay marketplace revenue to `fee_recipient`, splitting 50/50 when a
@@ -190,7 +202,7 @@ impl Contract {
         price: u128,
         app_id: Option<&str>,
         snapshot_bps: Option<u16>,
-    ) -> u128 {
+    ) -> Result<u128, MarketplaceError> {
         let bps = match snapshot_bps {
             Some(v) if v != u16::MAX => v,
             _ => {
@@ -198,17 +210,17 @@ impl Contract {
                     if let Some(pool) = self.app_pools.get(app) {
                         pool.primary_sale_bps
                     } else {
-                        return 0;
+                        return Ok(0);
                     }
                 } else {
-                    return 0;
+                    return Ok(0);
                 }
             }
         };
         if bps > 0 {
-            (price * bps as u128) / BASIS_POINTS as u128
+            Self::bps_amount(price, bps)
         } else {
-            0
+            Ok(0)
         }
     }
 

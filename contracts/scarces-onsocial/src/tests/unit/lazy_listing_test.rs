@@ -96,7 +96,7 @@ fn create_lazy_listing_invite_only_blocks_outsider() {
     let mut contract = setup_contract();
     contract.app_pools.insert(
         "gated".to_string(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(10u128.pow(24)),
             used_bytes: 0,
@@ -108,7 +108,8 @@ fn create_lazy_listing_invite_only_blocks_outsider() {
             metadata: None,
             creator_access: CreatorAccess::InviteOnly,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
     testing_env!(context(creator()).build());
 
@@ -125,7 +126,7 @@ fn create_lazy_listing_snapshots_commission_and_emits_app_id() {
     let mut contract = setup_contract();
     contract.app_pools.insert(
         "snap".to_string(),
-        AppPool {
+        (AppPool {
             owner_id: owner(),
             balance: U128(10u128.pow(24)),
             used_bytes: 0,
@@ -137,7 +138,8 @@ fn create_lazy_listing_snapshots_commission_and_emits_app_id() {
             metadata: None,
             creator_access: CreatorAccess::Open,
             approved_creators: vec![],
-        },
+        })
+        .into(),
     );
     testing_env!(context(creator()).build());
 
@@ -167,7 +169,9 @@ fn create_lazy_listing_snapshots_commission_and_emits_app_id() {
     pool.primary_sale_bps = 900;
     contract.app_pools.insert("snap".to_string(), pool);
     assert_eq!(
-        contract.calculate_app_commission(10_000, Some("snap"), Some(listing.app_commission_bps)),
+        contract
+            .calculate_app_commission(10_000, Some("snap"), Some(listing.app_commission_bps))
+            .unwrap(),
         350
     );
 }
