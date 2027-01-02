@@ -4,10 +4,7 @@ import {
   dismissNextDevOverlay,
   gotoApp,
 } from './helpers';
-import {
-  setE2eGraphProfile,
-  setE2eGraphWriting,
-} from './helpers/e2e-graph';
+import { setE2eGraphProfile, setE2eGraphWriting } from './helpers/e2e-graph';
 
 type FaceProbe = {
   first: number | null;
@@ -143,6 +140,56 @@ async function expectStablePill(page: Page): Promise<void> {
   await expect(entry).toHaveAccessibleName('Open page');
 }
 
+async function measureChevronAndDock(page: Page): Promise<{
+  chevronY: number;
+  dockHeight: number;
+}> {
+  return page.evaluate(() => {
+    const chevron = document.querySelector('button.portfolio-page-chevron');
+    const dock = document.querySelector('.portfolio-summon-dock');
+    if (!(chevron instanceof HTMLElement) || !(dock instanceof HTMLElement)) {
+      throw new Error('missing chevron or dock');
+    }
+    return {
+      chevronY: chevron.getBoundingClientRect().y,
+      dockHeight: dock.getBoundingClientRect().height,
+    };
+  });
+}
+
+async function stillSettledDock(page: Page, name: string): Promise<void> {
+  const dir = process.env.E2E_WALKTHROUGH_DIR;
+  if (!dir) return;
+  await dismissNextDevOverlay(page);
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      })
+  );
+  await page.screenshot({
+    path: `${dir}/${name}.png`,
+    animations: 'disabled',
+    caret: 'hide',
+    clip: await page.locator('.portfolio-summon-dock').evaluate((dock) => {
+      const rect = dock.getBoundingClientRect();
+      const chevron = document.querySelector('button.portfolio-page-chevron');
+      const chevronTop =
+        chevron instanceof HTMLElement
+          ? chevron.getBoundingClientRect().top
+          : rect.top;
+      const top = Math.max(0, Math.min(rect.top, chevronTop) - 24);
+      return {
+        x: 0,
+        y: top,
+        width: window.innerWidth,
+        height: Math.min(window.innerHeight - top, rect.bottom - top + 16),
+      };
+    }),
+  });
+}
+
 test.describe('portfolio swipe-up pill', () => {
   test('keeps the face still and offers a 44px hit', async ({ page }) => {
     await expectStablePill(page);
@@ -151,6 +198,61 @@ test.describe('portfolio swipe-up pill', () => {
   test('keeps the face still on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await expectStablePill(page);
+  });
+
+  test('keeps the chevron and dock height when the pill is missing', async ({
+    page,
+  }) => {
+    await page.addInitScript(`(() => {
+      try {
+        localStorage.setItem('onsocial.app.wallet.accountId', 'alice.testnet');
+        localStorage.setItem('onsocial.e2e.accountId', 'alice.testnet');
+      } catch (error) {}
+    })();`);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await gotoApp(page, '/@alice.testnet');
+    await dismissNextDevOverlay(page);
+    const chevron = page.getByRole('button', {
+      name: 'Open page',
+      exact: true,
+    });
+    await expect(chevron).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const pill = page.locator(
+      '.portfolio-summon-line > .os-dock-pill.portfolio-summon'
+    );
+    await expect(pill).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        })
+    );
+
+    await stillSettledDock(page, 'dock-settled-1280');
+    if (process.env.E2E_WALKTHROUGH_DIR) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(chevron).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+      await expect(pill).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+      await stillSettledDock(page, 'dock-settled-390');
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await expect(chevron).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+      await expect(pill).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    }
+
+    const withPill = await measureChevronAndDock(page);
+    await pill.evaluate((node) => {
+      if (node instanceof HTMLElement) node.style.display = 'none';
+    });
+    await expect(pill).toBeHidden();
+    await expect(chevron).toBeVisible();
+    const withoutPill = await measureChevronAndDock(page);
+    expect(
+      Math.abs(withPill.chevronY - withoutPill.chevronY)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(withPill.dockHeight - withoutPill.dockHeight)
+    ).toBeLessThanOrEqual(1);
   });
 
   test('stays off writing and another user’s writing', async ({ page }) => {
@@ -163,9 +265,9 @@ test.describe('portfolio swipe-up pill', () => {
     await expect(
       page.getByRole('button', { name: 'Open page', exact: true })
     ).toHaveCount(0);
-    await expect(page.locator('.portfolio-frame.is-portfolio-swipe')).toHaveCount(
-      0
-    );
+    await expect(
+      page.locator('.portfolio-frame.is-portfolio-swipe')
+    ).toHaveCount(0);
 
     await gotoApp(page, '/@bob.testnet');
     await dismissNextDevOverlay(page);
@@ -180,9 +282,9 @@ test.describe('portfolio swipe-up pill', () => {
     await expect(
       page.getByRole('button', { name: 'Open page', exact: true })
     ).toHaveCount(0);
-    await expect(page.locator('.portfolio-frame.is-portfolio-swipe')).toHaveCount(
-      0
-    );
+    await expect(
+      page.locator('.portfolio-frame.is-portfolio-swipe')
+    ).toHaveCount(0);
   });
 });
 
@@ -312,7 +414,7 @@ async function measurePillAgainstFace(page: Page): Promise<{
         rect.left + rect.width / 2,
         rect.top + rect.height / 2
       );
-      if (!(link instanceof Element) || !link.contains(hit) && hit !== link) {
+      if (!(link instanceof Element) || (!link.contains(hit) && hit !== link)) {
         iconHit = false;
       }
     }
