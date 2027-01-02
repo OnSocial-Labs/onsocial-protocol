@@ -120,4 +120,55 @@ describe('DM transfer QR scan', () => {
       { timeout: 3000 }
     );
   });
+
+  it('retries the camera chunk after a failed load', async () => {
+    vi.resetModules();
+    let attempts = 0;
+    vi.doMock('@/features/scarces/ticket-door-camera', async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error('chunk failed');
+      }
+      return await vi.importActual('@/features/scarces/ticket-door-camera');
+    });
+    const { DmQrPanel: ReloadedQrPanel } = await import('./dm-backup-views');
+
+    function ReloadedHarness() {
+      const [value, setValue] = useState('');
+      return (
+        <ReloadedQrPanel
+          title="Transfer history via QR"
+          code={null}
+          imageUrl={null}
+          exp={null}
+          error={null}
+          paste={{
+            value,
+            onChange: setValue,
+            onSubmit: () => undefined,
+            pending: false,
+          }}
+          onBack={() => undefined}
+        />
+      );
+    }
+
+    const first = render(<ReloadedHarness />);
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'Camera blocked in this browser. Paste a transfer code instead.'
+        )
+      ).toBeTruthy();
+    });
+    expect(attempts).toBe(1);
+    first.unmount();
+
+    render(<ReloadedHarness />);
+    await waitFor(() => {
+      expect(document.querySelector('.ticket-door-camera.is-live')).toBeTruthy();
+    });
+    expect(attempts).toBe(2);
+    vi.doUnmock('@/features/scarces/ticket-door-camera');
+  });
 });

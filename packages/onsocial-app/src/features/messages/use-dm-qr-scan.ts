@@ -8,7 +8,12 @@ let doorCameraLoader: Promise<DoorCamera> | null = null;
 
 function loadDoorCamera(): Promise<DoorCamera> {
   if (doorCameraLoader) return doorCameraLoader;
-  doorCameraLoader = import('@/features/scarces/ticket-door-camera');
+  doorCameraLoader = import('@/features/scarces/ticket-door-camera').catch(
+    (error: unknown) => {
+      doorCameraLoader = null;
+      throw error;
+    }
+  );
   return doorCameraLoader;
 }
 
