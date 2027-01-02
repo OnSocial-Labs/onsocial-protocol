@@ -354,7 +354,7 @@ export function readLastProfilePlaceOpen(): {
 export function noteUnsettledProfilePlaceReturned(
   landedHref: string
 ): CancelledProfilePlaceOpen | null {
-  if (!lastPlaceOpen || lastPlaceOpen.settled) return null;
+  if (!lastPlaceOpen) return null;
   const landed = landedHref.trim();
   if (!landed) return null;
   noteProfileHopReturned(lastPlaceOpen.accountId, landed);
@@ -362,6 +362,13 @@ export function noteUnsettledProfilePlaceReturned(
     accountId: lastPlaceOpen.accountId,
     originHref: landed,
   };
+}
+
+/** User moved forward onto the profile again. Stop rewinding that face. */
+export function clearCancelledProfilePlaceCommit(): void {
+  if (!cancelledOpen) return;
+  cancelledOpen = null;
+  emitPlace();
 }
 
 /** Account whose cover open was cancelled before commit, while within the rewind window. */

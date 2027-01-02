@@ -1243,10 +1243,11 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const underlay = underlayPathRef.current;
       const hopAccount = hop ? profileFaceAccountId(hop) : null;
       const underlayRoute = underlayRoutePath(underlay);
-      // The hop peel also pops back to the underlay. Only a Back after the
-      // profile path was showing should rewind a late profile commit.
+      // Back from the profile, and the hop peel that returns to the underlay
+      // before the face opens, both land here. Arm the rewind; a later
+      // requestProfilePlaceOpen for the same hop clears it if the face still
+      // needs to open.
       if (
-        hopLeftUnderlayRef.current &&
         hopAccount &&
         underlay &&
         underlayRoute &&

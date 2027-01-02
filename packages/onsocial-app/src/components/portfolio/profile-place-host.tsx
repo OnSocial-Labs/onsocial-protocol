@@ -21,6 +21,7 @@ import {
   cancelProfilePlaceOpen,
   closeProfilePlace,
   consumeCancelledProfilePlaceCommit,
+  clearCancelledProfilePlaceCommit,
   markProfilePlaceOpenSettled,
   noteUnsettledProfilePlaceReturned,
   profileFaceAccountId,
@@ -246,9 +247,14 @@ export function ProfilePlaceHost() {
   useEffect(() => {
     const onPop = () => {
       const last = readLastProfilePlaceOpen();
-      if (!last || last.settled) return;
+      if (!last) return;
       const liveId = profileFaceAccountId(window.location.pathname);
-      if (liveId === last.accountId) return;
+      if (liveId === last.accountId) {
+        // Forward landed on the profile. A late commit uses push/replace,
+        // not popstate, so this pop is the user asking for the face again.
+        clearCancelledProfilePlaceCommit();
+        return;
+      }
       const landedHref = `${window.location.pathname}${window.location.search}`;
       noteUnsettledProfilePlaceReturned(landedHref);
     };
@@ -300,7 +306,7 @@ export function ProfilePlaceHost() {
     let stop = 0;
     if (readCancelledProfilePlaceAccountId()) {
       retry = window.setInterval(rewindIfLiveProfile, 50);
-      stop = window.setTimeout(() => window.clearInterval(retry), 2_000);
+      stop = window.setTimeout(() => window.clearInterval(retry), 10_000);
     }
     return () => {
       unsubscribe();

@@ -8,6 +8,7 @@ import {
 } from '@/lib/owner-payout-marks-cache';
 import {
   cancelProfilePlaceOpen,
+  clearCancelledProfilePlaceCommit,
   closeProfilePlace,
   consumeCancelledProfilePlaceCommit,
   isProfilePlaceCoverSeatLive,
@@ -572,7 +573,12 @@ describe('profile place cover seat and pre-commit Back cancellation', () => {
 
     requestProfilePlaceOpen('/@alice.testnet');
     markProfilePlaceOpenSettled('alice.testnet');
-    expect(noteUnsettledProfilePlaceReturned('/discover?q=night')).toBeNull();
+    expect(noteUnsettledProfilePlaceReturned('/discover?q=night')).toEqual({
+      accountId: 'alice.testnet',
+      originHref: '/discover?q=night',
+    });
+    clearCancelledProfilePlaceCommit();
+    expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toBeNull();
   });
 
   it('notifies subscribers with readCancelledProfilePlaceAccountId on early Back', () => {
