@@ -58,6 +58,7 @@ import {
 } from '@/features/scarces/drop-compose-host';
 import {
   filterDeletedPersonalPosts,
+  isPersonalPostDeleted,
   subscribePersonalPostDeleted,
   subscribePersonalPostDeleteFailed,
 } from '@/features/home/personal-post-delete';
@@ -605,6 +606,13 @@ export function ProfileFeedClient({
             !(row.accountId === post.accountId && row.postId === post.postId)
         )
       );
+      setHydratedPinnedPost((current) =>
+        current &&
+        current.accountId === post.accountId &&
+        current.postId === post.postId
+          ? null
+          : current
+      );
     });
     const stopFailed = subscribePersonalPostDeleteFailed((post) => {
       setPosts((current) => insertOptimisticFeedPost(current, post));
@@ -667,7 +675,11 @@ export function ProfileFeedClient({
     void fetchPersonalPost({ author: accountId, postId: pinnedPostId })
       .then((row) => {
         if (cancelled || requestId !== pinnedFetchRef.current) return;
-        if (!row || !isPinnableProfilePost(row, accountId)) {
+        if (
+          !row ||
+          !isPinnableProfilePost(row, accountId) ||
+          isPersonalPostDeleted(row)
+        ) {
           setHydratedPinnedPost(null);
           return;
         }

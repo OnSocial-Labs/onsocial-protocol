@@ -106,6 +106,7 @@ export function FeedArticleReadScreen({
       articles={articles}
       coverHints={coverHints}
       renderBody={renderBody}
+      holding={holding}
       onReply={onReply}
       threadOpen={threadOpen}
       onDismissThread={onDismissThread}

@@ -55,12 +55,15 @@ import { OsActionDrawerConfirm } from '@onsocial/ui';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
 import { submitPersonalPostDelete } from '@/features/home/submit-personal-post';
 import {
+  DELETE_ARTICLE_CONFIRM_BODY,
+  DELETE_ARTICLE_CONFIRM_TITLE,
   DELETE_POST_CONFIRM_BODY,
   DELETE_POST_CONFIRM_TITLE,
-  DELETE_POST_FAILED,
   dispatchPersonalPostDeleted,
   dispatchPersonalPostDeleteFailed,
+  personalPostDeleteFailedMessage,
 } from '@/features/home/personal-post-delete';
+import { isArticlePost } from '@/lib/article-post-payload';
 import {
   forgetBufferedPersonalPostConfirmed,
   restoreBufferedPersonalPostConfirmed,
@@ -83,6 +86,8 @@ export type PostCardMenuPostProps = {
   canCancelScarce?: boolean;
   onCancelScarce?: () => void;
   cancelScarcePending?: boolean;
+  /** Default off. Article cards and readers opt in. */
+  allowArticleDelete?: boolean;
 };
 
 export type PostCardMenuProps = PostCardMenuPostProps & {
@@ -109,6 +114,8 @@ export type PostCardMenuProps = PostCardMenuPostProps & {
   /** Author personal post/reply after the scarce check settled clean. */
   deleteEligible?: boolean;
   deletePost?: PostRow;
+  /** Keep the confirm drawer mounted while the ⋯ is hidden. */
+  suppressTrigger?: boolean;
 };
 
 export const PostCardMenu = memo(function PostCardMenu({
@@ -133,6 +140,8 @@ export const PostCardMenu = memo(function PostCardMenu({
   pinEligible = false,
   deleteEligible = false,
   deletePost,
+  allowArticleDelete = false,
+  suppressTrigger = false,
 }: PostCardMenuProps) {
   const profilePin = useOptionalProfilePinMenu();
   const { accountId: viewerAccountId, isConnected } = useAppWallet();
@@ -192,8 +201,20 @@ export const PostCardMenu = memo(function PostCardMenu({
   const showCreateDrop = isConnected && isSelf && canCreateDrop && onCreateDrop;
   const showCancelScarce =
     isConnected && isSelf && canCancelScarce && onCancelScarce;
+  const articleDelete =
+    Boolean(allowArticleDelete) && Boolean(deletePost) && isArticlePost(deletePost!);
   const showDelete =
-    isConnected && isSelf && deleteEligible && Boolean(deletePost);
+    isConnected &&
+    isSelf &&
+    deleteEligible &&
+    Boolean(deletePost) &&
+    (!deletePost || !isArticlePost(deletePost) || allowArticleDelete);
+  const deleteConfirmTitle = articleDelete
+    ? DELETE_ARTICLE_CONFIRM_TITLE
+    : DELETE_POST_CONFIRM_TITLE;
+  const deleteConfirmBody = articleDelete
+    ? DELETE_ARTICLE_CONFIRM_BODY
+    : DELETE_POST_CONFIRM_BODY;
   const showProfilePin =
     Boolean(profilePin) &&
     isConnected &&
@@ -356,9 +377,10 @@ export const PostCardMenu = memo(function PostCardMenu({
         post: deletePost,
         viewerAccountId: viewerAccountId ?? '',
         trackTransaction,
+        allowArticles: articleDelete,
       });
       if (!result.confirmed) {
-        throw new Error(DELETE_POST_FAILED);
+        throw new Error(personalPostDeleteFailedMessage(deletePost));
       }
       setConfirmDelete(false);
       setClosing(false);
@@ -366,8 +388,15 @@ export const PostCardMenu = memo(function PostCardMenu({
     } catch {
       restoreBufferedPersonalPostConfirmed(deletePost);
       forgetQuotedPostLookup(postContentPath(deletePost));
-      dispatchPersonalPostDeleteFailed(deletePost, DELETE_POST_FAILED);
+      dispatchPersonalPostDeleteFailed(
+        deletePost,
+        personalPostDeleteFailedMessage(deletePost)
+      );
       setConfirmDelete(false);
+      if (articleDelete) {
+        setClosing(false);
+        setOpen(false);
+      }
     } finally {
       setDeletePending(false);
     }
@@ -679,6 +708,7 @@ export const PostCardMenu = memo(function PostCardMenu({
       <div className={`post-card-menu${isOpen ? ' is-open' : ''}`}>
         <button
           type="button"
+          hidden={suppressTrigger}
           className={`post-card-menu-trigger${isOpen ? ' is-open' : ''}`}
           onPointerDown={(event) => {
             event.stopPropagation();
@@ -747,13 +777,13 @@ export const PostCardMenu = memo(function PostCardMenu({
               if (!deletePending) setConfirmDelete(false);
             }}
             onClosed={releaseDelete}
-            label={DELETE_POST_CONFIRM_TITLE}
+            label={deleteConfirmTitle}
             copy={authorLabel}
             closeAriaLabel="Close"
             {...(zIndex != null ? { zIndex } : {})}
           >
             <OsActionDrawerConfirm
-              body={DELETE_POST_CONFIRM_BODY}
+              body={deleteConfirmBody}
               confirmLabel="Delete"
               variant="danger"
               pending={deletePending}

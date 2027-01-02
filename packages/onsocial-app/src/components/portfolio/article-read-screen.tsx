@@ -36,6 +36,26 @@ import {
   isWritingShelfIndexHref,
 } from '@/components/portfolio/account-place-link';
 import { PostCardMenu } from '@/features/home/post-card-menu';
+import { DeletedPostPlaceholder } from '@/features/home/deleted-post-placeholder';
+import {
+  filterDeletedPersonalPosts,
+  isPersonalPostDeleted,
+  peekPersonalPostDeleteFailure,
+  personalPostDeleteEligible,
+  THIS_ARTICLE_WAS_DELETED,
+} from '@/features/home/personal-post-delete';
+import { usePersonalPostDeleteEpoch } from '@/features/home/use-personal-post-deleted';
+import {
+  isArticlePost,
+  parseArticleSnapshot,
+} from '@/lib/article-post-payload';
+import { useAppWallet } from '@/contexts/app-wallet-context';
+import { accountIdsEqual } from '@/lib/account-match';
+import {
+  getScarceEmbedSeed,
+  postScarceKey,
+} from '@/features/scarces/scarce-embed-ledger';
+import { usePostScarceEmbed } from '@/features/scarces/use-post-scarce-embed';
 import { FeedFaceThreadPane } from '@/features/home/feed-media-thread-sheet';
 import { useFeedReadReveal } from '@/features/home/feed-read-reveal';
 import { usePostThreadLayer } from '@/features/home/post-thread-layer';
@@ -57,7 +77,6 @@ import {
   popArticleTrail,
   pushArticleTrail,
 } from '@/lib/article-read-trail';
-import { parseArticleSnapshot } from '@/lib/article-post-payload';
 import { withEssayReturnSearch } from '@/lib/essay-return-href';
 import { writingPath } from '@/lib/overlay-routes';
 import { postKey } from '@/lib/post-display';
@@ -75,6 +94,8 @@ function ArticleReaderMenu({
   zIndex,
   onOpenPost,
   placeStackOpenPost = false,
+  articleDeleteBlocked = false,
+  suppressTrigger = false,
 }: {
   post: PostRow;
   authorName: string;
@@ -86,8 +107,34 @@ function ArticleReaderMenu({
    * sheet above the parked Read. Author / Writing still use onPlaceLeave.
    */
   placeStackOpenPost?: boolean;
+  articleDeleteBlocked?: boolean;
+  suppressTrigger?: boolean;
 }) {
   const { openPostThread } = usePostThreadLayer();
+  const { accountId: viewerAccountId, isConnected } = useAppWallet();
+  const isSelf =
+    Boolean(viewerAccountId) &&
+    accountIdsEqual(viewerAccountId!, post.accountId);
+  const article = isArticlePost(post);
+  const { embed: scarceEmbed, status: scarceStatus } = usePostScarceEmbed(
+    post,
+    { enabled: article && isSelf && isConnected && !articleDeleteBlocked }
+  );
+  const fetchedScarceEmbed = getScarceEmbedSeed(
+    postScarceKey(post.accountId, post.postId)
+  );
+  const deleteEligible = personalPostDeleteEligible({
+    isSelf,
+    isConnected,
+    post,
+    scarceStatus,
+    scarceEmbedStatus: fetchedScarceEmbed?.status ?? scarceEmbed?.status,
+    scarceTokenId: fetchedScarceEmbed?.tokenId ?? scarceEmbed?.tokenId,
+    scarceCollectionId:
+      fetchedScarceEmbed?.collectionId ?? scarceEmbed?.collectionId,
+    allowArticles: article,
+    articleDeleteBlocked,
+  });
   const postHref = postThreadPath(post);
   const handleOpenPost =
     placeStackOpenPost || onOpenPost
@@ -119,6 +166,10 @@ function ArticleReaderMenu({
       // onOpenPostHref omits the menu href so we do not full-navigate away.
       onOpenPostHref={handleOpenPost ? () => handleOpenPost() : undefined}
       zIndex={zIndex}
+      deleteEligible={deleteEligible}
+      deletePost={post}
+      allowArticleDelete={article}
+      suppressTrigger={suppressTrigger}
     />
   );
 }
@@ -269,13 +320,42 @@ export type ArticleReadFooterProps = {
   documentTitle?: string;
 };
 
-function ArticleReadBody(
-  panel: PortfolioWritingArticlePanelProps & { progress: number }
-) {
+function ArticleReadBody({
+  progress,
+  deleted = false,
+  deleteError = null,
+  deletedSeatRef,
+  ...panel
+}: PortfolioWritingArticlePanelProps & {
+  progress: number;
+  deleted?: boolean;
+  deleteError?: string | null;
+  deletedSeatRef?: RefObject<HTMLElement | null>;
+}) {
+  if (deleted) {
+    return (
+      <div className="feed-article-read">
+        <article
+          ref={deletedSeatRef}
+          tabIndex={-1}
+          className="portfolio-writing portfolio-writing-article article-read-deleted"
+        >
+          <DeletedPostPlaceholder label={THIS_ARTICLE_WAS_DELETED} />
+        </article>
+      </div>
+    );
+  }
   return (
     <>
-      <ArticleReadProgress progress={panel.progress} />
+      <ArticleReadProgress progress={progress} />
       <div className="feed-article-read">
+        {deleteError ? (
+          <article className="portfolio-writing portfolio-writing-article article-read-delete-alert">
+            <p className="post-card-delete-error" role="alert">
+              {deleteError}
+            </p>
+          </article>
+        ) : null}
         <PortfolioWritingArticlePanel
           accountId={panel.accountId}
           titleLabel={panel.titleLabel}
@@ -339,6 +419,7 @@ export function ArticleReadOverlay({
   pane = null,
   threadOpen = false,
   onDismissThread,
+  holding = false,
   ...panel
 }: PortfolioWritingArticlePanelProps &
   ArticleReadFooterProps & {
@@ -356,6 +437,8 @@ export function ArticleReadOverlay({
     pane?: ReactNode;
     threadOpen?: boolean;
     onDismissThread?: () => void;
+    /** Discover hold shell — no article Delete until the essay lands. */
+    holding?: boolean;
   }) {
   const overlayZ = postLayerOverlayZ(usePostLayerOwnerZ());
   const faceZ = overlayZ.face;
@@ -437,8 +520,19 @@ export function ArticleReadOverlay({
     open && !parked && !yielded && Boolean(onDismissThread),
     revealUnderReply
   );
+  usePersonalPostDeleteEpoch();
+  const deleted = isPersonalPostDeleted(current);
+  const deleteError = peekPersonalPostDeleteFailure(current);
+  const deletedSeatRef = useRef<HTMLElement | null>(null);
+  const liveArticles = panel.articles
+    ? filterDeletedPersonalPosts(panel.articles)
+    : panel.articles;
+  useEffect(() => {
+    if (!deleted) return;
+    deletedSeatRef.current?.focus();
+  }, [deleted, current.postId]);
   const readingRoot = postKey(current) === postKey(panel.post);
-  const resolvedFooter = readingRoot ? (
+  const resolvedFooter = deleted ? null : readingRoot ? (
     footer !== undefined ? (
       footer
     ) : (
@@ -471,7 +565,7 @@ export function ArticleReadOverlay({
       closeIcon={<ChevronLeftIcon className="glass-sheet-close-icon" />}
       actions={
         <>
-          {readerCatchUp.chip}
+          {deleted ? null : readerCatchUp.chip}
           <ArticleReaderMenu
             post={current}
             authorName={
@@ -485,6 +579,8 @@ export function ArticleReadOverlay({
             zIndex={overlayZ.sheet}
             onOpenPost={() => onOpenChange(false)}
             placeStackOpenPost={Boolean(onPlaceLeave)}
+            articleDeleteBlocked={holding || Boolean(renderBody)}
+            suppressTrigger={deleted}
           />
         </>
       }
@@ -519,8 +615,16 @@ export function ArticleReadOverlay({
         onPointerDownCapture={onPlaceLeave ? onPointerDownCapture : undefined}
         onClickCapture={onPlaceLeave ? onClickCapture : undefined}
       >
-        {readerCatchUp.panel}
-        {renderBody ? (
+        {deleted ? null : readerCatchUp.panel}
+        {deleted ? (
+          <ArticleReadBody
+            {...panel}
+            post={current}
+            deleted
+            deletedSeatRef={deletedSeatRef}
+            progress={progress}
+          />
+        ) : renderBody ? (
           <>
             <ArticleReadProgress progress={progress} />
             <div className="feed-article-read">
@@ -530,6 +634,7 @@ export function ArticleReadOverlay({
         ) : (
           <ArticleReadBody
             {...panel}
+            articles={liveArticles}
             post={current}
             showActorAttribution={false}
             onReturnToShelf={onReturnToShelf}
@@ -541,6 +646,7 @@ export function ArticleReadOverlay({
             )}
             onOpenArticle={openArticle}
             progress={progress}
+            deleteError={deleteError}
           />
         )}
       </div>
@@ -578,6 +684,17 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
     post: current,
     open: true,
   });
+  usePersonalPostDeleteEpoch();
+  const deleted = isPersonalPostDeleted(current);
+  const deleteError = peekPersonalPostDeleteFailure(current);
+  const deletedSeatRef = useRef<HTMLElement | null>(null);
+  const liveArticles = panel.articles
+    ? filterDeletedPersonalPosts(panel.articles)
+    : panel.articles;
+  useEffect(() => {
+    if (!deleted) return;
+    deletedSeatRef.current?.focus();
+  }, [deleted, current.postId]);
 
   const onShelfBack = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!consumeWritingShelf(panel.accountId)) return;
@@ -629,7 +746,7 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
       }
       actions={
         <>
-          {readerCatchUp.chip}
+          {deleted ? null : readerCatchUp.chip}
           <ArticleReaderMenu
             post={current}
             authorName={
@@ -641,11 +758,17 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
               current.accountId === panel.accountId ? panel.avatarUrl : null
             }
             zIndex={overlayZ.sheet}
+            suppressTrigger={deleted}
           />
         </>
       }
       footer={
-        <ArticleReadFooter post={current} onReply={() => setThreadOpen(true)} />
+        deleted ? null : (
+          <ArticleReadFooter
+            post={current}
+            onReply={() => setThreadOpen(true)}
+          />
+        )
       }
       pane={
         <FeedFaceThreadPane
@@ -657,9 +780,10 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
         />
       }
     >
-      {readerCatchUp.panel}
+      {deleted ? null : readerCatchUp.panel}
       <ArticleReadBody
         {...panel}
+        articles={liveArticles}
         post={current}
         showActorAttribution
         // Solid permalink — More expands in this reader (no shelf under it).
@@ -672,7 +796,48 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
         )}
         onOpenArticle={openArticle}
         progress={progress}
+        deleted={deleted}
+        deleteError={deleteError}
+        deletedSeatRef={deletedSeatRef}
       />
+    </OsAppScreen>
+  );
+}
+
+/** Permalink after a proven tombstone — Back stays, the essay does not. */
+export function ArticleDeletedPage({ accountId }: { accountId: string }) {
+  const scrollRootRef = useRef<HTMLElement | null>(null);
+  const deletedSeatRef = useRef<HTMLElement | null>(null);
+  const returnSearch = useEssayReturnSearch();
+  const shelfHref = withEssayReturnSearch(writingPath(accountId), returnSearch);
+  useRegisterImmersiveChromeQuiet(true);
+  useEffect(() => {
+    deletedSeatRef.current?.focus();
+  }, []);
+  return (
+    <OsAppScreen
+      title="Writing"
+      heading={<></>}
+      immersiveHeader
+      scrollRootRef={scrollRootRef}
+      className={`${ARTICLE_READ_CLASS} portfolio-writing-article-screen`}
+      leading={
+        <OsIconAction asChild ariaLabel="Back">
+          <Link href={shelfHref} scroll={false} prefetch={false}>
+            <ChevronLeftIcon className="glass-sheet-close-icon" aria-hidden />
+          </Link>
+        </OsIconAction>
+      }
+    >
+      <div className="feed-article-read">
+        <article
+          ref={deletedSeatRef}
+          tabIndex={-1}
+          className="portfolio-writing portfolio-writing-article article-read-deleted"
+        >
+          <DeletedPostPlaceholder label={THIS_ARTICLE_WAS_DELETED} />
+        </article>
+      </div>
     </OsAppScreen>
   );
 }

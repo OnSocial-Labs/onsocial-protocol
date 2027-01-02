@@ -11,6 +11,7 @@ import type {
 } from '@/features/guilds/guild-composer-sheet';
 import { assertCanReplyToGuildPost } from '@/features/home/assert-can-reply-to-guild-post';
 import { isPersonalDeletablePost } from '@/features/home/personal-post-delete';
+import { isArticlePost } from '@/lib/article-post-payload';
 import { verifyPersonalPostScarceClear } from '@/features/home/personal-post-delete-verify';
 import { accountIdsEqual } from '@/lib/account-match';
 import { postMetaFromText } from '@/features/home/post-mentions';
@@ -785,32 +786,55 @@ export async function submitPersonalPostDelete(params: {
   post: PostRow;
   viewerAccountId: string;
   trackTransaction: TrackTransaction;
+  /** Default off so ordinary post Delete stays unchanged. */
+  allowArticles?: boolean;
 }): Promise<PersonalPostSubmitResult> {
   const { client, post, viewerAccountId, trackTransaction } = params;
+  const article = Boolean(params.allowArticles) && isArticlePost(post);
   const postId = post.postId?.trim() ?? '';
   if (
     !viewerAccountId.trim() ||
     !accountIdsEqual(viewerAccountId, post.accountId)
   ) {
-    throw new Error('Only the author can delete this post.');
+    throw new Error(
+      article
+        ? 'Only the author can delete this article.'
+        : 'Only the author can delete this post.'
+    );
   }
   if (!postId || postId.includes('/')) {
-    throw new Error('This post cannot be deleted.');
+    throw new Error(
+      article
+        ? 'This article cannot be deleted.'
+        : 'This post cannot be deleted.'
+    );
   }
-  if (!isPersonalDeletablePost(post)) {
-    throw new Error('Guild posts cannot be deleted here.');
+  if (!isPersonalDeletablePost(post, { allowArticles: params.allowArticles })) {
+    throw new Error(
+      article
+        ? 'This article cannot be deleted.'
+        : 'Guild posts cannot be deleted here.'
+    );
   }
   const scarceClear = await verifyPersonalPostScarceClear(client, post);
   if (!scarceClear) {
-    throw new Error('This post cannot be deleted.');
+    throw new Error(
+      article
+        ? 'This article cannot be deleted.'
+        : 'This post cannot be deleted.'
+    );
   }
   const path = `post/${postId}`;
   const response = await client.social.set(path, null, { wait: true });
   const confirmed = await trackTransaction({
     txHashes: collectRelayTxHashes(response),
     submittedMessage: txToastConfirming.deletingPost,
-    successMessage: txToastSuccess.postDeleted,
-    failureMessage: txToastError.deletePostFailed,
+    successMessage: article
+      ? txToastSuccess.articleDeleted
+      : txToastSuccess.postDeleted,
+    failureMessage: article
+      ? txToastError.deleteArticleFailed
+      : txToastError.deletePostFailed,
   });
 
   return { confirmed, optimisticPost: null };

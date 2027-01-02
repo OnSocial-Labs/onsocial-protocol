@@ -1,11 +1,16 @@
 import type { PostRow, PostScarceEmbed } from '@onsocial/sdk';
 import type { PostScarceEmbedStatus } from '@/features/scarces/use-post-scarce-embed';
-import { isArticlePost } from '@/lib/article-post-payload';
+import {
+  isArticlePost,
+  parseArticleSnapshot,
+} from '@/lib/article-post-payload';
 import { createAppCache } from '@/lib/app-cache';
 import { postKey } from '@/lib/post-display';
 import { postValueHasScarceMarker } from '@/features/home/personal-post-delete-verify';
 
 export const THIS_POST_WAS_DELETED = 'This post was deleted';
+
+export const THIS_ARTICLE_WAS_DELETED = 'This article was deleted';
 
 export const DELETE_POST_CONFIRM_TITLE = 'Delete this post?';
 
@@ -13,6 +18,13 @@ export const DELETE_POST_CONFIRM_BODY =
   'This removes the post from feeds and profiles.';
 
 export const DELETE_POST_FAILED = 'Could not delete this post.';
+
+export const DELETE_ARTICLE_CONFIRM_TITLE = 'Delete this article?';
+
+export const DELETE_ARTICLE_CONFIRM_BODY =
+  'This removes the article from your writing shelf, feeds and profile.';
+
+export const DELETE_ARTICLE_FAILED = 'Could not delete this article.';
 
 const PERSONAL_POST_DELETED = 'onsocial:personal-post-deleted';
 const PERSONAL_POST_DELETE_FAILED = 'onsocial:personal-post-delete-failed';
@@ -35,10 +47,26 @@ export type PersonalPostDeleteDetail = {
 
 /** Personal `post/{id}` roots and replies — not guild rows or writing articles. */
 export function isPersonalDeletablePost(
+  post: Pick<PostRow, 'groupId' | 'value'>,
+  opts?: { allowArticles?: boolean }
+): boolean {
+  if (post.groupId?.trim()) return false;
+  if (isArticlePost(post)) {
+    return Boolean(opts?.allowArticles) && isPersonalDeletableArticle(post);
+  }
+  return true;
+}
+
+/**
+ * Personal writing articles the author may delete. Collection pins, books,
+ * and issues stay blocked; scarce checks still run at eligibility and submit.
+ */
+export function isPersonalDeletableArticle(
   post: Pick<PostRow, 'groupId' | 'value'>
 ): boolean {
   if (post.groupId?.trim()) return false;
-  if (isArticlePost(post)) return false;
+  if (!isArticlePost(post)) return false;
+  if (parseArticleSnapshot(post.value)?.collectionId) return false;
   return true;
 }
 
@@ -54,9 +82,20 @@ export function personalPostDeleteEligible(input: {
   scarceEmbedStatus: PostScarceEmbed['status'] | null | undefined;
   scarceTokenId?: string | null;
   scarceCollectionId?: string | null;
+  /** Default off so ordinary post Delete stays unchanged. */
+  allowArticles?: boolean;
+  /** Hold shell, book, or issue reader — never offer article Delete. */
+  articleDeleteBlocked?: boolean;
 }): boolean {
   if (!input.isSelf || !input.isConnected) return false;
-  if (!isPersonalDeletablePost(input.post)) return false;
+  if (input.articleDeleteBlocked) return false;
+  if (
+    !isPersonalDeletablePost(input.post, {
+      allowArticles: input.allowArticles,
+    })
+  ) {
+    return false;
+  }
   if (postValueHasScarceMarker(input.post.value)) return false;
   if (input.scarceStatus !== 'ready') return false;
   if (input.scarceEmbedStatus !== 'none') return false;
@@ -110,6 +149,12 @@ export function peekPersonalPostDeleteFailure(
   post: Pick<PostRow, 'accountId' | 'postId'>
 ): string | null {
   return deleteFailureByKey.peek(postKey(post as PostRow)) ?? null;
+}
+
+export function personalPostDeleteFailedMessage(
+  post: Pick<PostRow, 'value'>
+): string {
+  return isArticlePost(post) ? DELETE_ARTICLE_FAILED : DELETE_POST_FAILED;
 }
 
 export function dispatchPersonalPostDeleted(post: PostRow): void {

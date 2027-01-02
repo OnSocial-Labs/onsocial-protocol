@@ -50,6 +50,8 @@ import { collectionCreatorFaceSeed } from '@/features/scarces/collection-creator
 import { DropPlaceLink } from '@/features/scarces/drop-place-open';
 import { seedCollectionViewFromPeek } from '@/features/scarces/collection-page-view';
 import { useOpenDiscoverArticle } from '@/features/discover/use-open-discover-article';
+import { isPersonalPostDeleted } from '@/features/home/personal-post-delete';
+import { usePersonalPostDeleteEpoch } from '@/features/home/use-personal-post-deleted';
 import { usePostThreadLayer } from '@/features/home/post-thread-layer';
 import { usePostAuthorProfiles } from '@/hooks/use-post-author-profiles';
 import { usePostEngagement } from '@/hooks/use-post-engagement';
@@ -296,8 +298,12 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
   const articleAuthors = usePostAuthorProfiles(
     (results?.articles ?? []).map((article) => article.accountId)
   );
+  usePersonalPostDeleteEpoch();
+  const liveArticles = (results?.articles ?? []).filter(
+    (article) => !isPersonalPostDeleted(article)
+  );
   const { covers: articleCovers, posts: articlePosts } =
-    useDiscoverArticleCovers(results?.articles ?? []);
+    useDiscoverArticleCovers(liveArticles);
   const { engagement: articleEngagement } = usePostEngagement(articlePosts);
   const openArticle = useOpenDiscoverArticle(articlePosts, articleCovers);
 
@@ -357,7 +363,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
 
   const counts = {
     people: results?.people.length ?? 0,
-    articles: results?.articles.length ?? 0,
+    articles: liveArticles.length,
     books: results?.books.length ?? 0,
     music: results?.music.length ?? 0,
     events: results?.events.length ?? 0,
@@ -454,7 +460,7 @@ export function DiscoverCatalogResults({ query }: { query: string }) {
                     ))
                   : null}
                 {id === 'articles'
-                  ? results.articles.map((article) => (
+                  ? liveArticles.map((article) => (
                       <DiscoverArticleRow
                         key={`${article.accountId}/${article.postId}`}
                         accountId={article.accountId}

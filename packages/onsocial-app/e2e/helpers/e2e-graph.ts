@@ -144,6 +144,14 @@ export async function setE2eGraphWriting(
   await setE2eGraphCookie(page, { writing });
 }
 
+/** SSR permalink miss with a proven `remove` tombstone for this post id. */
+export async function setE2eGraphWritingGone(
+  page: Page,
+  postId: string
+): Promise<void> {
+  await setE2eGraphCookie(page, { writingGone: postId });
+}
+
 /** Stamp a delegate actor on writing SSR rows. */
 export async function setE2eGraphDelegateActor(page: Page): Promise<void> {
   await setE2eGraphCookie(page, { actor: 'delegate' });

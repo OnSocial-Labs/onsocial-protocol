@@ -169,6 +169,10 @@ describe('parseE2eGraphCookie', () => {
     expect(parseE2eGraphCookie('writing=reader')).toEqual({
       writing: 'reader',
     });
+    expect(parseE2eGraphCookie('writing=shelf&writingGone=print')).toEqual({
+      writing: 'shelf',
+      writingGone: 'print',
+    });
     expect(parseE2eGraphCookie('articles=list')).toEqual({ articles: 'list' });
     expect(serializeE2eGraphCookie({ articles: 'list' })).toBe('articles=list');
     expect(isE2eWritingShelfCookie('catalog=empty')).toBe(false);
@@ -581,6 +585,70 @@ describe('resolveE2eGraphStub', () => {
         cookieValue: 'writing=shelf',
       })?.data.postsCurrent
     ).toEqual([e2eWritingShelfRows()[0]]);
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query PersonalPost($accountId: String!, $postId: String!) { postsCurrent }',
+        variables: { accountId: 'alice.testnet', postId: 'print' },
+        cookieValue: 'writing=shelf&writingGone=print',
+      })?.data.postsCurrent
+    ).toEqual([]);
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query PersonalPostLatestTombstone($path: String!) { dataUpdates }',
+        variables: { path: 'alice.testnet/post/print' },
+        cookieValue: 'writing=shelf&writingGone=print',
+      })?.data.dataUpdates
+    ).toEqual([{ blockHeight: 220, operation: 'remove' }]);
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query DeleteGuardPostEarliestSet($path: String!) { dataUpdates }',
+        variables: { path: 'alice.testnet/post/print' },
+        cookieValue: 'writing=shelf',
+      })?.data.dataUpdates
+    ).toEqual([{ blockHeight: 200, operation: 'set' }]);
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query DeleteGuardScarcesCollectionsByPath($sourcePostPath: String!) { scarcesCollectionsCurrent }',
+        variables: { sourcePostPath: 'alice.testnet/post/print' },
+        cookieValue: 'writing=shelf',
+      })?.data.scarcesCollectionsCurrent
+    ).toEqual([]);
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query DeleteGuardScarcesCollectionsByPath($sourcePostPath: String!) { scarcesCollectionsCurrent }',
+        variables: { sourcePostPath: 'alice.testnet/post/night' },
+        cookieValue: 'writing=shelf',
+      })?.data.scarcesCollectionsCurrent
+    ).toEqual([e2eWritingDropRow()]);
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query DeleteGuardScarcesCollectionsByCreator($creatorId: String!) { scarcesCollectionsCurrent }',
+        variables: { creatorId: 'alice.testnet' },
+        cookieValue: 'writing=shelf',
+      })?.data.scarcesCollectionsCurrent
+    ).toEqual([e2eWritingDropRow()]);
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query DeleteGuardScarcesListingsByPath($sourcePostPath: String!) { scarcesActiveListings }',
+        variables: { sourcePostPath: 'alice.testnet/post/print' },
+        cookieValue: 'writing=shelf',
+      })?.data.scarcesActiveListings
+    ).toEqual([]);
+    expect(
+      resolveE2eGraphStub({
+        query:
+          'query DeleteGuardScarcesListingsByAuthor($author: String!) { scarcesActiveListings }',
+        variables: { author: 'alice.testnet' },
+        cookieValue: 'writing=shelf',
+      })?.data.scarcesActiveListings
+    ).toEqual([]);
     expect(
       resolveE2eGraphStub({
         query: 'query Posts($author: String!, $limit: Int!) { postsFeed }',

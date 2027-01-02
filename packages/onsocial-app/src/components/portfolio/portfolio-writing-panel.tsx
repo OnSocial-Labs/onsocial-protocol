@@ -59,6 +59,8 @@ import {
   fetchAuthorArticleWindow,
   WRITING_SHELF_FETCH_LIMIT,
 } from '@/lib/load-portfolio-writing';
+import { filterDeletedPersonalPosts } from '@/features/home/personal-post-delete';
+import { usePersonalPostDeleteEpoch } from '@/features/home/use-personal-post-deleted';
 
 export type { PortfolioWritingPanelProps };
 
@@ -107,18 +109,25 @@ function PortfolioWritingShelf({
   const [moreFailed, setMoreFailed] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
+  const deletedEpoch = usePersonalPostDeleteEpoch();
   const articles = useMemo(() => {
-    if (moreArticles.length === 0) return panel.articles;
-    const seen = new Set(
-      panel.articles.map((post) => `${post.accountId}:${post.postId}`)
-    );
-    return [
-      ...panel.articles,
-      ...moreArticles.filter(
-        (post) => !seen.has(`${post.accountId}:${post.postId}`)
-      ),
-    ];
-  }, [moreArticles, panel.articles]);
+    const merged =
+      moreArticles.length === 0
+        ? panel.articles
+        : [
+            ...panel.articles,
+            ...moreArticles.filter(
+              (post) =>
+                !panel.articles.some(
+                  (row) =>
+                    row.accountId === post.accountId &&
+                    row.postId === post.postId
+                )
+            ),
+          ];
+    void deletedEpoch;
+    return filterDeletedPersonalPosts(merged);
+  }, [deletedEpoch, moreArticles, panel.articles]);
   const coverHints = useMemo(
     () => ({ ...liveHints, ...panel.coverHints, ...moreHints }),
     [liveHints, moreHints, panel.coverHints]

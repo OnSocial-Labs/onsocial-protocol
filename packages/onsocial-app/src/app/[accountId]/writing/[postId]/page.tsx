@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { PortfolioWritingArticleScreen } from '@/components/portfolio/portfolio-writing-article-screen';
+import { ArticleDeletedPage } from '@/components/portfolio/article-read-screen';
 import { PortfolioWritingScreen } from '@/components/portfolio/portfolio-writing-screen';
 import { parseArticleSnapshot } from '@/lib/article-post-payload';
 import { loadPortfolioWritingArticlePage } from '@/lib/load-portfolio-writing';
@@ -35,8 +36,19 @@ export async function generateMetadata({
 export default async function PortfolioWritingArticlePage({
   params,
 }: WritingArticlePageProps) {
-  const { mood, accountId, titleLabel, avatarUrl, post, articles, coverHints } =
-    await loadPortfolioWritingArticlePage(params);
+  const {
+    mood,
+    accountId,
+    titleLabel,
+    avatarUrl,
+    post,
+    articles,
+    coverHints,
+    deleted,
+  } = await loadPortfolioWritingArticlePage(params);
+  if (!post && deleted) {
+    return <ArticleDeletedPage accountId={accountId} />;
+  }
   if (!post) {
     return (
       <PortfolioWritingScreen

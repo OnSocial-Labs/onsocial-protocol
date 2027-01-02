@@ -230,4 +230,45 @@ describe('PostCardMenu delete gating', () => {
     expect(screen.getByText(DELETE_POST_CONFIRM_BODY)).toBeTruthy();
     expect(screen.queryByText(/refund/i)).toBeNull();
   });
+
+  it('keeps post confirm copy unless article delete is opted in', () => {
+    const article: PostRow = {
+      ...post,
+      postId: 'print',
+      value: JSON.stringify({
+        v: 1,
+        text: 'essay',
+        x: { onsocial: { article: { title: 'Quiet print' } } },
+      }),
+    };
+    render(
+      createElement(PostCardMenu, {
+        accountId: 'alice.near',
+        href: '/@alice.near/writing/print',
+        deleteEligible: true,
+        deletePost: article,
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.queryByText('Delete')).toBeNull();
+
+    cleanup();
+    render(
+      createElement(PostCardMenu, {
+        accountId: 'alice.near',
+        href: '/@alice.near/writing/print',
+        deleteEligible: true,
+        deletePost: article,
+        allowArticleDelete: true,
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByText('Delete'));
+    expect(screen.getByTestId('Delete this article?')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'This removes the article from your writing shelf, feeds and profile.'
+      )
+    ).toBeTruthy();
+  });
 });

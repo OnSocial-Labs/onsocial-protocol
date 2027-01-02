@@ -120,6 +120,26 @@ describe('article reader core', () => {
     );
   });
 
+  it('seats the deleted placeholder in the padded article panel', () => {
+    expect(screen).toContain('article-read-deleted');
+    expect(screen).toContain(
+      'portfolio-writing portfolio-writing-article article-read-deleted'
+    );
+    expect(screen).toContain(
+      '<DeletedPostPlaceholder label={THIS_ARTICLE_WAS_DELETED} />'
+    );
+    expect(screen).not.toContain('<DeletedPostPlaceholder />');
+    expect(screen).toContain('deletedSeatRef.current?.focus()');
+  });
+
+  it('seats the delete failure alert in the padded article panel', () => {
+    expect(screen).toContain('article-read-delete-alert');
+    expect(screen).toContain('role="alert"');
+    const css = readFileSync(join(here, '../../app/globals.css'), 'utf8');
+    expect(css).toContain('.article-read-delete-alert');
+    expect(css).toContain('.feed-article-read:has(.article-read-delete-alert)');
+  });
+
   it('clears the immersive header so Catch up title and close stay reachable', () => {
     const css = readFileSync(join(here, '../../app/globals.css'), 'utf8');
     expect(css).toContain('.feed-article-slide .thread-catch-up-panel');

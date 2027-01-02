@@ -37,6 +37,8 @@ import { SECONDARY_ANCHOR_QUERY } from '@/features/home/home-feed-scroll-anchor'
 import { useFeedWindow } from '@/features/home/use-feed-window';
 import { PROFILE_SEARCH_MAX_QUERY_LENGTH } from '@/lib/profile-account-search';
 import { SHEET_Z } from '@/lib/sheet-z';
+import { isPersonalPostDeleted } from '@/features/home/personal-post-delete';
+import { usePersonalPostDeleteEpoch } from '@/features/home/use-personal-post-deleted';
 
 /**
  * The rest of a Discover article search. The header is the same search field
@@ -73,6 +75,11 @@ export function DiscoverArticlesList({
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const trimmed = draft.trim();
+  const deletedEpoch = usePersonalPostDeleteEpoch();
+  const visibleRows = useMemo(() => {
+    void deletedEpoch;
+    return rows.filter((row) => !isPersonalPostDeleted(row));
+  }, [rows, deletedEpoch]);
   const authors = usePostAuthorProfiles(rows.map((row) => row.accountId));
   const { covers, posts } = useDiscoverArticleCovers(rows);
   const { engagement } = usePostEngagement(posts);
@@ -86,8 +93,8 @@ export function DiscoverArticlesList({
   parkedRef.current = parked;
   /* eslint-enable react-hooks/refs */
   const rowKeys = useMemo(
-    () => rows.map((row) => `${row.accountId}/${row.postId}`),
-    [rows]
+    () => visibleRows.map((row) => `${row.accountId}/${row.postId}`),
+    [visibleRows]
   );
   const { windowed, start, end, topSpacer, bottomSpacer, registerRow } =
     useFeedWindow({
@@ -248,7 +255,9 @@ export function DiscoverArticlesList({
       contentClassName="os-app-chrome-page discover-articles-list"
     >
       {loading ? <MarketListSkeleton rows={4} /> : null}
-      {!loading && isDiscoverCatalogQuery(trimmed) && rows.length === 0 ? (
+      {!loading &&
+      isDiscoverCatalogQuery(trimmed) &&
+      visibleRows.length === 0 ? (
         <p className="market-section-title">Nothing matches.</p>
       ) : null}
       <div ref={listRef} role="list">
@@ -259,7 +268,7 @@ export function DiscoverArticlesList({
             data-feed-window-spacer="top"
           />
         ) : null}
-        {rows.slice(start, end).map((article) => (
+        {visibleRows.slice(start, end).map((article) => (
           <div
             key={`${article.accountId}/${article.postId}`}
             ref={registerRow(`${article.accountId}/${article.postId}`)}

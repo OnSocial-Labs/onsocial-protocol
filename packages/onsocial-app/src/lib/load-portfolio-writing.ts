@@ -8,6 +8,7 @@ import {
   isE2eWritingShelfCookie,
 } from '@/lib/e2e-graph-stubs';
 import { fetchPersonalPost } from '@/lib/fetch-personal-post';
+import { personalPostLatestOperationIsRemove } from '@/features/home/personal-post-tombstone';
 import {
   hydrateWritingArticleCovers,
   type WritingArticleCoverHint,
@@ -96,6 +97,8 @@ export async function fetchAuthorArticleWindow(
 
 export type PortfolioWritingArticlePageData = PortfolioWritingPageData & {
   post: PostRow | null;
+  /** True only when `postsCurrent` missed and the latest write is `remove`. */
+  deleted: boolean;
 };
 
 export const fetchAccountArticles = cache(
@@ -274,6 +277,18 @@ export async function loadPortfolioWritingArticlePage(
   }
 
   if (!article) {
+    let deleted = false;
+    if (postId) {
+      try {
+        const os = createServerOnSocialClient();
+        deleted = await personalPostLatestOperationIsRemove(
+          { author: accountId, postId },
+          os
+        );
+      } catch {
+        deleted = false;
+      }
+    }
     return {
       ...chrome,
       articles,
@@ -281,6 +296,7 @@ export async function loadPortfolioWritingArticlePage(
       coverHints,
       ...writingShelfCursors(feed),
       post: null,
+      deleted,
     };
   }
 
@@ -291,5 +307,6 @@ export async function loadPortfolioWritingArticlePage(
     coverHints,
     ...writingShelfCursors(feed),
     post: article,
+    deleted: false,
   };
 }

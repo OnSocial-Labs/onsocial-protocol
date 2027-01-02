@@ -5,7 +5,7 @@
  *
  * Tests opt in with cookie `onsocial.e2e.graph`
  * (`catalog=night-roads`, `vault=default`, `hub=catalog`, `guild=empty`,
- * `market=shop`, `market=window`, `market=dollar`, `drop=default`, `drops=covers`, `drops=events`, `drops=window`, `writing=shelf`, `writing=reader`, `articles=window`, `discover=lists`, `guildFeed=alice`, `actor=delegate`, or combined).
+ * `market=shop`, `market=window`, `market=dollar`, `drop=default`, `drops=covers`, `drops=events`, `drops=window`, `writing=shelf`, `writing=reader`, `writingGone=print`, `articles=window`, `discover=lists`, `guildFeed=alice`, `actor=delegate`, or combined).
  * No cookie → live indexer / existing `page.route` only (SSR miss still works).
  */
 
@@ -74,6 +74,8 @@ export type E2eGraphCookieValue = {
   drop?: E2eGraphDrop;
   drops?: E2eGraphDrops;
   writing?: E2eGraphWriting;
+  /** Proven-deleted writing permalink: postsCurrent miss + tombstone remove. */
+  writingGone?: string;
   articles?: E2eGraphArticles;
   discover?: E2eGraphDiscover;
   profile?: E2eGraphProfile;
@@ -177,6 +179,8 @@ export function parseE2eGraphCookie(
   if (writing === 'shelf' || writing === 'reader' || writing === 'empty') {
     parsed.writing = writing;
   }
+  const writingGone = params.get('writingGone')?.trim();
+  if (writingGone) parsed.writingGone = writingGone;
   const articles = params.get('articles');
   if (articles === 'list' || articles === 'window') parsed.articles = articles;
   if (params.get('discover') === 'lists') parsed.discover = 'lists';
@@ -219,6 +223,7 @@ export function serializeE2eGraphCookie(opts: E2eGraphCookieValue): string {
   if (opts.drop) params.set('drop', opts.drop);
   if (opts.drops) params.set('drops', opts.drops);
   if (opts.writing) params.set('writing', opts.writing);
+  if (opts.writingGone) params.set('writingGone', opts.writingGone);
   if (opts.articles) params.set('articles', opts.articles);
   if (opts.discover) params.set('discover', opts.discover);
   if (opts.profile) params.set('profile', opts.profile);
@@ -1963,10 +1968,15 @@ export function resolveE2eGraphStub(opts: {
   }
 
   const writingRows = e2eWritingRows(parsed.writing);
-  const attributedWritingRows =
-    writingRows && parsed.actor === 'delegate'
-      ? writingRows.map((row) => ({ ...row, actorId: E2E_DELEGATE_ACTOR }))
+  const goneId = parsed.writingGone?.trim() ?? '';
+  const visibleWritingRows =
+    writingRows && goneId
+      ? writingRows.filter((row) => row.postId !== goneId)
       : writingRows;
+  const attributedWritingRows =
+    visibleWritingRows && parsed.actor === 'delegate'
+      ? visibleWritingRows.map((row) => ({ ...row, actorId: E2E_DELEGATE_ACTOR }))
+      : visibleWritingRows;
   if (attributedWritingRows && isPostsFeedQuery(opts.query)) {
     return { data: { postsFeed: attributedWritingRows } };
   }
@@ -1978,6 +1988,55 @@ export function resolveE2eGraphStub(opts: {
         postsCurrent: postId
           ? attributedWritingRows.filter((row) => row.postId === postId)
           : attributedWritingRows,
+      },
+    };
+  }
+  if (writingRows && opts.query.includes('DeleteGuardPostEarliestSet')) {
+    return {
+      data: {
+        dataUpdates: [{ blockHeight: 200, operation: 'set' }],
+      },
+    };
+  }
+  if (
+    writingRows &&
+    opts.query.includes('DeleteGuardScarcesCollectionsByPath')
+  ) {
+    const sourcePostPath =
+      typeof variables.sourcePostPath === 'string'
+        ? variables.sourcePostPath.trim()
+        : '';
+    const nightPath = `${E2E_WRITING_ACCOUNT}/post/night`;
+    return {
+      data: {
+        scarcesCollectionsCurrent:
+          sourcePostPath === nightPath ? [e2eWritingDropRow()] : [],
+      },
+    };
+  }
+  if (
+    writingRows &&
+    opts.query.includes('DeleteGuardScarcesCollectionsByCreator')
+  ) {
+    return { data: { scarcesCollectionsCurrent: [e2eWritingDropRow()] } };
+  }
+  if (
+    writingRows &&
+    (opts.query.includes('DeleteGuardScarcesListingsByPath') ||
+      opts.query.includes('DeleteGuardScarcesListingsByAuthor'))
+  ) {
+    return { data: { scarcesActiveListings: [] } };
+  }
+  if (goneId && opts.query.includes('PersonalPostLatestTombstone')) {
+    const path =
+      typeof variables.path === 'string' ? variables.path.trim() : '';
+    const gonePath = `${E2E_WRITING_ACCOUNT}/post/${goneId}`;
+    return {
+      data: {
+        dataUpdates:
+          !path || path === gonePath
+            ? [{ blockHeight: 220, operation: 'remove' }]
+            : [],
       },
     };
   }
