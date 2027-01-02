@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseDiscoverProfileFilters } from '@/lib/discover-profiles';
 import { loadDiscoverProfilesPage } from '@/lib/discover-profiles-server';
-import { publicEdgeCacheHeaders } from '@/lib/public-edge-cache';
+import { cachePolicyHeaders } from '@/lib/public-edge-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -51,20 +51,24 @@ export async function GET(request: NextRequest) {
   });
 
   try {
+    const fresh =
+      request.nextUrl.searchParams.get('fresh') === '1' ||
+      process.env.E2E_GRAPH_STUBS === '1';
     const response = await loadDiscoverProfilesPage(
       query,
       viewerAccountId,
       offset,
       limit,
-      filters
+      filters,
+      { fresh }
     );
 
-    const bypassCache =
-      Boolean(viewerAccountId) ||
-      request.nextUrl.searchParams.get('fresh') === '1' ||
-      process.env.E2E_GRAPH_STUBS === '1';
     return NextResponse.json(response, {
-      headers: publicEdgeCacheHeaders({ bypass: bypassCache }),
+      headers: cachePolicyHeaders({
+        known: true,
+        viewer: Boolean(viewerAccountId),
+        fresh,
+      }),
     });
   } catch (error) {
     const detail = getErrorMessage(error);
