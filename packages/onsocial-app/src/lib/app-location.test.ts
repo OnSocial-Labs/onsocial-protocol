@@ -119,6 +119,22 @@ describe('app location', () => {
     ).toBe(false);
   });
 
+  it('lands a profile hop when the face drops the essay query', () => {
+    const hop = '/@alice.testnet?essay=harbor&from=/discover';
+    expect(isProfileHopLocation('/@alice.testnet', '', hop)).toBe(true);
+    expect(
+      isProfileHopLocation(
+        '/@alice.testnet',
+        'essay=harbor&from=/discover',
+        hop
+      )
+    ).toBe(true);
+    expect(isProfileHopLocation('/discover', 'q=night', hop)).toBe(false);
+    expect(
+      profileHopPhase('/@alice.testnet', '', hop, false, 'q=night')
+    ).toEqual({ landed: true, active: true, abandoned: false });
+  });
+
   it('parks a creator hop only after the search matches', () => {
     const hop = '/market?creator=alice.near';
     expect(isProfileHopLocation('/market', '', hop)).toBe(false);
@@ -332,5 +348,9 @@ describe('app location', () => {
     expect(clear).toContain('setProfileHop(null)');
     expect(clear).toContain('profileHopRef.current = null');
     expect(clear).not.toContain('pendingHopRestoreRef.current = false');
+    expect(layer).toContain('pathname !== underlay');
+    expect(layer).toContain(
+      "window.addEventListener('popstate', cancelIfAborted)"
+    );
   });
 });

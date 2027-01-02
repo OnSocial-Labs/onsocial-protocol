@@ -29,6 +29,10 @@ import {
   setOverlayDockClearance,
   useScrollLock,
 } from '@onsocial/ui';
+import {
+  ensureBrowserHistoryPatch,
+  subscribeBrowserPath,
+} from '@/lib/browser-path';
 import { publishDockLayer } from '@/lib/dock-layer';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsRouteSettle } from '@/components/app/os-route-settle';
@@ -77,7 +81,13 @@ import {
 import { portfolioSwipeOpensPage } from '@/lib/portfolio-feed-reveal';
 import {
   navigateAppHref,
+  noteProfileHopReturned,
   openProfilePlace,
+  profileFaceAccountId,
+  readCancelledProfilePlaceAccountId,
+  readLastProfilePlaceOpen,
+  readProfilePlace,
+  subscribeProfilePlace,
 } from '@/lib/profile-place-open';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
 import type { GuildPostPageData } from '@/lib/load-guild-post-page';
@@ -1141,6 +1151,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   /** Portfolio face opened from the post. The post stays mounted underneath. */
   const [profileHop, setProfileHop] = useState<string | null>(null);
   const profileHopRef = useRef<string | null>(null);
+  const hopLeftUnderlayRef = useRef(false);
   const [sawProfileHop, setSawProfileHop] = useState(false);
   /** Set while a profile hop is live; consumed once to restore place history. */
   const pendingHopRestoreRef = useRef(false);
@@ -1230,10 +1241,48 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const onPop = () => {
       hopPopRef.current = true;
       setHopPopped(true);
+      const hop = profileHopRef.current;
+      const underlay = underlayPathRef.current;
+      const hopAccount = hop ? profileFaceAccountId(hop) : null;
+      const underlayRoute = underlayRoutePath(underlay);
+      // Back from the profile, and the hop peel that returns to the underlay
+      // before the face opens, both land here. Arm the rewind only when that
+      // open never settled; a later requestProfilePlaceOpen for the same hop
+      // clears it if the face still needs to open.
+      const lastOpen = readLastProfilePlaceOpen();
+      if (
+        hopAccount &&
+        underlay &&
+        underlayRoute &&
+        window.location.pathname === underlayRoute &&
+        !(lastOpen?.settled && lastOpen.accountId === hopAccount)
+      ) {
+        hopLeftUnderlayRef.current = false;
+        noteProfileHopReturned(hopAccount, underlay);
+      }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  useEffect(() => {
+    if (!profileHop) {
+      hopLeftUnderlayRef.current = false;
+      return;
+    }
+    const hopAccount = profileFaceAccountId(profileHop);
+    const markLeft = () => {
+      if (
+        hopAccount &&
+        profileFaceAccountId(window.location.pathname) === hopAccount
+      ) {
+        hopLeftUnderlayRef.current = true;
+      }
+    };
+    ensureBrowserHistoryPatch();
+    markLeft();
+    return subscribeBrowserPath(markLeft);
+  }, [profileHop]);
 
   useEffect(() => {
     if (!profileHop || sawProfileHop) return;
@@ -2722,6 +2771,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   );
 
   const hopYieldRef = useRef(false);
+  const [profilePlaceOpen, setProfilePlaceOpen] = useState(false);
+  useEffect(() => {
+    const sync = () => setProfilePlaceOpen(readProfilePlace() != null);
+    sync();
+    return subscribeProfilePlace(sync);
+  }, []);
   const leaveToProfile = useCallback(
     (href: string) => {
       if (stackRef.current.length === 0) return false;
@@ -2738,6 +2793,38 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     hopYieldRef.current = false;
     setMediaFacesYielded(false);
   }, [onProfileHop]);
+
+  useEffect(() => {
+    if (!profileHop || sawProfileHop) return;
+    const cancelIfAborted = () => {
+      if (!profileHopRef.current || sawProfileHopRef.current) return;
+      const hopAccount = profileFaceAccountId(profileHopRef.current);
+      if (!hopAccount) return;
+      if (readCancelledProfilePlaceAccountId() !== hopAccount) return;
+      // Cover-seat Back updates the address bar before Next's pathname.
+      // Clearing the hop while the profile path is still showing drops the
+      // parked essay. Wait until Back is on the underlay, then let restore run.
+      const underlay = underlayRoutePath(underlayPathRef.current);
+      const livePath =
+        typeof window === 'undefined' ? pathname : window.location.pathname;
+      if (underlay != null && livePath !== underlay) return;
+      hopPopRef.current = false;
+      setHopPopped(false);
+      profileHopRef.current = null;
+      setProfileHop(null);
+      setSawProfileHop(false);
+      setHopStartSearch('');
+      hopYieldRef.current = false;
+      setMediaFacesYielded(false);
+    };
+    cancelIfAborted();
+    const unsubscribe = subscribeProfilePlace(cancelIfAborted);
+    window.addEventListener('popstate', cancelIfAborted);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('popstate', cancelIfAborted);
+    };
+  }, [pathname, profileHop, sawProfileHop]);
 
   const leaveFeedRead = useCallback(
     (href: string) => {
@@ -2808,6 +2895,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     // mint an extra history entry under the parked reader.
     if (
       profileHop ||
+      profilePlaceOpen ||
+      readProfilePlace() ||
       stack.length === 0 ||
       pathname !== underlayRoutePath(underlayPath)
     )
@@ -2831,7 +2920,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const href = placeLayerHref(top);
     setPlaceHistoryTop(href, Math.max(guard.depth, stack.length));
     reclaimTopPlaceEntry();
-  }, [pathname, profileHop, stack, underlayPath]);
+  }, [pathname, profileHop, profilePlaceOpen, stack, underlayPath]);
 
   const value = useMemo(
     () => ({

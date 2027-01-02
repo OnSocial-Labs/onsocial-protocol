@@ -127,6 +127,10 @@ export function isProfileHopLocation(
   const current = appLocationHref(pathname, search);
   const target = hrefAppLocation(profileHop);
   if (current === target) return true;
+  const targetPath = target.split('?')[0] || '/';
+  // A profile link can carry `?essay=` and the face can land without it.
+  // That is still the hop. Market `?creator=` stays a query hop.
+  if (/^\/@[^/]+$/.test(targetPath) && pathname === targetPath) return true;
   if (target.includes('?')) return false;
   return pathname === target;
 }
