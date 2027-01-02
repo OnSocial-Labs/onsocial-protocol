@@ -16704,6 +16704,7 @@ a.os-surface-row,
     align-items: center;
     justify-content: center;
     max-width: 100%;
+    min-height: var(--os-dock-height, 3.25rem);
     pointer-events: none;
   }
 
