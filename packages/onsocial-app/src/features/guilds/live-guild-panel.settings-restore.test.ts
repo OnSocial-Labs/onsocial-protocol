@@ -226,6 +226,7 @@ vi.mock('@onsocial/sdk', async (importOriginal) => {
 vi.mock('@onsocial/ui', () => {
   const Icon = () => null;
   return {
+    connectBackStackHistory: () => {},
     Divider: () => null,
     replaceSheet: () => {},
     SettingsIcon: Icon,

@@ -14,6 +14,44 @@ type NativeHistoryWrite = (
   url?: string | URL | null
 ) => void;
 
+export type BackStackHistoryBridge = {
+  pop(): void;
+  push(state: unknown, url: string, write?: NativeHistoryWrite): void;
+  replace(state: unknown, url: string, write?: NativeHistoryWrite): void;
+  listenPop(
+    listener: (event: PopStateEvent) => void,
+    options?: boolean | AddEventListenerOptions
+  ): () => void;
+};
+
+let backStackHistoryBridge: BackStackHistoryBridge | null = null;
+
+export function connectBackStackHistory(bridge: BackStackHistoryBridge): void {
+  backStackHistoryBridge = bridge;
+}
+
+function writeBackStackHistory(
+  kind: 'pushState' | 'replaceState',
+  state: unknown,
+  url: string
+): void {
+  const write = nativeHistoryWrite(kind);
+  if (backStackHistoryBridge) {
+    if (kind === 'pushState') backStackHistoryBridge.push(state, url, write);
+    else backStackHistoryBridge.replace(state, url, write);
+    return;
+  }
+  write.call(window.history, state, '', url);
+}
+
+function popBackStackHistory(): void {
+  if (backStackHistoryBridge) {
+    backStackHistoryBridge.pop();
+    return;
+  }
+  window.history.back();
+}
+
 let nativePushState: NativeHistoryWrite | null = null;
 let nativeReplaceState: NativeHistoryWrite | null = null;
 let nativeHistoryFrame: HTMLIFrameElement | null = null;
@@ -101,10 +139,9 @@ export function backStackDummyLive(
 
 function pushDummy(): void {
   if (!historyAvailable() || backStackDummyLive()) return;
-  nativeHistoryWrite('pushState').call(
-    window.history,
+  writeBackStackHistory(
+    'pushState',
     { ...historyStateRecord(), [BACK_STACK_HISTORY_KEY]: true },
-    '',
     window.location.href
   );
   stackHref = window.location.href;
@@ -115,12 +152,7 @@ function stripDummy(): void {
   if (!historyAvailable() || !backStackDummyLive()) return;
   const next = historyStateRecord();
   delete next[BACK_STACK_HISTORY_KEY];
-  nativeHistoryWrite('replaceState').call(
-    window.history,
-    next,
-    '',
-    window.location.href
-  );
+  writeBackStackHistory('replaceState', next, window.location.href);
   noteBackStackHistoryWrite();
 }
 
@@ -191,7 +223,11 @@ export function backStackLayerCount(): number {
 
 function ensureListening(): void {
   if (listening || !historyAvailable()) return;
-  window.addEventListener('popstate', onPop);
+  if (backStackHistoryBridge) {
+    backStackHistoryBridge.listenPop(onPop);
+  } else {
+    window.addEventListener('popstate', onPop);
+  }
   document.addEventListener('click', onNavigateClick, true);
   listening = true;
 }
@@ -212,7 +248,7 @@ function dropDummyIfIdle(): void {
   leaveNoted = false;
   if (!backStackDummyLive()) return;
   droppingDummy = true;
-  window.history.back();
+  popBackStackHistory();
 }
 
 /**
