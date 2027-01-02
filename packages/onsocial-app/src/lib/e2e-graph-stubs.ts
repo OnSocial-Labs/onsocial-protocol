@@ -1998,6 +1998,35 @@ export function resolveE2eGraphStub(opts: {
       },
     };
   }
+  if (
+    writingRows &&
+    opts.query.includes('DeleteGuardScarcesCollectionsByPath')
+  ) {
+    const sourcePostPath =
+      typeof variables.sourcePostPath === 'string'
+        ? variables.sourcePostPath.trim()
+        : '';
+    const nightPath = `${E2E_WRITING_ACCOUNT}/post/night`;
+    return {
+      data: {
+        scarcesCollectionsCurrent:
+          sourcePostPath === nightPath ? [e2eWritingDropRow()] : [],
+      },
+    };
+  }
+  if (
+    writingRows &&
+    opts.query.includes('DeleteGuardScarcesCollectionsByCreator')
+  ) {
+    return { data: { scarcesCollectionsCurrent: [e2eWritingDropRow()] } };
+  }
+  if (
+    writingRows &&
+    (opts.query.includes('DeleteGuardScarcesListingsByPath') ||
+      opts.query.includes('DeleteGuardScarcesListingsByAuthor'))
+  ) {
+    return { data: { scarcesActiveListings: [] } };
+  }
   if (goneId && opts.query.includes('PersonalPostLatestTombstone')) {
     const path =
       typeof variables.path === 'string' ? variables.path.trim() : '';
