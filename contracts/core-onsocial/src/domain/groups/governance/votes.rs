@@ -78,6 +78,13 @@ impl GroupGovernance {
             }
         }
 
+        let status =
+            ProposalStatus::from_json_status(proposal_data.get("status").and_then(|v| v.as_str()))?;
+
+        if status != ProposalStatus::Active {
+            return Err(invalid_input!("Proposal is not active"));
+        }
+
         let proposer_id = proposal_data
             .get("proposer")
             .and_then(|v| v.as_str())
@@ -96,16 +103,7 @@ impl GroupGovernance {
                 proposal_id,
                 ProposalStatus::Cancelled,
             )?;
-            return Err(invalid_input!(
-                "Proposal cancelled because the proposer is no longer a member"
-            ));
-        }
-
-        let status =
-            ProposalStatus::from_json_status(proposal_data.get("status").and_then(|v| v.as_str()))?;
-
-        if status != ProposalStatus::Active {
-            return Err(invalid_input!("Proposal is not active"));
+            return Ok(());
         }
 
         let previous_vote = platform

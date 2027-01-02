@@ -88,6 +88,8 @@ mod admin_split_tests {
             "storage/withdraw",
             "storage/share_storage",
             "storage/accept_shared_storage",
+            "storage/decline_shared_storage",
+            "storage/withdraw_shared_storage_offer",
             "storage/return_shared_storage",
             "storage/tip",
             "storage/shared_pool_deposit",

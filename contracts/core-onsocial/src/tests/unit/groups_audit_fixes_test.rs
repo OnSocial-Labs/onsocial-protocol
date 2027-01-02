@@ -323,7 +323,7 @@ mod groups_audit_fixes_tests {
             grant.ok()
         );
 
-        as_user_one_yocto(&bob);
+        as_user(&bob);
         contract
             .execute_admin(set_permission_request(
                 charlie.clone(),
@@ -1249,6 +1249,805 @@ mod groups_audit_fixes_tests {
             after.get("yes_votes").and_then(|v| v.as_u64()),
             Some(2),
             "legacy yes_votes must increment from the stored count, not recount to zero: {after}"
+        );
+    }
+
+    fn fill_active_proposals(
+        contract: &mut crate::Contract,
+        owner: &AccountId,
+        group_id: &str,
+    ) -> Vec<String> {
+        let mut ids = Vec::new();
+        for i in 0..crate::constants::MAX_ACTIVE_PROPOSALS_PER_GROUP {
+            as_user(owner);
+            let proposal_id = contract
+                .execute(create_proposal_request(
+                    group_id.into(),
+                    "custom_proposal".into(),
+                    json!({
+                        "title": format!("cap {i}"),
+                        "description": "stale or live",
+                        "custom_data": {}
+                    }),
+                    Some(false),
+                ))
+                .unwrap_or_else(|err| panic!("proposal {i} must be created: {err:?}"))
+                .as_str()
+                .unwrap()
+                .to_string();
+            ids.push(proposal_id);
+        }
+        ids
+    }
+
+    #[test]
+    fn create_proposal_prunes_stale_indexed_proposals_at_the_cap() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+        let charlie = test_account(2);
+
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "cap_stale".into(),
+                json!({"member_driven": true, "is_private": true}),
+            ))
+            .unwrap();
+        test_add_member_bypass_proposals(&mut contract, "cap_stale", &bob, WRITE, &alice);
+        test_add_member_bypass_proposals(&mut contract, "cap_stale", &charlie, WRITE, &alice);
+
+        let stale_ids = fill_active_proposals(&mut contract, &alice, "cap_stale");
+        assert_eq!(
+            locked_of(&contract, &alice),
+            crate::constants::PROPOSAL_EXECUTION_LOCK
+                * crate::constants::MAX_ACTIVE_PROPOSALS_PER_GROUP as u128
+        );
+
+        testing_env!(
+            get_context_with_deposit(alice.clone(), ten_near())
+                .block_timestamp(TEST_BASE_TIMESTAMP + crate::constants::DEFAULT_VOTING_PERIOD + 1)
+                .build()
+        );
+        let fresh_id = contract
+            .execute(create_proposal_request(
+                "cap_stale".into(),
+                "custom_proposal".into(),
+                json!({"title": "fresh", "description": "after prune", "custom_data": {}}),
+                Some(false),
+            ))
+            .expect("create must succeed after stale proposals are pruned")
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        for proposal_id in &stale_ids {
+            assert_eq!(
+                proposal_status(&contract, "cap_stale", proposal_id),
+                "expired",
+                "stale indexed proposal must be expired during the cap prune"
+            );
+        }
+        assert_eq!(proposal_status(&contract, "cap_stale", &fresh_id), "active");
+        assert_eq!(
+            locked_of(&contract, &alice),
+            crate::constants::PROPOSAL_EXECUTION_LOCK,
+            "pruned proposals must release their bonds; only the new proposal stays locked"
+        );
+
+        let locked_after_prune = locked_of(&contract, &alice);
+        as_user(&alice);
+        let expire_again = contract.execute(expire_proposal_request(
+            "cap_stale".into(),
+            stale_ids[0].clone(),
+        ));
+        assert!(
+            expire_again.is_err(),
+            "expire after prune must not run again: {:?}",
+            expire_again.ok()
+        );
+        assert_eq!(
+            locked_of(&contract, &alice),
+            locked_after_prune,
+            "expire after prune must not unlock the bond a second time"
+        );
+    }
+
+    #[test]
+    fn create_proposal_still_refuses_64_live_proposals() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+        let charlie = test_account(2);
+
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "cap_live".into(),
+                json!({"member_driven": true, "is_private": true}),
+            ))
+            .unwrap();
+        test_add_member_bypass_proposals(&mut contract, "cap_live", &bob, WRITE, &alice);
+        test_add_member_bypass_proposals(&mut contract, "cap_live", &charlie, WRITE, &alice);
+
+        let live_ids = fill_active_proposals(&mut contract, &alice, "cap_live");
+        as_user(&alice);
+        let refused = contract.execute(create_proposal_request(
+            "cap_live".into(),
+            "custom_proposal".into(),
+            json!({"title": "overflow", "description": "still live", "custom_data": {}}),
+            Some(false),
+        ));
+        assert!(
+            refused.is_err(),
+            "64 live proposals must still refuse a new proposal"
+        );
+        for proposal_id in &live_ids {
+            assert_eq!(
+                proposal_status(&contract, "cap_live", proposal_id),
+                "active"
+            );
+        }
+        assert_eq!(
+            locked_of(&contract, &alice),
+            crate::constants::PROPOSAL_EXECUTION_LOCK
+                * crate::constants::MAX_ACTIVE_PROPOSALS_PER_GROUP as u128
+        );
+    }
+
+    fn group_delete_event() -> near_sdk::serde_json::Value {
+        near_sdk::test_utils::get_logs()
+            .into_iter()
+            .find_map(|line| {
+                let json = line.strip_prefix(crate::constants::EVENT_JSON_PREFIX)?;
+                let event: near_sdk::serde_json::Value =
+                    near_sdk::serde_json::from_str(json).ok()?;
+                let data = event.get("data")?.get(0)?;
+                (data.get("operation")?.as_str() == Some("delete")).then(|| data.clone())
+            })
+            .expect("delete event")
+    }
+
+    #[test]
+    fn f9_delete_event_author_is_the_post_owner() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+        let carol = test_account(2);
+
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "f9_event".into(),
+                json!({"member_driven": false, "is_private": false}),
+            ))
+            .unwrap();
+        as_user(&bob);
+        contract
+            .execute(join_group_request("f9_event".into()))
+            .unwrap();
+        as_user(&carol);
+        contract
+            .execute(join_group_request("f9_event".into()))
+            .unwrap();
+        grant_root(&mut contract, &alice, "f9_event", &carol, MODERATE, None);
+
+        as_user(&bob);
+        contract
+            .execute(set_request(json!({
+                "groups/f9_event/content/post/own": {"text": "bob"}
+            })))
+            .unwrap();
+        let _ = near_sdk::test_utils::get_logs();
+        as_user(&bob);
+        contract
+            .execute(set_request(json!({
+                "groups/f9_event/content/post/own": null
+            })))
+            .unwrap();
+        let self_delete = group_delete_event();
+        assert_eq!(
+            self_delete.get("author").and_then(|v| v.as_str()),
+            Some(bob.as_str()),
+            "author self-delete must keep the post owner as author: {self_delete}"
+        );
+        assert!(
+            self_delete.get("removed_by").is_none(),
+            "author self-delete must stay byte-identical and omit removed_by: {self_delete}"
+        );
+
+        as_user(&bob);
+        contract
+            .execute(set_request(json!({
+                "groups/f9_event/content/post/mod": {"text": "bob again"}
+            })))
+            .unwrap();
+        let _ = near_sdk::test_utils::get_logs();
+        as_user(&carol);
+        contract
+            .execute(set_request_for(
+                bob.clone(),
+                json!({
+                    format!("{bob}/groups/f9_event/content/post/mod"): null
+                }),
+            ))
+            .unwrap();
+        let moderated = group_delete_event();
+        assert_eq!(
+            moderated.get("author").and_then(|v| v.as_str()),
+            Some(bob.as_str()),
+            "moderator removal must emit the post owner as author: {moderated}"
+        );
+        assert_eq!(
+            moderated.get("removed_by").and_then(|v| v.as_str()),
+            Some(carol.as_str()),
+            "moderator removal must name the deleting actor in removed_by: {moderated}"
+        );
+    }
+
+    fn storage_event(operation: &str) -> near_sdk::serde_json::Value {
+        near_sdk::test_utils::get_logs()
+            .into_iter()
+            .find_map(|line| {
+                let json = line.strip_prefix(crate::constants::EVENT_JSON_PREFIX)?;
+                let event: near_sdk::serde_json::Value =
+                    near_sdk::serde_json::from_str(json).ok()?;
+                let data = event.get("data")?.get(0)?;
+                (data.get("operation")?.as_str() == Some(operation)).then(|| data.clone())
+            })
+            .unwrap_or_else(|| panic!("{operation} event"))
+    }
+
+    fn open_offer(contract: &mut crate::Contract, owner: &AccountId, target: &AccountId) {
+        as_user(owner);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/shared_pool_deposit": {
+                    "pool_id": owner.to_string(),
+                    "amount": "5000000000000000000000000"
+                }
+            })))
+            .unwrap();
+        as_user_one_yocto(owner);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/share_storage": {
+                    "target_id": target.to_string(),
+                    "max_bytes": 10_000u64
+                }
+            })))
+            .unwrap();
+    }
+
+    #[test]
+    fn f14_target_can_decline_pending_offer() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let target = test_account(1);
+        let stranger = test_account(2);
+        open_offer(&mut contract, &owner, &target);
+
+        let offer_path = format!("{owner}/shared_storage_offers/{target}");
+        let used_after_offer = contract
+            .get_storage_balance(owner.clone())
+            .unwrap()
+            .used_bytes;
+        let pool_before = contract.platform.shared_pool_get(&owner).expect("pool");
+
+        as_user_one_yocto(&stranger);
+        let wrong = contract.execute_admin(set_request(json!({
+            "storage/decline_shared_storage": { "pool_id": owner.to_string() }
+        })));
+        assert!(
+            wrong.is_err(),
+            "only the target may decline: {:?}",
+            wrong.err()
+        );
+
+        let _ = near_sdk::test_utils::get_logs();
+        as_user_one_yocto(&target);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/decline_shared_storage": { "pool_id": owner.to_string() }
+            })))
+            .expect("target must decline a pending offer");
+
+        assert!(
+            contract.platform.get_entry(&offer_path).is_none(),
+            "declined offer must be hard-deleted"
+        );
+        assert!(
+            contract.platform.key_index.get(&offer_path).is_none(),
+            "declined offer must leave key_index"
+        );
+        let used_after_decline = contract
+            .get_storage_balance(owner.clone())
+            .unwrap()
+            .used_bytes;
+        assert!(
+            used_after_decline < used_after_offer,
+            "decline must refund the offer storage to the payer"
+        );
+        let pool_after = contract.platform.shared_pool_get(&owner).expect("pool");
+        assert_eq!(pool_after.shared_bytes, pool_before.shared_bytes);
+        assert!(
+            contract
+                .get_storage_balance(target.clone())
+                .and_then(|s| s.shared_storage)
+                .is_none(),
+            "decline must not allocate shared storage"
+        );
+
+        let event = storage_event("decline_shared_storage");
+        assert_eq!(
+            event.get("author").and_then(|v| v.as_str()),
+            Some(target.as_str())
+        );
+        assert_eq!(
+            event.get("pool_id").and_then(|v| v.as_str()),
+            Some(owner.as_str())
+        );
+        assert_eq!(
+            event.get("target_id").and_then(|v| v.as_str()),
+            Some(target.as_str())
+        );
+        assert_eq!(
+            event.get("max_bytes").and_then(|v| v.as_str()),
+            Some("10000")
+        );
+
+        as_user_one_yocto(&target);
+        let accept = contract.execute_admin(set_request(json!({
+            "storage/accept_shared_storage": { "pool_id": owner.to_string() }
+        })));
+        assert!(
+            accept.is_err(),
+            "accept after decline must fail: {:?}",
+            accept.err()
+        );
+    }
+
+    #[test]
+    fn f14_sponsor_can_withdraw_pending_offer() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let target = test_account(1);
+        let stranger = test_account(2);
+        open_offer(&mut contract, &owner, &target);
+
+        as_user_one_yocto(&stranger);
+        let wrong = contract.execute_admin(set_request(json!({
+            "storage/withdraw_shared_storage_offer": { "target_id": target.to_string() }
+        })));
+        assert!(
+            wrong.is_err(),
+            "only the sponsor may withdraw: {:?}",
+            wrong.err()
+        );
+
+        let _ = near_sdk::test_utils::get_logs();
+        as_user_one_yocto(&owner);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/withdraw_shared_storage_offer": { "target_id": target.to_string() }
+            })))
+            .expect("sponsor must withdraw a pending offer");
+
+        let offer_path = format!("{owner}/shared_storage_offers/{target}");
+        assert!(contract.platform.get_entry(&offer_path).is_none());
+        assert!(contract.platform.key_index.get(&offer_path).is_none());
+        assert!(
+            contract
+                .get_storage_balance(target.clone())
+                .and_then(|s| s.shared_storage)
+                .is_none()
+        );
+
+        let event = storage_event("withdraw_shared_storage_offer");
+        assert_eq!(
+            event.get("author").and_then(|v| v.as_str()),
+            Some(owner.as_str())
+        );
+        assert_eq!(
+            event.get("pool_id").and_then(|v| v.as_str()),
+            Some(owner.as_str())
+        );
+        assert_eq!(
+            event.get("target_id").and_then(|v| v.as_str()),
+            Some(target.as_str())
+        );
+        assert_eq!(
+            event.get("max_bytes").and_then(|v| v.as_str()),
+            Some("10000")
+        );
+    }
+
+    #[test]
+    fn f14_decline_after_accept_is_refused() {
+        let mut contract = init_live_contract();
+        let owner = test_account(0);
+        let target = test_account(1);
+        open_offer(&mut contract, &owner, &target);
+
+        as_user_one_yocto(&target);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/accept_shared_storage": { "pool_id": owner.to_string() }
+            })))
+            .unwrap();
+
+        as_user_one_yocto(&target);
+        let decline = contract.execute_admin(set_request(json!({
+            "storage/decline_shared_storage": { "pool_id": owner.to_string() }
+        })));
+        let err = decline.expect_err("decline after accept must fail");
+        assert!(
+            format!("{err:?}").contains("already accepted"),
+            "already-accepted decline must say so: {err:?}"
+        );
+        assert!(
+            contract
+                .get_storage_balance(target.clone())
+                .and_then(|s| s.shared_storage)
+                .is_some(),
+            "refused decline must leave the allocation in place"
+        );
+    }
+
+    #[test]
+    fn review_forged_shared_storage_offer_cannot_allocate_victim_pool() {
+        let mut contract = init_live_contract();
+        let victim = test_account(0);
+        let attacker = test_account(1);
+        let accomplice = test_account(2);
+
+        as_user(&victim);
+        contract
+            .execute_admin(set_request(json!({
+                "storage/shared_pool_deposit": {
+                    "pool_id": victim.to_string(),
+                    "amount": "5000000000000000000000000"
+                }
+            })))
+            .unwrap();
+        let before = contract
+            .platform
+            .shared_pool_get(&victim)
+            .expect("victim pool")
+            .shared_bytes;
+
+        as_user(&attacker);
+        let forged = contract.execute(set_request(json!({
+            format!("{attacker}/shared_storage_offers/{accomplice}"): {
+                "pool_id": victim.to_string(),
+                "max_bytes": 10_000u64
+            }
+        })));
+        as_user_one_yocto(&accomplice);
+        let accepted = contract.execute_admin(set_request(json!({
+            "storage/accept_shared_storage": { "pool_id": attacker.to_string() }
+        })));
+
+        testing_env!(
+            near_sdk::test_utils::VMContextBuilder::new()
+                .predecessor_account_id(attacker.clone())
+                .signer_account_id(attacker.clone())
+                .attached_deposit(NearToken::from_yoctonear(0))
+                .block_timestamp(TEST_BASE_TIMESTAMP)
+                .build()
+        );
+        let session = contract.execute_session(set_request(json!({
+            format!("shared_storage_offers/{accomplice}"): {
+                "pool_id": victim.to_string(),
+                "max_bytes": 10_000u64
+            }
+        })));
+
+        let after = contract
+            .platform
+            .shared_pool_get(&victim)
+            .expect("victim pool")
+            .shared_bytes;
+        assert!(
+            forged.is_err(),
+            "Set must not write a shared storage offer: {:?}",
+            forged.ok()
+        );
+        assert!(
+            session.is_err(),
+            "session write must not write a shared storage offer: {:?}",
+            session.ok()
+        );
+        assert!(
+            accepted.is_err(),
+            "forged accept must fail: {:?}",
+            accepted.ok()
+        );
+        assert_eq!(after, before, "victim pool must stay unchanged");
+        assert!(
+            contract
+                .get_storage_balance(accomplice.clone())
+                .and_then(|s| s.shared_storage)
+                .is_none(),
+            "accomplice must not receive victim pool storage"
+        );
+    }
+
+    #[test]
+    fn review_vote_after_proposer_left_cancels_once() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+        let charlie = test_account(2);
+
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "rev_cancel".into(),
+                json!({"member_driven": true, "is_private": true}),
+            ))
+            .unwrap();
+        test_add_member_bypass_proposals(&mut contract, "rev_cancel", &bob, WRITE, &alice);
+        test_add_member_bypass_proposals(&mut contract, "rev_cancel", &charlie, WRITE, &alice);
+
+        as_user(&bob);
+        let proposal_id = contract
+            .execute(create_proposal_request(
+                "rev_cancel".into(),
+                "custom_proposal".into(),
+                json!({"title": "leave", "description": "proposer gone", "custom_data": {}}),
+                Some(false),
+            ))
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(locked_of(&contract, &bob) >= crate::constants::PROPOSAL_EXECUTION_LOCK);
+
+        test_remove_member_bypass_proposals(&mut contract, "rev_cancel", &bob);
+
+        as_user(&charlie);
+        let vote = contract.execute(vote_proposal_request(
+            "rev_cancel".into(),
+            proposal_id.clone(),
+            true,
+        ));
+        assert!(
+            vote.is_ok(),
+            "vote after proposer left must cancel without rolling back: {:?}",
+            vote.err()
+        );
+        assert_eq!(
+            proposal_status(&contract, "rev_cancel", &proposal_id),
+            "cancelled"
+        );
+        assert_eq!(locked_of(&contract, &bob), 0);
+
+        as_user(&charlie);
+        let again = contract.execute(vote_proposal_request(
+            "rev_cancel".into(),
+            proposal_id.clone(),
+            true,
+        ));
+        assert!(
+            again.is_err(),
+            "second vote on a cancelled proposal must fail"
+        );
+        assert_eq!(locked_of(&contract, &bob), 0);
+
+        as_user(&alice);
+        let expire = contract.execute(expire_proposal_request("rev_cancel".into(), proposal_id));
+        assert!(expire.is_err(), "expire on a cancelled proposal must fail");
+        assert_eq!(locked_of(&contract, &bob), 0);
+    }
+
+    #[test]
+    fn review_expiring_manage_caps_delegate_despite_join_write() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+        let charlie = test_account(2);
+
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "rev_expiry".into(),
+                json!({"member_driven": false, "is_private": false}),
+            ))
+            .unwrap();
+        as_user(&bob);
+        contract
+            .execute(join_group_request("rev_expiry".into()))
+            .unwrap();
+        as_user(&charlie);
+        contract
+            .execute(join_group_request("rev_expiry".into()))
+            .unwrap();
+
+        let parent_expiry = TEST_BASE_TIMESTAMP + 10_000_000_000;
+        let nonce = contract
+            .platform
+            .storage_get(&format!("groups/rev_expiry/member_nonces/{bob}"))
+            .and_then(|v| v.as_u64())
+            .unwrap();
+        // Join WRITE is permanent and sits on the content root. MANAGE expires.
+        contract
+            .platform
+            .storage_write_string(
+                &format!("groups/rev_expiry/permissions/{bob}/n{nonce}/content"),
+                "1:0",
+                None,
+            )
+            .unwrap();
+        contract
+            .platform
+            .storage_write_string(
+                &format!("groups/rev_expiry/permissions/{bob}/n{nonce}"),
+                &format!("{MANAGE}:{parent_expiry}"),
+                None,
+            )
+            .unwrap();
+
+        as_user_one_yocto(&bob);
+        let grant = contract.execute_admin(set_permission_request(
+            charlie.clone(),
+            "groups/rev_expiry/content/notes".into(),
+            WRITE,
+            Some(near_sdk::json_types::U64(parent_expiry + 1)),
+        ));
+        assert!(
+            grant.is_err(),
+            "delegate must not grant past the expiring MANAGE parent: {:?}",
+            grant.ok()
+        );
+    }
+
+    #[test]
+    fn review_failed_create_auto_execute_still_emits_created_and_vote() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+
+        let bob = test_account(1);
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "rev_emit".into(),
+                json!({
+                    "member_driven": true,
+                    "is_private": true,
+                    "voting_config": {
+                        "participation_quorum_bps": 100,
+                        "majority_threshold_bps": 5001,
+                        "voting_period": "604800000000000"
+                    }
+                }),
+            ))
+            .unwrap();
+        test_add_member_bypass_proposals(&mut contract, "rev_emit", &bob, WRITE, &alice);
+        let nonce_path = format!("groups/rev_emit/member_nonces/{bob}");
+        let entry = contract.platform.get_entry(&nonce_path).expect("nonce");
+        crate::storage::soft_delete_entry(&mut contract.platform, &nonce_path, entry)
+            .expect("drop nonce so auto-execute fails");
+
+        let _ = near_sdk::test_utils::get_logs();
+        as_user(&alice);
+        let created = contract.execute(create_proposal_request(
+            "rev_emit".into(),
+            "permission_change".into(),
+            json!({
+                "target_user": bob.to_string(),
+                "level": WRITE,
+                "reason": "promote"
+            }),
+            Some(true),
+        ));
+        assert!(
+            created.is_ok(),
+            "failed auto-execute must still return the id"
+        );
+        let proposal_id = created.unwrap().as_str().unwrap().to_string();
+        assert_eq!(
+            proposal_status(&contract, "rev_emit", &proposal_id),
+            "failed"
+        );
+
+        let ops: Vec<String> = near_sdk::test_utils::get_logs()
+            .into_iter()
+            .filter_map(|line| {
+                let json = line.strip_prefix(crate::constants::EVENT_JSON_PREFIX)?;
+                let event: near_sdk::serde_json::Value =
+                    near_sdk::serde_json::from_str(json).ok()?;
+                event
+                    .get("data")?
+                    .get(0)?
+                    .get("operation")?
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .collect();
+        let created_at = ops.iter().position(|op| op == "proposal_created");
+        let voted_at = ops.iter().position(|op| op == "vote_cast");
+        let failed_at = ops.iter().position(|op| op == "proposal_status_updated");
+        assert!(
+            created_at.is_some() && voted_at.is_some() && failed_at.is_some(),
+            "failed create must emit proposal_created, vote_cast, and proposal_status_updated: {ops:?}"
+        );
+        assert!(
+            failed_at < created_at && created_at < voted_at,
+            "events must follow the normal create order: failed status, proposal_created, vote_cast: {ops:?}"
+        );
+    }
+
+    #[test]
+    fn review_subpath_manage_can_revoke_strictly_lower_write() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+        let charlie = test_account(2);
+        let dave = test_account(3);
+
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "rev_rank".into(),
+                json!({"member_driven": false, "is_private": false}),
+            ))
+            .unwrap();
+        for member in [&bob, &charlie, &dave] {
+            as_user(member);
+            contract
+                .execute(join_group_request("rev_rank".into()))
+                .unwrap();
+        }
+        as_user_one_yocto(&alice);
+        contract
+            .execute_admin(set_permission_request(
+                bob.clone(),
+                "groups/rev_rank/content/notes".into(),
+                MANAGE,
+                None,
+            ))
+            .unwrap();
+        as_user_one_yocto(&alice);
+        contract
+            .execute_admin(set_permission_request(
+                charlie.clone(),
+                "groups/rev_rank/content/notes".into(),
+                WRITE,
+                None,
+            ))
+            .unwrap();
+        as_user_one_yocto(&alice);
+        contract
+            .execute_admin(set_permission_request(
+                dave.clone(),
+                "groups/rev_rank/content/notes".into(),
+                MANAGE,
+                None,
+            ))
+            .unwrap();
+
+        as_user_one_yocto(&bob);
+        contract
+            .execute_admin(set_permission_request(
+                charlie.clone(),
+                "groups/rev_rank/content/notes".into(),
+                0,
+                None,
+            ))
+            .expect("sub-path MANAGE must revoke a strictly lower WRITE");
+
+        as_user_one_yocto(&bob);
+        let equal = contract.execute_admin(set_permission_request(
+            dave.clone(),
+            "groups/rev_rank/content/notes".into(),
+            0,
+            None,
+        ));
+        assert!(
+            equal.is_err(),
+            "sub-path MANAGE must not revoke an equal MANAGE: {:?}",
+            equal.ok()
         );
     }
 }

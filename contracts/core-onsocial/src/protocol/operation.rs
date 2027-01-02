@@ -17,6 +17,8 @@ pub(crate) enum ApiOperationKey<'a> {
     StorageGroupSponsorDefaultSet,
     StorageShareStorage,
     StorageAcceptSharedStorage,
+    StorageDeclineSharedStorage,
+    StorageWithdrawSharedStorageOffer,
     StorageReturnSharedStorage,
     StorageTip,
 
@@ -45,6 +47,8 @@ impl ApiOperationKey<'_> {
                 | Self::StorageGroupSponsorDefaultSet
                 | Self::StorageShareStorage
                 | Self::StorageAcceptSharedStorage
+                | Self::StorageDeclineSharedStorage
+                | Self::StorageWithdrawSharedStorageOffer
                 | Self::StorageReturnSharedStorage
                 | Self::StorageTip
         )
@@ -80,6 +84,10 @@ pub(crate) fn classify_api_operation_key(key: &str) -> Result<ApiOperationKey<'_
         "storage/group_sponsor_default_set" => ApiOperationKey::StorageGroupSponsorDefaultSet,
         "storage/share_storage" => ApiOperationKey::StorageShareStorage,
         "storage/accept_shared_storage" => ApiOperationKey::StorageAcceptSharedStorage,
+        "storage/decline_shared_storage" => ApiOperationKey::StorageDeclineSharedStorage,
+        "storage/withdraw_shared_storage_offer" => {
+            ApiOperationKey::StorageWithdrawSharedStorageOffer
+        }
         "storage/return_shared_storage" => ApiOperationKey::StorageReturnSharedStorage,
         "storage/tip" => ApiOperationKey::StorageTip,
 

@@ -97,21 +97,106 @@ impl SocialPlatform {
         let offer = self
             .storage_get(&offer_path)
             .ok_or_else(|| crate::invalid_input!("No shared storage offer to accept"))?;
-        let pool_owner: AccountId = offer
+        let stored_pool = offer
             .get("pool_id")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| crate::invalid_input!("Offer missing pool_id"))?
-            .parse()
-            .map_err(|_| crate::invalid_input!("Invalid offer pool_id"))?;
+            .ok_or_else(|| crate::invalid_input!("Offer missing pool_id"))?;
+        if stored_pool != pool_owner.as_str() {
+            return Err(crate::invalid_input!(
+                "Offer pool_id does not match the requested pool"
+            ));
+        }
         let max_bytes = offer
             .get("max_bytes")
             .and_then(|v| v.as_u64())
             .ok_or_else(|| crate::invalid_input!("Offer missing max_bytes"))?;
+        if max_bytes < crate::constants::MIN_SHARED_STORAGE_BYTES {
+            return Err(crate::invalid_input!(format!(
+                "Max bytes must be at least {}",
+                crate::constants::MIN_SHARED_STORAGE_BYTES
+            )));
+        }
+        if pool_owner == target_id {
+            return Err(crate::invalid_input!("Cannot share storage with yourself"));
+        }
 
-        self.allocate_shared_storage_after_accept(&pool_owner, target_id, max_bytes, event_batch)?;
+        self.allocate_shared_storage_after_accept(pool_owner, target_id, max_bytes, event_batch)?;
         if let Some(entry) = self.get_entry(&offer_path) {
             self.hard_delete_indexed_entry(&offer_path, entry)?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn handle_decline_shared_storage_atomic(
+        &mut self,
+        target_id: &AccountId,
+        pool_owner: &AccountId,
+        event_batch: &mut EventBatch,
+    ) -> Result<(), SocialError> {
+        self.close_shared_storage_offer(
+            pool_owner,
+            target_id,
+            target_id,
+            "decline_shared_storage",
+            event_batch,
+        )
+    }
+
+    pub(crate) fn handle_withdraw_shared_storage_offer_atomic(
+        &mut self,
+        pool_owner: &AccountId,
+        target_id: &AccountId,
+        event_batch: &mut EventBatch,
+    ) -> Result<(), SocialError> {
+        self.close_shared_storage_offer(
+            pool_owner,
+            target_id,
+            pool_owner,
+            "withdraw_shared_storage_offer",
+            event_batch,
+        )
+    }
+
+    fn close_shared_storage_offer(
+        &mut self,
+        pool_owner: &AccountId,
+        target_id: &AccountId,
+        caller: &AccountId,
+        operation: &str,
+        event_batch: &mut EventBatch,
+    ) -> Result<(), SocialError> {
+        let offer_path = shared_storage_offer_path(pool_owner, target_id);
+        let Some(offer) = self.storage_get(&offer_path) else {
+            if self
+                .user_storage_get(target_id)
+                .and_then(|storage| storage.shared_storage)
+                .is_some_and(|shared| shared.pool_id == *pool_owner)
+            {
+                return Err(crate::invalid_input!(
+                    "Shared storage offer was already accepted"
+                ));
+            }
+            return Err(crate::invalid_input!("No pending shared storage offer"));
+        };
+        let max_bytes = offer
+            .get("max_bytes")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| crate::invalid_input!("Offer missing max_bytes"))?;
+        let entry = self
+            .get_entry(&offer_path)
+            .ok_or_else(|| crate::invalid_input!("No pending shared storage offer"))?;
+        self.hard_delete_indexed_entry(&offer_path, entry)?;
+
+        EventBuilder::new(
+            crate::constants::EVENT_TYPE_STORAGE_UPDATE,
+            operation,
+            caller.clone(),
+        )
+        .with_field("pool_id", pool_owner.to_string())
+        .with_field("target_id", target_id.to_string())
+        .with_field("max_bytes", max_bytes.to_string())
+        .emit(event_batch);
+
         Ok(())
     }
 

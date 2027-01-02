@@ -128,6 +128,8 @@ pub fn validate_cross_account_permissions_simple(
             | ApiOperationKey::StorageGroupSponsorDefaultSet
             | ApiOperationKey::StorageShareStorage
             | ApiOperationKey::StorageAcceptSharedStorage
+            | ApiOperationKey::StorageDeclineSharedStorage
+            | ApiOperationKey::StorageWithdrawSharedStorageOffer
             | ApiOperationKey::StorageReturnSharedStorage
             | ApiOperationKey::StorageTip) => {
                 debug_assert!(op.requires_target_owner());

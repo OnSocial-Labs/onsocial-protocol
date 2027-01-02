@@ -142,12 +142,46 @@ impl SocialPlatform {
                 &full_path,
             );
             if perm.level < current {
-                crate::domain::groups::GroupStorage::assert_strictly_lower_target(
-                    self,
-                    group_id,
-                    perm.caller,
-                    &perm.grantee,
-                )?;
+                let root = format!("groups/{group_id}");
+                let config = format!("groups/{group_id}/config");
+                let on_root = full_path == root
+                    || full_path == format!("{root}/")
+                    || full_path == config
+                    || full_path == format!("{config}/");
+                if on_root {
+                    crate::domain::groups::GroupStorage::assert_strictly_lower_target(
+                        self,
+                        group_id,
+                        perm.caller,
+                        &perm.grantee,
+                    )?;
+                } else {
+                    let actor_level = crate::domain::groups::permissions::kv::get_user_permissions(
+                        self,
+                        group_id,
+                        perm.caller.as_str(),
+                        &full_path,
+                    )
+                    .max(
+                        crate::domain::groups::permissions::kv::get_user_permissions(
+                            self,
+                            group_id,
+                            perm.caller.as_str(),
+                            &root,
+                        ),
+                    )
+                    .max(
+                        crate::domain::groups::permissions::kv::get_user_permissions(
+                            self,
+                            group_id,
+                            perm.caller.as_str(),
+                            &config,
+                        ),
+                    );
+                    if actor_level <= current {
+                        return Err(crate::permission_denied!("permission_rank", &full_path));
+                    }
+                }
             }
         }
 
@@ -394,7 +428,9 @@ fn cap_delegated_expiry(
 ) -> Result<(), SocialError> {
     let Some(parent_expiry) = parent_grant_expiry(platform, group_id, granter.as_str(), path)
     else {
-        return Ok(());
+        return Err(crate::invalid_input!(
+            "No controlling MANAGE grant found for delegated expiry"
+        ));
     };
     if parent_expiry == 0 {
         return Ok(());
@@ -421,12 +457,8 @@ fn parent_grant_expiry(
         crate::domain::groups::permissions::kv::types::normalize_group_path_owned(path)
             .unwrap_or_else(|| path.to_string());
     loop {
-        let key = crate::domain::groups::permissions::kv::keys::build_group_permission_key(
-            group_id, granter, &current, nonce,
-        );
-        if let Some(value) = platform.storage_get_string(&key)
-            && let Some((_, expires_at, _)) =
-                crate::domain::groups::permissions::kv::types::parse_permission_grant(&value)
+        if let Some(expires_at) =
+            controlling_manage_expiry(platform, group_id, granter, &current, nonce)
         {
             return Some(expires_at);
         }
@@ -434,6 +466,37 @@ fn parent_grant_expiry(
             break;
         }
         current = crate::domain::groups::permissions::kv::types::get_parent_path(&current)?;
+    }
+    let config = format!("groups/{group_id}/config");
+    controlling_manage_expiry(platform, group_id, granter, &config, nonce)
+}
+
+fn controlling_manage_expiry(
+    platform: &SocialPlatform,
+    group_id: &str,
+    granter: &str,
+    path: &str,
+    nonce: u64,
+) -> Option<u64> {
+    for candidate in [path.to_string(), format!("{path}/")] {
+        let key = crate::domain::groups::permissions::kv::keys::build_group_permission_key(
+            group_id, granter, &candidate, nonce,
+        );
+        let Some(value) = platform.storage_get_string(&key) else {
+            continue;
+        };
+        let Some((level, expires_at, _)) =
+            crate::domain::groups::permissions::kv::types::parse_permission_grant(&value)
+        else {
+            continue;
+        };
+        if level.as_u8() < crate::domain::groups::permissions::kv::types::MANAGE {
+            continue;
+        }
+        if expires_at != 0 && expires_at <= near_sdk::env::block_timestamp() {
+            continue;
+        }
+        return Some(expires_at);
     }
     None
 }

@@ -54,14 +54,17 @@ impl GroupContentManager {
                 let deleted = platform.soft_delete_indexed_entry(&user_storage_path, entry)?;
 
                 if deleted {
-                    EventBuilder::new(
+                    let mut builder = EventBuilder::new(
                         crate::constants::EVENT_TYPE_GROUP_UPDATE,
                         "delete",
-                        author.clone(),
+                        post_author.clone(),
                     )
                     .with_path(&user_storage_path)
-                    .with_value(Value::Null)
-                    .emit(event_batch);
+                    .with_value(Value::Null);
+                    if author != &post_author {
+                        builder = builder.with_field("removed_by", author.to_string());
+                    }
+                    builder.emit(event_batch);
                 }
             }
             return Ok(user_storage_path);

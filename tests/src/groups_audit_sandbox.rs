@@ -304,6 +304,65 @@ async fn run_groups_audit(wasm: Vec<u8>) -> Result<()> {
     if before.get("shared_storage").is_some() && !before.get("shared_storage").unwrap().is_null() {
         return Err(anyhow!("F14: offer allocated storage before accept: {before}"));
     }
+    let decline = exec_admin(
+        &target,
+        &contract,
+        json!({ "storage/decline_shared_storage": { "pool_id": owner.id() } }),
+        ONE_YOCTO,
+    )
+    .await?;
+    if decline.is_failure() {
+        return Err(anyhow!("F14 decline failed: {decline:?}"));
+    }
+    let declined: serde_json::Value = contract
+        .view("get_storage_balance")
+        .args_json(json!({ "account_id": target.id() }))
+        .await?
+        .json()?;
+    if declined.get("shared_storage").is_some() && !declined.get("shared_storage").unwrap().is_null()
+    {
+        return Err(anyhow!("F14: decline allocated storage: {declined}"));
+    }
+    let reoffer = exec_admin(
+        &owner,
+        &contract,
+        json!({
+            "storage/share_storage": {
+                "target_id": target.id(),
+                "max_bytes": 10_000
+            }
+        }),
+        ONE_YOCTO,
+    )
+    .await?;
+    if reoffer.is_failure() {
+        return Err(anyhow!("F14 reoffer after decline failed: {reoffer:?}"));
+    }
+    let withdraw = exec_admin(
+        &owner,
+        &contract,
+        json!({ "storage/withdraw_shared_storage_offer": { "target_id": target.id() } }),
+        ONE_YOCTO,
+    )
+    .await?;
+    if withdraw.is_failure() {
+        return Err(anyhow!("F14 withdraw failed: {withdraw:?}"));
+    }
+    let offer_again = exec_admin(
+        &owner,
+        &contract,
+        json!({
+            "storage/share_storage": {
+                "target_id": target.id(),
+                "max_bytes": 10_000
+            }
+        }),
+        ONE_YOCTO,
+    )
+    .await?;
+    if offer_again.is_failure() {
+        return Err(anyhow!("F14 reoffer after withdraw failed: {offer_again:?}"));
+    }
     let accept = exec_admin(
         &target,
         &contract,

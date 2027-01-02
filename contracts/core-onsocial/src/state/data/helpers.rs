@@ -108,6 +108,16 @@ impl SocialPlatform {
             ApiOperationKey::StorageAcceptSharedStorage => {
                 self.handle_api_accept_shared_storage(value, account_id, &verified.actor_id, ctx)
             }
+            ApiOperationKey::StorageDeclineSharedStorage => {
+                self.handle_api_decline_shared_storage(value, account_id, &verified.actor_id, ctx)
+            }
+            ApiOperationKey::StorageWithdrawSharedStorageOffer => self
+                .handle_api_withdraw_shared_storage_offer(
+                    value,
+                    account_id,
+                    &verified.actor_id,
+                    ctx,
+                ),
             ApiOperationKey::StorageReturnSharedStorage => {
                 self.handle_api_return_shared_storage(account_id, &verified.actor_id, ctx)
             }
