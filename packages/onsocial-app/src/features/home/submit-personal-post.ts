@@ -10,7 +10,10 @@ import type {
   ComposerSubmit,
 } from '@/features/guilds/guild-composer-sheet';
 import { assertCanReplyToGuildPost } from '@/features/home/assert-can-reply-to-guild-post';
-import { isPersonalDeletablePost } from '@/features/home/personal-post-delete';
+import {
+  isGroupDeletablePost,
+  isPersonalDeletablePost,
+} from '@/features/home/personal-post-delete';
 import { isArticlePost } from '@/lib/article-post-payload';
 import { verifyPersonalPostScarceClear } from '@/features/home/personal-post-delete-verify';
 import { accountIdsEqual } from '@/lib/account-match';
@@ -809,7 +812,11 @@ export async function submitPersonalPostDelete(params: {
         : 'This post cannot be deleted.'
     );
   }
-  if (!isPersonalDeletablePost(post, { allowArticles: params.allowArticles })) {
+  const groupPost = isGroupDeletablePost(post);
+  if (
+    !groupPost &&
+    !isPersonalDeletablePost(post, { allowArticles: params.allowArticles })
+  ) {
     throw new Error(
       article
         ? 'This article cannot be deleted.'
@@ -824,7 +831,21 @@ export async function submitPersonalPostDelete(params: {
         : 'This post cannot be deleted.'
     );
   }
-  const path = `post/${postId}`;
+  const groupId = post.groupId?.trim() ?? '';
+  const path = groupPost
+    ? `groups/${groupId}/content/post/${postId}`
+    : `post/${postId}`;
+  const fullPath = groupPost
+    ? `${post.accountId}/groups/${groupId}/content/post/${postId}`
+    : `${post.accountId}/post/${postId}`;
+  const entry = await client.social.getOne(fullPath);
+  if (!entry || entry.deleted || entry.value == null) {
+    throw new Error(
+      article
+        ? 'This article cannot be deleted.'
+        : 'This post cannot be deleted.'
+    );
+  }
   const response = await client.social.set(path, null, { wait: true });
   const confirmed = await trackTransaction({
     txHashes: collectRelayTxHashes(response),
@@ -837,5 +858,48 @@ export async function submitPersonalPostDelete(params: {
       : txToastError.deletePostFailed,
   });
 
+  return { confirmed, optimisticPost: null };
+}
+
+/** Moderator remove of another author's guild post. */
+export async function submitGroupPostRemove(params: {
+  client: OnSocial;
+  post: PostRow;
+  viewerAccountId: string;
+  trackTransaction: TrackTransaction;
+}): Promise<PersonalPostSubmitResult> {
+  const { client, post, viewerAccountId, trackTransaction } = params;
+  const groupId = post.groupId?.trim() ?? '';
+  const postId = post.postId?.trim() ?? '';
+  const author = post.accountId.trim();
+  if (!viewerAccountId.trim() || !groupId || !postId || postId.includes('/')) {
+    throw new Error('This post cannot be removed.');
+  }
+  if (accountIdsEqual(viewerAccountId, author)) {
+    throw new Error('This post cannot be removed.');
+  }
+  const canModerate = await client.groups.canModerate(groupId, viewerAccountId);
+  if (!canModerate) {
+    throw new Error('This post cannot be removed.');
+  }
+  const scarceClear = await verifyPersonalPostScarceClear(client, post);
+  if (!scarceClear) {
+    throw new Error('This post cannot be removed.');
+  }
+  const fullPath = `${author}/groups/${groupId}/content/post/${postId}`;
+  const entry = await client.social.getOne(fullPath);
+  if (!entry || entry.deleted || entry.value == null) {
+    throw new Error('This post cannot be removed.');
+  }
+  const response = await client.social.set(fullPath, null, {
+    wait: true,
+    targetAccount: author,
+  });
+  const confirmed = await trackTransaction({
+    txHashes: collectRelayTxHashes(response),
+    submittedMessage: txToastConfirming.deletingPost,
+    successMessage: txToastSuccess.postDeleted,
+    failureMessage: txToastError.deletePostFailed,
+  });
   return { confirmed, optimisticPost: null };
 }

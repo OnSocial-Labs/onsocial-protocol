@@ -549,13 +549,17 @@ export async function verifyPersonalPostScarceClear(
     postId: string;
     value: string;
     blockHeight?: number | string | null;
+    groupId?: string | null;
   }
 ): Promise<boolean> {
   if (postValueHasScarceMarker(post.value)) return false;
   const author = post.accountId.trim();
   const postId = post.postId.trim();
   if (!author || !postId) return false;
-  const wantPath = `${author}/post/${postId}`;
+  const groupId = post.groupId?.trim() ?? '';
+  const wantPath = groupId
+    ? `${author}/groups/${groupId}/content/post/${postId}`
+    : `${author}/post/${postId}`;
 
   try {
     // Earliest set is the creation height. posts_current.block_height moves

@@ -29,6 +29,8 @@ import {
   ProfileAccountSearchPicks,
   profileAccountSearchActive,
 } from '@/components/profile/profile-account-search-picks';
+import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
+import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import { useGroupStoragePool } from '@/hooks/use-group-storage-pool';
 import { useGroupStorageGrants } from '@/hooks/use-group-storage-grants';
 import { useStorageShareRecipientsValidation } from '@/hooks/use-storage-share-recipients';
@@ -92,6 +94,7 @@ export function GuildGroupStorageSheet({
   groupId,
   guildName,
   initialRecipient = null,
+  memberDriven = null,
   onClose,
   zIndex = SHEET_Z.list,
 }: {
@@ -99,9 +102,12 @@ export function GuildGroupStorageSheet({
   groupId: string;
   guildName?: string;
   initialRecipient?: string | null;
+  /** `null` while guild config is unresolved. */
+  memberDriven?: boolean | null;
   onClose: () => void;
   zIndex?: number;
 }) {
+  const { getClient } = useAppOnSocialClient();
   const [closing, setClosing] = useState(false);
   const sheetOpen = open && !closing;
   useScrollLock(open || closing);
@@ -123,6 +129,9 @@ export function GuildGroupStorageSheet({
   const [sharePercent, setSharePercent] = useState(100);
   const [defaultPercent, setDefaultPercent] = useState(25);
   const [pendingGrantTargets, setPendingGrantTargets] = useState<string[]>([]);
+  const [partialProposalError, setPartialProposalError] = useState<
+    string | null
+  >(null);
   const [rosterMembers, setRosterMembers] = useState<GroupMemberRow[]>([]);
 
   const activeGrants = useGroupStorageGrants(
@@ -368,21 +377,61 @@ export function GuildGroupStorageSheet({
 
   const handleGrant = async () => {
     if (!canGrant) return;
+    if (memberDriven == null) return;
     setError(null);
+    setPartialProposalError(null);
     setPending(true);
     try {
-      const txHashes = await sendGroupSponsorQuotaBatchTransaction(
-        getSigningWallet,
-        groupId,
-        readyRecipients.map((targetAccountId) => ({
-          targetAccountId,
-          maxBytes: bytesPerRecipient,
-        }))
-      );
+      let txHashes: string[] = [];
+      if (memberDriven) {
+        const { client } = await getClient();
+        const sent: string[] = [];
+        for (const targetAccountId of readyRecipients) {
+          try {
+            const response = await client.groups.proposeGroupSponsorQuotaSet(
+              groupId,
+              targetAccountId,
+              {
+                enabled: true,
+                dailyRefillBytes: 0,
+                allowanceMaxBytes: bytesPerRecipient,
+              },
+              { autoVote: true }
+            );
+            sent.push(...collectRelayTxHashes(response));
+          } catch (cause) {
+            if (sent.length > 0) {
+              setPartialProposalError(
+                'Some proposals were sent. Remaining members were not proposed.'
+              );
+              setRows((current) =>
+                current.filter(
+                  (row) => !readyRecipients.slice(0, sent.length).includes(row)
+                )
+              );
+            }
+            throw cause;
+          }
+        }
+        txHashes = sent;
+      } else {
+        txHashes = await sendGroupSponsorQuotaBatchTransaction(
+          getSigningWallet,
+          groupId,
+          readyRecipients.map((targetAccountId) => ({
+            targetAccountId,
+            maxBytes: bytesPerRecipient,
+          }))
+        );
+      }
       const confirmed = await trackTransaction({
         txHashes,
-        submittedMessage: txToastConfirming.grantingGroupStorage,
-        successMessage: txToastSuccess.groupStorageGranted,
+        submittedMessage: memberDriven
+          ? txToastConfirming.proposingGuildUpdate
+          : txToastConfirming.grantingGroupStorage,
+        successMessage: memberDriven
+          ? txToastSuccess.guildUpdateProposed
+          : txToastSuccess.groupStorageGranted,
         failureMessage: txToastError.groupStorageGrantFailed,
         onFailure: () => setError(null),
       });
@@ -421,22 +470,42 @@ export function GuildGroupStorageSheet({
 
   const handleSetDefault = async () => {
     if (!canSetDefault) return;
+    if (memberDriven == null) return;
     setError(null);
     setPending(true);
     try {
-      const txHashes = await sendGroupSponsorDefaultTransaction(
-        getSigningWallet,
-        groupId,
-        {
-          enabled: true,
-          allowanceMaxBytes: defaultMaxBytes,
-          dailyRefillBytes: 0,
-        }
-      );
+      let txHashes: string[] = [];
+      if (memberDriven) {
+        const { client } = await getClient();
+        const response = await client.groups.proposeGroupSponsorDefaultSet(
+          groupId,
+          {
+            enabled: true,
+            dailyRefillBytes: 0,
+            allowanceMaxBytes: defaultMaxBytes,
+          },
+          { autoVote: true }
+        );
+        txHashes = collectRelayTxHashes(response);
+      } else {
+        txHashes = await sendGroupSponsorDefaultTransaction(
+          getSigningWallet,
+          groupId,
+          {
+            enabled: true,
+            allowanceMaxBytes: defaultMaxBytes,
+            dailyRefillBytes: 0,
+          }
+        );
+      }
       const confirmed = await trackTransaction({
         txHashes,
-        submittedMessage: txToastConfirming.settingGroupStorageDefault,
-        successMessage: txToastSuccess.groupStorageDefaultSet,
+        submittedMessage: memberDriven
+          ? txToastConfirming.proposingGuildUpdate
+          : txToastConfirming.settingGroupStorageDefault,
+        successMessage: memberDriven
+          ? txToastSuccess.guildUpdateProposed
+          : txToastSuccess.groupStorageDefaultSet,
         failureMessage: txToastError.groupStorageDefaultFailed,
         onFailure: () => setError(null),
       });
@@ -445,7 +514,10 @@ export function GuildGroupStorageSheet({
       if (err instanceof WalletConnectedReviewError) {
         setTxResult({
           type: 'info',
-          ...walletMismatchInfoMessage(err.accountId, 'Save default'),
+          ...walletMismatchInfoMessage(
+            err.accountId,
+            memberDriven ? 'Propose default' : 'Save default'
+          ),
         });
         return;
       }
@@ -467,18 +539,38 @@ export function GuildGroupStorageSheet({
 
   const handleClearDefault = async () => {
     if (!accountId || pending) return;
+    if (memberDriven == null) return;
     setError(null);
     setPending(true);
     try {
-      const txHashes = await sendGroupSponsorDefaultTransaction(
-        getSigningWallet,
-        groupId,
-        { enabled: false, allowanceMaxBytes: 0, dailyRefillBytes: 0 }
-      );
+      let txHashes: string[] = [];
+      if (memberDriven) {
+        const { client } = await getClient();
+        const response = await client.groups.proposeGroupSponsorDefaultSet(
+          groupId,
+          {
+            enabled: false,
+            dailyRefillBytes: 0,
+            allowanceMaxBytes: 0,
+          },
+          { autoVote: true }
+        );
+        txHashes = collectRelayTxHashes(response);
+      } else {
+        txHashes = await sendGroupSponsorDefaultTransaction(
+          getSigningWallet,
+          groupId,
+          { enabled: false, allowanceMaxBytes: 0, dailyRefillBytes: 0 }
+        );
+      }
       const confirmed = await trackTransaction({
         txHashes,
-        submittedMessage: txToastConfirming.settingGroupStorageDefault,
-        successMessage: txToastSuccess.groupStorageDefaultSet,
+        submittedMessage: memberDriven
+          ? txToastConfirming.proposingGuildUpdate
+          : txToastConfirming.settingGroupStorageDefault,
+        successMessage: memberDriven
+          ? txToastSuccess.guildUpdateProposed
+          : txToastSuccess.groupStorageDefaultSet,
         failureMessage: txToastError.groupStorageDefaultFailed,
         onFailure: () => setError(null),
       });
@@ -487,7 +579,10 @@ export function GuildGroupStorageSheet({
       if (err instanceof WalletConnectedReviewError) {
         setTxResult({
           type: 'info',
-          ...walletMismatchInfoMessage(err.accountId, 'Turn off default'),
+          ...walletMismatchInfoMessage(
+            err.accountId,
+            memberDriven ? 'Propose turning off default' : 'Turn off default'
+          ),
         });
         return;
       }
@@ -509,18 +604,39 @@ export function GuildGroupStorageSheet({
 
   const handleRevoke = async (targetAccountId: string) => {
     if (!accountId || pending) return;
+    if (memberDriven == null) return;
     setError(null);
     setPending(true);
     try {
-      const txHashes = await sendGroupSponsorQuotaDisableTransaction(
-        getSigningWallet,
-        groupId,
-        targetAccountId
-      );
+      let txHashes: string[] = [];
+      if (memberDriven) {
+        const { client } = await getClient();
+        const response = await client.groups.proposeGroupSponsorQuotaSet(
+          groupId,
+          targetAccountId,
+          {
+            enabled: false,
+            dailyRefillBytes: 0,
+            allowanceMaxBytes: 0,
+          },
+          { autoVote: true }
+        );
+        txHashes = collectRelayTxHashes(response);
+      } else {
+        txHashes = await sendGroupSponsorQuotaDisableTransaction(
+          getSigningWallet,
+          groupId,
+          targetAccountId
+        );
+      }
       const confirmed = await trackTransaction({
         txHashes,
-        submittedMessage: txToastConfirming.revokingGroupStorage,
-        successMessage: txToastSuccess.groupStorageRevoked,
+        submittedMessage: memberDriven
+          ? txToastConfirming.proposingGuildUpdate
+          : txToastConfirming.revokingGroupStorage,
+        successMessage: memberDriven
+          ? txToastSuccess.guildUpdateProposed
+          : txToastSuccess.groupStorageRevoked,
         failureMessage: txToastError.groupStorageRevokeFailed,
         onFailure: () => setError(null),
       });
@@ -721,11 +837,11 @@ export function GuildGroupStorageSheet({
                         type="button"
                         ready={!pending && canSetDefault && !error}
                         pending={pending}
-                        pendingLabel="Saving…"
+                        pendingLabel={memberDriven ? 'Proposing…' : 'Saving…'}
                         disabled={pending || !canSetDefault}
                         onClick={() => void handleSetDefault()}
                       >
-                        Save default
+                        {memberDriven ? 'Propose default' : 'Save default'}
                       </OsSheetAction>
                     </OsSheetActions>
                     {defaultEnabled ? (
@@ -735,12 +851,19 @@ export function GuildGroupStorageSheet({
                         disabled={pending}
                         onClick={() => void handleClearDefault()}
                       >
-                        Turn off default
+                        {memberDriven
+                          ? 'Propose turning off default'
+                          : 'Turn off default'}
                       </button>
                     ) : null}
                     <p className="app-storage-hint app-storage-hint--compact">
                       {GUILD_STORAGE_DEFAULT_HINT}
                     </p>
+                    {memberDriven ? (
+                      <p className="app-storage-hint app-storage-hint--compact">
+                        This creates a proposal for guild members to vote on.
+                      </p>
+                    ) : null}
                   </>
                 )}
               </div>
@@ -765,6 +888,12 @@ export function GuildGroupStorageSheet({
                 pending={pending}
                 onRevoke={(targetId) => void handleRevoke(targetId)}
                 grantUsageLabel={(id) => `${id} guild storage usage`}
+                revokeLabel={memberDriven ? 'Propose removal' : 'Remove'}
+                revokeAriaLabel={
+                  memberDriven
+                    ? (id) => `Propose removal of @${id} storage`
+                    : undefined
+                }
               />
             </>
           ) : null}
@@ -928,18 +1057,34 @@ export function GuildGroupStorageSheet({
                   type="button"
                   ready={!pending && canGrant && !error}
                   pending={pending}
-                  pendingLabel="Adding…"
+                  pendingLabel={memberDriven ? 'Proposing…' : 'Adding…'}
                   disabled={pending || !canGrant}
                   onClick={() => void handleGrant()}
                 >
-                  {readyRecipients.length > 1
-                    ? `Add storage · ${readyRecipients.length}`
-                    : 'Add storage'}
+                  {memberDriven
+                    ? readyRecipients.length > 1
+                      ? `Propose storage · ${readyRecipients.length}`
+                      : 'Propose storage'
+                    : readyRecipients.length > 1
+                      ? `Add storage · ${readyRecipients.length}`
+                      : 'Add storage'}
                 </OsSheetAction>
               </OsSheetActions>
               <p className="app-storage-hint app-storage-hint--compact">
                 {GUILD_STORAGE_GRANT_HINT}
               </p>
+              {memberDriven ? (
+                <p className="app-storage-hint app-storage-hint--compact">
+                  {readyRecipients.length > 1
+                    ? 'This creates a separate proposal for each member. Confirm each one in your wallet.'
+                    : 'This creates a proposal for guild members to vote on.'}
+                </p>
+              ) : null}
+              {partialProposalError ? (
+                <p className="app-storage-meta" role="alert">
+                  {partialProposalError}
+                </p>
+              ) : null}
             </div>
           ) : null}
         </div>

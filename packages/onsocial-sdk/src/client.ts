@@ -509,7 +509,8 @@ export class OnSocial {
       this.http,
       () => this._session,
       config.signer,
-      getBroadcast
+      getBroadcast,
+      this.query
     );
     this.pages = new PagesModule(
       this.http,

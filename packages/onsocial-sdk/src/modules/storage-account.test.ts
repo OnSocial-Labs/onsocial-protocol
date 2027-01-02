@@ -360,6 +360,28 @@ describe('StorageAccountModule deposit-funded writes', () => {
     );
   });
 
+  it('decline and withdraw use execute_admin, deposit 1, and numeric-free ids', async () => {
+    const walletSigner = vi.fn().mockResolvedValue({ txHash: 'tx-w' });
+    const mod = makeMod({ walletSigner, noSession: true });
+    await mod.declineSharedStorage('pool.near');
+    await mod.withdrawOffer('bob.near');
+    await mod.acceptSharedStorage('pool.near');
+    const decline = walletSigner.mock.calls[0][0].actions[0];
+    const withdraw = walletSigner.mock.calls[1][0].actions[0];
+    const accept = walletSigner.mock.calls[2][0].actions[0];
+    expect(decline.methodName).toBe('execute_admin');
+    expect(decline.deposit).toBe('1');
+    expect(decline.args.request.action.data).toEqual({
+      'storage/decline_shared_storage': { pool_id: 'pool.near' },
+    });
+    expect(withdraw.args.request.action.data).toEqual({
+      'storage/withdraw_shared_storage_offer': { target_id: 'bob.near' },
+    });
+    expect(accept.args.request.action.data).toEqual({
+      'storage/accept_shared_storage': { pool_id: 'pool.near' },
+    });
+  });
+
   it('SignerRequiredError extends Error and exposes code', async () => {
     const mod = makeMod({});
     try {

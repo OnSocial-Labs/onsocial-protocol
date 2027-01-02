@@ -537,6 +537,71 @@ describe('GroupsModule group content (compose/prepare → sign → relay)', () =
   });
 });
 
+describe('GroupsModule sponsor proposals', () => {
+  it('sends flat group_update proposals with execute, deposit 1, and 300 Tgas', async () => {
+    const signer = vi.fn().mockResolvedValue({ txHash: 'tx-p' });
+    const http = { post: vi.fn(), get: vi.fn(), network: 'mainnet' } as never;
+    const groups = new GroupsModule(
+      http,
+      () => null,
+      undefined,
+      () => ({ kind: 'wallet', signer }) as never
+    );
+    await groups.proposeGroupSponsorQuotaSet('dao', 'bob.near', {
+      enabled: true,
+      dailyRefillBytes: 0,
+      allowanceMaxBytes: 4096,
+    });
+    const call = signer.mock.calls[0][0];
+    expect(call.actions[0]).toMatchObject({
+      methodName: 'execute',
+      gas: '300000000000000',
+      deposit: '1',
+    });
+    expect(call.actions[0].args.request.action).toEqual({
+      type: 'create_proposal',
+      group_id: 'dao',
+      proposal_type: 'group_update',
+      changes: {
+        update_type: 'group_sponsor_quota_set',
+        target_id: 'bob.near',
+        enabled: true,
+        daily_refill_bytes: 0,
+        allowance_max_bytes: 4096,
+      },
+    });
+    expect(
+      call.actions[0].args.request.action.changes.group_id
+    ).toBeUndefined();
+  });
+
+  it('sends nothing when sponsor proposal input is invalid', async () => {
+    const signer = vi.fn();
+    const http = { post: vi.fn(), get: vi.fn(), network: 'mainnet' } as never;
+    const groups = new GroupsModule(
+      http,
+      () => null,
+      undefined,
+      () => ({ kind: 'wallet', signer }) as never
+    );
+    await expect(
+      groups.proposeGroupSponsorQuotaSet('dao', '', {
+        enabled: true,
+        dailyRefillBytes: 0,
+        allowanceMaxBytes: 4096,
+      })
+    ).rejects.toThrow(/targetId/);
+    await expect(
+      groups.proposeGroupSponsorDefaultSet('dao', {
+        enabled: true,
+        dailyRefillBytes: 0,
+        allowanceMaxBytes: 0,
+      })
+    ).rejects.toThrow(/allowanceMaxBytes/);
+    expect(signer).not.toHaveBeenCalled();
+  });
+});
+
 describe('GroupsModule session enforcement', () => {
   it('throws SessionRequiredError when no session is attached', async () => {
     const post = vi.fn();

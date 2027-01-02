@@ -53,17 +53,28 @@ import { useViewerStanding } from '@/hooks/use-viewer-standing';
 import { useOptionalProfilePinMenu } from '@/contexts/profile-pin-menu-context';
 import { OsActionDrawerConfirm } from '@onsocial/ui';
 import { useAppOnSocialClient } from '@/hooks/use-app-onsocial-client';
-import { submitPersonalPostDelete } from '@/features/home/submit-personal-post';
+import { createReadOnlyOnSocialClient } from '@/lib/create-readonly-onsocial-client';
+import {
+  submitGroupPostRemove,
+  submitPersonalPostDelete,
+} from '@/features/home/submit-personal-post';
 import {
   DELETE_ARTICLE_CONFIRM_BODY,
   DELETE_ARTICLE_CONFIRM_TITLE,
+  DELETE_GROUP_POST_CONFIRM_BODY,
   DELETE_POST_CONFIRM_BODY,
   DELETE_POST_CONFIRM_TITLE,
+  removeGroupPostConfirmBody,
+  removeGroupPostConfirmTitle,
   dispatchPersonalPostDeleted,
   dispatchPersonalPostDeleteFailed,
   personalPostDeleteFailedMessage,
 } from '@/features/home/personal-post-delete';
 import { isArticlePost } from '@/lib/article-post-payload';
+import {
+  loadGuildModerate,
+  peekGuildModerate,
+} from '@/features/home/guild-moderate-cache';
 import {
   forgetBufferedPersonalPostConfirmed,
   restoreBufferedPersonalPostConfirmed,
@@ -88,6 +99,11 @@ export type PostCardMenuPostProps = {
   cancelScarcePending?: boolean;
   /** Default off. Article cards and readers opt in. */
   allowArticleDelete?: boolean;
+  /** Author personal post/reply after the scarce check settled clean. */
+  deleteEligible?: boolean;
+  /** Moderator remove after the scarce check settled clean. */
+  removeEligible?: boolean;
+  deletePost?: PostRow;
 };
 
 export type PostCardMenuProps = PostCardMenuPostProps & {
@@ -111,9 +127,6 @@ export type PostCardMenuProps = PostCardMenuPostProps & {
   pinPostId?: string;
   /** True only for the owner's personal root posts. */
   pinEligible?: boolean;
-  /** Author personal post/reply after the scarce check settled clean. */
-  deleteEligible?: boolean;
-  deletePost?: PostRow;
   /** Keep the confirm drawer mounted while the ⋯ is hidden. */
   suppressTrigger?: boolean;
 };
@@ -139,6 +152,7 @@ export const PostCardMenu = memo(function PostCardMenu({
   pinPostId,
   pinEligible = false,
   deleteEligible = false,
+  removeEligible = false,
   deletePost,
   allowArticleDelete = false,
   suppressTrigger = false,
@@ -167,6 +181,7 @@ export const PostCardMenu = memo(function PostCardMenu({
   const [confirmMute, setConfirmMute] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
+  const [moderatorRemove, setModeratorRemove] = useState(false);
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -197,6 +212,34 @@ export const PostCardMenu = memo(function PostCardMenu({
 
   const isSelf =
     Boolean(viewerAccountId) && accountIdsEqual(viewerAccountId!, accountId);
+
+  useEffect(() => {
+    const group = deletePost?.groupId?.trim() ?? '';
+    if (!open || !viewerAccountId || !group || isSelf) {
+      setModeratorRemove(false);
+      return;
+    }
+    const cached = peekGuildModerate(viewerAccountId, group);
+    if (cached != null) {
+      setModeratorRemove(cached);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const client = createReadOnlyOnSocialClient();
+        const allowed = await loadGuildModerate(viewerAccountId, group, () =>
+          client.groups.canModerate(group, viewerAccountId)
+        );
+        if (!cancelled) setModeratorRemove(allowed);
+      } catch {
+        if (!cancelled) setModeratorRemove(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, viewerAccountId, deletePost?.groupId, isSelf]);
   const showGestures = isConnected && !isSelf;
   const showCreateDrop = isConnected && isSelf && canCreateDrop && onCreateDrop;
   const showCancelScarce =
@@ -209,12 +252,25 @@ export const PostCardMenu = memo(function PostCardMenu({
     deleteEligible &&
     Boolean(deletePost) &&
     (!deletePost || !isArticlePost(deletePost) || allowArticleDelete);
-  const deleteConfirmTitle = articleDelete
-    ? DELETE_ARTICLE_CONFIRM_TITLE
-    : DELETE_POST_CONFIRM_TITLE;
-  const deleteConfirmBody = articleDelete
-    ? DELETE_ARTICLE_CONFIRM_BODY
-    : DELETE_POST_CONFIRM_BODY;
+  const groupId = deletePost?.groupId?.trim() ?? '';
+  const showRemove =
+    isConnected &&
+    !isSelf &&
+    Boolean(groupId) &&
+    removeEligible &&
+    moderatorRemove;
+  const deleteConfirmTitle = showRemove
+    ? removeGroupPostConfirmTitle(authorLabel)
+    : articleDelete
+      ? DELETE_ARTICLE_CONFIRM_TITLE
+      : DELETE_POST_CONFIRM_TITLE;
+  const deleteConfirmBody = showRemove
+    ? removeGroupPostConfirmBody(authorLabel)
+    : articleDelete
+      ? DELETE_ARTICLE_CONFIRM_BODY
+      : groupId
+        ? DELETE_GROUP_POST_CONFIRM_BODY
+        : DELETE_POST_CONFIRM_BODY;
   const showProfilePin =
     Boolean(profilePin) &&
     isConnected &&
@@ -372,13 +428,20 @@ export const PostCardMenu = memo(function PostCardMenu({
     rememberQuotedPostMissing(postContentPath(deletePost));
     try {
       const { client } = await getClient();
-      const result = await submitPersonalPostDelete({
-        client,
-        post: deletePost,
-        viewerAccountId: viewerAccountId ?? '',
-        trackTransaction,
-        allowArticles: articleDelete,
-      });
+      const result = showRemove
+        ? await submitGroupPostRemove({
+            client,
+            post: deletePost,
+            viewerAccountId: viewerAccountId ?? '',
+            trackTransaction,
+          })
+        : await submitPersonalPostDelete({
+            client,
+            post: deletePost,
+            viewerAccountId: viewerAccountId ?? '',
+            trackTransaction,
+            allowArticles: articleDelete,
+          });
       if (!result.confirmed) {
         throw new Error(personalPostDeleteFailedMessage(deletePost));
       }
@@ -664,6 +727,18 @@ export const PostCardMenu = memo(function PostCardMenu({
         onSelect: () => void handleDownload(),
       });
     }
+    if (showRemove) {
+      items.push({
+        id: 'remove-group-post',
+        label: deletePending ? 'Removing…' : 'Remove from guild',
+        destructive: true,
+        disabled: deletePending,
+        leading: <TrashIcon className="os-action-drawer-icon" aria-hidden />,
+        onSelect: () => {
+          setConfirmDelete(true);
+        },
+      });
+    }
     return items;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -700,6 +775,7 @@ export const PostCardMenu = memo(function PostCardMenu({
     profilePinPending,
     profilePinned,
     showDelete,
+    showRemove,
     deletePending,
   ]);
 
@@ -784,10 +860,10 @@ export const PostCardMenu = memo(function PostCardMenu({
           >
             <OsActionDrawerConfirm
               body={deleteConfirmBody}
-              confirmLabel="Delete"
+              confirmLabel={showRemove ? 'Remove' : 'Delete'}
               variant="danger"
               pending={deletePending}
-              pendingLabel="Deleting…"
+              pendingLabel={showRemove ? 'Removing…' : 'Deleting…'}
               onConfirm={() => void handleDelete()}
               onCancel={() => setConfirmDelete(false)}
             />

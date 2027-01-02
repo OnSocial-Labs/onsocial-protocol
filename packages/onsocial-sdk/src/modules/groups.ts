@@ -29,6 +29,10 @@ import type {
 } from '../types.js';
 import { buildPathPermissionGrantChanges } from '../advanced/actions.js';
 import {
+  buildGroupSponsorDefaultSetProposal,
+  buildGroupSponsorQuotaSetProposal,
+} from '../builders/storage-offer.js';
+import {
   buildGroupPostSetData,
   buildGroupPostPath,
   buildGroupQuoteSetData,
@@ -425,6 +429,41 @@ export class GroupsModule {
         target_user: targetUser,
         ...(opts?.message !== undefined && { message: opts.message }),
       },
+      opts
+    );
+  }
+
+  async proposeGroupSponsorQuotaSet(
+    groupId: string,
+    targetId: string,
+    args: {
+      enabled: boolean;
+      dailyRefillBytes: number;
+      allowanceMaxBytes: number;
+    },
+    opts?: ProposalCreateOptions
+  ): Promise<RelayResponse> {
+    return this.propose(
+      groupId,
+      'group_update',
+      buildGroupSponsorQuotaSetProposal(targetId, args),
+      opts
+    );
+  }
+
+  async proposeGroupSponsorDefaultSet(
+    groupId: string,
+    args: {
+      enabled: boolean;
+      dailyRefillBytes: number;
+      allowanceMaxBytes: number;
+    },
+    opts?: ProposalCreateOptions
+  ): Promise<RelayResponse> {
+    return this.propose(
+      groupId,
+      'group_update',
+      buildGroupSponsorDefaultSetProposal(args),
       opts
     );
   }

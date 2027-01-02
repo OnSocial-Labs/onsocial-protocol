@@ -76,6 +76,35 @@ fn test_decode_invalid_json() {
     assert!(result.is_err());
 }
 
+#[test]
+fn decode_shared_storage_offer_events() {
+    let cases = [
+        (
+            "share_storage",
+            r#"{"standard":"onsocial","version":"1.0.0","event":"STORAGE_UPDATE","data":[{"operation":"share_storage","author":"alice.near","target_id":"bob.near","max_bytes":"4096","status":"offered"}]}"#,
+        ),
+        (
+            "accept_shared_storage",
+            r#"{"standard":"onsocial","version":"1.0.0","event":"STORAGE_UPDATE","data":[{"operation":"accept_shared_storage","author":"bob.near","pool_id":"alice.near","max_bytes":"4096"}]}"#,
+        ),
+        (
+            "decline_shared_storage",
+            r#"{"standard":"onsocial","version":"1.0.0","event":"STORAGE_UPDATE","data":[{"operation":"decline_shared_storage","author":"bob.near","pool_id":"alice.near","target_id":"bob.near","max_bytes":"4096"}]}"#,
+        ),
+        (
+            "withdraw_shared_storage_offer",
+            r#"{"standard":"onsocial","version":"1.0.0","event":"STORAGE_UPDATE","data":[{"operation":"withdraw_shared_storage_offer","author":"alice.near","pool_id":"alice.near","target_id":"bob.near","max_bytes":"4096"}]}"#,
+        ),
+    ];
+    for (operation, json) in cases {
+        let event = decode_onsocial_event(json).unwrap();
+        assert_eq!(event.data[0].operation, operation);
+        if operation == "share_storage" {
+            assert_eq!(event.data[0].extra.get("status").unwrap(), "offered");
+        }
+    }
+}
+
 /// Generate test vectors for documentation
 #[test]
 fn generate_test_vectors() {

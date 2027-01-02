@@ -16,7 +16,8 @@ export const USER_STORAGE_SHARE_POOL_DEPOSIT_HINT =
 export const USER_STORAGE_WITHDRAW_HINT =
   'Withdraw unused NEAR. Reserved balance and active storage stay covered.';
 
-export const USER_STORAGE_SHARE_HINT = 'Recipients write from your share pool.';
+export const USER_STORAGE_SHARE_HINT =
+  'Sends an offer. They can use your storage once they accept.';
 
 export const GUILD_STORAGE_LABEL = 'Guild storage';
 

@@ -27,6 +27,8 @@ import type {
   PlatformAllowanceInfo,
   RelayResponse,
 } from '../types.js';
+import type { QueryModule } from '../query/index.js';
+import type { PendingSharedStorageOffers } from '../query/storage.js';
 
 /** Live per-member group sponsor quota from `get_group_sponsor_quota`. */
 export interface GroupSponsorQuotaInfo {
@@ -154,12 +156,24 @@ export class StorageAccountModule {
     private readonly _http: HttpClient,
     private readonly _getSession: SessionGetter,
     private readonly _defaultSigner?: TransactionSigner,
-    private readonly _getBroadcast?: BroadcastGetter
+    private readonly _getBroadcast?: BroadcastGetter,
+    private readonly _query?: QueryModule
   ) {
     this._coreContract = resolveContractId(_http.network, 'core');
   }
 
   // ── Reads ─────────────────────────────────────────────────────────────
+
+  /** Incoming shared-storage offers, confirmed on chain. */
+  pendingSharedStorageOffers(
+    accountId?: string,
+    opts?: { limit?: number }
+  ): Promise<PendingSharedStorageOffers> {
+    if (!this._query) {
+      throw new Error('pendingSharedStorageOffers requires the query module');
+    }
+    return this._query.storage.pendingOffers(accountId, opts);
+  }
 
   /** On-chain storage record for an account (defaults to caller). */
   async balance(accountId?: string): Promise<OnChainStorageBalance | null> {
@@ -271,8 +285,8 @@ export class StorageAccountModule {
   }
 
   /**
-   * Reserve `maxBytes` of caller's storage record for `targetId` so they can
-   * write under a sponsored allocation.
+   * Offer `maxBytes` of the caller's share pool to `targetId`.
+   * Nothing is allocated until the target accepts.
    */
   sponsor(
     targetId: string,
@@ -289,6 +303,39 @@ export class StorageAccountModule {
   /** Release the caller's currently received sponsorship allocation. */
   unsponsor(opts?: WriteOptions): Promise<RelayResponse> {
     return this._adminSet('storage/return_shared_storage', {}, opts);
+  }
+
+  /** Accept a pending shared-storage offer. Wallet `execute_admin`, 1 yocto. */
+  acceptSharedStorage(
+    poolId: string,
+    opts?: WriteOptions
+  ): Promise<RelayResponse> {
+    return this._adminSet(
+      'storage/accept_shared_storage',
+      { pool_id: poolId },
+      opts
+    );
+  }
+
+  /** Decline a pending shared-storage offer. Target only. */
+  declineSharedStorage(
+    poolId: string,
+    opts?: WriteOptions
+  ): Promise<RelayResponse> {
+    return this._adminSet(
+      'storage/decline_shared_storage',
+      { pool_id: poolId },
+      opts
+    );
+  }
+
+  /** Withdraw a pending shared-storage offer. Sponsor only. */
+  withdrawOffer(targetId: string, opts?: WriteOptions): Promise<RelayResponse> {
+    return this._adminSet(
+      'storage/withdraw_shared_storage_offer',
+      { target_id: targetId },
+      opts
+    );
   }
 
   /**

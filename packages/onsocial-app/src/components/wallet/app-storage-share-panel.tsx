@@ -16,6 +16,7 @@ import {
   StorageShareRecipientRow,
   StorageShareSplitVisual,
 } from '@/components/wallet/app-storage-share-ui';
+import { AppStorageSentOffers } from '@/components/wallet/app-storage-offers';
 import { WalletConnectedReviewError } from '@/contexts/app-wallet-context';
 import { useAppTransactionFeedback } from '@/contexts/app-transaction-feedback-context';
 import { useStorageSharesGranted } from '@/hooks/use-storage-shares-granted';
@@ -281,7 +282,10 @@ export function AppStorageSharePanel({
       if (err instanceof WalletConnectedReviewError) {
         setTxResult({
           type: 'info',
-          ...walletMismatchInfoMessage(err.accountId, 'Share storage'),
+          ...walletMismatchInfoMessage(
+            err.accountId,
+            readyRecipients.length > 1 ? 'Send offers' : 'Send offer'
+          ),
         });
         return;
       }
@@ -391,7 +395,7 @@ export function AppStorageSharePanel({
       !sharedPoolLoading &&
       !composerOpen ? (
         <OsSurfaceRow
-          label="Share with accounts"
+          label="Offer storage to accounts"
           description={USER_STORAGE_SHARE_HINT}
           onClick={() => {
             setShowAddCapacity(false);
@@ -482,11 +486,11 @@ export function AppStorageSharePanel({
               type="button"
               ready={!pending && canShare && !error}
               pending={pending}
-              pendingLabel="Sharing…"
+              pendingLabel="Sending…"
               disabled={pending || !canShare}
               onClick={() => void handleShare()}
             >
-              Share storage
+              {readyRecipients.length > 1 ? 'Send offers' : 'Send offer'}
             </OsSheetAction>
           </OsSheetActions>
           <p className="app-storage-hint app-storage-hint--compact">
@@ -496,13 +500,22 @@ export function AppStorageSharePanel({
       ) : null}
 
       {composerOpen ? null : (
-        <StorageShareGrantsReadout
-          label="Shared with"
-          grants={activeShares.grants}
-          loading={activeShares.loading}
-          error={activeShares.error}
-          errorMessage="Active shares unavailable right now."
-        />
+        <>
+          <AppStorageSentOffers
+            accountId={accountId}
+            refreshKey={refreshKey}
+            extraTargetIds={pendingShareTargets}
+            getSigningWallet={getSigningWallet}
+            onChanged={onPoolChanged}
+          />
+          <StorageShareGrantsReadout
+            label="Shared with"
+            grants={activeShares.grants}
+            loading={activeShares.loading}
+            error={activeShares.error}
+            errorMessage="Active shares unavailable right now."
+          />
+        </>
       )}
     </div>
   );

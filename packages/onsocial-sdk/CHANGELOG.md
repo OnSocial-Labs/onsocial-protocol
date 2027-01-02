@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Shared-storage offers: `storageAccount.acceptSharedStorage`, `declineSharedStorage`, and `withdrawOffer` send `execute_admin` with deposit `"1"`. `query.storage.sharesGranted` pages past newer offers, keeps accepted and pre-upgrade grants, then applies `limit`. `query.storage.pendingOffers` and `sharesOffered` confirm live offers on chain. `groups.proposeGroupSponsorQuotaSet` and `proposeGroupSponsorDefaultSet` create flat `group_update` proposals. `social.deleteGroupPost` and `social.removeGroupPost` null a guild post path. Existing `sponsor` signature is unchanged.
+
 High-level social writes (`os.social.*`, `os.posts.create` / `reply` / `quote`) and `composeAndSign` accept optional `targetAccount`, the delegated namespace owner written to `request.target_account`. The core contract stays the FunctionCall receiver. Omitting `targetAccount` keeps the previous session-namespace default. `social.endorse` reads the existing endorsement from `opts.targetAccount` when that namespace owner is set.
 
 Removed the `PAGE_MOOD_PICKER_STORE_SECTION` export. Use `PAGE_MOOD_PICKER_STORE_SECTIONS`.

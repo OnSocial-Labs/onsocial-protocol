@@ -2,6 +2,7 @@ import type { Proposal, ProposalStatus, ProposalTally } from '@onsocial/sdk';
 import { PERMISSION } from '@onsocial/sdk';
 import { fallbackLabel } from '@/lib/profile-display';
 import { formatPostTimestamp, resolvePostDate } from '@/lib/post-display';
+import { formatCompactBytes } from '@/lib/platform-storage-display';
 
 const BPS_DENOMINATOR = 10_000;
 const NS_PER_MS = 1_000_000n;
@@ -405,6 +406,11 @@ export function guildProposalPresentation(
     };
   }
 
+  const sponsor = readSponsorProposal(proposal);
+  if (sponsor) {
+    return sponsorProposalPresentation(sponsor, named, proposal, proposerLabel);
+  }
+
   const groupUpdate = readGroupUpdateFields(proposal);
   if (
     proposal.type === 'group_update_ban' ||
@@ -494,6 +500,132 @@ export function guildProposalPresentation(
   };
 }
 
+type SponsorProposalFields = {
+  kind: 'quota' | 'default';
+  targetId: string | null;
+  enabled: boolean | null;
+  allowanceMaxBytes: number | null;
+  dailyRefillBytes: number | null;
+};
+
+function readSponsorNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  return null;
+}
+
+function readSponsorProposal(proposal: Proposal): SponsorProposalFields | null {
+  const stored =
+    proposal.type === 'group_update_group_sponsor_quota_set'
+      ? 'quota'
+      : proposal.type === 'group_update_group_sponsor_default_set'
+        ? 'default'
+        : null;
+  const nested = readProposalDataRecord(proposal, 'GroupUpdate', 'group_update');
+  const nestedChangesEarly =
+    nested && typeof nested.changes === 'object' && nested.changes
+      ? (nested.changes as Record<string, unknown>)
+      : null;
+  const updateType =
+    (typeof nestedChangesEarly?.update_type === 'string' &&
+      nestedChangesEarly.update_type) ||
+    (typeof nested?.update_type === 'string' && nested.update_type) ||
+    (typeof proposal.data.update_type === 'string'
+      ? proposal.data.update_type
+      : '');
+  const kind =
+    stored ??
+    (updateType === 'group_sponsor_quota_set'
+      ? 'quota'
+      : updateType === 'group_sponsor_default_set'
+        ? 'default'
+        : null);
+  if (!kind) return null;
+  const nestedChanges =
+    nested && typeof nested.changes === 'object' && nested.changes
+      ? (nested.changes as Record<string, unknown>)
+      : null;
+  const source = nestedChanges ?? nested ?? proposal.data;
+  const target =
+    typeof source.target_id === 'string' ? source.target_id.trim() : '';
+  return {
+    kind,
+    targetId: target || null,
+    enabled: typeof source.enabled === 'boolean' ? source.enabled : null,
+    allowanceMaxBytes: readSponsorNumber(source.allowance_max_bytes),
+    dailyRefillBytes: readSponsorNumber(source.daily_refill_bytes),
+  };
+}
+
+function sponsorProposalPresentation(
+  fields: SponsorProposalFields,
+  named: (accountId: string) => string,
+  proposal: Proposal,
+  proposerLabel: string | null
+): GuildProposalPresentation {
+  const refill =
+    fields.dailyRefillBytes != null && fields.dailyRefillBytes > 0
+      ? ` · ${formatCompactBytes(fields.dailyRefillBytes)} per day`
+      : '';
+  const description = cleanProposalDescription(proposal.description);
+  const suffix = description ? ` · ${description}` : '';
+  if (fields.kind === 'quota') {
+    const disabled = fields.enabled === false;
+    const fallback = disabled ? 'Remove member storage' : 'Add member storage';
+    const name = fields.targetId ? named(fields.targetId) : null;
+    const size =
+      fields.allowanceMaxBytes != null && fields.allowanceMaxBytes > 0
+        ? formatCompactBytes(fields.allowanceMaxBytes)
+        : null;
+    const headline =
+      name && size && !disabled
+        ? `Add ${size} storage for ${name}${refill}`
+        : name && disabled
+          ? `Remove storage for ${name}`
+          : fallback;
+    const detailBase =
+      size && !disabled
+        ? `Add ${size} of guild storage${refill}`
+        : disabled
+          ? 'Remove guild storage'
+          : null;
+    return {
+      kind: 'Update',
+      kindTone: 'governance',
+      headline,
+      targetAccountId: fields.targetId,
+      targetLabel: fields.targetId ? fallbackLabel(fields.targetId) : null,
+      roleLabel: null,
+      detail: detailBase ? `${detailBase}${suffix}` : description,
+      proposerLabel,
+      suppressDescription: true,
+    };
+  }
+  const size =
+    fields.allowanceMaxBytes != null && fields.allowanceMaxBytes > 0
+      ? formatCompactBytes(fields.allowanceMaxBytes)
+      : null;
+  const headline =
+    fields.enabled === false
+      ? 'Turn off default storage'
+      : size
+        ? `Set default storage to ${size}${refill}`
+        : 'Change default storage';
+  return {
+    kind: 'Update',
+    kindTone: 'governance',
+    headline: `${headline}${suffix}`,
+    targetAccountId: null,
+    targetLabel: null,
+    roleLabel: null,
+    detail: null,
+    proposerLabel,
+    suppressDescription: true,
+  };
+}
+
 function proposalTypeKind(type: string): string {
   switch (type) {
     case 'permission_change':
@@ -511,6 +643,8 @@ function proposalTypeKind(type: string): string {
       return 'Unban';
     case 'group_update_metadata':
     case 'group_update':
+    case 'group_update_group_sponsor_quota_set':
+    case 'group_update_group_sponsor_default_set':
       return 'Update';
     case 'transfer_ownership':
     case 'group_update_transfer_ownership':
@@ -540,6 +674,8 @@ function proposalKindTone(type: string): GuildProposalPresentation['kindTone'] {
     case 'group_update_transfer_ownership':
     case 'group_update_metadata':
     case 'group_update':
+    case 'group_update_group_sponsor_quota_set':
+    case 'group_update_group_sponsor_default_set':
       return 'governance';
     default:
       return 'default';
@@ -561,6 +697,10 @@ function guildProposalFallbackTitle(proposal: Proposal): string {
     case 'group_update_metadata':
     case 'group_update':
       return 'Update guild settings';
+    case 'group_update_group_sponsor_quota_set':
+      return 'Add member storage';
+    case 'group_update_group_sponsor_default_set':
+      return 'Change default storage';
     case 'transfer_ownership':
     case 'group_update_transfer_ownership':
       return 'Transfer ownership';

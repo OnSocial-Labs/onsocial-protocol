@@ -2022,6 +2022,7 @@ export function LiveGuildPanel({
               config ? guildDisplayName(config.name, groupId) : undefined
             }
             initialRecipient={groupStorageRecipient}
+            memberDriven={config ? config.memberDriven : null}
             zIndex={groupStorageNested ? SHEET_Z.nested : undefined}
             onClose={() => {
               setGroupStorageSheetOpen(false);

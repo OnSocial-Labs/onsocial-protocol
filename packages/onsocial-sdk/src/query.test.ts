@@ -4716,26 +4716,49 @@ describe('QueryModule', () => {
       expect(body.query).toMatch(/targetId: \{_eq: \$id\}/);
     });
 
-    it('sharesGranted filters share_storage by author', async () => {
-      const shareEvent = {
-        targetId: 'bob.near',
+    it('sharesGranted keeps accepts and pre-upgrade grants, and pages past newer offers', async () => {
+      const offers = Array.from({ length: 3 }, (_, index) => ({
+        operation: 'share_storage',
+        author: 'sponsor.near',
+        targetId: `offer-${index}.near`,
+        poolId: '',
+        maxBytes: '1000',
+        extraData: JSON.stringify({ status: 'offered' }),
+        blockHeight: 50 - index,
+      }));
+      const accept = {
+        operation: 'accept_shared_storage',
+        author: 'bob.near',
+        targetId: '',
+        poolId: 'sponsor.near',
         maxBytes: '4096',
-        blockHeight: 42,
+        extraData: '{}',
+        blockHeight: 40,
       };
-      const { os, fetch } = makeOs({
-        data: { storageUpdates: [shareEvent] },
+      const legacy = {
+        operation: 'share_storage',
+        author: 'sponsor.near',
+        targetId: 'cara.near',
+        poolId: '',
+        maxBytes: '2048',
+        extraData: '{}',
+        blockHeight: 10,
+      };
+      const { os, fetch } = makeOsWithGraph((body) => {
+        const variables = (body.variables ?? {}) as { op?: string };
+        if (variables.op === 'accept_shared_storage') {
+          return { data: { storageUpdates: [accept] } };
+        }
+        return { data: { storageUpdates: [...offers, legacy] } };
       });
       const rows = await os.query.storage.sharesGranted('sponsor.near', {
-        limit: 25,
+        limit: 2,
       });
-      expect(rows).toEqual([shareEvent]);
-
-      const body = JSON.parse(
-        (fetch.mock.calls[0][1] as RequestInit).body as string
-      );
-      expect(body.variables).toEqual({ id: 'sponsor.near', limit: 25 });
-      expect(body.query).toMatch(/operation: \{_eq: "share_storage"\}/);
-      expect(body.query).toMatch(/author: \{_eq: \$id\}/);
+      expect(rows).toEqual([
+        { targetId: 'bob.near', maxBytes: '4096', blockHeight: 40 },
+        { targetId: 'cara.near', maxBytes: '2048', blockHeight: 10 },
+      ]);
+      expect(fetch.mock.calls.length).toBeGreaterThan(0);
     });
 
     it('groupSponsorQuotasGranted filters by group and operation', async () => {
