@@ -75,7 +75,7 @@ export function OsPageEnterHost() {
 
 /**
  * Shared route-enter surface across `(app)` and `[accountId]` routes.
- * Plays the unified `os-content-focus-in` enter over `--os-motion-appear` on
+ * Plays the unified `os-content-focus-in` enter over `--os-motion-focus-in` on
  * settled inner content (keeping dock/portal ancestors transform-free and
  * loading skeletons opacity-only), skips cold loads and settled profile cover
  * handoffs, and disables motion under `prefers-reduced-motion: reduce`.

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   compactPortfolioFaceLine,
-  portfolioFaceSignalsCaption,
   profileSignalsHaveFaceMetrics,
   shownPortfolioPostCount,
   visiblePortfolioFaceSignals,
@@ -156,27 +155,6 @@ describe('visiblePortfolioFaceSignals', () => {
       endorseOut: false,
       reputation: true,
     });
-    expect(
-      portfolioFaceSignalsCaption({
-        ...empty,
-        reputation: {
-          reputation: 1,
-          rank: 27,
-          socialScore: 0,
-          commitmentScore: 0,
-          qualityScore: 0,
-          consistencyScore: 0,
-          scarcesScore: 0,
-          confidenceScore: 0,
-          totalPosts: 0,
-          paidSupportSpenders: 0,
-          uniqueInboundPeers: 0,
-          uniqueScarceFans: 0,
-          amplifyEvents: 0,
-          lockMonths: 0,
-        },
-      })
-    ).toBe('REPUTATION');
   });
 
   it('keeps a mixed row to the counts that are above zero', () => {
@@ -194,13 +172,6 @@ describe('visiblePortfolioFaceSignals', () => {
       endorseOut: true,
       reputation: false,
     });
-    expect(
-      portfolioFaceSignalsCaption({
-        ...empty,
-        standingCount: 4,
-        endorsementsGivenCount: 2,
-      })
-    ).toBe('STANDING·ENDORSEMENTS');
   });
 });
 

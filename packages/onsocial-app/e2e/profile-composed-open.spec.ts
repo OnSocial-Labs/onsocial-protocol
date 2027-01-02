@@ -86,7 +86,7 @@ function expectSameBox(
 }
 
 async function waitForFaceEnterSettled(page: Page) {
-  // `os-content-focus-in` scales `.portfolio-page` from 0.98 to 1.
+  // `os-content-focus-in` scales `.portfolio-page` from 0.96 to 1.
   // getBoundingClientRect includes that transform, so sample after it ends.
   await expect
     .poll(async () =>

@@ -3805,22 +3805,27 @@ a.os-surface-row,
 }
 
 /*
- * Shared two-layer route-enter animation over `--os-motion-appear`.
+ * Shared two-layer route-enter animation over `--os-motion-focus-in`.
  * Dock, portal hosts (`.portfolio-frame`, `.os-app-screen`), and
  * `.os-app-screen-column` / `.profile-place-face` never receive `transform`,
  * so `position: fixed` descendants keep their viewport containing block.
  * Settled inner content (`.portfolio-page`, plus `.os-app-screen-header` +
  * `.os-app-screen-body` locked at their shared seam) plays a unified
- * `os-content-focus-in` (`opacity` + `scale(0.98 -> 1)`) with `backwards` fill
- * so `transform` reverts cleanly to `none` on settle. Loading skeletons
- * (`aria-busy="true"`) keep an opacity-only `glass-sheet-appear` so the
- * settled page owns the focus-in. Cold loads and settled profile cover
- * handoffs do not replay. Reduced motion = none.
+ * `os-content-focus-in` (`opacity 0.85 -> 1` + `scale(0.96 -> 1)`) with
+ * `backwards` fill so `transform` reverts cleanly to `none` on settle.
+ * Loading skeletons (`aria-busy="true"`) keep an opacity-only
+ * `glass-sheet-appear` over `--os-motion-appear` so the settled page owns
+ * the focus-in. Cold loads and settled profile cover handoffs do not
+ * replay. Reduced motion = none.
  */
+:root {
+  --os-motion-focus-in: 320ms;
+}
+
 @keyframes os-content-focus-in {
   from {
-    opacity: 0;
-    transform: scale(0.98);
+    opacity: 0.85;
+    transform: scale(0.96);
   }
 
   to {
@@ -3838,7 +3843,7 @@ a.os-surface-row,
     )
     > .os-app-screen-header {
     transform-origin: 50% 100%;
-    animation: os-content-focus-in var(--os-motion-appear, 280ms)
+    animation: os-content-focus-in var(--os-motion-focus-in, 320ms)
       var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
   }
 
@@ -3850,7 +3855,7 @@ a.os-surface-row,
     )
     > .os-app-screen-body {
     transform-origin: 50% 0%;
-    animation: os-content-focus-in var(--os-motion-appear, 280ms)
+    animation: os-content-focus-in var(--os-motion-focus-in, 320ms)
       var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
   }
 
@@ -3879,7 +3884,7 @@ a.os-surface-row,
     .portfolio-frame
     > .portfolio-page {
     transform-origin: 50% 32%;
-    animation: os-content-focus-in var(--os-motion-appear, 280ms)
+    animation: os-content-focus-in var(--os-motion-focus-in, 320ms)
       var(--os-motion-ease-out, cubic-bezier(0.2, 0.9, 0.24, 1)) backwards;
   }
 
@@ -5594,9 +5599,20 @@ a.os-surface-row,
 
   .portfolio-signals[data-signals-seat='reserved'] {
     min-height: calc(
-      var(--signals-value-size, 0.92rem) +
-        var(--signals-caption-size, 0.62rem) + 0.4rem
+      (
+          var(--signals-value-size, 0.92rem) +
+            var(--os-control-label-sm-size, 0.75rem) + 0.69rem
+        ) * 2 + 0.55rem
     );
+  }
+
+  @media (min-width: 768px) {
+    .portfolio-signals[data-signals-seat='reserved'] {
+      min-height: calc(
+        var(--signals-value-size, 0.92rem) +
+          var(--os-control-label-sm-size, 0.75rem) + 0.69rem
+      );
+    }
   }
 
   .portfolio-links-scroll[data-links-seat='reserved'] {
@@ -13141,8 +13157,8 @@ a.os-surface-row,
     container-type: inline-size;
     container-name: portfolio-signals;
     /*
-     * One line at every width. The preferred size tracks the column;
-     * the floor only applies once the window is narrower than a phone.
+     * Labelled stats: three columns below 768px, one content-sized row
+     * from 768px. Value size still tracks the column.
      */
     --signals-metrics-gap-x: clamp(0.03rem, 0.85cqi, 0.22rem);
     --signals-metrics-gap-y: clamp(0.04rem, 0.6cqi, 0.18rem);
@@ -13173,15 +13189,58 @@ a.os-surface-row,
   }
 
   .portfolio-signals-metrics {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: baseline;
-    justify-content: center;
-    width: max-content;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    justify-items: center;
+    width: 100%;
     max-width: 100%;
     margin-inline: auto;
-    gap: var(--signals-metrics-gap-y) var(--signals-metrics-gap-x);
+    gap: 0.55rem 0.35rem;
     overflow: visible;
+  }
+
+  .portfolio-signals .signal-group,
+  .portfolio-signals .signal-metrics-chunk {
+    display: contents;
+  }
+
+  .portfolio-signals-metrics.has-standing-row.has-second-row
+    .signal-group-standing
+    > .signal-metric {
+    grid-row: 1;
+  }
+
+  .portfolio-signals-metrics.has-standing-row.has-second-row
+    .signal-group-endorse
+    > .signal-metric,
+  .portfolio-signals-metrics.has-standing-row.has-second-row
+    .signal-group-reputation
+    > .signal-metric {
+    grid-row: 2;
+  }
+
+  @media (min-width: 768px) {
+    .portfolio-signals-metrics {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: flex-start;
+      justify-content: center;
+      width: max-content;
+      gap: 0.55rem 0.7rem;
+    }
+
+    .portfolio-signals-metrics.has-standing-row.has-second-row
+      .signal-group-standing
+      > .signal-metric,
+    .portfolio-signals-metrics.has-standing-row.has-second-row
+      .signal-group-endorse
+      > .signal-metric,
+    .portfolio-signals-metrics.has-standing-row.has-second-row
+      .signal-group-reputation
+      > .signal-metric {
+      grid-row: auto;
+    }
   }
 
   @container portfolio-signals (max-width: 20rem) {
@@ -13240,21 +13299,10 @@ a.os-surface-row,
     padding-block: 0.06rem;
   }
 
-  .signal-group-standing
-    .signal-metric:not(.signal-metric-solidarity):focus-visible {
-    box-shadow: 0 0 0 1px var(--protocol-blue-focus-border);
-  }
-
-  .signal-group-standing .signal-metric-solidarity:focus-visible {
-    box-shadow: 0 0 0 1px var(--protocol-purple-border);
-  }
-
-  .signal-group-endorse .signal-metric:focus-visible {
-    box-shadow: 0 0 0 1px var(--protocol-gold-accent);
-  }
-
-  .signal-group-reputation .signal-metric:focus-visible {
-    box-shadow: 0 0 0 1px var(--protocol-green-border);
+  .portfolio-signals .signal-metric:focus-visible {
+    outline: 2px solid var(--protocol-blue-ink);
+    outline-offset: 2px;
+    border-radius: 0.3rem;
   }
 
   .signal-metric-inner {
@@ -13346,12 +13394,41 @@ a.os-surface-row,
     font-variant-numeric: normal;
   }
 
-  .portfolio-signals .portfolio-signals-metrics,
-  .portfolio-signals .signal-metrics-chunk,
-  .portfolio-signals .signal-group,
   .portfolio-signals .signal-metric,
   .portfolio-signals .signal-metric-inner {
     align-items: center;
+  }
+
+  .portfolio-signals .signal-metric,
+  .portfolio-signals .signal-metric:where(a),
+  .portfolio-signals button.signal-metric {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.18rem;
+    min-width: 0;
+    min-height: auto;
+    padding: 0.2rem 0.28rem;
+  }
+
+  .portfolio-signals .portfolio-signals-label {
+    display: block;
+    max-width: 100%;
+    font-size: var(--os-control-label-sm-size, 0.75rem);
+    font-weight: 500;
+    line-height: 1.15;
+    letter-spacing: normal;
+    text-align: center;
+    text-transform: none;
+    color: hsl(var(--muted-foreground));
+    opacity: 1;
+    white-space: nowrap;
+  }
+
+  .portfolio-signals .portfolio-signals-rank {
+    font-variant-numeric: normal;
+    letter-spacing: normal;
+    color: inherit;
   }
 
   .portfolio-signals .signal-metric-inner {
@@ -14126,6 +14203,10 @@ a.os-surface-row,
       --signals-value-size: clamp(0.62rem, 4.4cqi, 0.875rem);
       --signals-caption-size: clamp(0.48rem, 1.9cqi, 0.54rem);
       --signals-caption-tracking: clamp(0.02em, 0.14cqi, 0.05em);
+    }
+
+    .portfolio-frame .portfolio-signals .portfolio-signals-label {
+      font-size: var(--os-control-label-sm-size, 0.75rem);
     }
 
     .portfolio-frame .signal-metric {

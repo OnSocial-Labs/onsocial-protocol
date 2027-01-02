@@ -44,7 +44,7 @@ export type E2eGraphWriting = 'shelf' | 'reader' | 'empty';
 export type E2eGraphArticles = 'list' | 'window';
 /** Discover Topics / Tickers / Moving rows so e2e can assert the lists without a live indexer. */
 export type E2eGraphDiscover = 'lists';
-/** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. `book` pins Chapter One on that banner face. `signature` seeds Signature mood and its unlock. `cover` is avatar-as-banner cover mode. `minimal` is heroSource none. `video` is a banner video with a poster. `org` is an organization with an industry line. */
+/** SSR profile shell fixture — `banner` carries a CDN banner image. `links` is a face with social icons. `book` pins Chapter One on that banner face. `signature` seeds Signature mood and its unlock. `cover` is avatar-as-banner cover mode. `minimal` is heroSource none. `video` is a banner video with a poster. `org` is an organization with an industry line. `signals` paints all six face stats. `signals-partial` hides zero counts. `signals-unranked` keeps reputation with no rank. `signals-zero` is the compact fallback line. */
 export type E2eGraphProfile =
   | 'banner'
   | 'links'
@@ -56,7 +56,11 @@ export type E2eGraphProfile =
   | 'cover'
   | 'minimal'
   | 'video'
-  | 'org';
+  | 'org'
+  | 'signals'
+  | 'signals-partial'
+  | 'signals-unranked'
+  | 'signals-zero';
 export type E2eDropCollectionId =
   | 'night-drive'
   | 'chapter-one'
@@ -196,7 +200,11 @@ export function parseE2eGraphCookie(
     profile === 'cover' ||
     profile === 'minimal' ||
     profile === 'video' ||
-    profile === 'org'
+    profile === 'org' ||
+    profile === 'signals' ||
+    profile === 'signals-partial' ||
+    profile === 'signals-unranked' ||
+    profile === 'signals-zero'
   ) {
     parsed.profile = profile;
   }
@@ -1757,9 +1765,12 @@ export function resolveE2eGraphStub(opts: {
         profilesCurrent: profileStub.data.profilesCurrent ?? [],
         pagesCurrent: pageStub?.data.pagesCurrent ?? [],
         profileSearch: lookupStub?.data.profileSearch ?? [],
-        reputationScores: [],
+        reputationScores: e2eSignalsReputationRows(parsed.profile),
         postsCurrentAggregate: {
-          aggregate: { count: writingRows.length },
+          aggregate: {
+            count:
+              parsed.profile === 'signals-zero' ? 2 : writingRows.length,
+          },
         },
         longformPosts: writingRows.map((row) => ({ value: row.value })),
       },
@@ -2684,5 +2695,153 @@ export function resolveE2eGraphStub(opts: {
       data: { scarcesCollectionsCurrent: e2eSeriesCatalogRows(parsed.catalog) },
     };
   }
+  if (isSignalsProfile(parsed.profile) && isProfileGetQuery(opts.query)) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        profilesCurrent: [
+          e2eProfileFaceRow(id, 'name', e2eSignalsFaceName(parsed.profile)),
+        ],
+      },
+    };
+  }
+  if (
+    isSignalsProfile(parsed.profile) &&
+    opts.query.includes('query ProfileLookup(')
+  ) {
+    const id =
+      typeof variables.id === 'string' && variables.id.trim()
+        ? variables.id
+        : E2E_PROFILE_ACCOUNT;
+    return {
+      data: {
+        profileSearch: [e2eSignalsLookupRow(id, parsed.profile)],
+        profileKinds: [],
+      },
+    };
+  }
+  if (
+    isSignalsProfile(parsed.profile) &&
+    opts.query.includes('query PageConfig(')
+  ) {
+    return { data: { pagesCurrent: [] } };
+  }
+  if (isSignalsProfile(parsed.profile) && isPostsFeedQuery(opts.query)) {
+    return { data: { postsFeed: [] } };
+  }
   return null;
+}
+
+function isSignalsProfile(
+  profile: E2eGraphProfile | undefined
+): profile is
+  | 'signals'
+  | 'signals-partial'
+  | 'signals-unranked'
+  | 'signals-zero' {
+  return (
+    profile === 'signals' ||
+    profile === 'signals-partial' ||
+    profile === 'signals-unranked' ||
+    profile === 'signals-zero'
+  );
+}
+
+function e2eSignalsFaceName(
+  profile: E2eGraphProfile | undefined
+): string {
+  if (profile === 'signals-partial') return 'Partial Face';
+  if (profile === 'signals-unranked') return 'Unranked Face';
+  if (profile === 'signals-zero') return 'Quiet Face';
+  return 'Signals Face';
+}
+
+function e2eSignalsLookupRow(
+  accountId: string,
+  profile: E2eGraphProfile | undefined
+) {
+  const counts =
+    profile === 'signals-partial'
+      ? {
+          standingCount: 4,
+          standingWithCount: 0,
+          mutualStandingCount: 0,
+          endorsementsReceivedCount: 0,
+          endorsementsGivenCount: 2,
+        }
+      : profile === 'signals-zero'
+        ? {
+            standingCount: 0,
+            standingWithCount: 0,
+            mutualStandingCount: 0,
+            endorsementsReceivedCount: 0,
+            endorsementsGivenCount: 0,
+          }
+        : {
+            standingCount: 14,
+            standingWithCount: 17,
+            mutualStandingCount: 3,
+            endorsementsReceivedCount: 5,
+            endorsementsGivenCount: 4,
+          };
+  return {
+    accountId,
+    name: e2eSignalsFaceName(profile),
+    bio: null,
+    avatar: null,
+    banner: null,
+    ...counts,
+    firstProfileTimestamp: 1_700_000_000_000,
+    lastProfileBlock: 1,
+    lastProfileTimestamp: 1_700_000_000_000,
+    lastActivityBlock: 1,
+  };
+}
+
+function e2eSignalsReputationRows(profile: E2eGraphProfile | undefined) {
+  if (profile === 'signals-zero' || profile === 'signals-partial') return [];
+  if (profile === 'signals-unranked') {
+    return [
+      {
+        reputation: '13.6',
+        rank: 0,
+        socialScore: '1',
+        commitmentScore: '1',
+        qualityScore: '1',
+        consistencyScore: '1',
+        scarcesScore: '1',
+        confidenceScore: '0.9',
+        totalPosts: 4,
+        paidSupportSpenders: 1,
+        uniqueInboundPeers: 1,
+        uniqueScarceFans: 0,
+        amplifyEvents: 0,
+        lockMonths: 1,
+      },
+    ];
+  }
+  if (profile === 'signals') {
+    return [
+      {
+        reputation: '13.6',
+        rank: 5,
+        socialScore: '1',
+        commitmentScore: '1',
+        qualityScore: '1',
+        consistencyScore: '1',
+        scarcesScore: '1',
+        confidenceScore: '0.9',
+        totalPosts: 4,
+        paidSupportSpenders: 1,
+        uniqueInboundPeers: 1,
+        uniqueScarceFans: 0,
+        amplifyEvents: 0,
+        lockMonths: 1,
+      },
+    ];
+  }
+  return [];
 }

@@ -9,7 +9,6 @@ import { standingPath } from '@/lib/profile-social-standings';
 import { RollingNumber } from '@/components/ui/rolling-number';
 import { formatFaceReputation } from '@/lib/profile-display';
 import {
-  portfolioFaceSignalsCaption,
   visiblePortfolioFaceSignals,
   type ProfileSignals,
 } from '@/lib/profile-signals';
@@ -29,6 +28,7 @@ interface PortfolioSignalsProps {
 
 const metricInnerClass = 'signal-metric-inner';
 const arrowClass = 'signal-metric-arrow';
+const labelClass = 'portfolio-signals-label';
 
 /**
  * Same digit columns as rolling counts. Decimal / group marks hug like
@@ -94,19 +94,14 @@ export function PortfolioSignals({
   const standingGroup =
     visible.standingIn || visible.standingOut || visible.mutual;
   const endorseGroup = visible.endorseIn || visible.endorseOut;
-  const caption = portfolioFaceSignalsCaption(signals);
-  const captionLabel = [
-    visible.standingIn || visible.standingOut ? 'standing' : null,
-    visible.mutual ? 'solidarity' : null,
-    endorseGroup ? 'endorsements' : null,
-    visible.reputation && signals.reputation
-      ? `reputation${
-          signals.reputation.rank > 0 ? ` rank ${signals.reputation.rank}` : ''
-        }`
-      : null,
+  const reputationVisible = Boolean(visible.reputation && signals.reputation);
+  const metricsClass = [
+    'portfolio-signals-metrics',
+    standingGroup ? 'has-standing-row' : null,
+    endorseGroup || reputationVisible ? 'has-second-row' : null,
   ]
     .filter(Boolean)
-    .join(', ');
+    .join(' ');
 
   return (
     <>
@@ -116,7 +111,7 @@ export function PortfolioSignals({
         }`}
         aria-label="Profile signals"
       >
-        <div className="portfolio-signals-metrics">
+        <div className={metricsClass}>
           {standingGroup ? (
             <div className="signal-group signal-group-standing">
               {visible.standingIn ? (
@@ -129,7 +124,7 @@ export function PortfolioSignals({
                   })}
                   href={standingPath(accountId, 'incoming')}
                   scroll={false}
-                  aria-label={`${signals.standingCount} stand with them`}
+                  aria-label={`Standing, ${signals.standingCount} stand with them`}
                 >
                   <span className={metricInnerClass}>
                     <ProtocolMotionArrow className={arrowClass} />
@@ -142,20 +137,15 @@ export function PortfolioSignals({
                       />
                     </span>
                   </span>
+                  <span className={labelClass}>Standing</span>
                 </Link>
-              ) : null}
-              {visible.standingIn &&
-              (visible.standingOut || visible.mutual) ? (
-                <span className="signal-dot" aria-hidden>
-                  ·
-                </span>
               ) : null}
               {visible.standingOut ? (
                 <Link
                   className={metricClassName()}
                   href={standingPath(accountId, 'outgoing')}
                   scroll={false}
-                  aria-label={`they stand with ${signals.standingWithCount}`}
+                  aria-label={`Stands with ${signals.standingWithCount}`}
                 >
                   <span className={metricInnerClass}>
                     <span className="signal-value">
@@ -168,12 +158,8 @@ export function PortfolioSignals({
                     </span>
                     <ProtocolMotionArrow className={arrowClass} />
                   </span>
+                  <span className={labelClass}>Stands with</span>
                 </Link>
-              ) : null}
-              {visible.standingOut && visible.mutual ? (
-                <span className="signal-dot" aria-hidden>
-                  ·
-                </span>
               ) : null}
               {visible.mutual ? (
                 <Link
@@ -199,6 +185,7 @@ export function PortfolioSignals({
                       className={`${arrowClass} signal-metric-arrow--out`}
                     />
                   </span>
+                  <span className={labelClass}>Solidarity</span>
                 </Link>
               ) : null}
             </div>
@@ -206,18 +193,13 @@ export function PortfolioSignals({
 
           {endorseGroup ? (
             <div className="signal-metrics-chunk">
-              {standingGroup ? (
-                <span className="signal-sep" aria-hidden>
-                  ·
-                </span>
-              ) : null}
               <div className="signal-group signal-group-endorse">
                 {visible.endorseIn ? (
                   <Link
                     className={metricClassName()}
                     href={endorsementsPath(accountId)}
                     scroll={false}
-                    aria-label={`${signals.endorsementsReceivedCount} endorsements received`}
+                    aria-label={`Endorsed, ${signals.endorsementsReceivedCount} endorsements received`}
                   >
                     <span className={metricInnerClass}>
                       <ProtocolMotionArrow className={arrowClass} />
@@ -230,19 +212,15 @@ export function PortfolioSignals({
                         />
                       </span>
                     </span>
+                    <span className={labelClass}>Endorsed</span>
                   </Link>
-                ) : null}
-                {visible.endorseIn && visible.endorseOut ? (
-                  <span className="signal-dot" aria-hidden>
-                    ·
-                  </span>
                 ) : null}
                 {visible.endorseOut ? (
                   <Link
                     className={metricClassName()}
                     href={endorsementsPath(accountId, { mode: 'given' })}
                     scroll={false}
-                    aria-label={`${signals.endorsementsGivenCount} endorsements given`}
+                    aria-label={`Endorses, ${signals.endorsementsGivenCount} endorsements given`}
                   >
                     <span className={metricInnerClass}>
                       <span className="signal-value">
@@ -255,19 +233,15 @@ export function PortfolioSignals({
                       </span>
                       <ProtocolMotionArrow className={arrowClass} />
                     </span>
+                    <span className={labelClass}>Endorses</span>
                   </Link>
                 ) : null}
               </div>
             </div>
           ) : null}
 
-          {visible.reputation && signals.reputation ? (
+          {reputationVisible && signals.reputation ? (
             <div className="signal-metrics-chunk">
-              {standingGroup || endorseGroup ? (
-                <span className="signal-sep" aria-hidden>
-                  ·
-                </span>
-              ) : null}
               <div className="signal-group signal-group-reputation">
                 <button
                   type="button"
@@ -294,27 +268,20 @@ export function PortfolioSignals({
                       />
                     </span>
                   </span>
+                  <span className={labelClass}>
+                    Reputation
+                    {signals.reputation.rank > 0 ? (
+                      <span className="portfolio-signals-rank">
+                        {' '}
+                        #{signals.reputation.rank}
+                      </span>
+                    ) : null}
+                  </span>
                 </button>
               </div>
             </div>
           ) : null}
         </div>
-
-        <p
-          className="portfolio-signals-caption"
-          data-standing-caption=""
-          aria-label={captionLabel}
-        >
-          {caption}
-          {visible.reputation &&
-          signals.reputation &&
-          signals.reputation.rank > 0 ? (
-            <span className="portfolio-signals-rank">
-              {' '}
-              #{signals.reputation.rank}
-            </span>
-          ) : null}
-        </p>
       </div>
       {reputationMounted && visible.reputation && signals.reputation ? (
         <ReputationFaceFacts

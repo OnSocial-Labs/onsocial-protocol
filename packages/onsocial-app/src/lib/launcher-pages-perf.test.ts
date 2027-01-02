@@ -113,9 +113,22 @@ describe('Build Order #5 launcher pages performance contracts', () => {
     );
     const css = read('app/globals.css');
     expect(css).toContain('@keyframes os-content-focus-in');
-    expect(css).toContain('transform: scale(0.98)');
+    const focusIn = css.slice(
+      css.indexOf('@keyframes os-content-focus-in'),
+      css.indexOf('@keyframes os-content-focus-in') + 180
+    );
+    expect(focusIn).toContain('opacity: 0.85');
+    expect(focusIn).toContain('transform: scale(0.96)');
+    expect(focusIn).toContain('opacity: 1');
+    expect(focusIn).toContain('transform: scale(1)');
+    expect(css).toContain('--os-motion-focus-in: 320ms');
     expect(css).toContain('animation: glass-sheet-appear var(--os-motion-appear');
-    expect(css).toContain('animation: os-content-focus-in var(--os-motion-appear');
+    expect(css).toContain(
+      'animation: os-content-focus-in var(--os-motion-focus-in'
+    );
+    expect(css).not.toContain(
+      'animation: os-content-focus-in var(--os-motion-appear'
+    );
     expect(css).toContain(
       "> .os-app-screen-column:not(\n      :has(> .os-app-screen-body > [aria-busy='true'])\n    )"
     );
