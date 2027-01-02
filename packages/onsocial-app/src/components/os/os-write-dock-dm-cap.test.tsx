@@ -12,7 +12,9 @@ import { OsWriteDock } from '@/components/os/os-write-dock';
 import {
   bindWriteDockDraftViewer,
   writeDockDraftKey,
+  writeDockTextRemaining,
 } from '@/lib/os-write-dock';
+import { postTextStoredBytes } from '@/lib/post-display';
 import {
   clearWriteDockDraft,
   returnComposerDraft,
@@ -218,5 +220,27 @@ describe('DM write dock character cap', () => {
     fireEvent.change(back, { target: { value: 'h'.repeat(4100) } });
     expect((back as HTMLTextAreaElement).value).toHaveLength(4000);
     expect(screen.queryByText(LIMIT)).toBeNull();
+  });
+
+  it('keeps is-warn on a default post reply over the stored-byte cap', () => {
+    render(
+      <OsWriteDock
+        placeholder="Add a reply…"
+        ariaLabel="Add a reply…"
+        draftKey={POST_KEY}
+        onSubmit={async () => true}
+      />
+    );
+    const post = screen.getByRole('textbox', { name: 'Add a reply…' });
+    const overBytes = '你'.repeat(1601);
+    expect(overBytes).toHaveLength(1601);
+    expect(postTextStoredBytes(overBytes)).toBe(4803);
+    expect(writeDockTextRemaining(overBytes)).toBe(-3);
+    fireEvent.change(post, { target: { value: overBytes } });
+    expect((post as HTMLTextAreaElement).value).toBe(overBytes);
+    const counter = document.querySelector('.os-write-dock-char-count');
+    expect(counter?.textContent).toBe('-3');
+    expect(counter?.classList.contains('is-warn')).toBe(true);
+    expect(counter?.classList.contains('is-error')).toBe(false);
   });
 });

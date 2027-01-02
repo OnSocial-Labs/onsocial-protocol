@@ -989,7 +989,7 @@ export function OsWriteDock({
                   showTextCount ? '' : 'is-idle',
                   showTextCount &&
                   textRemaining <= POST_TEXT_WARN_REMAINING &&
-                  textRemaining >= 0
+                  !dmOverLimit
                     ? 'is-warn'
                     : '',
                   dmOverLimit ? 'is-error' : '',
