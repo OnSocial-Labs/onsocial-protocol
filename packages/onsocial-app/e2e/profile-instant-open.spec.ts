@@ -115,9 +115,7 @@ test.describe('instant profile open', () => {
     await expect(cover.locator('.portfolio-name')).toHaveText('Alice');
     await expect(cover.locator('.portfolio-identity-gestures')).toBeVisible();
     await expect(
-      cover.locator(
-        '.portfolio-avatar img, .portfolio-avatar-fallback'
-      )
+      cover.locator('.portfolio-avatar img, .portfolio-avatar-fallback')
     ).toBeVisible();
     await expect(page.locator('[data-feed-session="covered"]')).toHaveCount(1);
 
@@ -298,12 +296,16 @@ test.describe('instant profile open', () => {
     const settled = await page.evaluate(() => {
       const frame = document.querySelector<HTMLElement>('.portfolio-frame');
       const inner = document.querySelector<HTMLElement>('.portfolio-page');
-      const dock = document.querySelector<HTMLElement>('.portfolio-summon-dock');
+      const dock = document.querySelector<HTMLElement>(
+        '.portfolio-summon-dock'
+      );
       const dockRect = dock?.getBoundingClientRect() ?? null;
       return {
         frameTransform: frame ? getComputedStyle(frame).transform : null,
         innerTransform: inner ? getComputedStyle(inner).transform : null,
-        dockBottomDelta: dockRect ? Math.abs(window.innerHeight - dockRect.bottom) : null,
+        dockBottomDelta: dockRect
+          ? Math.abs(window.innerHeight - dockRect.bottom)
+          : null,
         cls: (window as unknown as { __osFocusCls?: number }).__osFocusCls ?? 0,
       };
     });

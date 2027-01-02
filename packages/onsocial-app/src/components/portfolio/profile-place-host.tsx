@@ -132,7 +132,10 @@ export function ProfilePlaceHost() {
       }
     };
     const scheduleClose = () => {
-      if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      if (
+        typeof window === 'undefined' ||
+        typeof window.requestAnimationFrame !== 'function'
+      ) {
         maybeClose();
         return;
       }

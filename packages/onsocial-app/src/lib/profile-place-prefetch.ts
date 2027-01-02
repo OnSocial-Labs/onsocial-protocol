@@ -305,7 +305,9 @@ function readKnownViewerAccountId(): string | null {
 
 export function shouldPreloadOwnerPayoutMarks(accountId: string): boolean {
   const viewerAccountId = readKnownViewerAccountId();
-  return Boolean(viewerAccountId && accountIdsEqual(viewerAccountId, accountId));
+  return Boolean(
+    viewerAccountId && accountIdsEqual(viewerAccountId, accountId)
+  );
 }
 
 async function warmMedia(accountId: string): Promise<void> {
