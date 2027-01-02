@@ -1087,11 +1087,42 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_profile_faces_current_sync ON data_updates;
-CREATE TRIGGER trg_profile_faces_current_sync
-  AFTER INSERT OR UPDATE OR DELETE ON data_updates
-  FOR EACH ROW
-  EXECUTE FUNCTION apply_profile_face_delta();
+-- Atomic swap: autocommit applies (CI / validate_sql) never leave a window
+-- with neither the old trigger nor the filtered set. Create the filtered
+-- triggers first, then drop the unfiltered name.
+DO $$
+BEGIN
+  IF to_regclass('public.data_updates') IS NULL THEN
+    RETURN;
+  END IF;
+
+  DROP TRIGGER IF EXISTS trg_profile_faces_current_insert ON data_updates;
+  DROP TRIGGER IF EXISTS trg_profile_faces_current_update ON data_updates;
+  DROP TRIGGER IF EXISTS trg_profile_faces_current_delete ON data_updates;
+
+  CREATE TRIGGER trg_profile_faces_current_insert
+    AFTER INSERT ON data_updates
+    FOR EACH ROW
+    WHEN (NEW.data_type IN ('profile', 'page'))
+    EXECUTE FUNCTION apply_profile_face_delta();
+
+  CREATE TRIGGER trg_profile_faces_current_update
+    AFTER UPDATE ON data_updates
+    FOR EACH ROW
+    WHEN (
+      OLD.data_type IN ('profile', 'page')
+      OR NEW.data_type IN ('profile', 'page')
+    )
+    EXECUTE FUNCTION apply_profile_face_delta();
+
+  CREATE TRIGGER trg_profile_faces_current_delete
+    AFTER DELETE ON data_updates
+    FOR EACH ROW
+    WHEN (OLD.data_type IN ('profile', 'page'))
+    EXECUTE FUNCTION apply_profile_face_delta();
+
+  DROP TRIGGER IF EXISTS trg_profile_faces_current_sync ON data_updates;
+END $$;
 
 -- Backfill on schema apply (idempotent).
 SELECT refresh_profile_faces_current();
