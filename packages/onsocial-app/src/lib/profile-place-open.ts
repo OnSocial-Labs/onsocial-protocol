@@ -267,6 +267,19 @@ export function requestProfilePlaceOpen(
   if (!hasCoverHistorySeat && options?.pushCoverSeat !== false) {
     hasCoverHistorySeat = pushProfilePlaceCoverSeat(href, accountId);
   }
+  if (sameOpen) {
+    // Keep the live place identity so a Back already in flight does not
+    // tear down the cover popstate listener mid-cancel.
+    sameOpen.href = href;
+    sameOpen.seed = seed;
+    sameOpen.originHref = originHref;
+    sameOpen.hasCoverHistorySeat = hasCoverHistorySeat;
+    if (typeof document !== 'undefined' && document.documentElement?.dataset) {
+      document.documentElement.dataset.profilePlaceOpen = accountId;
+    }
+    prefetchProfilePlaceHref(href);
+    return true;
+  }
   openPlace = { href, accountId, seed, originHref, hasCoverHistorySeat };
   lastPlaceOpen = {
     accountId,
@@ -354,7 +367,7 @@ export function readLastProfilePlaceOpen(): {
 export function noteUnsettledProfilePlaceReturned(
   landedHref: string
 ): CancelledProfilePlaceOpen | null {
-  if (!lastPlaceOpen) return null;
+  if (!lastPlaceOpen || lastPlaceOpen.settled) return null;
   const landed = landedHref.trim();
   if (!landed) return null;
   noteProfileHopReturned(lastPlaceOpen.accountId, landed);

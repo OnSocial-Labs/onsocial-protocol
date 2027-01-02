@@ -573,12 +573,22 @@ describe('profile place cover seat and pre-commit Back cancellation', () => {
 
     requestProfilePlaceOpen('/@alice.testnet');
     markProfilePlaceOpenSettled('alice.testnet');
-    expect(noteUnsettledProfilePlaceReturned('/discover?q=night')).toEqual({
-      accountId: 'alice.testnet',
-      originHref: '/discover?q=night',
-    });
+    expect(noteUnsettledProfilePlaceReturned('/discover?q=night')).toBeNull();
     clearCancelledProfilePlaceCommit();
     expect(consumeCancelledProfilePlaceCommit('/@alice.testnet')).toBeNull();
+  });
+
+  it('reuses the live place on a same-account reopen', () => {
+    installHistoryWindow('/home');
+    expect(requestProfilePlaceOpen('/@alice.testnet')).toBe(true);
+    const first = readProfilePlace();
+    expect(first).not.toBeNull();
+    expect(requestProfilePlaceOpen('/@alice.testnet?essay=harbor')).toBe(true);
+    expect(readProfilePlace()).toBe(first);
+    expect(readProfilePlace()).toMatchObject({
+      accountId: 'alice.testnet',
+      href: '/@alice.testnet?essay=harbor',
+    });
   });
 
   it('notifies subscribers with readCancelledProfilePlaceAccountId on early Back', () => {

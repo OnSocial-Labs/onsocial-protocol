@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { ProfilePlaceFace } from '@/components/portfolio/profile-place-face';
 import { useRequestDockReveal } from '@/contexts/dock-chrome-context';
 import { useKnownWalletAccount } from '@/hooks/use-wallet-storage-hint';
@@ -65,7 +65,7 @@ function focusProfilePlaceHeading(): void {
  */
 export function ProfilePlaceHost() {
   const pathname = usePathname();
-  const router = useRouter();
+  const pathnameRef = useRef(pathname);
   const knownAccount = useKnownWalletAccount();
   const requestDockReveal = useRequestDockReveal();
   const coverWasOpenRef = useRef(false);
@@ -77,6 +77,10 @@ export function ProfilePlaceHost() {
     serverPlaceSnapshot
   );
   const isOpen = place != null;
+
+  useLayoutEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
 
   useLayoutEffect(() => {
     // Back can close the cover before Next commits the profile. The underlay
@@ -226,13 +230,14 @@ export function ProfilePlaceHost() {
   }, [place]);
 
   useEffect(() => {
-    if (!place) return;
     const onPop = () => {
+      const livePlace = readProfilePlace();
+      if (!livePlace) return;
       const nextId = profileFaceAccountId(window.location.pathname);
-      if (nextId === place.accountId) return;
-      const mountedId = profileFaceAccountId(pathname);
+      if (nextId === livePlace.accountId) return;
+      const mountedId = profileFaceAccountId(pathnameRef.current);
       if (nextId && nextId !== mountedId) {
-        abortProfilePlacePrefetch(place.accountId);
+        abortProfilePlacePrefetch(livePlace.accountId);
         requestProfilePlaceOpen(`/@${nextId}`, undefined, {
           pushCoverSeat: false,
         });
@@ -242,12 +247,12 @@ export function ProfilePlaceHost() {
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [pathname, place]);
+  }, []);
 
   useEffect(() => {
     const onPop = () => {
       const last = readLastProfilePlaceOpen();
-      if (!last) return;
+      if (!last || last.settled) return;
       const liveId = profileFaceAccountId(window.location.pathname);
       if (liveId === last.accountId) {
         // Forward landed on the profile. A late commit uses push/replace,
@@ -271,13 +276,20 @@ export function ProfilePlaceHost() {
   }, [pathname, place]);
 
   useLayoutEffect(() => {
+    let rewindPopStarted = false;
     const rewindCancelledCommit = (landedPath: string) => {
       const cancelled = consumeCancelledProfilePlaceCommit(landedPath);
-      if (!cancelled) return;
+      if (!cancelled || rewindPopStarted) return;
       // A late App Router commit can paint the profile again after Back.
-      // Replace onto the screen Back already reached. history.back() can
-      // land on the profile a second time when the commit pushed a new entry.
-      router.replace(cancelled.originHref, { scroll: false });
+      // Pop that extra entry so the address bar returns to the screen Back
+      // already reached. One pop per cancelled open — retries must not walk
+      // further back.
+      rewindPopStarted = true;
+      if (window.history.length > 1) {
+        window.history.back();
+        return;
+      }
+      window.history.go(-1);
     };
     const rewindIfLiveProfile = () => {
       const cancelledId = readCancelledProfilePlaceAccountId();
@@ -313,7 +325,7 @@ export function ProfilePlaceHost() {
       if (retry) window.clearInterval(retry);
       if (stop) window.clearTimeout(stop);
     };
-  }, [pathname, router]);
+  }, [pathname]);
 
   useEffect(() => {
     if (!place) {

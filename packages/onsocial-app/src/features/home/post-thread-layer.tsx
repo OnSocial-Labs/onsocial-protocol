@@ -85,6 +85,8 @@ import {
   openProfilePlace,
   profileFaceAccountId,
   readCancelledProfilePlaceAccountId,
+  readLastProfilePlaceOpen,
+  readProfilePlace,
   subscribeProfilePlace,
 } from '@/lib/profile-place-open';
 import type { PersonalPostPageData } from '@/lib/load-personal-post-page';
@@ -1244,14 +1246,16 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
       const hopAccount = hop ? profileFaceAccountId(hop) : null;
       const underlayRoute = underlayRoutePath(underlay);
       // Back from the profile, and the hop peel that returns to the underlay
-      // before the face opens, both land here. Arm the rewind; a later
-      // requestProfilePlaceOpen for the same hop clears it if the face still
-      // needs to open.
+      // before the face opens, both land here. Arm the rewind only when that
+      // open never settled; a later requestProfilePlaceOpen for the same hop
+      // clears it if the face still needs to open.
+      const lastOpen = readLastProfilePlaceOpen();
       if (
         hopAccount &&
         underlay &&
         underlayRoute &&
-        window.location.pathname === underlayRoute
+        window.location.pathname === underlayRoute &&
+        !(lastOpen?.settled && lastOpen.accountId === hopAccount)
       ) {
         hopLeftUnderlayRef.current = false;
         noteProfileHopReturned(hopAccount, underlay);
@@ -2767,6 +2771,12 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
   );
 
   const hopYieldRef = useRef(false);
+  const [profilePlaceOpen, setProfilePlaceOpen] = useState(false);
+  useEffect(() => {
+    const sync = () => setProfilePlaceOpen(readProfilePlace() != null);
+    sync();
+    return subscribeProfilePlace(sync);
+  }, []);
   const leaveToProfile = useCallback(
     (href: string) => {
       if (stackRef.current.length === 0) return false;
@@ -2885,6 +2895,8 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     // mint an extra history entry under the parked reader.
     if (
       profileHop ||
+      profilePlaceOpen ||
+      readProfilePlace() ||
       stack.length === 0 ||
       pathname !== underlayRoutePath(underlayPath)
     )
@@ -2908,7 +2920,7 @@ export function PostThreadLayerProvider({ children }: { children: ReactNode }) {
     const href = placeLayerHref(top);
     setPlaceHistoryTop(href, Math.max(guard.depth, stack.length));
     reclaimTopPlaceEntry();
-  }, [pathname, profileHop, stack, underlayPath]);
+  }, [pathname, profileHop, profilePlaceOpen, stack, underlayPath]);
 
   const value = useMemo(
     () => ({
