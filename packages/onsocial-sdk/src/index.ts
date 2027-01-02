@@ -125,6 +125,13 @@ export {
   buildRepostSetData,
   buildGroupPostSetData,
   buildGroupPostPath,
+  buildGroupPostDeleteData,
+  buildGroupPostRemoveData,
+  buildAcceptSharedStorageData,
+  buildDeclineSharedStorageData,
+  buildWithdrawSharedStorageOfferData,
+  buildGroupSponsorQuotaSetProposal,
+  buildGroupSponsorDefaultSetProposal,
   buildGroupReplySetData,
   buildGroupQuoteSetData,
   buildGroupRepostSetData,
@@ -441,6 +448,14 @@ export {
   probeFile,
   resolveStorageProvider,
 } from './storage/provider.js';
+export type {
+  SponsorPolicy,
+} from './builders/storage-offer.js';
+export type {
+  PendingSharedStorageOffers,
+  SentSharedStorageOffers,
+  StorageShareGrantEventRow,
+} from './query/storage.js';
 export type {
   StorageProvider,
   StorageConfig,

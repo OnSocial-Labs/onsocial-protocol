@@ -40,6 +40,10 @@ function mockClient(overrides: {
   return {
     social: {
       set: overrides.socialSet ?? vi.fn().mockResolvedValue({ txHash: 'tx1' }),
+      getOne: vi.fn().mockResolvedValue({
+        deleted: false,
+        value: '{"v":1}',
+      }),
     },
     posts: {
       create: overrides.create ?? vi.fn().mockResolvedValue({ txHash: 'tx1' }),
@@ -932,24 +936,27 @@ describe('submitPersonalPostDelete', () => {
     );
   });
 
-  it('refuses a guild post', async () => {
-    const socialSet = vi.fn();
-    await expect(
-      submitPersonalPostDelete({
-        client: mockClient({ socialSet }),
-        post: {
-          accountId: 'alice.testnet',
-          postId: '42',
-          value: '{"v":1,"text":"bye"}',
-          blockHeight: 1,
-          blockTimestamp: 1,
-          groupId: 'builders',
-        },
-        viewerAccountId: 'alice.testnet',
-        trackTransaction: vi.fn(),
-      })
-    ).rejects.toThrow(/Guild posts/);
-    expect(socialSet).not.toHaveBeenCalled();
+  it('nulls the author guild post path', async () => {
+    const socialSet = vi.fn().mockResolvedValue({ txHash: 'del-tx' });
+    const trackTransaction = vi.fn().mockResolvedValue(true);
+    await submitPersonalPostDelete({
+      client: mockClient({ socialSet }),
+      post: {
+        accountId: 'alice.testnet',
+        postId: '42',
+        value: '{"v":1,"text":"bye"}',
+        blockHeight: 1,
+        blockTimestamp: 1,
+        groupId: 'builders',
+      },
+      viewerAccountId: 'alice.testnet',
+      trackTransaction,
+    });
+    expect(socialSet).toHaveBeenCalledWith(
+      'groups/builders/content/post/42',
+      null,
+      { wait: true }
+    );
   });
 
   it('refuses a delegate viewer before signing', async () => {

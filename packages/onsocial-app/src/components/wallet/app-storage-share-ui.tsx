@@ -363,11 +363,15 @@ function StorageShareGrantRow({
   usageAriaLabel,
   pending = false,
   onRevoke,
+  revokeLabel = 'Remove',
+  revokeAriaLabel,
 }: {
   grant: ActiveStorageShareGrant;
   usageAriaLabel: string;
   pending?: boolean;
   onRevoke?: (accountId: string) => void;
+  revokeLabel?: string;
+  revokeAriaLabel?: (accountId: string) => string;
 }) {
   const remaining = shareGrantRemainingBytes(grant);
   const usedPercent = shareGrantUsedPercent(grant);
@@ -411,8 +415,9 @@ function StorageShareGrantRow({
           className="app-storage-share-link os-disabled-ink"
           disabled={pending || pendingGrant}
           onClick={() => onRevoke(grant.accountId)}
+          aria-label={revokeAriaLabel?.(grant.accountId)}
         >
-          Remove
+          {revokeLabel}
         </button>
       ) : null}
     </li>
@@ -428,6 +433,8 @@ export function StorageShareGrantsReadout({
   pending = false,
   onRevoke,
   grantUsageLabel = (accountId) => `${accountId} shared storage usage`,
+  revokeLabel = 'Remove',
+  revokeAriaLabel,
 }: {
   label: string;
   grants: ActiveStorageShareGrant[];
@@ -437,6 +444,8 @@ export function StorageShareGrantsReadout({
   pending?: boolean;
   onRevoke?: (accountId: string) => void;
   grantUsageLabel?: (accountId: string) => string;
+  revokeLabel?: string;
+  revokeAriaLabel?: (accountId: string) => string;
 }) {
   if (loading) {
     return (
@@ -487,6 +496,8 @@ export function StorageShareGrantsReadout({
               usageAriaLabel={grantUsageLabel(grant.accountId)}
               pending={pending}
               onRevoke={onRevoke}
+              revokeLabel={revokeLabel}
+              revokeAriaLabel={revokeAriaLabel}
             />
           ))}
         </ul>

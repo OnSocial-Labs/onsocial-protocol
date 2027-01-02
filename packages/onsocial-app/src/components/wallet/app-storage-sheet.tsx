@@ -20,6 +20,7 @@ import {
   useScrollLock,
 } from '@onsocial/ui';
 import { AppStorageSharePanel } from '@/components/wallet/app-storage-share-panel';
+import { AppStorageIncomingOffers } from '@/components/wallet/app-storage-offers';
 import { usePlatformStorageSummary } from '@/hooks/use-platform-storage-summary';
 import { useSharedStoragePool } from '@/hooks/use-shared-storage-pool';
 import { useUserStorageBalance } from '@/hooks/use-user-storage-balance';
@@ -459,6 +460,12 @@ export function AppStorageSheet({
                   loading={userStorage.loading}
                   error={userStorage.error}
                   summary={summary}
+                />
+                <AppStorageIncomingOffers
+                  accountId={accountId}
+                  refreshKey={combinedRefreshKey}
+                  getSigningWallet={getSigningWallet}
+                  onChanged={() => setLocalRefreshKey((key) => key + 1)}
                 />
                 <OsSheetActions
                   layout="stack"

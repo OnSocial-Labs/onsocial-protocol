@@ -371,4 +371,38 @@ describe('guild-proposal-display', () => {
       resolved: [rows[1]],
     });
   });
+
+  it('labels sponsor quota and default proposals from flat group_update changes', () => {
+    const quota = guildProposalPresentation({
+      ...baseProposal,
+      type: 'group_update_group_sponsor_quota_set',
+      data: {
+        GroupUpdate: {
+          changes: {
+            update_type: 'group_sponsor_quota_set',
+            target_id: 'bob.near',
+            enabled: true,
+            allowance_max_bytes: 4096,
+            daily_refill_bytes: 0,
+          },
+        },
+      },
+    });
+    expect(quota.headline).toBe('Add 4.1 KB storage for bob.near');
+    expect(quota.targetAccountId).toBe('bob.near');
+    expect(quota.kind).toBe('Update');
+
+    const off = guildProposalPresentation({
+      ...baseProposal,
+      type: 'group_update',
+      data: {
+        update_type: 'group_sponsor_default_set',
+        enabled: false,
+        allowance_max_bytes: 0,
+        daily_refill_bytes: 0,
+      },
+    });
+    expect(off.headline).toBe('Turn off default storage');
+    expect(off.targetAccountId).toBeNull();
+  });
 });

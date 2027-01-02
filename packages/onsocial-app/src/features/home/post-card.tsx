@@ -608,6 +608,19 @@ function PostCardImpl({
     scarceCollectionId: fetchedScarceEmbed?.collectionId,
     allowArticles: isArticlePost(post),
   });
+  const removeEligible =
+    isConnected &&
+    !isSelf &&
+    Boolean(post.groupId?.trim()) &&
+    personalPostDeleteEligible({
+      isSelf: true,
+      isConnected,
+      post,
+      scarceStatus: fromPostScarceStatus,
+      scarceEmbedStatus: fetchedScarceEmbed?.status,
+      scarceTokenId: fetchedScarceEmbed?.tokenId,
+      scarceCollectionId: fetchedScarceEmbed?.collectionId,
+    });
   const [, setDeleteErrorEpoch] = useState(0);
   const deleteError = peekPersonalPostDeleteFailure(post);
   useEffect(() => {
@@ -1389,8 +1402,8 @@ function PostCardImpl({
     void cancelScarceRef.current();
   }, []);
   const handleMenuOpen = useCallback(() => {
-    if (isSelf) setMenuForceEmbed(true);
-  }, [isSelf]);
+    if (isSelf || post.groupId?.trim()) setMenuForceEmbed(true);
+  }, [isSelf, post.groupId]);
   // Overlay rows close their own sheet before running the shared action.
   const photoQuote = useCallback(
     (target: PostRow) => {
@@ -1622,6 +1635,7 @@ function PostCardImpl({
       onCancelScarce: cancelScarceFromMenu,
       cancelScarcePending,
       deleteEligible,
+      removeEligible,
       deletePost: post,
       allowArticleDelete: isArticlePost(post),
     }),
@@ -1637,6 +1651,7 @@ function PostCardImpl({
       cancelScarceFromMenu,
       cancelScarcePending,
       deleteEligible,
+      removeEligible,
       post,
     ]
   );

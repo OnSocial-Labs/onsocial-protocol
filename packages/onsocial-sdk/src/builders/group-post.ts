@@ -58,6 +58,25 @@ export function buildGroupPostPath(post: GroupPostRef): string {
   return `${post.author}/groups/${post.groupId}/content/post/${post.postId}`;
 }
 
+/** Author delete path, relative to the author's account. */
+export function buildGroupPostDeleteData(
+  groupId: string,
+  postId: string
+): SocialSetData {
+  return { [`groups/${groupId}/content/post/${postId}`]: null };
+}
+
+/** Moderator remove: full path under the author's account. */
+export function buildGroupPostRemoveData(ref: GroupPostRef): {
+  targetAccount: string;
+  data: SocialSetData;
+} {
+  return {
+    targetAccount: ref.author,
+    data: { [buildGroupPostPath(ref)]: null },
+  };
+}
+
 export function buildGroupReplySetData(
   groupId: string,
   parentPath: string,

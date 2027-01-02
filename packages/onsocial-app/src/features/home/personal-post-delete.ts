@@ -17,6 +17,19 @@ export const DELETE_POST_CONFIRM_TITLE = 'Delete this post?';
 export const DELETE_POST_CONFIRM_BODY =
   'This removes the post from feeds and profiles.';
 
+export const DELETE_GROUP_POST_CONFIRM_BODY =
+  'This removes the post from the guild, feeds and profiles.';
+
+export function removeGroupPostConfirmTitle(authorLabel: string): string {
+  return `Remove ${authorLabel}'s post?`;
+}
+
+export function removeGroupPostConfirmBody(authorLabel: string): string {
+  return `This removes the post from the guild and frees ${authorLabel}'s storage allowance. It can't be undone.`;
+}
+
+export const REMOVE_GROUP_POST_FAILED = 'Could not remove this post.';
+
 export const DELETE_POST_FAILED = 'Could not delete this post.';
 
 export const DELETE_ARTICLE_CONFIRM_TITLE = 'Delete this article?';
@@ -44,6 +57,14 @@ const deleteFailureByKey = createAppCache<string>({
 export type PersonalPostDeleteDetail = {
   post: PostRow;
 };
+
+/** Author-owned guild posts and replies. Articles stay on the personal path. */
+export function isGroupDeletablePost(
+  post: Pick<PostRow, 'groupId' | 'value'>
+): boolean {
+  if (!post.groupId?.trim()) return false;
+  return !isArticlePost(post);
+}
 
 /** Personal `post/{id}` roots and replies — not guild rows or writing articles. */
 export function isPersonalDeletablePost(
@@ -92,7 +113,8 @@ export function personalPostDeleteEligible(input: {
   if (
     !isPersonalDeletablePost(input.post, {
       allowArticles: input.allowArticles,
-    })
+    }) &&
+    !isGroupDeletablePost(input.post)
   ) {
     return false;
   }

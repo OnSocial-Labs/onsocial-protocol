@@ -150,6 +150,9 @@ export type {
   GroupSponsorQuotaEventRow,
   GroupSponsorSpendEventRow,
   StorageEventRow,
+  StorageShareGrantEventRow,
+  PendingSharedStorageOffers,
+  SentSharedStorageOffers,
 } from './storage.js';
 export type {
   PermissionEventRow,

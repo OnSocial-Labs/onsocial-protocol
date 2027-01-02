@@ -184,7 +184,9 @@ await scarces.scarces.lazy.purchase(listingId, {
 | Read storage balance                | `os.storageAccount.balance(accountId?)`                                                |
 | Withdraw available                  | `os.storageAccount.withdraw(amount?)`                                                  |
 | Tip storage to another account      | `os.storageAccount.tip(target, amount)`                                                |
-| Sponsor an account                  | `os.storageAccount.sponsor(target, { maxBytes })`                                      |
+| Offer storage to an account         | `os.storageAccount.sponsor(target, { maxBytes })`                                      |
+| Accept / decline / withdraw offer   | `os.storageAccount.acceptSharedStorage(poolId)` / `.declineSharedStorage(poolId)` / `.withdrawOffer(targetId)` |
+| List pending offers                 | `os.query.storage.pendingOffers(accountId?)` / `.sharesOffered(poolOwnerId)`            |
 | Fund platform / group / shared pool | `os.storageAccount.fundPlatform(...)` / `.fundGroupPool(...)` / `.fundSharedPool(...)` |
 | Read platform allowance             | `os.storageAccount.platformAllowance(account)`                                         |
 

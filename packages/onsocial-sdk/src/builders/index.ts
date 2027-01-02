@@ -143,10 +143,21 @@ export {
 export {
   buildGroupPostSetData,
   buildGroupPostPath,
+  buildGroupPostDeleteData,
+  buildGroupPostRemoveData,
   buildGroupReplySetData,
   buildGroupQuoteSetData,
   buildGroupRepostSetData,
 } from './group-post.js';
+
+export {
+  buildAcceptSharedStorageData,
+  buildDeclineSharedStorageData,
+  buildWithdrawSharedStorageOfferData,
+  buildGroupSponsorQuotaSetProposal,
+  buildGroupSponsorDefaultSetProposal,
+  type SponsorPolicy,
+} from './storage-offer.js';
 
 export { buildStandingSetData, buildStandingRemoveData } from './standing.js';
 export { buildBlockSetData, buildBlockRemoveData } from './block.js';

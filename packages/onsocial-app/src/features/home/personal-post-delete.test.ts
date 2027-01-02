@@ -147,13 +147,13 @@ describe('personalPostDeleteEligible', () => {
     ).toBe(false);
   });
 
-  it('hides Delete on guild posts and writing articles', () => {
+  it('allows Delete on the author guild post and hides it on writing articles', () => {
     expect(
       personalPostDeleteEligible({
         ...base,
         post: row({ groupId: 'builders' }),
       })
-    ).toBe(false);
+    ).toBe(true);
     expect(
       personalPostDeleteEligible({
         ...base,

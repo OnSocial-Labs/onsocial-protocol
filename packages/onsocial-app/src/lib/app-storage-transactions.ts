@@ -143,6 +143,29 @@ export async function sendStorageSharedPoolDepositTransaction(
   return extractNearTransactionHashes(result);
 }
 
+export async function sendStorageOfferActionTransaction(
+  getSigningWallet: () => Promise<SigningWallet>,
+  storagePath:
+    | 'storage/accept_shared_storage'
+    | 'storage/decline_shared_storage'
+    | 'storage/withdraw_shared_storage_offer',
+  value: Record<string, unknown>
+): Promise<string[]> {
+  const { wallet, accountId: signerId } = await getSigningWallet();
+  const result = await wallet.signAndSendTransaction({
+    network: ACTIVE_NEAR_NETWORK,
+    signerId,
+    receiverId: CORE_CONTRACT,
+    actions: [
+      {
+        type: 'FunctionCall',
+        params: buildExecuteAdminAction(storagePath, value, STORAGE_SHARE_GAS),
+      },
+    ],
+  });
+  return extractNearTransactionHashes(result);
+}
+
 export async function sendStorageShareBatchTransaction(
   getSigningWallet: () => Promise<SigningWallet>,
   recipients: Array<{ targetAccountId: string; maxBytes: number }>

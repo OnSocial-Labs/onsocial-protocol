@@ -35,6 +35,7 @@ import type {
   EndorsementRecord,
   KeyEntry,
   ListKeysOptions,
+  GroupPostRef,
   PostData,
   PostRef,
   ProfileData,
@@ -49,6 +50,8 @@ import {
   buildReplySetData,
   buildQuoteSetData,
   buildRepostSetData,
+  buildGroupPostDeleteData,
+  buildGroupPostRemoveData,
   buildStandingSetData,
   buildStandingRemoveData,
   buildBlockSetData,
@@ -164,6 +167,13 @@ export {
   buildRepostSetData,
   buildGroupPostSetData,
   buildGroupPostPath,
+  buildGroupPostDeleteData,
+  buildGroupPostRemoveData,
+  buildAcceptSharedStorageData,
+  buildDeclineSharedStorageData,
+  buildWithdrawSharedStorageOfferData,
+  buildGroupSponsorQuotaSetProposal,
+  buildGroupSponsorDefaultSetProposal,
   buildGroupReplySetData,
   buildGroupQuoteSetData,
   buildGroupRepostSetData,
@@ -908,6 +918,30 @@ export class SocialModule {
         }),
       }
     );
+  }
+
+  /** Delete the caller's own group post. */
+  async deleteGroupPost(
+    groupId: string,
+    postId: string,
+    opts?: { wait?: boolean }
+  ): Promise<RelayResponse> {
+    const data = buildGroupPostDeleteData(groupId, postId);
+    const [path] = Object.keys(data);
+    return this.set(path!, null, { wait: opts?.wait ?? true });
+  }
+
+  /** Moderator remove of another author's group post. */
+  async removeGroupPost(
+    ref: GroupPostRef,
+    opts?: { wait?: boolean }
+  ): Promise<RelayResponse> {
+    const built = buildGroupPostRemoveData(ref);
+    const [path] = Object.keys(built.data);
+    return this.set(path!, null, {
+      wait: opts?.wait ?? true,
+      targetAccount: built.targetAccount,
+    });
   }
 
   // ── On-chain reads ────────────────────────────────────────────────────

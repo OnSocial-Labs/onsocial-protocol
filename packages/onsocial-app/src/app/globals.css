@@ -53131,3 +53131,16 @@ html[data-app-passkey-locked='1'] .app-passkey-lock-app {
   color: rgb(var(--fg-rgb));
   opacity: 0.68;
 }
+
+/* Offer rows keep the shared surface row, and let the label wrap beside Accept / Decline. */
+.app-storage-offer-row {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.app-storage-offer-row .os-surface-row-copy,
+.app-storage-offer-row .os-surface-row-label {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: unset;
+}
