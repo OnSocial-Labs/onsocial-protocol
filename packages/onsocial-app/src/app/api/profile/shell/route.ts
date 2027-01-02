@@ -93,7 +93,7 @@ export async function GET(request: NextRequest) {
       },
       {
         headers: publicEdgeCacheHeaders({
-          bypass: fresh || !faceKnown,
+          bypass: fresh || !faceKnown || !offersResult.known,
         }),
       }
     );

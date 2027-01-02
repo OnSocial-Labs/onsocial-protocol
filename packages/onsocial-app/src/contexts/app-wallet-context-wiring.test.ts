@@ -17,7 +17,7 @@ describe('app wallet viewer reset wiring', () => {
       /switchWallet[\s\S]*resetViewerScopedClientState\(\{[\s\S]*previousAccountId[\s\S]*nextAccountId/
     );
     expect(source).toMatch(
-      /disconnect[\s\S]*finally[\s\S]*resetViewerScopedClientState\(\{[\s\S]*nextAccountId:\s*null/
+      /disconnect[\s\S]*finally[\s\S]*await resetViewerScopedClientState\(\{[\s\S]*nextAccountId:\s*null/
     );
     expect(source).toContain('previousViewerRef');
     // Hydration's empty snapshot must not read as an account switch.

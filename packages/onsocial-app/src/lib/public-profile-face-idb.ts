@@ -18,9 +18,39 @@ let dbPromise: Promise<IDBDatabase | null> | null = null;
 const pendingWrites = new Map<string, PublicProfileFaceSeed>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let disabled = false;
+let persistEpoch = 0;
+let writeChain: Promise<void> = Promise.resolve();
+let clearInFlight: Promise<void> | null = null;
+let memoryClear: (() => void) | null = null;
+
+/** Seed module registers the in-memory drop so this file stays type-only. */
+export function registerPublicProfileFaceMemoryClear(clear: () => void): void {
+  memoryClear = clear;
+}
+
+function enqueueWrite(work: () => Promise<void>): Promise<void> {
+  const run = writeChain.then(work, work);
+  writeChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+function dropQueuedWrites(): void {
+  if (flushTimer != null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  pendingWrites.clear();
+}
 
 function hasIndexedDb(): boolean {
-  return !disabled && typeof window !== 'undefined' && typeof indexedDB !== 'undefined';
+  return (
+    !disabled &&
+    typeof window !== 'undefined' &&
+    typeof indexedDB !== 'undefined'
+  );
 }
 
 function openFaceDb(): Promise<IDBDatabase | null> {
@@ -172,30 +202,57 @@ function trimFaceStore(store: IDBObjectStore): void {
 
 async function flushPendingWrites(): Promise<void> {
   flushTimer = null;
-  if (pendingWrites.size === 0) return;
-  const batch = Array.from(pendingWrites.values());
-  pendingWrites.clear();
+  const epoch = persistEpoch;
+  await enqueueWrite(async () => {
+    if (epoch !== persistEpoch) {
+      if (pendingWrites.size > 0 && flushTimer == null) {
+        flushTimer = setTimeout(() => {
+          void flushPendingWrites();
+        }, WRITE_DEBOUNCE_MS);
+      }
+      return;
+    }
+    if (pendingWrites.size === 0) return;
+    const batch = Array.from(pendingWrites.values());
+    pendingWrites.clear();
 
+    const db = await openFaceDb();
+    if (!db || epoch !== persistEpoch) return;
+
+    try {
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        const now = Date.now();
+
+        for (const seed of batch) {
+          const record: PersistedFaceRecord = {
+            accountId: seed.accountId,
+            savedAt: now,
+            seed: sanitizePersistedFace(seed),
+          };
+          store.put(record);
+        }
+
+        pruneFaceStore(store, now);
+
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      });
+    } catch {
+      // Quota or private-browsing errors stay silent.
+    }
+  });
+}
+
+async function clearFaceStore(): Promise<void> {
   const db = await openFaceDb();
   if (!db) return;
-
   try {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      const now = Date.now();
-
-      for (const seed of batch) {
-        const record: PersistedFaceRecord = {
-          accountId: seed.accountId,
-          savedAt: now,
-          seed: sanitizePersistedFace(seed),
-        };
-        store.put(record);
-      }
-
-      pruneFaceStore(store, now);
-
+      tx.objectStore(STORE_NAME).clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
@@ -203,6 +260,26 @@ async function flushPendingWrites(): Promise<void> {
   } catch {
     // Quota or private-browsing errors stay silent.
   }
+}
+
+/**
+ * Drop queued writes, the hydrated memory copy, and the on-disk faces.
+ * Repeated calls share one in-flight clear so a later sign-out reset cannot
+ * erase seeds written after the first clear finished.
+ */
+export function clearPersistedPublicProfileFaces(): Promise<void> {
+  if (clearInFlight) return clearInFlight;
+  persistEpoch += 1;
+  dropQueuedWrites();
+  try {
+    memoryClear?.();
+  } catch {
+    // Memory drop stays best-effort; disk clear still runs.
+  }
+  clearInFlight = enqueueWrite(() => clearFaceStore()).finally(() => {
+    clearInFlight = null;
+  });
+  return clearInFlight;
 }
 
 export function queuePublicProfileFacePersist(
@@ -295,4 +372,7 @@ export function resetPublicProfileFaceIdbForTests(): void {
   pendingWrites.clear();
   dbPromise = null;
   disabled = false;
+  persistEpoch = 0;
+  writeChain = Promise.resolve();
+  clearInFlight = null;
 }

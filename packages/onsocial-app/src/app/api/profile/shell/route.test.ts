@@ -104,7 +104,29 @@ describe('profile shell face route', () => {
       )
     );
 
-    expect(response.headers.get('Cache-Control')).toBe(PUBLIC_EDGE_CACHE_HEADER);
+    expect(response.headers.get('Cache-Control')).toBe(
+      PUBLIC_EDGE_CACHE_HEADER
+    );
     expect(fetchProfileSignals).toHaveBeenCalledWith('alice.near', false);
+  });
+
+  it('skips the public cache when the offers read fails', async () => {
+    loadPortfolioFaceBatch.mockResolvedValue({
+      shell: null,
+      pageConfig: null,
+      articlePresence: false,
+    });
+    loadPortfolioFaceOffers.mockResolvedValue({ offers: [], known: false });
+    const { GET } = await import('./route');
+    const response = await GET(
+      new NextRequest(
+        'http://localhost/api/profile/shell?accountId=alice.near&face=1'
+      )
+    );
+    const body = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe(PRIVATE_NO_STORE_HEADER);
+    expect(body.offersKnown).toBe(false);
   });
 });

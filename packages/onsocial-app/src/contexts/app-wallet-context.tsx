@@ -805,10 +805,18 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
     previousViewerRef.current = next;
     dropSocialSessionOnAccountChange(prev, next);
     if (prev) clearAppGatewayAuth(prev);
-    resetViewerScopedClientState({
-      previousAccountId: prev,
-      nextAccountId: next,
-    });
+    try {
+      void Promise.resolve(
+        resetViewerScopedClientState({
+          previousAccountId: prev,
+          nextAccountId: next,
+        })
+      ).catch(() => {
+        // Viewer change still finishes if the face store cannot be cleared.
+      });
+    } catch {
+      // A sync throw, including an IndexedDB getter, must not break the effect.
+    }
   }, [dropSocialSessionOnAccountChange, liveAccountId, resolvedAccountId]);
 
   const openPicker = useCallback(
@@ -1260,10 +1268,14 @@ export function AppWalletProvider({ children }: { children: ReactNode }) {
       invalidateAppSocialSessionCache();
       clearAppGatewayAuth(previousAccountId);
       if (previousAccountId) clearStoredPendingSessionKey(previousAccountId);
-      resetViewerScopedClientState({
-        previousAccountId,
-        nextAccountId: null,
-      });
+      try {
+        await resetViewerScopedClientState({
+          previousAccountId,
+          nextAccountId: null,
+        });
+      } catch {
+        // Sign-out still finishes if the face store cannot be cleared.
+      }
       clearSessionFeedback();
     }
   }, [clearSessionFeedback, commitSocialSession]);

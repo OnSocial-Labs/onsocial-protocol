@@ -434,6 +434,44 @@ profile|actor-id-fixture.near|delegate.near"
     validate_profile_face_delete() {
       db="$1"
       apply_sql "$db" /work/tests/fixtures/profile_face_delete_check.sql
+      apply_sql "$db" /work/tests/fixtures/profile_face_trigger_filter_check.sql
+      assert_profile_face_trigger_set "$db"
+    }
+
+    assert_profile_face_trigger_set() {
+      db="$1"
+      triggers="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atf /work/tests/fixtures/profile_face_trigger_set_assert.sql)"
+      expected_triggers="trg_profile_faces_current_delete
+trg_profile_faces_current_insert
+trg_profile_faces_current_update"
+      if [ "$triggers" != "$expected_triggers" ]; then
+        echo "error: unexpected profile face trigger set in $db" >&2
+        echo "  expected: $expected_triggers" >&2
+        echo "  actual:   ${triggers:-missing}" >&2
+        exit 1
+      fi
+      old_trigger="$(psql -h /tmp -d "$db" -v ON_ERROR_STOP=1 -Atc "
+        SELECT COUNT(*)
+        FROM pg_trigger
+        WHERE tgname = '"'"'trg_profile_faces_current_sync'"'"'
+          AND NOT tgisinternal;
+      ")"
+      if [ "$old_trigger" != "0" ]; then
+        echo "error: unfiltered trg_profile_faces_current_sync still present in $db" >&2
+        exit 1
+      fi
+    }
+
+    validate_profile_face_trigger_migration() {
+      db="$1"
+      echo "    ${db}: profile face trigger migration reapply"
+      apply_sql "$db" /work/tests/fixtures/profile_face_trigger_restore_unfiltered.sql
+      apply_sql "$db" /work/migrations/20270102_profile_face_trigger_filters.sql
+      apply_sql "$db" /work/migrations/20270102_profile_face_trigger_filters.sql
+      assert_profile_face_trigger_set "$db"
+      apply_sql "$db" /work/tests/fixtures/profile_face_trigger_filter_check.sql
+      apply_views "$db"
+      assert_profile_face_trigger_set "$db"
     }
 
     validate_permissions_current() {
@@ -1122,11 +1160,21 @@ SQLEOF
     createdb -h /tmp combined_validate
     apply_sql combined_validate /work/combined_schema.sql
     apply_migrations combined_validate
+    face_fn_ready="$(psql -h /tmp -d combined_validate -v ON_ERROR_STOP=1 -Atc "
+      SELECT to_regprocedure('"'"'public.apply_profile_face_delta()'"'"') IS NOT NULL;
+    ")"
+    if [ "$face_fn_ready" != "f" ]; then
+      echo "error: apply_profile_face_delta() should be absent before views on a fresh db" >&2
+      exit 1
+    fi
+    echo "    combined_validate: fresh-db profile face trigger migration skipped"
+    apply_sql combined_validate /work/migrations/20270102_profile_face_trigger_filters.sql
     apply_views combined_validate
     validate_expected_objects combined_validate
     validate_reputation_view_upgrade combined_validate
     validate_guild_view_upgrade combined_validate
     validate_boost_live_weight combined_validate
+    validate_profile_face_trigger_migration combined_validate
 
     # Existing testnet DBs keep old CREATE TABLE shapes. Deploy Testnet applies
     # combined_schema (CREATE TABLE IF NOT EXISTS + ALTER ADD COLUMN) and does
@@ -1142,6 +1190,7 @@ SQLEOF
     validate_expected_objects upgrade_validate
     validate_scarces_catalog_upgrade_shape upgrade_validate
     validate_boost_live_weight upgrade_validate
+    validate_profile_face_trigger_migration upgrade_validate
 
     echo ">>> Standalone package schemas"
     createdb -h /tmp standalone_validate
@@ -1157,6 +1206,7 @@ SQLEOF
     validate_guild_view_upgrade standalone_validate
     validate_notifications_schema standalone_validate
     validate_boost_live_weight standalone_validate
+    validate_profile_face_trigger_migration standalone_validate
   '
 
 echo ">>> Indexer SQL validation passed"
