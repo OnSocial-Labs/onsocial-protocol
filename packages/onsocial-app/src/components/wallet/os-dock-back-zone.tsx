@@ -1,10 +1,9 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { ChevronLeftIcon } from '@onsocial/ui';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { closeTopDrawer } from '@/lib/drawer-back';
 import { resolveOsLeave } from '@/lib/os-leave';
-import { navigateAppHref } from '@/lib/profile-place-open';
 
 interface OsDockBackZoneProps {
   fallbackHref: string;
@@ -21,7 +20,7 @@ export function OsDockBackZone({
   onBack,
   variant = 'segment',
 }: OsDockBackZoneProps) {
-  const router = useRouter();
+  const popOrParent = useOsDockBack(fallbackHref);
 
   return (
     <button
@@ -37,7 +36,7 @@ export function OsDockBackZone({
           onBack?.();
           return;
         }
-        navigateAppHref(router, leave.href);
+        popOrParent();
       }}
     >
       <ChevronLeftIcon className="portfolio-summon-back-icon" aria-hidden />

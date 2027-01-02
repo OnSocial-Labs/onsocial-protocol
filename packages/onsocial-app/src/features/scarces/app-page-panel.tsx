@@ -19,7 +19,7 @@ import {
   replaceSheet,
 } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
-import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
 import {
   APP_COLUMN_HERO_SIZES,
@@ -440,7 +440,7 @@ export function AppPagePanel({
     useFirst,
     viewerAccountId,
   });
-  const onHubDockBack = useCatalogDockBack(hubBackHref);
+  const onHubDockBack = useOsDockBack(hubBackHref);
   const vaultHref = viewerAccountId
     ? portfolioCollectiblesPath(viewerAccountId)
     : null;

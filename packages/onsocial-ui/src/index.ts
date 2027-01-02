@@ -470,6 +470,7 @@ export {
   noteGlassSheetHistoryLeave,
   registerBackLayer,
   resetBackStackForTests,
+  disconnectBackStackHistoryForTests,
   useGlassSheetHistory,
 } from './glass-sheet-history.js';
 export {

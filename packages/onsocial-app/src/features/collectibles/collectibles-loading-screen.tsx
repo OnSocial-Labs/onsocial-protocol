@@ -27,7 +27,7 @@ import {
   parseCollectiblesPageQueryFromSearch,
   type CollectiblesPageQuery,
 } from '@/lib/load-collectibles-page';
-import { usePortfolioVaultDockBack } from '@/hooks/use-portfolio-vault-dock-back';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { portfolioCollectionDrawerPath } from '@/features/collectibles/collectibles-vault-leave';
 import { accountIdsEqual } from '@/lib/account-match';
 import { APP_WALLET_ACCOUNT_KEY } from '@/lib/gate-return';
@@ -181,7 +181,7 @@ export function CollectiblesLoadingScreen({
   const backHref = pageAccountId
     ? portfolioCollectionDrawerPath(pageAccountId)
     : APP_HOME_PATH;
-  const onDockBack = usePortfolioVaultDockBack(pageAccountId, backHref);
+  const onDockBack = useOsDockBack(backHref);
 
   return (
     <OsAppScreen

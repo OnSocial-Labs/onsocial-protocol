@@ -295,6 +295,74 @@ describe('sheet Back', () => {
   it('closes only the top sheet with no bridge', async () => {
     await runSheetCases(false);
   });
+
+  it('drops a leaked no-op bridge so standalone sheet Back can reach Home', async () => {
+    vi.resetModules();
+    const ui = await import('@onsocial/ui');
+    ui.disconnectBackStackHistoryForTests();
+    ui.connectBackStackHistory({
+      pop: () => {},
+      push: (state, url, write) => {
+        (write ?? History.prototype.pushState).call(
+          window.history,
+          state,
+          '',
+          url
+        );
+      },
+      replace: (state, url, write) => {
+        (write ?? History.prototype.replaceState).call(
+          window.history,
+          state,
+          '',
+          url
+        );
+      },
+      listenPop: (listener, options) => {
+        window.addEventListener('popstate', listener, options);
+        return () => {
+          window.removeEventListener('popstate', listener, options);
+        };
+      },
+    });
+
+    window.history.replaceState({ __NA: true }, '', '/home');
+    const release = ui.registerBackLayer(() => {});
+    release();
+    await Promise.resolve();
+    await Promise.resolve();
+    ui.disconnectBackStackHistoryForTests();
+    ui.disconnectBackStackHistoryForTests();
+
+    window.history.replaceState({ __NA: true }, '', '/home');
+    window.history.pushState({ __NA: true }, '', '/messages');
+    expect(hrefNow()).toBe('/messages');
+
+    let parentOpen = true;
+    let childOpen = true;
+    const releaseParent = ui.registerBackLayer(() => {
+      parentOpen = false;
+    });
+    const releaseChild = ui.registerBackLayer(() => {
+      childOpen = false;
+    });
+    expect(dummyLive()).toBe(true);
+
+    window.history.back();
+    await vi.waitFor(() => expect(childOpen).toBe(false));
+    expect(parentOpen).toBe(true);
+    expect(hrefNow()).toBe('/messages');
+
+    releaseChild();
+    parentOpen = false;
+    releaseParent();
+    await vi.waitFor(() => expect(dummyLive()).toBe(false));
+    expect(hrefNow()).toBe('/messages');
+
+    window.history.back();
+    await waitForHref('/home');
+    ui.resetBackStackForTests();
+  });
 });
 
 describe('place handler, URL tracker, and dock Back', () => {

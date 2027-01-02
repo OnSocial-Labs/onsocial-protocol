@@ -17,7 +17,7 @@ import {
   parseMarketPageQueryFromSearch,
 } from '@/lib/load-market-page';
 import { normalizeDropFacetMedium } from '@/features/scarces/drop-facets';
-import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 
 /** Full Market shell for route `loading.tsx` — same chrome geometry as ready. */
 export function MarketLoadingScreen() {
@@ -31,7 +31,7 @@ export function MarketLoadingScreen() {
   const marketLeaveHref = shopMode
     ? marketCreatorBackHref()
     : APP_HOME_PATH;
-  const onDockBack = useCatalogDockBack(marketLeaveHref);
+  const onDockBack = useOsDockBack(marketLeaveHref);
   const creatorId = query.creator?.trim() ?? '';
 
   return (

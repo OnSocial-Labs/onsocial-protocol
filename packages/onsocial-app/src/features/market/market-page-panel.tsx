@@ -30,7 +30,7 @@ import { useAppWallet } from '@/contexts/app-wallet-context';
 import { collectRelayTxHashes } from '@/features/guilds/guilds-data';
 import { MarketSearchHeading } from '@/features/market/market-heading';
 import { MarketCreatorShop } from '@/features/market/market-creator-shop';
-import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { warmDropPanel } from '@/lib/thread-first-page';
 import {
   listedCollectionIdSet,
@@ -2363,7 +2363,7 @@ function MarketPagePanelInner({
   );
 
   const marketLeaveHref = shopMode ? marketCreatorBackHref() : APP_HOME_PATH;
-  const onDockBack = useCatalogDockBack(marketLeaveHref);
+  const onDockBack = useOsDockBack(marketLeaveHref);
   const loadMoreSales = useCallback(() => {
     setSalesVisibleCount((count) =>
       Math.min(count + RECENT_SALES_PREVIEW, salesRows.length)

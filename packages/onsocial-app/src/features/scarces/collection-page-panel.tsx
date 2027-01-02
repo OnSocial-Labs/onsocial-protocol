@@ -39,7 +39,7 @@ import {
   SCARCE_HERO_WIDTHS,
 } from '@/lib/hero-img-variants';
 import { RollingNumber } from '@/components/ui/rolling-number';
-import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { useImmersiveTitleHandoff } from '@/hooks/use-immersive-title-handoff';
 import {
   isUnmodifiedPrimaryClick,
@@ -1303,7 +1303,7 @@ export function CollectionPagePanel({
         viewerAccountId: paintViewerAccountId,
       })
     : catalogLeaveHref;
-  const leaveDrop = useCatalogDockBack(dockFallbackHref);
+  const leaveDrop = useOsDockBack(dockFallbackHref);
   // Product place: header ‹ only — no dock Back / launcher pill (same as play).
   const headerLeaveOn = !suspendDock;
   const dropHeaderBack = (fallbackHref: string) =>
