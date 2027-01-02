@@ -1,10 +1,9 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { ChevronLeftIcon, OsIconAction } from '@onsocial/ui';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { closeTopDrawer } from '@/lib/drawer-back';
 import { resolveOsLeave } from '@/lib/os-leave';
-import { navigateAppHref } from '@/lib/profile-place-open';
 
 interface OsHeaderBackProps {
   fallbackHref: string;
@@ -24,7 +23,7 @@ export function OsHeaderBack({
   onBack,
   disabled = false,
 }: OsHeaderBackProps) {
-  const router = useRouter();
+  const popOrParent = useOsDockBack(fallbackHref);
 
   return (
     <OsIconAction
@@ -37,7 +36,7 @@ export function OsHeaderBack({
           onBack?.();
           return;
         }
-        navigateAppHref(router, leave.href);
+        popOrParent();
       }}
     >
       <ChevronLeftIcon className="glass-sheet-close-icon" aria-hidden />

@@ -7,7 +7,7 @@ import { InformationCircleIcon } from '@onsocial/ui';
 import { OsAppScreen } from '@/components/app/os-app-screen';
 import { OsHeaderBack } from '@/components/app/os-header-back';
 import { OsPageBodyAppear } from '@/components/app/os-page-body-appear';
-import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { useImmersiveTitleHandoff } from '@/hooks/use-immersive-title-handoff';
 import { AccountAvatar } from '@/components/profile/account-avatar';
 import { PortfolioIdentityGestures } from '@/components/portfolio/portfolio-identity-gestures';
@@ -468,7 +468,7 @@ export function CollectiblesPlayPanel({
   );
 
   const vaultBackHref = collectiblesPlayBackHref(viewerAccountId);
-  const onHeaderBack = useCatalogDockBack(vaultBackHref);
+  const onHeaderBack = useOsDockBack(vaultBackHref);
 
   return (
     <OsAppScreen

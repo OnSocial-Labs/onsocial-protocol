@@ -101,7 +101,7 @@ import {
   type CollectiblesPageData,
   type CollectiblesPageQuery,
 } from '@/lib/load-collectibles-page';
-import { usePortfolioVaultDockBack } from '@/hooks/use-portfolio-vault-dock-back';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { portfolioCollectionDrawerPath } from '@/features/collectibles/collectibles-vault-leave';
 import {
   COLLECTIBLES_CREATOR_OTHER,
@@ -1122,10 +1122,7 @@ export function CollectiblesPagePanel({
       ? portfolioCollectionDrawerPath(pageAccountId)
       : null;
   const dockBackHref = portfolioBackHref ?? APP_HOME_PATH;
-  const onDockBack = usePortfolioVaultDockBack(
-    resolvedShell === 'portfolio' ? pageAccountId : null,
-    dockBackHref
-  );
+  const onDockBack = useOsDockBack(dockBackHref);
 
   const body = (
     <div className={VAULT_PAGE_CLASS} data-collectibles-back={dockBackHref}>

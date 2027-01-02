@@ -105,6 +105,7 @@ type BackLayer = {
 
 const layers: BackLayer[] = [];
 let listening = false;
+let stopPopListen: (() => void) | null = null;
 let leaveNoted = false;
 let droppingDummy = false;
 let dropEpoch = 0;
@@ -224,9 +225,12 @@ export function backStackLayerCount(): number {
 function ensureListening(): void {
   if (listening || !historyAvailable()) return;
   if (backStackHistoryBridge) {
-    backStackHistoryBridge.listenPop(onPop);
+    stopPopListen = backStackHistoryBridge.listenPop(onPop);
   } else {
     window.addEventListener('popstate', onPop);
+    stopPopListen = () => {
+      window.removeEventListener('popstate', onPop);
+    };
   }
   document.addEventListener('click', onNavigateClick, true);
   listening = true;
@@ -311,6 +315,21 @@ export function resetBackStackForTests(): void {
   nativeReplaceState = null;
   nativeHistoryFrame?.remove();
   nativeHistoryFrame = null;
+}
+
+/**
+ * Test helper. Disconnects the history bridge and sheet listeners.
+ * Does not touch browser history. Safe to call twice.
+ */
+export function disconnectBackStackHistoryForTests(): void {
+  backStackHistoryBridge = null;
+  resetBackStackForTests();
+  stopPopListen?.();
+  stopPopListen = null;
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('click', onNavigateClick, true);
+  }
+  listening = false;
 }
 
 /**

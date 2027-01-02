@@ -6,6 +6,7 @@ import {
   BACK_STACK_HISTORY_KEY,
   consumeBackStackDummyDrop,
   noteGlassSheetHistoryLeave,
+  disconnectBackStackHistoryForTests,
   resetBackStackForTests,
   useGlassSheetHistory,
 } from './glass-sheet-history.js';
@@ -249,6 +250,26 @@ describe('useGlassSheetHistory', () => {
     } finally {
       History.prototype.pushState = original;
     }
+  });
+
+  it('disconnects the bridge and listeners without touching history', async () => {
+    const href = window.location.href;
+    const length = window.history.length;
+    disconnectBackStackHistoryForTests();
+    disconnectBackStackHistoryForTests();
+    expect(window.location.href).toBe(href);
+    expect(window.history.length).toBe(length);
+
+    const onClose = vi.fn();
+    act(() => {
+      root.render(<Host open onClose={onClose} />);
+    });
+    expect(dummyLive()).toBe(true);
+    act(() => {
+      window.history.replaceState(null, '', '/alice');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the sheet open across a Strict Mode remount', async () => {

@@ -197,6 +197,54 @@ export function useArmOsInAppScreen(): (href: string) => void {
   );
 }
 
+function handleProfileCoverBack(router: {
+  back(): void;
+  replace(href: string, options?: { scroll?: boolean }): void;
+}): boolean {
+  // Guard against tapping dock Back on the instant ProfilePlaceHost cover
+  // before Next commits the new profile pathname: pop the cover history seat
+  // (or preempt Next's action queue with replace) so the in-flight RSC push
+  // is discarded and cannot commit later onto the screen underneath.
+  const activeCover = readProfilePlace();
+  if (activeCover && typeof window !== 'undefined') {
+    if (isProfilePlaceCoverSeatLive(activeCover.accountId)) {
+      cancelProfilePlaceOpen();
+      historyOwner.pop(router);
+      return true;
+    }
+    const liveAccount = profileFaceAccountId(window.location.pathname);
+    if (liveAccount !== activeCover.accountId) {
+      const cancelled = cancelProfilePlaceOpen();
+      const originHref =
+        cancelled?.originHref ??
+        `${window.location.pathname}${window.location.search}`;
+      if (originHref) {
+        router.replace(originHref, { scroll: false });
+      }
+      return true;
+    }
+    closeProfilePlace();
+  }
+  return false;
+}
+
+function popInAppCtx(
+  router: {
+    back(): void;
+    replace(href: string, options?: { scroll?: boolean }): void;
+  },
+  beginPop: (() => boolean) | undefined,
+  noteArrival: ((href: string) => void) | undefined
+) {
+  return {
+    router,
+    closePlaceLayerIfOpen,
+    handleProfileCover: () => handleProfileCoverBack(router),
+    noteArrival,
+    beginPop,
+  };
+}
+
 /** Pop one in-tab screen. False on a cold open, so the caller uses the parent. */
 export function useOsInAppPop(): () => boolean {
   const router = useRouter();
@@ -204,39 +252,7 @@ export function useOsInAppPop(): () => boolean {
   const noteArrival = useContext(OsInAppTrailContext)?.noteArrival;
 
   return useCallback(() => {
-    if (closePlaceLayerIfOpen()) return true;
-    // Guard against tapping dock Back on the instant ProfilePlaceHost cover
-    // before Next commits the new profile pathname: pop the cover history seat
-    // (or preempt Next's action queue with replace) so the in-flight RSC push
-    // is discarded and cannot commit later onto the screen underneath.
-    const activeCover = readProfilePlace();
-    if (activeCover && typeof window !== 'undefined') {
-      if (isProfilePlaceCoverSeatLive(activeCover.accountId)) {
-        cancelProfilePlaceOpen();
-        historyOwner.pop(router);
-        return true;
-      }
-      const liveAccount = profileFaceAccountId(window.location.pathname);
-      if (liveAccount !== activeCover.accountId) {
-        const cancelled = cancelProfilePlaceOpen();
-        const originHref =
-          cancelled?.originHref ??
-          `${window.location.pathname}${window.location.search}`;
-        if (originHref) {
-          router.replace(originHref, { scroll: false });
-        }
-        return true;
-      }
-      closeProfilePlace();
-    }
-    // The address bar can land before the path tracker notes the hop.
-    // Record this screen so Back pops the screen that opened it.
-    if (typeof window !== 'undefined') {
-      noteArrival?.(`${window.location.pathname}${window.location.search}`);
-    }
-    if (!beginPop?.()) return false;
-    historyOwner.pop(router);
-    return true;
+    return historyOwner.popInApp(popInAppCtx(router, beginPop, noteArrival));
   }, [beginPop, noteArrival, router]);
 }
 
@@ -257,7 +273,8 @@ export function useOsInAppBeginPop(): () => boolean {
  */
 export function useOsDockBack(fallbackHref: string): () => void {
   const router = useRouter();
-  const popInApp = useOsInAppPop();
+  const beginPop = useContext(OsInAppTrailContext)?.beginPop;
+  const noteArrival = useContext(OsInAppTrailContext)?.noteArrival;
   const fallbackRef = useRef(fallbackHref);
 
   useLayoutEffect(() => {
@@ -265,18 +282,20 @@ export function useOsDockBack(fallbackHref: string): () => void {
   }, [fallbackHref]);
 
   return useCallback(() => {
-    if (popInApp()) return;
-    // After a provider remount the session trail can still name the opener
-    // before in-memory depth catches up. Pop that screen instead of pushing.
-    if (typeof window !== 'undefined') {
-      const live = `${window.location.pathname}${window.location.search}`;
-      const trail = restoreOsInAppTrail(loadOsInAppTrail(), live);
-      if (previousOsInAppHref(trail)) {
-        historyOwner.pop(router);
-        return;
-      }
-    }
-    const href = fallbackRef.current.trim();
-    if (href) navigateAppHref(router, href);
-  }, [popInApp, router]);
+    const restoredPreviousHref =
+      typeof window === 'undefined'
+        ? null
+        : previousOsInAppHref(
+            restoreOsInAppTrail(
+              loadOsInAppTrail(),
+              `${window.location.pathname}${window.location.search}`
+            )
+          );
+    historyOwner.popOrParent(
+      popInAppCtx(router, beginPop, noteArrival),
+      fallbackRef.current,
+      restoredPreviousHref,
+      (href) => navigateAppHref(router, href)
+    );
+  }, [beginPop, noteArrival, router]);
 }

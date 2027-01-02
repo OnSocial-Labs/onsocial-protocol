@@ -36,7 +36,7 @@ import {
 import { LIVE_DROP_SUPPLY_MS } from '@/features/scarces/use-live-drop-supply';
 import { useTicketDoorAdmit } from '@/features/scarces/use-ticket-door-admit';
 import { eventGuestTallyLine } from '@/features/events/event-guests';
-import { useCatalogDockBack } from '@/hooks/use-catalog-dock-back';
+import { useOsDockBack } from '@/components/providers/os-face-leave-provider';
 import { accountIdsEqual } from '@/lib/account-match';
 import {
   collectionDoorPath,
@@ -240,7 +240,7 @@ export function TicketDoorPagePanel({
   const dropHref = collectionPath(collectionId);
   // Soft-open drop parks under Admit — pop the place trail, don't push a
   // second drop panel (that fought dock / scroll and crashed).
-  const leaveDoor = useCatalogDockBack(dropHref);
+  const leaveDoor = useOsDockBack(dropHref);
   const stopCamera = door.stopCamera;
   const onDockBack = useCallback(() => {
     stopCamera();

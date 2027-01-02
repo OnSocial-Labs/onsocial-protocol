@@ -229,6 +229,7 @@ vi.mock('@/lib/create-readonly-onsocial-client', () => ({
 
 vi.mock('@/components/providers/os-face-leave-provider', () => ({
   useOsInAppPop: () => () => false,
+  useOsDockBack: () => () => undefined,
   useOsPreviousInAppHref: () => () => null,
 }));
 
