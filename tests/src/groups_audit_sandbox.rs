@@ -369,6 +369,284 @@ async fn run_groups_audit(wasm: Vec<u8>) -> Result<()> {
         return Err(anyhow!("F16: grant still live after revoke"));
     }
 
+    run_bounded_vote_gas(&worker, &contract).await?;
+
+    Ok(())
+}
+
+async fn run_bounded_vote_gas(
+    worker: &near_workspaces::Worker<near_workspaces::network::Sandbox>,
+    contract: &Contract,
+) -> Result<()> {
+    const MEMBER_COUNT: usize = 120;
+    let owner = worker.dev_create_account().await?;
+    let deposit = exec_admin(
+        &owner,
+        contract,
+        json!({ "storage/deposit": { "amount": TEN_NEAR.as_yoctonear().to_string() } }),
+        TEN_NEAR,
+    )
+    .await?;
+    if deposit.is_failure() {
+        return Err(anyhow!("gas owner deposit failed: {deposit:?}"));
+    }
+
+    let created = exec(
+        &owner,
+        contract,
+        json!({
+            "type": "create_group",
+            "group_id": "gasguild",
+            "config": {
+                "member_driven": true,
+                "is_private": true,
+                "voting_config": {
+                    "participation_quorum_bps": 100,
+                    "majority_threshold_bps": 5001,
+                    "voting_period": "604800000000000"
+                }
+            }
+        }),
+    )
+    .await?;
+    if created.is_failure() {
+        return Err(anyhow!("gas create_group failed: {created:?}"));
+    }
+
+    let mut members = Vec::with_capacity(MEMBER_COUNT);
+    for _ in 0..MEMBER_COUNT {
+        let account = worker.dev_create_account().await?;
+        let funded = exec_admin(
+            &account,
+            contract,
+            json!({ "storage/deposit": { "amount": TEN_NEAR.as_yoctonear().to_string() } }),
+            TEN_NEAR,
+        )
+        .await?;
+        if funded.is_failure() {
+            return Err(anyhow!("gas member deposit failed: {funded:?}"));
+        }
+        let joined = exec(
+            &account,
+            contract,
+            json!({ "type": "join_group", "group_id": "gasguild" }),
+        )
+        .await?;
+        if joined.is_failure() {
+            return Err(anyhow!("gas join failed: {joined:?}"));
+        }
+        let seq: u64 = contract
+            .view("get_proposal_count")
+            .args_json(json!({ "group_id": "gasguild" }))
+            .await?
+            .json()?;
+        let join_proposal: serde_json::Value = contract
+            .view("get_proposal_by_sequence")
+            .args_json(json!({ "group_id": "gasguild", "sequence_number": seq }))
+            .await?
+            .json()?;
+        let join_id = join_proposal
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow!("join proposal id missing: {join_proposal}"))?
+            .to_string();
+        let approved = exec(
+            &owner,
+            contract,
+            json!({
+                "type": "vote_on_proposal",
+                "group_id": "gasguild",
+                "proposal_id": join_id,
+                "approve": true
+            }),
+        )
+        .await?;
+        if approved.is_failure() {
+            return Err(anyhow!("gas join approve failed: {approved:?}"));
+        }
+        let member_data: serde_json::Value = contract
+            .view("get_member_data")
+            .args_json(json!({ "group_id": "gasguild", "member_id": account.id() }))
+            .await?
+            .json()?;
+        if member_data.is_null() {
+            // Quorum can need a second yes once the group is large.
+            if let Some(helper) = members.last() {
+                let second = exec(
+                    helper,
+                    contract,
+                    json!({
+                        "type": "vote_on_proposal",
+                        "group_id": "gasguild",
+                        "proposal_id": join_id,
+                        "approve": true
+                    }),
+                )
+                .await?;
+                if second.is_failure() {
+                    return Err(anyhow!("gas join second vote failed: {second:?}"));
+                }
+            }
+        }
+        members.push(account);
+    }
+
+    let raise_quorum = exec(
+        &owner,
+        contract,
+        json!({
+            "type": "create_proposal",
+            "group_id": "gasguild",
+            "proposal_type": "voting_config_change",
+            "changes": { "participation_quorum_bps": 5100 },
+            "auto_vote": true
+        }),
+    )
+    .await?;
+    if raise_quorum.is_failure() {
+        return Err(anyhow!("raise quorum failed: {raise_quorum:?}"));
+    }
+    let raise_id = raise_quorum
+        .json::<String>()
+        .map_err(|err| anyhow!("raise quorum id missing: {err}"))?;
+    let raise_vote = exec(
+        &members[0],
+        contract,
+        json!({
+            "type": "vote_on_proposal",
+            "group_id": "gasguild",
+            "proposal_id": raise_id,
+            "approve": true
+        }),
+    )
+    .await?;
+    if raise_vote.is_failure() {
+        return Err(anyhow!(
+            "raise quorum vote failed: failures={:?} logs={:?}",
+            raise_vote.failures(),
+            raise_vote.logs()
+        ));
+    }
+    let config_after: serde_json::Value = contract
+        .view("get_group_config")
+        .args_json(json!({ "group_id": "gasguild" }))
+        .await?
+        .json()?;
+    if config_after
+        .pointer("/voting_config/participation_quorum_bps")
+        .and_then(|v| v.as_u64())
+        != Some(5100)
+    {
+        return Err(anyhow!("quorum was not raised: {config_after}"));
+    }
+
+    let proposal = exec(
+        &owner,
+        contract,
+        json!({
+            "type": "create_proposal",
+            "group_id": "gasguild",
+            "proposal_type": "custom_proposal",
+            "changes": { "title": "gas", "description": "bounded tally", "custom_data": {} },
+            "auto_vote": false
+        }),
+    )
+    .await?;
+    if proposal.is_failure() {
+        return Err(anyhow!("gas proposal failed: {proposal:?}"));
+    }
+    let proposal_id = proposal
+        .json::<String>()
+        .map_err(|err| anyhow!("gas proposal id missing: {err}"))?;
+    if proposal_id.is_empty() {
+        return Err(anyhow!("gas proposal id missing"));
+    }
+
+    let mut last_vote_gas = 0u64;
+    // 120 members + owner = 121. Stay under the 51% quorum (62 votes).
+    for member in members.iter().take(50) {
+        let voted = exec(
+            member,
+            contract,
+            json!({
+                "type": "vote_on_proposal",
+                "group_id": "gasguild",
+                "proposal_id": proposal_id,
+                "approve": true
+            }),
+        )
+        .await?;
+        if voted.is_failure() {
+            return Err(anyhow!(
+                "gas vote failed: failures={:?} logs={:?}",
+                voted.failures(),
+                voted.logs()
+            ));
+        }
+        last_vote_gas = voted.total_gas_burnt.as_gas();
+    }
+
+    let removed = members[0].clone();
+    let left = exec(
+        &removed,
+        contract,
+        json!({ "type": "leave_group", "group_id": "gasguild" }),
+    )
+    .await?;
+    if left.is_failure() {
+        return Err(anyhow!("gas leave failed: {left:?}"));
+    }
+
+    let tally: serde_json::Value = contract
+        .view("get_proposal_tally")
+        .args_json(json!({ "group_id": "gasguild", "proposal_id": proposal_id }))
+        .await?
+        .json()?;
+    if tally.get("voters").is_some() {
+        return Err(anyhow!("tally still stores voters: {tally}"));
+    }
+    let yes_after_leave = tally.get("yes_votes").and_then(|v| v.as_u64()).unwrap_or(0);
+    if yes_after_leave != 49 {
+        return Err(anyhow!(
+            "removed voter must drop from the tally, yes_votes={yes_after_leave} tally={tally}"
+        ));
+    }
+
+    let mut execute_gas = 0u64;
+    for member in members.iter().skip(50) {
+        let voted = exec(
+            member,
+            contract,
+            json!({
+                "type": "vote_on_proposal",
+                "group_id": "gasguild",
+                "proposal_id": proposal_id,
+                "approve": true
+            }),
+        )
+        .await?;
+        if voted.is_failure() {
+            return Err(anyhow!("gas late vote failed: {voted:?}"));
+        }
+        last_vote_gas = voted.total_gas_burnt.as_gas();
+        let status: serde_json::Value = contract
+            .view("get_proposal")
+            .args_json(json!({ "group_id": "gasguild", "proposal_id": proposal_id }))
+            .await?
+            .json()?;
+        if status.get("status").and_then(|v| v.as_str()) == Some("executed") {
+            execute_gas = voted.total_gas_burnt.as_gas();
+            break;
+        }
+    }
+    if execute_gas == 0 {
+        return Err(anyhow!("proposal did not execute after bounded votes"));
+    }
+
+    eprintln!(
+        "F5 gas: vote={} gas, execution vote={} gas, members={}",
+        last_vote_gas, execute_gas, MEMBER_COUNT
+    );
     Ok(())
 }
 

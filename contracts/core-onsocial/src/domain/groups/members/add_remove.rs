@@ -234,6 +234,9 @@ impl crate::domain::groups::core::GroupStorage {
         crate::domain::groups::governance::GroupGovernance::cancel_proposals_for_removed_proposer(
             platform, group_id, member_id,
         )?;
+        crate::domain::groups::governance::GroupGovernance::adjust_tallies_for_removed_voter(
+            platform, group_id, member_id,
+        )?;
 
         let mut event_batch = EventBatch::new();
 

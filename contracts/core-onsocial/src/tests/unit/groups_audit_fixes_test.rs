@@ -981,9 +981,274 @@ mod groups_audit_fixes_tests {
             remaining.is_none(),
             "revoked grant must be hard-deleted, not left as a tombstone"
         );
+        assert!(
+            contract.platform.key_index.get(&grant_key).is_none()
+                && contract
+                    .platform
+                    .key_index
+                    .get(&format!("{alice}/permissions/{bob}/notes/"))
+                    .is_none(),
+            "hard delete must drop the key_index entry"
+        );
         assert_eq!(
             contract.get_permissions(alice.clone(), bob.clone(), format!("{alice}/notes/")),
             0
+        );
+    }
+
+    #[test]
+    fn vote_after_execution_returns_error() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+        let charlie = test_account(2);
+
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "f5_done".into(),
+                json!({"member_driven": true, "is_private": true}),
+            ))
+            .unwrap();
+        test_add_member_bypass_proposals(&mut contract, "f5_done", &bob, WRITE, &alice);
+        test_add_member_bypass_proposals(&mut contract, "f5_done", &charlie, WRITE, &alice);
+
+        as_user(&alice);
+        let proposal_id = contract
+            .execute(create_proposal_request(
+                "f5_done".into(),
+                "custom_proposal".into(),
+                json!({"title": "done", "description": "done", "custom_data": {}}),
+                Some(true),
+            ))
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+        as_user(&bob);
+        contract
+            .execute(vote_proposal_request(
+                "f5_done".into(),
+                proposal_id.clone(),
+                true,
+            ))
+            .unwrap();
+        assert_eq!(
+            proposal_status(&contract, "f5_done", &proposal_id),
+            "executed"
+        );
+
+        as_user(&charlie);
+        let late = contract.execute(vote_proposal_request("f5_done".into(), proposal_id, true));
+        assert!(late.is_err(), "vote after execution must return an error");
+    }
+
+    #[test]
+    fn a_tally_does_not_grow_a_voters_list() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+        let charlie = test_account(2);
+
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "f5_gas".into(),
+                json!({"member_driven": true, "is_private": true}),
+            ))
+            .unwrap();
+        test_add_member_bypass_proposals(&mut contract, "f5_gas", &bob, WRITE, &alice);
+        test_add_member_bypass_proposals(&mut contract, "f5_gas", &charlie, WRITE, &alice);
+
+        as_user(&alice);
+        let proposal_id = contract
+            .execute(create_proposal_request(
+                "f5_gas".into(),
+                "custom_proposal".into(),
+                json!({"title": "gas", "description": "bounded tally", "custom_data": {}}),
+                Some(false),
+            ))
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        as_user(&bob);
+        contract
+            .execute(vote_proposal_request(
+                "f5_gas".into(),
+                proposal_id.clone(),
+                true,
+            ))
+            .unwrap();
+
+        let tally = contract
+            .platform
+            .storage_get(&format!("groups/f5_gas/votes/{proposal_id}"))
+            .expect("tally");
+        assert!(
+            tally.get("voters").is_none(),
+            "tally must stay O(1) and must not store a voters list: {tally}"
+        );
+    }
+
+    #[test]
+    fn b_failed_permission_change_leaves_member_level_unchanged() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+        let charlie = test_account(2);
+
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "f5_atomic".into(),
+                json!({"member_driven": true, "is_private": true}),
+            ))
+            .unwrap();
+        test_add_member_bypass_proposals(&mut contract, "f5_atomic", &bob, WRITE, &alice);
+        test_add_member_bypass_proposals(&mut contract, "f5_atomic", &charlie, WRITE, &alice);
+
+        as_user(&alice);
+        let proposal_id = contract
+            .execute(create_proposal_request(
+                "f5_atomic".into(),
+                "permission_change".into(),
+                json!({
+                    "target_user": bob.to_string(),
+                    "level": WRITE,
+                    "reason": "promote"
+                }),
+                Some(false),
+            ))
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let nonce_path = format!("groups/f5_atomic/member_nonces/{bob}");
+        let entry = contract
+            .platform
+            .get_entry(&nonce_path)
+            .expect("nonce entry");
+        crate::storage::soft_delete_entry(&mut contract.platform, &nonce_path, entry)
+            .expect("drop nonce so grant fails after the member write");
+
+        let before_level = contract
+            .platform
+            .storage_get(&format!("groups/f5_atomic/members/{bob}"))
+            .and_then(|v| v.get("level").cloned());
+
+        as_user(&bob);
+        contract
+            .execute(vote_proposal_request(
+                "f5_atomic".into(),
+                proposal_id.clone(),
+                true,
+            ))
+            .unwrap();
+        as_user(&charlie);
+        contract
+            .execute(vote_proposal_request(
+                "f5_atomic".into(),
+                proposal_id.clone(),
+                true,
+            ))
+            .unwrap();
+
+        assert_eq!(
+            proposal_status(&contract, "f5_atomic", &proposal_id),
+            "failed"
+        );
+        let after_level = contract
+            .platform
+            .storage_get(&format!("groups/f5_atomic/members/{bob}"))
+            .and_then(|v| v.get("level").cloned());
+        assert_eq!(
+            after_level, before_level,
+            "failed executor must not leave the member level write behind"
+        );
+        assert_eq!(
+            locked_of(&contract, &alice),
+            0,
+            "failed execution must release the proposal bond"
+        );
+    }
+
+    #[test]
+    fn e_legacy_tally_without_voters_still_executes() {
+        let mut contract = init_live_contract();
+        let alice = test_account(0);
+        let bob = test_account(1);
+        let charlie = test_account(2);
+
+        as_user(&alice);
+        contract
+            .execute(create_group_request(
+                "f5_legacy".into(),
+                json!({"member_driven": true, "is_private": true}),
+            ))
+            .unwrap();
+        test_add_member_bypass_proposals(&mut contract, "f5_legacy", &bob, WRITE, &alice);
+        test_add_member_bypass_proposals(&mut contract, "f5_legacy", &charlie, WRITE, &alice);
+
+        as_user(&alice);
+        let proposal_id = contract
+            .execute(create_proposal_request(
+                "f5_legacy".into(),
+                "custom_proposal".into(),
+                json!({"title": "legacy", "description": "old tally", "custom_data": {}}),
+                Some(true),
+            ))
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let tally_path = format!("groups/f5_legacy/votes/{proposal_id}");
+        let created_at = contract
+            .platform
+            .storage_get(&tally_path)
+            .and_then(|v| {
+                v.get("created_at")
+                    .and_then(|c| c.as_str())
+                    .map(str::to_string)
+            })
+            .expect("legacy created_at");
+        // Exact pre-upgrade layout from main: no `voters` field.
+        let legacy_tally = json!({
+            "yes_votes": 1,
+            "total_votes": 1,
+            "created_at": created_at,
+            "locked_member_count": 3
+        });
+        contract
+            .platform
+            .storage_set(&tally_path, &legacy_tally)
+            .expect("seed legacy tally");
+
+        as_user(&bob);
+        contract
+            .execute(vote_proposal_request(
+                "f5_legacy".into(),
+                proposal_id.clone(),
+                true,
+            ))
+            .unwrap();
+
+        assert_eq!(
+            proposal_status(&contract, "f5_legacy", &proposal_id),
+            "executed",
+            "legacy tally without voters must still count stored approvals"
+        );
+        let after = contract
+            .platform
+            .storage_get(&tally_path)
+            .expect("tally after");
+        assert_eq!(
+            after.get("yes_votes").and_then(|v| v.as_u64()),
+            Some(2),
+            "legacy yes_votes must increment from the stored count, not recount to zero: {after}"
         );
     }
 }

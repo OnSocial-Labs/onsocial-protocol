@@ -133,14 +133,8 @@ impl GroupGovernance {
                 voter.as_str(),
             )
             .unwrap_or(0);
-        tally
-            .voters
-            .push(crate::domain::groups::proposal_types::VoteRecord {
-                voter: voter.clone(),
-                approve,
-                nonce: voter_nonce,
-            });
-        Self::recount_eligible_votes(platform, group_id, &mut tally);
+        tally.record_vote(approve, None);
+        Self::ensure_group_active_proposal(platform, group_id, proposal_id)?;
 
         let vote_data = json!({
             "voter": voter,
@@ -234,59 +228,6 @@ impl GroupGovernance {
         .emit()?;
 
         Ok(())
-    }
-
-    pub(super) fn recount_eligible_votes(
-        platform: &SocialPlatform,
-        group_id: &str,
-        tally: &mut VoteTally,
-    ) {
-        if tally.voters.is_empty() {
-            return;
-        }
-        let mut yes = 0u64;
-        let mut total = 0u64;
-        for record in &tally.voters {
-            if !Self::vote_still_counts(platform, group_id, tally.created_at.0, record) {
-                continue;
-            }
-            total = total.saturating_add(1);
-            if record.approve {
-                yes = yes.saturating_add(1);
-            }
-        }
-        tally.yes_votes = yes;
-        tally.total_votes = total;
-    }
-
-    fn vote_still_counts(
-        platform: &SocialPlatform,
-        group_id: &str,
-        created_at: u64,
-        record: &crate::domain::groups::proposal_types::VoteRecord,
-    ) -> bool {
-        if !GroupStorage::is_member(platform, group_id, &record.voter) {
-            return false;
-        }
-        let nonce = crate::domain::groups::permissions::kv::membership::get_group_member_nonce(
-            platform,
-            group_id,
-            record.voter.as_str(),
-        )
-        .unwrap_or(0);
-        if record.nonce != 0 && nonce != record.nonce {
-            return false;
-        }
-        let member_path = format!("groups/{}/members/{}", group_id, record.voter);
-        let joined_at = platform
-            .storage_get(&member_path)
-            .and_then(|v| {
-                v.get("joined_at")
-                    .and_then(|j| j.as_str())
-                    .and_then(|s| s.parse::<u64>().ok())
-            })
-            .unwrap_or(0);
-        joined_at <= created_at
     }
 
     pub(super) fn group_owner_account(

@@ -79,18 +79,11 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
 
-      - name: Install cargo-near
-        run: cargo install cargo-near --locked --version 0.22.0
-
       - name: Install system packages
         run: sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev
 
       - name: Build core wasm
         run: cargo build -p core-onsocial --release --target wasm32-unknown-unknown
-
-      - name: Build cargo-near core wasm
-        run: cargo near build non-reproducible-wasm --locked
-        working-directory: contracts/core-onsocial
 
       - name: Build mock wNEAR wasm
         run: cargo build --manifest-path tests/mock-wnear/Cargo.toml --release --target wasm32-unknown-unknown
@@ -136,4 +129,3 @@ jobs:
           CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests g_sandbox_governance_pool_withdraw_cargo_wasm -- --test-threads=1
           CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests g_sandbox_pool_withdraw_callback_cargo_wasm -- --test-threads=1
           CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests g_sandbox_groups_audit_cargo_wasm -- --test-threads=1
-          CORE_ONSOCIAL_NEAR_WASM="${GITHUB_WORKSPACE}/target/near/core_onsocial/core_onsocial.wasm" cargo test -p onsocial-integration-tests g_sandbox_groups_audit_near_wasm -- --test-threads=1

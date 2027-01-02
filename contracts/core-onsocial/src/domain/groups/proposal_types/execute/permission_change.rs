@@ -30,6 +30,22 @@ impl ProposalType {
             .storage_get(&member_key)
             .ok_or_else(|| invalid_input!("Member not found"))?;
 
+        let config = GroupStorage::get_group_config(platform, group_id)
+            .ok_or_else(|| invalid_input!("Group not found"))?;
+        let group_owner: AccountId = GroupConfig::try_from_value(&config)?.owner;
+
+        if level != 0
+            && crate::domain::groups::permissions::kv::membership::get_group_member_nonce(
+                platform,
+                group_id,
+                target_user.as_str(),
+            )
+            .filter(|nonce| *nonce != 0)
+            .is_none()
+        {
+            return Err(invalid_input!("Member nonce missing"));
+        }
+
         if let Some(obj) = member_data.as_object_mut() {
             obj.insert("level".to_string(), json!(level));
             obj.insert(
@@ -42,10 +58,6 @@ impl ProposalType {
         }
 
         platform.storage_set(&member_key, &member_data)?;
-
-        let config = GroupStorage::get_group_config(platform, group_id)
-            .ok_or_else(|| invalid_input!("Group not found"))?;
-        let group_owner: AccountId = GroupConfig::try_from_value(&config)?.owner;
 
         let mut event_batch = EventBatch::new();
 

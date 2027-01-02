@@ -70,6 +70,13 @@ impl crate::domain::groups::core::GroupStorage {
 
         let blacklist_path = format!("groups/{}/blacklist/{}", group_id, target_id);
 
+        if Self::is_member(platform, group_id, target_id) {
+            // Validate the membership removal before writing the blacklist flag.
+            if Self::is_owner(platform, group_id, target_id) {
+                return Err(invalid_input!("Cannot blacklist group owner"));
+            }
+        }
+
         platform.storage_set(&blacklist_path, &Value::Bool(true))?;
 
         if Self::is_member(platform, group_id, target_id) {

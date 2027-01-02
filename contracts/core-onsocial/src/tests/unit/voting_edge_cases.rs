@@ -5558,7 +5558,7 @@ mod voting_edge_cases_tests {
             "Bob should be removed from group"
         );
 
-        // Step 7: Verify Bob's votes on proposal A and B still count
+        // Step 7: Bob's votes drop from the tally when he is banned.
         let vote_tally_a_after_ban = contract
             .platform
             .storage_get(&format!("groups/ban_cascade_test/votes/{}", proposal_a_id))
@@ -5568,16 +5568,16 @@ mod voting_edge_cases_tests {
                 .get("total_votes")
                 .and_then(|v| v.as_u64())
                 .unwrap(),
-            2,
-            "Proposal A should still have 2 votes"
+            1,
+            "Proposal A should drop Bob's vote after the ban"
         );
         assert_eq!(
             vote_tally_a_after_ban
                 .get("yes_votes")
                 .and_then(|v| v.as_u64())
                 .unwrap(),
-            2,
-            "Both YES votes should still count"
+            1,
+            "Only the still-member YES vote should count"
         );
 
         let vote_tally_b_after_ban = contract
@@ -5589,16 +5589,16 @@ mod voting_edge_cases_tests {
                 .get("total_votes")
                 .and_then(|v| v.as_u64())
                 .unwrap(),
-            2,
-            "Proposal B should still have 2 votes"
+            1,
+            "Proposal B should drop Bob's vote after the ban"
         );
         assert_eq!(
             vote_tally_b_after_ban
                 .get("yes_votes")
                 .and_then(|v| v.as_u64())
                 .unwrap(),
-            2,
-            "Both YES votes should still count"
+            1,
+            "Only the still-member YES vote should count"
         );
 
         // Verify Bob's individual vote records still exist

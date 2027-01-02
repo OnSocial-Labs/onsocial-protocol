@@ -23,6 +23,8 @@ impl ProposalType {
             return Err(crate::invalid_input!("Group is no longer member-driven"));
         }
 
+        self.validate_for_execution(platform, group_id, proposer)?;
+
         match self {
             Self::GroupUpdate {
                 update_type,

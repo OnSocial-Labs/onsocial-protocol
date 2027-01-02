@@ -2584,7 +2584,6 @@ mod voting_tests {
             total_votes: 2, // 2 NO votes already
             created_at: U64(0),
             locked_member_count: 4,
-            voters: vec![],
         };
 
         let participation_quorum = 5000u16;
@@ -2615,7 +2614,6 @@ mod voting_tests {
             total_votes: 3, // 3 NO votes already
             created_at: U64(0),
             locked_member_count: 5,
-            voters: vec![],
         };
 
         let participation_quorum = 5000u16;
@@ -2646,7 +2644,6 @@ mod voting_tests {
             total_votes: 5, // 2 YES, 3 NO
             created_at: U64(0),
             locked_member_count: 6,
-            voters: vec![],
         };
 
         let participation_quorum = 5000u16;
@@ -2882,7 +2879,6 @@ mod voting_tests {
             total_votes: 0,
             created_at: U64(created_at),
             locked_member_count: 2,
-            voters: vec![],
         };
 
         // Before expiry: 1 second + 5 seconds = 6 seconds (within 10 second period)
@@ -3156,7 +3152,6 @@ mod voting_tests {
             total_votes: 0,
             created_at: U64(0),
             locked_member_count: 0, // Corrupted state: zero members
-            voters: vec![],
         };
 
         // Should return false, not panic with division by zero
@@ -3179,7 +3174,6 @@ mod voting_tests {
             total_votes: 2,
             created_at: U64(0),
             locked_member_count: 0,
-            voters: vec![],
         };
 
         let meets_threshold = tally_with_votes.meets_thresholds(5000u16, 5000u16);
@@ -3208,7 +3202,6 @@ mod voting_tests {
             total_votes: 0,
             created_at: U64(u64::MAX - 1000), // Near max value
             locked_member_count: 5,
-            voters: vec![],
         };
 
         // Voting period that would cause overflow: (u64::MAX - 1000) + 2000 wraps around
@@ -3231,7 +3224,6 @@ mod voting_tests {
             total_votes: 0,
             created_at: U64(1000),
             locked_member_count: 5,
-            voters: vec![],
         };
 
         let is_expired = normal_tally.is_expired(500);

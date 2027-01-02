@@ -48,26 +48,17 @@ pub enum ProposalType {
     },
 }
 
-/// One recorded vote. `nonce` is the voter's membership epoch at vote time.
-#[derive(serde::Serialize, serde::Deserialize, Clone)]
-pub struct VoteRecord {
-    pub voter: AccountId,
-    pub approve: bool,
-    #[serde(default)]
-    pub nonce: u64,
-}
-
 /// Vote tally. `locked_member_count` is fixed at proposal creation for consistent quorum.
 /// Eligible voters are members whose `joined_at` is at or before `created_at`.
+/// Individual votes live at `groups/{id}/votes/{proposal}/{voter}`; the tally
+/// itself stays constant-size. Legacy tallies without extra fields deserialize
+/// as-is and keep their stored `yes_votes` / `total_votes`.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct VoteTally {
     pub yes_votes: u64,
     pub total_votes: u64,
     pub created_at: U64,
     pub locked_member_count: u64,
-    /// Snapshot of votes used to recount still-members at execution.
-    #[serde(default)]
-    pub voters: Vec<VoteRecord>,
 }
 
 impl ProposalType {

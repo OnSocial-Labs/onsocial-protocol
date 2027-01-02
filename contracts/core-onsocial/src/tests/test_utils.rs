@@ -626,6 +626,13 @@ pub fn test_remove_member_bypass_proposals(
             .storage_set(&stats_key, &stats)
             .expect("Test setup: failed to update stats");
     }
+
+    crate::domain::groups::governance::GroupGovernance::adjust_tallies_for_removed_voter(
+        &mut contract.platform,
+        group_id,
+        member_id,
+    )
+    .expect("Test setup: failed to adjust tallies after member removal");
 }
 
 /// Decode and verify contract events from logs (NEP-297 JSON format)
