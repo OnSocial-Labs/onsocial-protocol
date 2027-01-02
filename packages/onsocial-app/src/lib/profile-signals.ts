@@ -98,19 +98,6 @@ export function visiblePortfolioFaceSignals(
   };
 }
 
-/** Caption under the face metrics — only the groups that painted. */
-export function portfolioFaceSignalsCaption(
-  signals: ProfileSignals
-): string {
-  const visible = visiblePortfolioFaceSignals(signals);
-  const parts: string[] = [];
-  if (visible.standingIn || visible.standingOut) parts.push('STANDING');
-  if (visible.mutual) parts.push('SOLIDARITY');
-  if (visible.endorseIn || visible.endorseOut) parts.push('ENDORSEMENTS');
-  if (visible.reputation) parts.push('REPUTATION');
-  return parts.join('·');
-}
-
 /** True when the face signals row has something worth showing (hide all-zero dormant). */
 export function profileSignalsHaveFaceMetrics(
   signals: ProfileSignals,

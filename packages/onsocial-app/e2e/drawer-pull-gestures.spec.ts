@@ -522,18 +522,20 @@ test.describe('page chevron stays above the standing line', () => {
       .poll(() =>
         page.evaluate(() => {
           const el = document.querySelector('.portfolio-page-chevron');
-          const caption = document.querySelector('[data-standing-caption]');
+          const stats = [
+            ...document.querySelectorAll('.portfolio-signals .signal-metric'),
+          ].filter((node): node is HTMLElement => node instanceof HTMLElement);
           if (!(el instanceof HTMLElement)) return null;
           const style = getComputedStyle(el);
           const chevronRect = el.getBoundingClientRect();
-          const captionBottom =
-            caption instanceof HTMLElement
-              ? caption.getBoundingClientRect().bottom
-              : null;
+          const statsBottom = stats.reduce(
+            (bottom, stat) =>
+              Math.max(bottom, stat.getBoundingClientRect().bottom),
+            0
+          );
           return {
             opacity: style.opacity,
-            clear:
-              captionBottom == null || captionBottom <= chevronRect.top + 1,
+            clear: stats.length > 0 && statsBottom <= chevronRect.top + 1,
           };
         })
       )
@@ -632,19 +634,24 @@ test.describe('page chevron clearance', () => {
               a.bottom > b.top
           );
         const chevron = box(document.querySelector('.portfolio-page-chevron'));
-        const label = box(
-          [...document.querySelectorAll('p, span')].find((el) =>
-            (el.textContent || '').includes('STANDING·SOLIDARITY·ENDORSEMENTS')
-          ) ?? null
-        );
+        const stats = [
+          ...document.querySelectorAll('.portfolio-signals .signal-metric'),
+        ]
+          .map((node) => box(node))
+          .filter((rect) => rect != null);
         return {
           chevron: Boolean(chevron),
-          chevronLabel: meet(chevron, label),
+          stats: stats.length,
+          chevronLabel: stats.some((stat) => meet(chevron, stat)),
         };
       });
     await expect.poll(read).toMatchObject({
       chevron: true,
+      stats: expect.any(Number),
       chevronLabel: false,
     });
+    await expect
+      .poll(async () => (await read()).stats)
+      .toBeGreaterThan(0);
   });
 });
