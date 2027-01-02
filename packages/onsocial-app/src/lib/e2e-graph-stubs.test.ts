@@ -603,6 +603,14 @@ describe('resolveE2eGraphStub', () => {
     ).toEqual([{ blockHeight: 220, operation: 'remove' }]);
     expect(
       resolveE2eGraphStub({
+        query:
+          'query DeleteGuardPostEarliestSet($path: String!) { dataUpdates }',
+        variables: { path: 'alice.testnet/post/print' },
+        cookieValue: 'writing=shelf',
+      })?.data.dataUpdates
+    ).toEqual([{ blockHeight: 200, operation: 'set' }]);
+    expect(
+      resolveE2eGraphStub({
         query: 'query Posts($author: String!, $limit: Int!) { postsFeed }',
         cookieValue: 'writing=reader',
       })?.data.postsFeed

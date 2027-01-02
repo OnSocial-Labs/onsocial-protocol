@@ -1991,6 +1991,13 @@ export function resolveE2eGraphStub(opts: {
       },
     };
   }
+  if (writingRows && opts.query.includes('DeleteGuardPostEarliestSet')) {
+    return {
+      data: {
+        dataUpdates: [{ blockHeight: 200, operation: 'set' }],
+      },
+    };
+  }
   if (goneId && opts.query.includes('PersonalPostLatestTombstone')) {
     const path =
       typeof variables.path === 'string' ? variables.path.trim() : '';
