@@ -18,6 +18,7 @@ pub mod core_borsh_migration_tests;
 pub mod governance_request_parsing_tests;
 #[cfg(test)]
 pub mod group_content_tests;
+pub mod groups_audit_sandbox;
 #[cfg(test)]
 pub mod group_core_view_tests;
 #[cfg(test)]

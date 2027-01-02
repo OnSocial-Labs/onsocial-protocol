@@ -1,5 +1,5 @@
-//! Regression: approved PermissionChange must still execute if the proposer
-//! leaves the group before the deciding vote.
+//! Regression: if the proposer leaves before the deciding vote, the proposal
+//! is cancelled and the bond is released.
 
 #[cfg(test)]
 mod tests {
@@ -14,7 +14,7 @@ mod tests {
     }
 
     #[test]
-    fn permission_change_executes_after_proposer_leaves_before_deciding_vote() {
+    fn permission_change_cancels_after_proposer_leaves_before_deciding_vote() {
         let mut contract = init_live_contract();
         let alice = test_account(0); // owner
         let bob = test_account(1); // proposer
@@ -73,6 +73,21 @@ mod tests {
             "proposer must no longer be a member"
         );
 
+        let proposal = contract
+            .platform
+            .storage_get(&format!("groups/leave_exec/proposals/{proposal_id}"))
+            .unwrap();
+        assert_eq!(
+            proposal["status"], "cancelled",
+            "proposal must cancel when the proposer leaves, got {:?}",
+            proposal["status"]
+        );
+        let locked = contract
+            .get_storage_balance(bob.clone())
+            .map(|s| s.locked_balance.0)
+            .unwrap_or(0);
+        assert_eq!(locked, 0, "bond must be released when the proposer leaves");
+
         testing_env!(
             get_context_with_deposit(dave.clone(), test_deposits::member_operations()).build()
         );
@@ -82,29 +97,8 @@ mod tests {
             true,
         ));
         assert!(
-            deciding_vote.is_ok(),
-            "approved PermissionChange must execute after proposer leaves: {:?}",
-            deciding_vote.err()
-        );
-
-        let proposal = contract
-            .platform
-            .storage_get(&format!("groups/leave_exec/proposals/{proposal_id}"))
-            .unwrap();
-        assert_eq!(
-            proposal["status"], "executed",
-            "proposal should be executed, got {:?}",
-            proposal["status"]
-        );
-
-        let member = contract
-            .platform
-            .storage_get(&format!("groups/leave_exec/members/{}", charlie))
-            .unwrap();
-        assert_eq!(
-            member["level"].as_u64().unwrap() as u8,
-            MODERATE,
-            "target member level should update after execution"
+            deciding_vote.is_err(),
+            "cancelled proposal must not execute after proposer leaves"
         );
     }
 }

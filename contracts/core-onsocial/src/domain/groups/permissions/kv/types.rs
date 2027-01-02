@@ -109,11 +109,24 @@ pub fn is_valid_permission_level(level: u8, allow_none: bool) -> bool {
 
 #[inline]
 pub(crate) fn parse_permission_value(value: &str) -> Option<(PermissionLevel, u64)> {
-    let (level_str, expires_str) = value.split_once(':')?;
-    let level = level_str.parse::<u8>().ok()?;
+    parse_permission_grant(value).map(|(level, expires_at, _)| (level, expires_at))
+}
+
+/// `{level}:{expires_at}` or `{level}:{expires_at}:{grantor}`.
+#[inline]
+pub(crate) fn parse_permission_grant(
+    value: &str,
+) -> Option<(PermissionLevel, u64, Option<String>)> {
+    let mut parts = value.splitn(3, ':');
+    let level = parts.next()?.parse::<u8>().ok()?;
     let level = PermissionLevel::from_stored(level)?;
-    let expires_at = expires_str.parse::<u64>().ok()?;
-    Some((level, expires_at))
+    let expires_at = parts.next()?.parse::<u64>().ok()?;
+    let grantor = parts
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    Some((level, expires_at, grantor))
 }
 
 #[inline]
@@ -187,13 +200,113 @@ pub(crate) fn consider_permission_key(
         return;
     };
 
-    let Some((level, expires_at)) = parse_permission_value(&value_str) else {
+    let Some((level, expires_at, grantor)) = parse_permission_grant(&value_str) else {
         return;
     };
 
-    if expires_at == 0 || expires_at > now {
-        *max_level = Some(max_level.map_or(level, |max| max.stronger(level)));
+    if expires_at != 0 && expires_at <= now {
+        return;
     }
+
+    if let Some(grantor) = grantor
+        && !delegated_grantor_still_valid(platform, key, &grantor, level.as_u8(), 0)
+    {
+        return;
+    }
+
+    *max_level = Some(max_level.map_or(level, |max| max.stronger(level)));
+}
+
+/// Lazy recheck: a delegated grant is live only while the grantor can still grant it.
+/// No cascade scan on demotion, removal, or ownership transfer.
+fn delegated_grantor_still_valid(
+    platform: &SocialPlatform,
+    grant_key: &str,
+    grantor: &str,
+    granted_level: u8,
+    depth: u8,
+) -> bool {
+    if depth > 4 {
+        return false;
+    }
+    if let Some(group_id) = crate::storage::utils::extract_group_id_from_path(grant_key) {
+        if !is_group_member(platform, group_id, grantor) {
+            return false;
+        }
+        if is_group_owner(platform, group_id, grantor) {
+            return true;
+        }
+        let mut best: Option<PermissionLevel> = None;
+        for path in grantor_recheck_paths(grant_key, group_id) {
+            if let Some(level) = grantor_live_level(platform, group_id, grantor, &path, depth) {
+                best = Some(best.map_or(level, |current| current.stronger(level)));
+            }
+        }
+        let Some(level) = best else {
+            return false;
+        };
+        let granted_rank = PermissionLevel::from_stored(granted_level)
+            .map(|l| l.rank())
+            .unwrap_or(0);
+        return level.rank() > granted_rank && level.at_least(MANAGE);
+    }
+
+    let Some(owner) = grant_key.split('/').next() else {
+        return false;
+    };
+    grantor == owner
+}
+
+fn grantor_recheck_paths(grant_key: &str, group_id: &str) -> Vec<String> {
+    let mut paths = vec![
+        format!("groups/{group_id}"),
+        format!("groups/{group_id}/config"),
+    ];
+    if let Some(idx) = grant_key.find("/n") {
+        let after_nonce = &grant_key[idx + 2..];
+        if let Some(slash) = after_nonce.find('/') {
+            let sub = after_nonce[slash + 1..].trim_end_matches('/');
+            if !sub.is_empty() {
+                let mut current = format!("groups/{group_id}/{sub}");
+                loop {
+                    if !paths.iter().any(|p| p == &current) {
+                        paths.push(current.clone());
+                    }
+                    if current == format!("groups/{group_id}") {
+                        break;
+                    }
+                    match get_parent_path(&current) {
+                        Some(parent) => current = parent,
+                        None => break,
+                    }
+                }
+            }
+        }
+    }
+    paths
+}
+
+fn grantor_live_level(
+    platform: &SocialPlatform,
+    group_id: &str,
+    grantor: &str,
+    path: &str,
+    depth: u8,
+) -> Option<PermissionLevel> {
+    let nonce = get_active_group_member_nonce(platform, group_id, grantor)?;
+    let key = build_group_permission_key(group_id, grantor, path, nonce);
+    let value = platform.storage_get_string(&key)?;
+    let (level, expires_at, parent_grantor) = parse_permission_grant(&value)?;
+    let now = env::block_timestamp();
+    if expires_at != 0 && expires_at <= now {
+        return None;
+    }
+    if let Some(parent) = parent_grantor
+        && !delegated_grantor_still_valid(platform, &key, &parent, level.as_u8(), depth + 1)
+    {
+        return None;
+    }
+    Some(level)
 }
 
 /// App keys need a write grant stored exactly at `{owner}/apps/<id>/`.

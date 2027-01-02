@@ -78,6 +78,29 @@ impl GroupGovernance {
             }
         }
 
+        let proposer_id = proposal_data
+            .get("proposer")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if !proposer_id.is_empty()
+            && !crate::domain::groups::permissions::kv::membership::is_group_member(
+                platform,
+                group_id,
+                proposer_id,
+            )
+            && proposal_data.get("type").and_then(|v| v.as_str()) != Some("join_request")
+        {
+            Self::update_proposal_status(
+                platform,
+                group_id,
+                proposal_id,
+                ProposalStatus::Cancelled,
+            )?;
+            return Err(invalid_input!(
+                "Proposal cancelled because the proposer is no longer a member"
+            ));
+        }
+
         let status =
             ProposalStatus::from_json_status(proposal_data.get("status").and_then(|v| v.as_str()))?;
 
@@ -103,12 +126,27 @@ impl GroupGovernance {
             return Err(invalid_input!("Voting period has expired"));
         }
 
-        tally.record_vote(approve, previous_vote);
+        let voter_nonce =
+            crate::domain::groups::permissions::kv::membership::get_group_member_nonce(
+                platform,
+                group_id,
+                voter.as_str(),
+            )
+            .unwrap_or(0);
+        tally
+            .voters
+            .push(crate::domain::groups::proposal_types::VoteRecord {
+                voter: voter.clone(),
+                approve,
+                nonce: voter_nonce,
+            });
+        Self::recount_eligible_votes(platform, group_id, &mut tally);
 
         let vote_data = json!({
             "voter": voter,
             "approve": approve,
-            "timestamp": env::block_timestamp().to_string()
+            "timestamp": env::block_timestamp().to_string(),
+            "nonce": voter_nonce
         });
 
         platform.storage_set(&vote_path, &vote_data)?;
@@ -135,6 +173,7 @@ impl GroupGovernance {
                     .and_then(|v| v.as_str())
                     .and_then(|s| s.parse::<near_sdk::AccountId>().ok())
                     .ok_or_else(|| invalid_input!("Proposal missing proposer"))?;
+                let executor = Self::group_owner_account(platform, group_id)?;
 
                 if proposal_type.should_skip_execution() {
                     Self::update_proposal_status(
@@ -147,7 +186,7 @@ impl GroupGovernance {
                     let prev_payer = platform.execution_payer.clone();
                     platform.set_execution_payer(proposer.clone());
                     let exec_result =
-                        proposal_type.execute(platform, group_id, proposal_id, &proposer);
+                        proposal_type.execute(platform, group_id, proposal_id, &executor);
                     platform.execution_payer = prev_payer;
 
                     match exec_result {
@@ -159,17 +198,13 @@ impl GroupGovernance {
                                 ProposalStatus::Executed,
                             )?;
                         }
-                        Err(e) => {
-                            if proposal_type.has_recoverable_execution_errors() {
-                                Self::update_proposal_status(
-                                    platform,
-                                    group_id,
-                                    proposal_id,
-                                    ProposalStatus::ExecutedSkipped,
-                                )?;
+                        Err(_) => {
+                            let status = if proposal_type.has_recoverable_execution_errors() {
+                                ProposalStatus::ExecutedSkipped
                             } else {
-                                return Err(e);
-                            }
+                                ProposalStatus::Failed
+                            };
+                            Self::update_proposal_status(platform, group_id, proposal_id, status)?;
                         }
                     }
                 }
@@ -199,5 +234,67 @@ impl GroupGovernance {
         .emit()?;
 
         Ok(())
+    }
+
+    pub(super) fn recount_eligible_votes(
+        platform: &SocialPlatform,
+        group_id: &str,
+        tally: &mut VoteTally,
+    ) {
+        if tally.voters.is_empty() {
+            return;
+        }
+        let mut yes = 0u64;
+        let mut total = 0u64;
+        for record in &tally.voters {
+            if !Self::vote_still_counts(platform, group_id, tally.created_at.0, record) {
+                continue;
+            }
+            total = total.saturating_add(1);
+            if record.approve {
+                yes = yes.saturating_add(1);
+            }
+        }
+        tally.yes_votes = yes;
+        tally.total_votes = total;
+    }
+
+    fn vote_still_counts(
+        platform: &SocialPlatform,
+        group_id: &str,
+        created_at: u64,
+        record: &crate::domain::groups::proposal_types::VoteRecord,
+    ) -> bool {
+        if !GroupStorage::is_member(platform, group_id, &record.voter) {
+            return false;
+        }
+        let nonce = crate::domain::groups::permissions::kv::membership::get_group_member_nonce(
+            platform,
+            group_id,
+            record.voter.as_str(),
+        )
+        .unwrap_or(0);
+        if record.nonce != 0 && nonce != record.nonce {
+            return false;
+        }
+        let member_path = format!("groups/{}/members/{}", group_id, record.voter);
+        let joined_at = platform
+            .storage_get(&member_path)
+            .and_then(|v| {
+                v.get("joined_at")
+                    .and_then(|j| j.as_str())
+                    .and_then(|s| s.parse::<u64>().ok())
+            })
+            .unwrap_or(0);
+        joined_at <= created_at
+    }
+
+    pub(super) fn group_owner_account(
+        platform: &SocialPlatform,
+        group_id: &str,
+    ) -> Result<AccountId, SocialError> {
+        let config = GroupStorage::get_group_config(platform, group_id)
+            .ok_or_else(|| invalid_input!("Group not found"))?;
+        Ok(crate::domain::groups::config::GroupConfig::try_from_value(&config)?.owner)
     }
 }

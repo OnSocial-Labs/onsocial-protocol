@@ -11,6 +11,7 @@ impl VoteTally {
             total_votes: 0,
             created_at: near_sdk::json_types::U64(env::block_timestamp()),
             locked_member_count: member_count,
+            voters: Vec::new(),
         }
     }
 

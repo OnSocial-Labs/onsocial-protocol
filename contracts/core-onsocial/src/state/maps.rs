@@ -156,4 +156,10 @@ impl SocialPlatform {
         let encoded = encode_v1(&DataEntryV1::V1(entry.clone()), "DataEntry V1");
         env::storage_write(&v1_key, &encoded);
     }
+
+    /// Remove a V1 `DataEntry` entirely. Call inside StorageTracker.
+    pub(crate) fn remove_data_entry_raw(&mut self, raw_key: &str) -> bool {
+        let v1_key = data_entry_v1_key(raw_key.as_bytes());
+        env::storage_remove(&v1_key)
+    }
 }

@@ -21,6 +21,7 @@ pub mod unit {
     pub mod group_space_post_policy_test;
     pub mod group_sponsor_quota_test;
     pub mod group_test;
+    pub mod groups_audit_fixes_test;
     pub mod io_operations_test;
     pub mod key_index_test;
     pub mod key_permission_storage_key_test;

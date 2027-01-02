@@ -201,6 +201,15 @@ mod storage_tracking_tests {
             .unwrap();
 
         // Share storage with beneficiary
+        testing_env!(
+            get_context_with_deposit(pool_owner.clone(), NearToken::from_near(1).as_yoctonear())
+                .build()
+        );
+        contract
+            .execute_admin(set_request(json!({
+                "storage/deposit": { "amount": NearToken::from_near(1).as_yoctonear().to_string() }
+            })))
+            .unwrap();
         contract
             .execute_admin(set_request(json!({
                 "storage/share_storage": {
@@ -209,6 +218,7 @@ mod storage_tracking_tests {
                 }
             })))
             .unwrap();
+        accept_shared_storage(&mut contract, &beneficiary, &pool_owner);
 
         // Beneficiary adds data using shared storage
         let beneficiary_context = get_context(beneficiary.clone());
@@ -518,6 +528,7 @@ mod storage_tracking_tests {
 
         // Share storage with beneficiary
         let max_bytes = 50000u64; // 50KB
+        fund_offer_storage(&mut contract, &pool_owner);
         let share_context = get_context(pool_owner.clone());
         testing_env!(share_context.build());
 
@@ -529,6 +540,7 @@ mod storage_tracking_tests {
         })));
 
         assert!(result.is_ok(), "Share storage should succeed");
+        accept_shared_storage(&mut contract, &beneficiary, &pool_owner);
 
         // Verify beneficiary has shared storage
         let balance = contract.get_storage_balance(beneficiary.clone());
@@ -565,6 +577,7 @@ mod storage_tracking_tests {
             })))
             .unwrap();
 
+        fund_offer_storage(&mut contract, &pool_owner);
         contract
             .execute_admin(set_request(json!({
                 "storage/share_storage": {
@@ -573,6 +586,7 @@ mod storage_tracking_tests {
                 }
             })))
             .unwrap();
+        accept_shared_storage(&mut contract, &beneficiary, &pool_owner);
 
         // Now return shared storage
         let return_context = get_context(beneficiary.clone());
@@ -630,6 +644,7 @@ mod storage_tracking_tests {
 
         // Each beneficiary gets 5KB allocation (10KB total = pool capacity).
         let max_bytes = 5_000u64;
+        fund_offer_storage(&mut contract, &pool_owner);
         let share_context = get_context(pool_owner.clone());
         testing_env!(share_context.build());
         contract
@@ -649,6 +664,8 @@ mod storage_tracking_tests {
                 }
             })))
             .unwrap();
+        accept_shared_storage(&mut contract, &beneficiary1, &pool_owner);
+        accept_shared_storage(&mut contract, &beneficiary2, &pool_owner);
 
         // Beneficiary2 makes two writes consuming ~4KB of pool capacity.
         // Each write is ~2KB (within their 5KB max_bytes allocation).

@@ -37,19 +37,19 @@ impl GroupContentManager {
         GroupConfig::try_from_value(&config)
             .map_err(|_| crate::invalid_input!("Group has no valid owner"))?;
 
-        let can_write = crate::domain::groups::permissions::kv::can_write(
-            platform,
-            group_id,
-            author.as_str(),
-            normalized_path,
-        );
-        if !can_write {
-            return Err(crate::permission_denied!("write", normalized_path));
-        }
-
-        let user_storage_path = format!("{}/groups/{}/{}", author, group_id, content_path);
+        let post_author = content_author_from_path(group_path).unwrap_or_else(|| author.clone());
+        let user_storage_path = format!("{}/groups/{}/{}", post_author, group_id, content_path);
 
         if content.is_null() {
+            let is_own_post = author == &post_author;
+            let is_moderator =
+                crate::domain::groups::permissions::kv::has_group_moderate_permission(
+                    platform, group_id, author,
+                );
+            if !is_own_post && !is_moderator {
+                return Err(crate::permission_denied!("delete", normalized_path));
+            }
+
             if let Some(entry) = platform.get_entry(&user_storage_path) {
                 let deleted = platform.soft_delete_indexed_entry(&user_storage_path, entry)?;
 
@@ -65,6 +65,20 @@ impl GroupContentManager {
                 }
             }
             return Ok(user_storage_path);
+        }
+
+        if post_author != *author {
+            return Err(crate::permission_denied!("write", normalized_path));
+        }
+
+        let can_write = crate::domain::groups::permissions::kv::can_write(
+            platform,
+            group_id,
+            author.as_str(),
+            normalized_path,
+        );
+        if !can_write {
+            return Err(crate::permission_denied!("write", normalized_path));
         }
 
         validate_json_value_simple(content)?;
@@ -129,4 +143,12 @@ impl GroupContentManager {
 
         Ok(user_storage_path)
     }
+}
+
+fn content_author_from_path(group_path: &str) -> Option<AccountId> {
+    let idx = group_path.find("/groups/")?;
+    if idx == 0 {
+        return None;
+    }
+    group_path[..idx].parse().ok()
 }

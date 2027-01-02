@@ -220,6 +220,10 @@ impl crate::domain::groups::core::GroupStorage {
             ));
         }
 
+        if !from_governance && member_id != remover_id {
+            Self::assert_strictly_lower_target(platform, group_id, remover_id, member_id)?;
+        }
+
         if Self::is_owner(platform, group_id, member_id) {
             return Err(invalid_input!(
                 "Owner cannot leave group. Transfer ownership to another member first using transfer_ownership operation."
@@ -227,6 +231,9 @@ impl crate::domain::groups::core::GroupStorage {
         }
 
         let _ = crate::storage::soft_delete_entry(platform, &member_path, member_entry)?;
+        crate::domain::groups::governance::GroupGovernance::cancel_proposals_for_removed_proposer(
+            platform, group_id, member_id,
+        )?;
 
         let mut event_batch = EventBatch::new();
 

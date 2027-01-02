@@ -1,4 +1,7 @@
-use near_sdk::{AccountId, env, serde_json::json};
+use near_sdk::{
+    AccountId, env,
+    serde_json::{self, json},
+};
 
 use crate::domain::groups::GroupStorage;
 use crate::domain::groups::proposal_types::{ProposalType, VoteTally};
@@ -58,7 +61,8 @@ impl GroupGovernance {
             "created_at": env::block_timestamp().to_string(),
             "status": ProposalStatus::Active.as_str(),
             "voting_config": voting_config,
-            "locked_deposit": locked_amount.to_string()
+            "locked_deposit": locked_amount.to_string(),
+            "voter_snapshot_at": env::block_timestamp().to_string()
         });
 
         let mut tally = VoteTally::new(member_count);
@@ -66,6 +70,19 @@ impl GroupGovernance {
         let mut auto_vote_data: Option<(String, near_sdk::serde_json::Value)> = None;
 
         if should_auto_vote {
+            let nonce = crate::domain::groups::permissions::kv::membership::get_group_member_nonce(
+                platform,
+                group_id,
+                proposer.as_str(),
+            )
+            .unwrap_or(0);
+            tally
+                .voters
+                .push(crate::domain::groups::proposal_types::VoteRecord {
+                    voter: proposer.clone(),
+                    approve: true,
+                    nonce,
+                });
             tally.record_vote(true, None);
             let proposer_vote_path =
                 format!("groups/{}/votes/{}/{}", group_id, proposal_id, proposer);
@@ -82,6 +99,7 @@ impl GroupGovernance {
         platform.storage_set(&proposal_path, &proposal_data)?;
         let tally_value = json!(tally);
         platform.storage_set(&tally_path, &tally_value)?;
+        Self::index_active_proposal(platform, group_id, proposer, &proposal_id)?;
 
         let index_path = format!("groups/{}/proposal_index/{}", group_id, sequence_number);
         platform.storage_set(&index_path, &json!(proposal_id))?;
@@ -95,11 +113,25 @@ impl GroupGovernance {
             let status = if proposal_type.should_skip_execution() {
                 ProposalStatus::ExecutedSkipped
             } else {
+                let executor = {
+                    let config = GroupStorage::get_group_config(platform, group_id)
+                        .ok_or_else(|| invalid_input!("Group not found"))?;
+                    crate::domain::groups::config::GroupConfig::try_from_value(&config)?.owner
+                };
                 let prev_payer = platform.execution_payer.clone();
                 platform.set_execution_payer(proposer.clone());
-                let exec_result = proposal_type.execute(platform, group_id, &proposal_id, proposer);
+                let exec_result =
+                    proposal_type.execute(platform, group_id, &proposal_id, &executor);
                 platform.execution_payer = prev_payer;
-                exec_result?;
+                if exec_result.is_err() {
+                    Self::update_proposal_status(
+                        platform,
+                        group_id,
+                        &proposal_id,
+                        ProposalStatus::Failed,
+                    )?;
+                    return Ok(proposal_id);
+                }
                 ProposalStatus::Executed
             };
 
@@ -319,6 +351,11 @@ impl GroupGovernance {
             );
         }
         platform.storage_set(&proposal_path, &proposal_data)?;
+        if status != ProposalStatus::Active
+            && let Some(ref proposer_id) = proposer
+        {
+            Self::unindex_active_proposal(platform, group_id, proposer_id, proposal_id)?;
+        }
 
         let tally_data =
             platform.storage_get(&format!("groups/{}/votes/{}", group_id, proposal_id));
@@ -356,6 +393,74 @@ impl GroupGovernance {
         }
         .emit()?;
 
+        Ok(())
+    }
+
+    fn active_proposal_index_path(group_id: &str, proposer: &AccountId) -> String {
+        format!("groups/{group_id}/proposer_active/{proposer}")
+    }
+
+    fn index_active_proposal(
+        platform: &mut SocialPlatform,
+        group_id: &str,
+        proposer: &AccountId,
+        proposal_id: &str,
+    ) -> Result<(), SocialError> {
+        let path = Self::active_proposal_index_path(group_id, proposer);
+        let mut ids = platform
+            .storage_get(&path)
+            .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
+            .unwrap_or_default();
+        if !ids.iter().any(|id| id == proposal_id) {
+            ids.push(proposal_id.to_string());
+        }
+        platform.storage_set(&path, &json!(ids))?;
+        Ok(())
+    }
+
+    fn unindex_active_proposal(
+        platform: &mut SocialPlatform,
+        group_id: &str,
+        proposer: &AccountId,
+        proposal_id: &str,
+    ) -> Result<(), SocialError> {
+        let path = Self::active_proposal_index_path(group_id, proposer);
+        let mut ids = platform
+            .storage_get(&path)
+            .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
+            .unwrap_or_default();
+        ids.retain(|id| id != proposal_id);
+        platform.storage_set(&path, &json!(ids))?;
+        Ok(())
+    }
+
+    pub fn cancel_proposals_for_removed_proposer(
+        platform: &mut SocialPlatform,
+        group_id: &str,
+        proposer: &AccountId,
+    ) -> Result<(), SocialError> {
+        let path = Self::active_proposal_index_path(group_id, proposer);
+        let ids = platform
+            .storage_get(&path)
+            .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
+            .unwrap_or_default();
+        for proposal_id in ids {
+            let proposal_path = format!("groups/{group_id}/proposals/{proposal_id}");
+            let Some(proposal_data) = platform.storage_get(&proposal_path) else {
+                continue;
+            };
+            let status = ProposalStatus::from_json_status(
+                proposal_data.get("status").and_then(|v| v.as_str()),
+            )?;
+            if status == ProposalStatus::Active {
+                Self::update_proposal_status(
+                    platform,
+                    group_id,
+                    &proposal_id,
+                    ProposalStatus::Cancelled,
+                )?;
+            }
+        }
         Ok(())
     }
 }

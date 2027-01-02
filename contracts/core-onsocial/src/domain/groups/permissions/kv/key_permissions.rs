@@ -108,7 +108,7 @@ pub fn revoke_permissions_for_key(
     let mut deleted = false;
 
     if let Some(entry) = platform.get_entry(&key) {
-        deleted = platform.soft_delete_indexed_entry(&key, entry)?;
+        deleted = platform.hard_delete_indexed_entry(&key, entry)?;
         if deleted {
             platform.clear_grant_quota(&key)?;
         }
@@ -122,7 +122,7 @@ pub fn revoke_permissions_for_key(
     if !path.is_empty() && slash_path != path {
         let slash_key = build_key_permission_key(owner.as_str(), public_key, &slash_path);
         if let Some(entry) = platform.get_entry(&slash_key) {
-            deleted |= platform.soft_delete_indexed_entry(&slash_key, entry)?;
+            deleted |= platform.hard_delete_indexed_entry(&slash_key, entry)?;
             platform.clear_grant_quota(&slash_key)?;
         }
     }

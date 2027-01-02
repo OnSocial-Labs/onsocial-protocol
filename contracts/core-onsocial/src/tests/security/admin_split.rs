@@ -87,6 +87,7 @@ mod admin_split_tests {
             "storage/deposit",
             "storage/withdraw",
             "storage/share_storage",
+            "storage/accept_shared_storage",
             "storage/return_shared_storage",
             "storage/tip",
             "storage/shared_pool_deposit",

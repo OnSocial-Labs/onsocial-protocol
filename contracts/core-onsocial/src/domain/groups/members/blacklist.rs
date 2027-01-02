@@ -64,6 +64,7 @@ impl crate::domain::groups::core::GroupStorage {
                         &format!("groups/{}/blacklist/{}", group_id, target_id)
                     ));
                 }
+                Self::assert_strictly_lower_target(platform, group_id, adder_id, target_id)?;
             }
         }
 

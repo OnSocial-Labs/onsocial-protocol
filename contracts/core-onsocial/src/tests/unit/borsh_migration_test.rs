@@ -243,6 +243,12 @@ mod borsh_migration_tests {
             .shared_pool_get(&owner)
             .expect("pool")
             .used_bytes;
+        testing_env!(get_context_with_deposit(owner.clone(), pool_deposit_amount()).build());
+        contract
+            .execute_admin(set_request(near_sdk::serde_json::json!({
+                "storage/deposit": { "amount": pool_deposit_amount().to_string() }
+            })))
+            .expect("owner storage deposit");
         testing_env!(get_context(owner.clone()).build());
         contract
             .execute_admin(set_request(near_sdk::serde_json::json!({
@@ -252,6 +258,7 @@ mod borsh_migration_tests {
                 }
             })))
             .expect("share_storage");
+        accept_shared_storage(&mut contract, &beneficiary, &owner);
 
         testing_env!(get_context(beneficiary.clone()).build());
         contract

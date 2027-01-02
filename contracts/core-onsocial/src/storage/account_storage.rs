@@ -97,6 +97,11 @@ impl Storage {
             )));
         }
         self.locked_balance.0 = self.locked_balance.0.saturating_add(amount);
+        // Locked bond must not leave used storage undercollateralised.
+        if let Err(err) = self.assert_storage_covered() {
+            self.locked_balance.0 = self.locked_balance.0.saturating_sub(amount);
+            return Err(err);
+        }
         Ok(())
     }
 

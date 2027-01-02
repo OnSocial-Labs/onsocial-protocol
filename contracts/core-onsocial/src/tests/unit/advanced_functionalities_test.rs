@@ -165,6 +165,7 @@ mod test_advanced_functionalities {
         });
         let result = contract.execute_admin(set_request(share_data));
         assert!(result.is_ok(), "Storage sharing should succeed");
+        accept_shared_storage(&mut contract, &beneficiary, &owner);
 
         // Verify beneficiary has shared storage allocation
         let beneficiary_balance = contract.get_storage_balance(beneficiary.clone());
@@ -607,6 +608,8 @@ mod test_advanced_functionalities {
         });
         let result = contract.execute_admin(set_request(share_user2));
         assert!(result.is_ok());
+        accept_shared_storage(&mut contract, &user1, &pool_owner);
+        accept_shared_storage(&mut contract, &user2, &pool_owner);
 
         // Users can now store data without individual deposits
         let user1_context = get_context(user1.clone());
@@ -924,6 +927,7 @@ mod test_advanced_functionalities {
         });
         let result = contract.execute_admin(set_request(share_data));
         assert!(result.is_ok());
+        accept_shared_storage(&mut contract, &dave, &pool_owner);
 
         // Verify Dave has shared storage allocation
         let dave_balance = contract.get_storage_balance(dave.clone());
