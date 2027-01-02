@@ -17,7 +17,7 @@ pub fn validate_cross_account_permissions_simple(
 ) -> Result<(), SocialError> {
     let data_obj = crate::protocol::operation::require_non_empty_object(data)?;
 
-    for key in data_obj.keys() {
+    for (key, value) in data_obj {
         use crate::protocol::operation::{ApiOperationKey, classify_api_operation_key};
         let kind = classify_api_operation_key(key.as_str())?;
 
@@ -107,7 +107,12 @@ pub fn validate_cross_account_permissions_simple(
                 };
 
                 if !can_write {
-                    return Err(permission_denied!("write", full_path));
+                    let own_or_moderator_delete = value.is_null()
+                        && is_group_path
+                        && group_content_delete_allowed(platform, full_path, actor_id);
+                    if !own_or_moderator_delete {
+                        return Err(permission_denied!("write", full_path));
+                    }
                 }
             }
             op @ (ApiOperationKey::PermissionGrant
@@ -122,6 +127,9 @@ pub fn validate_cross_account_permissions_simple(
             | ApiOperationKey::StorageGroupSponsorQuotaSet
             | ApiOperationKey::StorageGroupSponsorDefaultSet
             | ApiOperationKey::StorageShareStorage
+            | ApiOperationKey::StorageAcceptSharedStorage
+            | ApiOperationKey::StorageDeclineSharedStorage
+            | ApiOperationKey::StorageWithdrawSharedStorageOffer
             | ApiOperationKey::StorageReturnSharedStorage
             | ApiOperationKey::StorageTip) => {
                 debug_assert!(op.requires_target_owner());
@@ -140,4 +148,34 @@ pub fn validate_cross_account_permissions_simple(
         }
     }
     Ok(())
+}
+
+fn group_content_delete_allowed(
+    platform: &SocialPlatform,
+    full_path: &str,
+    actor_id: &AccountId,
+) -> bool {
+    let Some(group_id) = crate::storage::utils::extract_group_id_from_path(full_path) else {
+        return false;
+    };
+    if let Some(idx) = full_path.find("/groups/")
+        && idx > 0
+        && &full_path[..idx] == actor_id.as_str()
+    {
+        return platform.get_entry(full_path).is_some();
+    }
+    let author_path = format!(
+        "{}/{}",
+        actor_id.as_str(),
+        full_path
+            .find("groups/")
+            .map(|i| &full_path[i..])
+            .unwrap_or(full_path)
+    );
+    if platform.get_entry(&author_path).is_some() {
+        return true;
+    }
+    crate::domain::groups::permissions::kv::has_group_moderate_permission(
+        platform, group_id, actor_id,
+    )
 }

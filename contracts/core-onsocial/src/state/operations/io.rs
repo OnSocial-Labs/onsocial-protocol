@@ -51,6 +51,47 @@ impl SocialPlatform {
         Ok(true)
     }
 
+    /// Hard-delete a key: remove the record, drop it from `key_index`, and refund storage.
+    pub(crate) fn hard_delete_indexed_entry(
+        &mut self,
+        full_path: &str,
+        entry: DataEntry,
+    ) -> Result<bool, SocialError> {
+        let _ = entry;
+        let key = self
+            .resolve_storage_key(full_path)
+            .ok_or_else(|| SocialError::InvalidInput("Invalid path format".to_string()))?;
+        if self.read_data_entry_raw(&key).is_none() {
+            return Ok(false);
+        }
+
+        let account_id = self.resolve_payer_account(full_path)?;
+        self.flush_accounting_maps();
+        let mut storage = self.user_storage_get(&account_id).unwrap_or_default();
+
+        storage.storage_tracker.start_tracking();
+        self.remove_data_entry_raw(&key);
+        self.key_index_remove(full_path);
+        self.persist_user_storage(account_id.clone(), &storage);
+        storage.storage_tracker.stop_tracking();
+
+        let delta = storage.storage_tracker.delta();
+        if delta < 0 {
+            storage.used_bytes = storage
+                .used_bytes
+                .saturating_sub(delta.unsigned_abs() as u64);
+            self.deallocate_storage_to_pools(
+                &mut storage,
+                full_path,
+                &account_id,
+                delta.unsigned_abs() as u64,
+            );
+        }
+        storage.storage_tracker.reset();
+        self.persist_user_storage(account_id, &storage);
+        Ok(true)
+    }
+
     /// Storage payment priority:
     /// 1. Platform Pool (rate-limited free tier)
     /// 2. Group Pool (path-driven for group content)
@@ -153,7 +194,7 @@ impl SocialPlatform {
     pub(crate) fn clear_grant_quota(&mut self, grant_key: &str) -> Result<(), SocialError> {
         let key = Self::grant_quota_key(grant_key);
         if let Some(entry) = self.get_entry(&key) {
-            crate::storage::soft_delete_entry(self, &key, entry)?;
+            self.hard_delete_indexed_entry(&key, entry)?;
         }
         Ok(())
     }

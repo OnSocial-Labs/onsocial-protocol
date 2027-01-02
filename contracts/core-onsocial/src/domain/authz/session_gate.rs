@@ -36,17 +36,17 @@ pub(crate) fn session_action_gate(action: &Action) -> SessionActionGate {
         | Action::SetGroupPrivacy { .. }
         | Action::SetPermission { .. }
         | Action::SetKeyPermission { .. } => SessionActionGate::Rejected,
-        Action::CreateGroup { .. }
-        | Action::JoinGroup { .. }
-        | Action::LeaveGroup { .. }
-        | Action::AddGroupMember { .. }
+        Action::AddGroupMember { .. }
         | Action::RemoveGroupMember { .. }
         | Action::ApproveJoinRequest { .. }
         | Action::RejectJoinRequest { .. }
-        | Action::CancelJoinRequest { .. }
         | Action::BlacklistGroupMember { .. }
         | Action::UnblacklistGroupMember { .. }
-        | Action::UpdateGroupMetadata { .. }
+        | Action::UpdateGroupMetadata { .. } => SessionActionGate::Rejected,
+        Action::CreateGroup { .. }
+        | Action::JoinGroup { .. }
+        | Action::LeaveGroup { .. }
+        | Action::CancelJoinRequest { .. }
         | Action::CancelProposal { .. }
         | Action::ExpireProposal { .. } => SessionActionGate::GroupAction,
     }

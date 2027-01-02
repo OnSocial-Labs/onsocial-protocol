@@ -86,6 +86,8 @@ impl crate::domain::groups::core::GroupStorage {
 
         platform.storage_set(&config_path, &config_data)?;
 
+        Self::downgrade_former_owner(platform, group_id, &current_owner)?;
+
         let mut event_batch = EventBatch::new();
         EventBuilder::new(
             crate::constants::EVENT_TYPE_GROUP_UPDATE,
@@ -102,6 +104,56 @@ impl crate::domain::groups::core::GroupStorage {
         .emit(&mut event_batch);
         event_batch.emit()?;
 
+        Ok(())
+    }
+
+    fn downgrade_former_owner(
+        platform: &mut SocialPlatform,
+        group_id: &str,
+        old_owner: &AccountId,
+    ) -> Result<(), SocialError> {
+        if !Self::is_member(platform, group_id, old_owner) {
+            return Ok(());
+        }
+        let member_path = Self::group_member_path(group_id, old_owner.as_str());
+        if let Some(mut member_data) = platform.storage_get(&member_path) {
+            if let Some(obj) = member_data.as_object_mut() {
+                obj.insert(
+                    "level".to_string(),
+                    Value::Number(crate::domain::groups::permissions::kv::types::NONE.into()),
+                );
+                obj.insert("is_creator".to_string(), Value::Bool(false));
+                obj.insert(
+                    "updated_at".to_string(),
+                    Value::String(env::block_timestamp().to_string()),
+                );
+            }
+            platform.storage_set(&member_path, &member_data)?;
+        }
+
+        let new_owner = GroupConfig::try_from_value(
+            &platform
+                .storage_get(&Self::group_config_path(group_id))
+                .ok_or_else(|| invalid_input!("Group not found"))?,
+        )?
+        .owner;
+        let mut event_batch = EventBatch::new();
+        let content_path = format!("groups/{group_id}/content");
+        let grant = crate::domain::groups::permissions::kv::PermissionGrant {
+            path: &content_path,
+            level: crate::domain::groups::permissions::kv::types::WRITE,
+            expires_at: None,
+        };
+        crate::domain::groups::permissions::kv::grant_permissions(
+            platform,
+            &new_owner,
+            old_owner,
+            &grant,
+            &mut event_batch,
+            None,
+            Some(group_id),
+        )?;
+        event_batch.emit()?;
         Ok(())
     }
 }

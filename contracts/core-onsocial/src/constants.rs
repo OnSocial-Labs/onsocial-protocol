@@ -67,6 +67,10 @@ pub const MIN_PROPOSAL_DEPOSIT: u128 = 100_000_000_000_000_000_000_000;
 /// Invariant: PROPOSAL_EXECUTION_LOCK < MIN_PROPOSAL_DEPOSIT.
 pub const PROPOSAL_EXECUTION_LOCK: u128 = 50_000_000_000_000_000_000_000;
 
+/// Cap on concurrently active proposals in one group. Member removal walks
+/// this index and adjusts tallies in bounded work.
+pub const MAX_ACTIVE_PROPOSALS_PER_GROUP: usize = 64;
+
 // --- wNEAR ---
 
 pub const WNEAR_STORAGE_KEY: &[u8] = b"w";

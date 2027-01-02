@@ -126,11 +126,13 @@ fn normalize_space_id(value: &str) -> String {
 }
 
 fn channel_matches_space(space_id: &str, channel: &str) -> bool {
-    if space_id == channel {
+    let normalised = normalize_space_id(channel);
+    if space_id == normalised {
         return true;
     }
 
-    space_id == "decisions" && channel == LEGACY_DECISIONS_CHANNEL
+    space_id == "decisions"
+        && (normalised == LEGACY_DECISIONS_CHANNEL || channel == LEGACY_DECISIONS_CHANNEL)
 }
 
 pub(crate) fn is_feed_post_content_path(content_path: &str) -> bool {
@@ -170,8 +172,7 @@ pub(crate) fn enforce_space_post_policy(
         .filter(|value| !value.is_empty());
 
     let Some(space) = structure.resolve_space_for_channel(channel) else {
-        // Mirror app behavior: unknown channels stay member-writable once content WRITE passes.
-        return Ok(());
+        return Err(invalid_input!("Unknown channel"));
     };
 
     if !space.enabled {

@@ -95,7 +95,16 @@ pub fn grant_permissions(
         build_permission_key(&path_identifier, grantee.as_str(), grant.path)
     };
 
-    let value = format!("{}:{}", grant.level, grant.expires_at.unwrap_or(0));
+    let expires_at = grant.expires_at.unwrap_or(0);
+    let value = if let Some(info) = parse_group_path(grant.path) {
+        if super::types::is_group_owner(platform, &info.group_id, granter.as_str()) {
+            format!("{}:{}", grant.level, expires_at)
+        } else {
+            format!("{}:{}:{}", grant.level, expires_at, granter.as_str())
+        }
+    } else {
+        format!("{}:{}", grant.level, expires_at)
+    };
     platform.storage_write_string_indexed(&key, &value, attached_balance)?;
 
     let expires_at_string = grant.expires_at.unwrap_or(0).to_string();
@@ -117,12 +126,12 @@ pub fn grant_permissions(
     Ok(())
 }
 
-fn soft_delete_permission_key(
+fn hard_delete_permission_key(
     platform: &mut SocialPlatform,
     key: &str,
 ) -> Result<bool, SocialError> {
     if let Some(entry) = platform.get_entry(key) {
-        let deleted = platform.soft_delete_indexed_entry(key, entry)?;
+        let deleted = platform.hard_delete_indexed_entry(key, entry)?;
         if deleted {
             platform.clear_grant_quota(key)?;
         }
@@ -157,7 +166,7 @@ pub fn revoke_permissions(
                 &info.normalized,
                 nonce,
             );
-            deleted = soft_delete_permission_key(platform, &key)?;
+            deleted = hard_delete_permission_key(platform, &key)?;
 
             // Clear a legacy trailing-slash key so `post` and `post/` revoke together.
             if !super::eval::is_group_root_path(&info.normalized, &info.group_id) {
@@ -168,14 +177,14 @@ pub fn revoke_permissions(
                     &slash_path,
                     nonce,
                 );
-                deleted |= soft_delete_permission_key(platform, &slash_key)?;
+                deleted |= hard_delete_permission_key(platform, &slash_key)?;
             }
         }
     } else {
         let path_identifier = super::eval::extract_path_owner(platform, path)
             .unwrap_or_else(|| revoker.as_str().to_string());
         let key = build_permission_key(&path_identifier, grantee.as_str(), path);
-        deleted = soft_delete_permission_key(platform, &key)?;
+        deleted = hard_delete_permission_key(platform, &key)?;
 
         // Account revoke parity: `notes` and `notes/` clear together.
         let slash_path = if path.ends_with('/') {
@@ -185,7 +194,7 @@ pub fn revoke_permissions(
         };
         if slash_path != path {
             let slash_key = build_permission_key(&path_identifier, grantee.as_str(), &slash_path);
-            deleted |= soft_delete_permission_key(platform, &slash_key)?;
+            deleted |= hard_delete_permission_key(platform, &slash_key)?;
         }
     }
 

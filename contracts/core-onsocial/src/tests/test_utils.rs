@@ -123,6 +123,31 @@ pub fn init_live_contract() -> Contract {
 }
 
 #[cfg(test)]
+pub fn fund_offer_storage(contract: &mut crate::Contract, pool_owner: &AccountId) {
+    let amount = 1_000_000_000_000_000_000_000_000u128;
+    near_sdk::testing_env!(get_context_with_deposit(pool_owner.clone(), amount).build());
+    contract
+        .execute_admin(set_request(near_sdk::serde_json::json!({
+            "storage/deposit": { "amount": amount.to_string() }
+        })))
+        .expect("fund offer storage");
+}
+
+#[cfg(test)]
+pub fn accept_shared_storage(
+    contract: &mut crate::Contract,
+    beneficiary: &AccountId,
+    pool_owner: &AccountId,
+) {
+    near_sdk::testing_env!(get_context_with_deposit(beneficiary.clone(), 1).build());
+    contract
+        .execute_admin(set_request(near_sdk::serde_json::json!({
+            "storage/accept_shared_storage": { "pool_id": pool_owner.to_string() }
+        })))
+        .expect("accept_shared_storage");
+}
+
+#[cfg(test)]
 pub fn set_request(data: near_sdk::serde_json::Value) -> crate::protocol::Request {
     use crate::protocol::{Action, Request};
     Request {
@@ -601,6 +626,13 @@ pub fn test_remove_member_bypass_proposals(
             .storage_set(&stats_key, &stats)
             .expect("Test setup: failed to update stats");
     }
+
+    crate::domain::groups::governance::GroupGovernance::adjust_tallies_for_removed_voter(
+        &mut contract.platform,
+        group_id,
+        member_id,
+    )
+    .expect("Test setup: failed to adjust tallies after member removal");
 }
 
 /// Decode and verify contract events from logs (NEP-297 JSON format)

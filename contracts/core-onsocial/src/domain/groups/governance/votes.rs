@@ -85,6 +85,27 @@ impl GroupGovernance {
             return Err(invalid_input!("Proposal is not active"));
         }
 
+        let proposer_id = proposal_data
+            .get("proposer")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if !proposer_id.is_empty()
+            && !crate::domain::groups::permissions::kv::membership::is_group_member(
+                platform,
+                group_id,
+                proposer_id,
+            )
+            && proposal_data.get("type").and_then(|v| v.as_str()) != Some("join_request")
+        {
+            Self::update_proposal_status(
+                platform,
+                group_id,
+                proposal_id,
+                ProposalStatus::Cancelled,
+            )?;
+            return Ok(());
+        }
+
         let previous_vote = platform
             .storage_get(&vote_path)
             .as_ref()
@@ -103,12 +124,21 @@ impl GroupGovernance {
             return Err(invalid_input!("Voting period has expired"));
         }
 
-        tally.record_vote(approve, previous_vote);
+        let voter_nonce =
+            crate::domain::groups::permissions::kv::membership::get_group_member_nonce(
+                platform,
+                group_id,
+                voter.as_str(),
+            )
+            .unwrap_or(0);
+        tally.record_vote(approve, None);
+        Self::ensure_group_active_proposal(platform, group_id, proposal_id)?;
 
         let vote_data = json!({
             "voter": voter,
             "approve": approve,
-            "timestamp": env::block_timestamp().to_string()
+            "timestamp": env::block_timestamp().to_string(),
+            "nonce": voter_nonce
         });
 
         platform.storage_set(&vote_path, &vote_data)?;
@@ -135,6 +165,7 @@ impl GroupGovernance {
                     .and_then(|v| v.as_str())
                     .and_then(|s| s.parse::<near_sdk::AccountId>().ok())
                     .ok_or_else(|| invalid_input!("Proposal missing proposer"))?;
+                let executor = Self::group_owner_account(platform, group_id)?;
 
                 if proposal_type.should_skip_execution() {
                     Self::update_proposal_status(
@@ -147,7 +178,7 @@ impl GroupGovernance {
                     let prev_payer = platform.execution_payer.clone();
                     platform.set_execution_payer(proposer.clone());
                     let exec_result =
-                        proposal_type.execute(platform, group_id, proposal_id, &proposer);
+                        proposal_type.execute(platform, group_id, proposal_id, &executor);
                     platform.execution_payer = prev_payer;
 
                     match exec_result {
@@ -159,17 +190,13 @@ impl GroupGovernance {
                                 ProposalStatus::Executed,
                             )?;
                         }
-                        Err(e) => {
-                            if proposal_type.has_recoverable_execution_errors() {
-                                Self::update_proposal_status(
-                                    platform,
-                                    group_id,
-                                    proposal_id,
-                                    ProposalStatus::ExecutedSkipped,
-                                )?;
+                        Err(_) => {
+                            let status = if proposal_type.has_recoverable_execution_errors() {
+                                ProposalStatus::ExecutedSkipped
                             } else {
-                                return Err(e);
-                            }
+                                ProposalStatus::Failed
+                            };
+                            Self::update_proposal_status(platform, group_id, proposal_id, status)?;
                         }
                     }
                 }
@@ -199,5 +226,14 @@ impl GroupGovernance {
         .emit()?;
 
         Ok(())
+    }
+
+    pub(super) fn group_owner_account(
+        platform: &SocialPlatform,
+        group_id: &str,
+    ) -> Result<AccountId, SocialError> {
+        let config = GroupStorage::get_group_config(platform, group_id)
+            .ok_or_else(|| invalid_input!("Group not found"))?;
+        Ok(crate::domain::groups::config::GroupConfig::try_from_value(&config)?.owner)
     }
 }

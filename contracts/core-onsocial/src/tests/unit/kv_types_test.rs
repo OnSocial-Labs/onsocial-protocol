@@ -204,8 +204,14 @@ mod types_tests {
     #[test]
     fn test_parse_permission_value_multiple_colons() {
         let result = parse_permission_value("1:2:3");
-        // split_once only splits at first colon, so "2:3" becomes expires_str
-        assert!(result.is_none(), "Multiple colons cause parse failure");
+        assert_eq!(
+            result,
+            Some((
+                crate::domain::groups::permissions::kv::types::PermissionLevel::Write,
+                2
+            )),
+            "grantor provenance is the optional third field"
+        );
         println!("✅ parse_permission_value handles multiple colons");
     }
 

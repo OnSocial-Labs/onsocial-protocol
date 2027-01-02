@@ -128,3 +128,4 @@ jobs:
           CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests g_sandbox_pool_withdraw_cargo_wasm -- --test-threads=1
           CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests g_sandbox_governance_pool_withdraw_cargo_wasm -- --test-threads=1
           CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests g_sandbox_pool_withdraw_callback_cargo_wasm -- --test-threads=1
+          CORE_ONSOCIAL_WASM="${GITHUB_WORKSPACE}/target/wasm32-unknown-unknown/release/core_onsocial.wasm" cargo test -p onsocial-integration-tests g_sandbox_groups_audit_cargo_wasm -- --test-threads=1

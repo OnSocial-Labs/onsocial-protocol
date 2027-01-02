@@ -829,9 +829,15 @@ mod session_gate_tests {
             .expect("member-driven group");
 
         zero_deposit(&alice);
+        assert_denied(
+            contract
+                .execute_session(add_group_member_request("led".into(), bob.clone()))
+                .unwrap_err(),
+        );
+        with_deposit(&alice, 1);
         contract
-            .execute_session(add_group_member_request("led".into(), bob.clone()))
-            .expect("owner-led add stays direct");
+            .execute(add_group_member_request("led".into(), bob.clone()))
+            .expect("owner-led add stays on the 1 yocto wallet path");
         assert_denied(
             contract
                 .execute_session(add_group_member_request("driven".into(), bob.clone()))

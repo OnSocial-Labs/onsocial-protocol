@@ -2810,6 +2810,7 @@ mod voting_tests {
             .parse()
             .unwrap();
 
+        // Snapshot: eligible voters are members at created_at. A later joined_at is outside it.
         // Manually add bob as a member with joined_at > proposal created_at
         let member_data = json!({
             "level": MODERATE,

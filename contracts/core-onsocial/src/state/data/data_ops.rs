@@ -262,6 +262,15 @@ impl SocialPlatform {
             ctx.processed_accounts.insert(account_id.clone());
         }
 
+        if path
+            .split('/')
+            .any(|segment| segment.eq_ignore_ascii_case("shared_storage_offers"))
+        {
+            return Err(crate::invalid_input!(
+                "shared_storage_offers is reserved for share_storage, accept, decline, and withdraw"
+            ));
+        }
+
         let mut success_paths = vec![];
         let mut errors = vec![];
         let mut op_ctx = OperationContext {

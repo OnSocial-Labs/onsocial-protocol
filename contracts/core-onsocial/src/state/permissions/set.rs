@@ -131,6 +131,67 @@ impl SocialPlatform {
             ));
         }
 
+        if let Some(group_id) = group_id_from_path
+            && !is_authorized
+            && perm.grantee.as_str() != perm.caller.as_str()
+        {
+            let current = crate::domain::groups::permissions::kv::get_user_permissions(
+                self,
+                group_id,
+                perm.grantee.as_str(),
+                &full_path,
+            );
+            if perm.level < current {
+                let root = format!("groups/{group_id}");
+                let config = format!("groups/{group_id}/config");
+                let on_root = full_path == root
+                    || full_path == format!("{root}/")
+                    || full_path == config
+                    || full_path == format!("{config}/");
+                if on_root {
+                    crate::domain::groups::GroupStorage::assert_strictly_lower_target(
+                        self,
+                        group_id,
+                        perm.caller,
+                        &perm.grantee,
+                    )?;
+                } else {
+                    let actor_level = crate::domain::groups::permissions::kv::get_user_permissions(
+                        self,
+                        group_id,
+                        perm.caller.as_str(),
+                        &full_path,
+                    )
+                    .max(
+                        crate::domain::groups::permissions::kv::get_user_permissions(
+                            self,
+                            group_id,
+                            perm.caller.as_str(),
+                            &root,
+                        ),
+                    )
+                    .max(
+                        crate::domain::groups::permissions::kv::get_user_permissions(
+                            self,
+                            group_id,
+                            perm.caller.as_str(),
+                            &config,
+                        ),
+                    );
+                    if actor_level <= current {
+                        return Err(crate::permission_denied!("permission_rank", &full_path));
+                    }
+                }
+            }
+        }
+
+        if perm.level != 0
+            && let Some(group_id) = group_id_from_path
+            && !is_authorized
+        {
+            cap_delegated_expiry(self, group_id, perm.caller, &full_path, perm.expires_at)?;
+        }
+
         // Member-driven groups: owners cannot bypass governance; only MANAGE delegation
         // (or guild-admin allowlist WRITE grants) with expiry allowed.
         if group_id_from_path.is_some() && is_member_driven_group {
@@ -356,6 +417,88 @@ impl SocialPlatform {
 
         Ok(())
     }
+}
+
+fn cap_delegated_expiry(
+    platform: &SocialPlatform,
+    group_id: &str,
+    granter: &AccountId,
+    path: &str,
+    child_expires_at: Option<u64>,
+) -> Result<(), SocialError> {
+    let Some(parent_expiry) = parent_grant_expiry(platform, group_id, granter.as_str(), path)
+    else {
+        return Err(crate::invalid_input!(
+            "No controlling MANAGE grant found for delegated expiry"
+        ));
+    };
+    if parent_expiry == 0 {
+        return Ok(());
+    }
+    let child = child_expires_at.unwrap_or(0);
+    if child == 0 || child > parent_expiry {
+        return Err(crate::invalid_input!(
+            "Delegated grant expiry cannot exceed the grantor's expiry"
+        ));
+    }
+    Ok(())
+}
+
+fn parent_grant_expiry(
+    platform: &SocialPlatform,
+    group_id: &str,
+    granter: &str,
+    path: &str,
+) -> Option<u64> {
+    let nonce = crate::domain::groups::permissions::kv::membership::get_active_group_member_nonce(
+        platform, group_id, granter,
+    )?;
+    let mut current =
+        crate::domain::groups::permissions::kv::types::normalize_group_path_owned(path)
+            .unwrap_or_else(|| path.to_string());
+    loop {
+        if let Some(expires_at) =
+            controlling_manage_expiry(platform, group_id, granter, &current, nonce)
+        {
+            return Some(expires_at);
+        }
+        if crate::domain::groups::permissions::kv::is_group_root_path(&current, group_id) {
+            break;
+        }
+        current = crate::domain::groups::permissions::kv::types::get_parent_path(&current)?;
+    }
+    let config = format!("groups/{group_id}/config");
+    controlling_manage_expiry(platform, group_id, granter, &config, nonce)
+}
+
+fn controlling_manage_expiry(
+    platform: &SocialPlatform,
+    group_id: &str,
+    granter: &str,
+    path: &str,
+    nonce: u64,
+) -> Option<u64> {
+    for candidate in [path.to_string(), format!("{path}/")] {
+        let key = crate::domain::groups::permissions::kv::keys::build_group_permission_key(
+            group_id, granter, &candidate, nonce,
+        );
+        let Some(value) = platform.storage_get_string(&key) else {
+            continue;
+        };
+        let Some((level, expires_at, _)) =
+            crate::domain::groups::permissions::kv::types::parse_permission_grant(&value)
+        else {
+            continue;
+        };
+        if level.as_u8() < crate::domain::groups::permissions::kv::types::MANAGE {
+            continue;
+        }
+        if expires_at != 0 && expires_at <= near_sdk::env::block_timestamp() {
+            continue;
+        }
+        return Some(expires_at);
+    }
+    None
 }
 
 fn reject_unsupported_group_grant(

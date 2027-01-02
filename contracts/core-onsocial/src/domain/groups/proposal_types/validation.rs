@@ -263,4 +263,163 @@ impl ProposalType {
 
         Ok(())
     }
+
+    /// Checks that can fail at execution time, before any executor write.
+    pub fn validate_for_execution(
+        &self,
+        platform: &SocialPlatform,
+        group_id: &str,
+        proposer: &AccountId,
+    ) -> Result<(), SocialError> {
+        match self {
+            Self::GroupUpdate {
+                update_type,
+                changes,
+            } => {
+                let update_type = GroupUpdateType::parse(update_type)
+                    .ok_or_else(|| invalid_input!("Unknown update type"))?;
+                match update_type {
+                    GroupUpdateType::Permissions | GroupUpdateType::Metadata => {
+                        crate::domain::groups::operations::metadata::reject_group_update_governance_keys(
+                            changes,
+                        )?;
+                    }
+                    GroupUpdateType::RemoveMember
+                    | GroupUpdateType::Ban
+                    | GroupUpdateType::Unban => {
+                        if let Some(target) = changes.get("target_user").and_then(|v| v.as_str()) {
+                            let target_account = crate::validation::parse_account_id_str(
+                                target,
+                                invalid_input!("Invalid account ID"),
+                            )?;
+                            if matches!(
+                                update_type,
+                                GroupUpdateType::RemoveMember | GroupUpdateType::Ban
+                            ) && GroupStorage::is_owner(platform, group_id, &target_account)
+                            {
+                                return Err(invalid_input!("Cannot remove or ban the group owner"));
+                            }
+                        }
+                    }
+                    GroupUpdateType::TransferOwnership => {
+                        if let Some(new_owner) = changes.get("new_owner").and_then(|v| v.as_str()) {
+                            let new_owner_account = crate::validation::parse_account_id_str(
+                                new_owner,
+                                invalid_input!("Invalid account ID"),
+                            )?;
+                            if !GroupStorage::is_member(platform, group_id, &new_owner_account) {
+                                return Err(invalid_input!(
+                                    "New owner is no longer a member of the group"
+                                ));
+                            }
+                            if GroupStorage::is_blacklisted(platform, group_id, &new_owner_account)
+                            {
+                                return Err(invalid_input!("New owner has been blacklisted"));
+                            }
+                        }
+                    }
+                    GroupUpdateType::GroupPoolWithdraw
+                    | GroupUpdateType::GroupSponsorQuotaSet
+                    | GroupUpdateType::GroupSponsorDefaultSet => {
+                        if changes.get("changes").is_some() {
+                            return Err(invalid_input!(
+                                "nested changes are not allowed for this update_type"
+                            ));
+                        }
+                    }
+                }
+            }
+            Self::PermissionChange {
+                target_user, level, ..
+            } => {
+                if platform
+                    .storage_get(&GroupStorage::group_member_path(
+                        group_id,
+                        target_user.as_str(),
+                    ))
+                    .is_none()
+                {
+                    return Err(invalid_input!("Member not found"));
+                }
+                if *level != 0
+                    && kv_permissions::membership::get_group_member_nonce(
+                        platform,
+                        group_id,
+                        target_user.as_str(),
+                    )
+                    .filter(|nonce| *nonce != 0)
+                    .is_none()
+                {
+                    return Err(invalid_input!("Member nonce missing"));
+                }
+            }
+            Self::PathPermissionGrant {
+                target_user,
+                path,
+                level,
+                expires_at,
+                ..
+            } => {
+                let parsed = kv_permissions::types::parse_group_path(path)
+                    .ok_or_else(|| invalid_input!("Invalid group path format"))?;
+                if parsed.group_id != group_id {
+                    return Err(invalid_input!("Path must be within this group"));
+                }
+                if !kv_permissions::types::is_valid_permission_level(*level, false) {
+                    return Err(invalid_input!("Invalid permission level"));
+                }
+                if let Some(exp) = expires_at.as_ref().map(|v| v.0).filter(|v| *v != 0)
+                    && exp <= near_sdk::env::block_timestamp()
+                {
+                    return Err(invalid_input!("expires_at must be a future timestamp"));
+                }
+                if !GroupStorage::is_member(platform, group_id, target_user) {
+                    return Err(invalid_input!(
+                        "Cannot grant group permissions to non-member"
+                    ));
+                }
+                if kv_permissions::membership::get_group_member_nonce(
+                    platform,
+                    group_id,
+                    target_user.as_str(),
+                )
+                .filter(|nonce| *nonce != 0)
+                .is_none()
+                {
+                    return Err(invalid_input!("Member nonce missing"));
+                }
+            }
+            Self::PathPermissionRevoke { path, .. } => {
+                let parsed = kv_permissions::types::parse_group_path(path)
+                    .ok_or_else(|| invalid_input!("Invalid group path format"))?;
+                if parsed.group_id != group_id {
+                    return Err(invalid_input!("Path must be within this group"));
+                }
+            }
+            Self::MemberInvite { target_user, .. } => {
+                if GroupStorage::is_blacklisted(platform, group_id, proposer) {
+                    return Err(crate::permission_denied!(
+                        "execute_member_invite",
+                        "Proposer was blacklisted"
+                    ));
+                }
+                if GroupStorage::is_blacklisted(platform, group_id, target_user) {
+                    return Err(crate::permission_denied!(
+                        "execute_member_invite",
+                        "Target user was blacklisted"
+                    ));
+                }
+            }
+            Self::JoinRequest { requester, .. } => {
+                if GroupStorage::is_blacklisted(platform, group_id, requester) {
+                    return Err(crate::permission_denied!(
+                        "execute_join_request",
+                        "Requester was blacklisted"
+                    ));
+                }
+            }
+            Self::VotingConfigChange { .. } | Self::CustomProposal { .. } => {}
+        }
+        Ok(())
+    }
 }

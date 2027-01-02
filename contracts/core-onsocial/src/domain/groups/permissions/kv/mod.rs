@@ -5,6 +5,8 @@ pub(crate) mod keys;
 pub(crate) mod membership;
 pub(crate) mod types;
 
+pub(crate) use eval::is_group_root_path;
+
 pub(crate) use eval::{
     can_manage, can_moderate, can_write, classify_group_path, extract_path_owner,
     get_user_permissions, has_group_admin_permission, has_group_moderate_permission,

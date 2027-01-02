@@ -1097,20 +1097,22 @@ mod voting_group_updates_tests {
         testing_env!(get_context_with_deposit(bob.clone(), test_deposits::ten_near()).build());
         let vote_result = contract.execute(vote_proposal_request(
             "self_transfer".to_string(),
-            proposal_id,
+            proposal_id.clone(),
             true,
         ));
 
         // Execution should fail because self-transfer is not allowed
         // Contract validates: "Cannot transfer ownership to yourself" (operations.rs line 203)
-        assert!(vote_result.is_err(), "Self-transfer should fail");
-
-        let error_msg = vote_result.unwrap_err().to_string();
         assert!(
-            error_msg.contains("yourself") || error_msg.contains("self"),
-            "Error should indicate self-transfer prevention, got: {}",
-            error_msg
+            vote_result.is_ok(),
+            "deciding vote must stand when execution fails: {:?}",
+            vote_result.err()
         );
+        let proposal = contract
+            .platform
+            .storage_get(&format!("groups/self_transfer/proposals/{proposal_id}"))
+            .unwrap();
+        assert_eq!(proposal["status"], "failed");
 
         // Verify ownership unchanged
         let config = contract
@@ -1274,9 +1276,17 @@ mod voting_group_updates_tests {
             true,
         ));
         assert!(
-            vote_result.is_err(),
-            "Vote should fail due to invariant enforcement"
+            vote_result.is_ok(),
+            "deciding vote must stand when execution fails: {:?}",
+            vote_result.as_ref().err()
         );
+        let proposal = contract
+            .platform
+            .storage_get(&format!(
+                "groups/meta_privacy_invariant/proposals/{proposal_id}"
+            ))
+            .unwrap();
+        assert_eq!(proposal["status"], "failed");
 
         let updated_config = contract
             .get_group_config("meta_privacy_invariant".to_string())
@@ -2155,11 +2165,20 @@ mod voting_group_updates_tests {
         );
         let exec = contract.execute(vote_proposal_request(
             group_id.to_string(),
-            proposal_id,
+            proposal_id.clone(),
             true,
         ));
         assert!(
-            exec.is_err(),
+            exec.is_ok(),
+            "deciding vote must stand when execution fails: {:?}",
+            exec.as_ref().err()
+        );
+        let proposal = contract
+            .platform
+            .storage_get(&format!("groups/{group_id}/proposals/{proposal_id}"))
+            .unwrap();
+        assert_eq!(
+            proposal["status"], "failed",
             "in-flight {update_type} proposal must reject {key} at execution"
         );
 

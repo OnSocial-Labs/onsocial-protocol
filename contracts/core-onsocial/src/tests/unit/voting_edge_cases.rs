@@ -404,8 +404,8 @@ mod voting_edge_cases_tests {
 
     #[test]
     fn test_member_removed_during_voting_vote_still_counts() {
-        // Test that removed member's vote still counts in tally
-        // SECURITY: Prevents vote manipulation by removing opposing voters
+        // Removed members' votes no longer count. locked_member_count stays at
+        // the creation snapshot so quorum cannot be gamed by adding members.
         let mut contract = init_live_contract();
         let alice = test_account(0); // Owner
         let bob = test_account(1);
@@ -494,24 +494,39 @@ mod voting_edge_cases_tests {
             .get("description")
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        assert_eq!(
+        assert_ne!(
             description, "Testing vote persistence",
-            "Proposal should execute - bob's vote still counted after his removal"
+            "removed member's vote must not count toward execution"
         );
+        let status = contract
+            .platform
+            .storage_get(&format!("groups/removal_test/proposals/{proposal_a_id}"))
+            .and_then(|v| v.get("status").and_then(|s| s.as_str()).map(str::to_string))
+            .unwrap_or_default();
+        assert_eq!(status, "active", "proposal stays active without bob's vote");
 
-        // Dave cannot vote anymore (proposal already executed)
         testing_env!(
             get_context_with_deposit(dave.clone(), test_deposits::member_operations()).build()
         );
-        let result = contract.execute(vote_proposal_request(
-            "removal_test".to_string(),
-            proposal_a_id.clone(),
-            true,
-        ));
-        assert!(result.is_err(), "Cannot vote on executed proposal");
-
-        // This proves that removing a member after they voted doesn't invalidate their vote
-        // The locked_member_count (5) was used for threshold calculation, not current count (4)
+        contract
+            .execute(vote_proposal_request(
+                "removal_test".to_string(),
+                proposal_a_id.clone(),
+                true,
+            ))
+            .unwrap();
+        let description = contract
+            .platform
+            .storage_get("groups/removal_test/config")
+            .unwrap()
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        assert_eq!(
+            description, "Testing vote persistence",
+            "still-members can finish the proposal"
+        );
     }
 
     #[test]
@@ -5543,7 +5558,7 @@ mod voting_edge_cases_tests {
             "Bob should be removed from group"
         );
 
-        // Step 7: Verify Bob's votes on proposal A and B still count
+        // Step 7: Bob's votes drop from the tally when he is banned.
         let vote_tally_a_after_ban = contract
             .platform
             .storage_get(&format!("groups/ban_cascade_test/votes/{}", proposal_a_id))
@@ -5553,16 +5568,16 @@ mod voting_edge_cases_tests {
                 .get("total_votes")
                 .and_then(|v| v.as_u64())
                 .unwrap(),
-            2,
-            "Proposal A should still have 2 votes"
+            1,
+            "Proposal A should drop Bob's vote after the ban"
         );
         assert_eq!(
             vote_tally_a_after_ban
                 .get("yes_votes")
                 .and_then(|v| v.as_u64())
                 .unwrap(),
-            2,
-            "Both YES votes should still count"
+            1,
+            "Only the still-member YES vote should count"
         );
 
         let vote_tally_b_after_ban = contract
@@ -5574,16 +5589,16 @@ mod voting_edge_cases_tests {
                 .get("total_votes")
                 .and_then(|v| v.as_u64())
                 .unwrap(),
-            2,
-            "Proposal B should still have 2 votes"
+            1,
+            "Proposal B should drop Bob's vote after the ban"
         );
         assert_eq!(
             vote_tally_b_after_ban
                 .get("yes_votes")
                 .and_then(|v| v.as_u64())
                 .unwrap(),
-            2,
-            "Both YES votes should still count"
+            1,
+            "Only the still-member YES vote should count"
         );
 
         // Verify Bob's individual vote records still exist
@@ -5619,6 +5634,18 @@ mod voting_edge_cases_tests {
                 true,
             ))
             .unwrap();
+        testing_env!(
+            get_context_with_deposit(charlie.clone(), test_deposits::proposal_creation())
+                .block_timestamp(TEST_BASE_TIMESTAMP + 8000)
+                .build()
+        );
+        contract
+            .execute(vote_proposal_request(
+                "ban_cascade_test".to_string(),
+                proposal_a_id.clone(),
+                true,
+            ))
+            .unwrap();
 
         // Verify proposal A executed (3/5 = 60% >= 51% quorum, 100% approval)
         let proposal_a_final = contract
@@ -5634,7 +5661,7 @@ mod voting_edge_cases_tests {
                 .and_then(|v| v.as_str())
                 .unwrap(),
             "executed",
-            "Proposal A should execute with Bob's vote counting"
+            "Proposal A should execute from still-member votes after bob is banned"
         );
 
         // Verify the change was applied

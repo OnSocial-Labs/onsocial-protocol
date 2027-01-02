@@ -49,6 +49,10 @@ pub enum ProposalType {
 }
 
 /// Vote tally. `locked_member_count` is fixed at proposal creation for consistent quorum.
+/// Eligible voters are members whose `joined_at` is at or before `created_at`.
+/// Individual votes live at `groups/{id}/votes/{proposal}/{voter}`; the tally
+/// itself stays constant-size. Legacy tallies without extra fields deserialize
+/// as-is and keep their stored `yes_votes` / `total_votes`.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct VoteTally {
     pub yes_votes: u64,

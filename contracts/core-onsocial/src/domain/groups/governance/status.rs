@@ -11,6 +11,8 @@ pub(super) enum ProposalStatus {
     Cancelled,
     /// Voting period elapsed without reaching quorum or inevitable defeat. Bond is released.
     Expired,
+    /// Vote passed but execution failed. Bond is released; the deciding vote stays.
+    Failed,
 }
 
 impl ProposalStatus {
@@ -22,6 +24,7 @@ impl ProposalStatus {
             Self::Rejected => "rejected",
             Self::Cancelled => "cancelled",
             Self::Expired => "expired",
+            Self::Failed => "failed",
         }
     }
 
@@ -33,6 +36,7 @@ impl ProposalStatus {
             "rejected" => Some(Self::Rejected),
             "cancelled" => Some(Self::Cancelled),
             "expired" => Some(Self::Expired),
+            "failed" => Some(Self::Failed),
             _ => None,
         }
     }
