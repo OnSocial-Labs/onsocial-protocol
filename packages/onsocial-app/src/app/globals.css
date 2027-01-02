@@ -3833,7 +3833,9 @@ a.os-surface-row,
   html[data-os-nav-ready='1']
     .os-page-enter:not([data-enter='settled'])
     .os-app-screen:not(.os-slide-over):not(.os-app-screen--embedded)
-    > .os-app-screen-column:not(:has(> .os-app-screen-body > [aria-busy='true']))
+    > .os-app-screen-column:not(
+      :has(> .os-app-screen-body > [aria-busy='true'])
+    )
     > .os-app-screen-header {
     transform-origin: 50% 100%;
     animation: os-content-focus-in var(--os-motion-appear, 280ms)
@@ -12512,6 +12514,19 @@ a.os-surface-row,
       env(safe-area-inset-top, 0px) + var(--os-app-chrome-pad-y, 0.3rem) +
         var(--os-app-screen-nav-row-height, 2.35rem) + 0.35rem
     );
+  }
+
+  /* Failure alert uses that same inset, then the print keeps a short gap. */
+  .feed-article-read .article-read-delete-alert {
+    padding-bottom: 0.35rem;
+  }
+
+  .os-app-screen[data-immersive-header='true']
+    .feed-article-read:has(.article-read-delete-alert)
+    .portfolio-writing.portfolio-writing-article:not(
+      .article-read-delete-alert
+    ) {
+    padding-top: 0.35rem;
   }
 
   .portfolio-writing-article-spread {

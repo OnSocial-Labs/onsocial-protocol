@@ -333,11 +333,7 @@ function ArticleReadBody({
 }) {
   if (deleted) {
     return (
-      <div
-        ref={deletedSeatRef}
-        tabIndex={-1}
-        className="article-read-deleted"
-      >
+      <div ref={deletedSeatRef} tabIndex={-1} className="article-read-deleted">
         <DeletedPostPlaceholder />
       </div>
     );
@@ -347,9 +343,11 @@ function ArticleReadBody({
       <ArticleReadProgress progress={progress} />
       <div className="feed-article-read">
         {deleteError ? (
-          <p className="post-card-delete-error" role="alert">
-            {deleteError}
-          </p>
+          <article className="portfolio-writing portfolio-writing-article article-read-delete-alert">
+            <p className="post-card-delete-error" role="alert">
+              {deleteError}
+            </p>
+          </article>
         ) : null}
         <PortfolioWritingArticlePanel
           accountId={panel.accountId}
@@ -527,9 +525,7 @@ export function ArticleReadOverlay({
     deletedSeatRef.current?.focus();
   }, [deleted, current.postId]);
   const readingRoot = postKey(current) === postKey(panel.post);
-  const resolvedFooter = deleted
-    ? null
-    : readingRoot ? (
+  const resolvedFooter = deleted ? null : readingRoot ? (
     footer !== undefined ? (
       footer
     ) : (
@@ -802,11 +798,7 @@ export function ArticleReadPage(panel: PortfolioWritingArticlePanelProps) {
 }
 
 /** Permalink after a proven tombstone — Back stays, the essay does not. */
-export function ArticleDeletedPage({
-  accountId,
-}: {
-  accountId: string;
-}) {
+export function ArticleDeletedPage({ accountId }: { accountId: string }) {
   const scrollRootRef = useRef<HTMLElement | null>(null);
   const deletedSeatRef = useRef<HTMLDivElement | null>(null);
   const returnSearch = useEssayReturnSearch();
@@ -830,11 +822,7 @@ export function ArticleDeletedPage({
         </OsIconAction>
       }
     >
-      <div
-        ref={deletedSeatRef}
-        tabIndex={-1}
-        className="article-read-deleted"
-      >
+      <div ref={deletedSeatRef} tabIndex={-1} className="article-read-deleted">
         <DeletedPostPlaceholder />
       </div>
     </OsAppScreen>

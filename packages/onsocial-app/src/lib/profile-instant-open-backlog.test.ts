@@ -75,7 +75,9 @@ describe('profile instant-open backlog contracts', () => {
     expect(writing).toContain('useOverlayDismiss');
 
     const opening = read('components/portfolio/writing-shelf-opening.tsx');
+    expect(opening).toContain('? filterDeletedPersonalPosts(warm.articles)');
     expect(opening).toContain('articles ? articles.length : null');
+    expect(opening).toContain('usePersonalPostDeleteEpoch()');
 
     const chrome = read('components/portfolio/portfolio-writing-chrome.tsx');
     expect(chrome).toContain('articleCount?: number | null');

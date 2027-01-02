@@ -16,6 +16,8 @@ import {
 } from '@/components/portfolio/portfolio-writing-chrome';
 import { OverlayChromeProvider } from '@/contexts/overlay-chrome-context';
 import { OverlayDismissProvider } from '@/contexts/overlay-dismiss-context';
+import { filterDeletedPersonalPosts } from '@/features/home/personal-post-delete';
+import { usePersonalPostDeleteEpoch } from '@/features/home/use-personal-post-deleted';
 import { APP_HOME_PATH } from '@/lib/app-routes';
 import { rememberEssayReopen } from '@/lib/essay-return';
 import { displayName } from '@/lib/profile-display';
@@ -49,8 +51,11 @@ export function WritingShelfOpening() {
     getWritingShelfWarmServerSnapshot
   );
   const face = hop.face;
+  usePersonalPostDeleteEpoch();
   const articles =
-    face && warm.accountId === face.accountId ? warm.articles : null;
+    face && warm.accountId === face.accountId && warm.articles
+      ? filterDeletedPersonalPosts(warm.articles)
+      : null;
   const portal = typeof document === 'undefined' ? null : document.body;
 
   if (!hop.active || hop.arrived || !face || !portal) return null;

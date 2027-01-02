@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  setE2eGraphArticles,
   setE2eGraphWriting,
   setE2eGraphWritingGone,
 } from './helpers/e2e-graph';
@@ -7,6 +8,7 @@ import {
   dismissNextDevOverlay,
   e2ePortfolioAccountId,
   gotoApp,
+  typeDiscoverPeopleSearch,
   waitForPortfolioClientReady,
 } from './helpers';
 import {
@@ -132,11 +134,55 @@ test.describe('article delete', () => {
     await page.getByRole('link', { name: 'Night drive' }).click();
     const reader = page.getByRole('dialog', { name: 'Night drive' });
     await expect(reader).toBeVisible();
-    await reader.locator('.post-card-menu-trigger').click();
-    await expect(page.getByRole('menuitem', { name: 'Open post' })).toBeVisible({
-      timeout: 15_000,
+    await expect(page.getByRole('link', { name: 'Drop' })).toBeVisible({
+      timeout: 20_000,
     });
+    await reader.locator('.post-card-menu-trigger').click();
+    await expect(page.getByRole('menuitem', { name: 'Open post' })).toBeVisible(
+      {
+        timeout: 15_000,
+      }
+    );
+    await expect(
+      page.getByRole('menuitem', { name: 'Copy link' })
+    ).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Delete' })).toHaveCount(0);
+  });
+
+  test('deletes Quiet print from Discover articles and Back drops the row', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedE2eMockSigner(page, ACCOUNT, { succeed: true });
+    await setE2eGraphWriting(page, 'shelf');
+    await setE2eGraphArticles(page, 'list');
+    await stubE2eComposePrepare(page);
+    await stubNearRpcTxFinal(page);
+    await gotoApp(page, '/discover');
+    await dismissNextDevOverlay(page);
+    await typeDiscoverPeopleSearch(page, 'print');
+    await page.getByRole('button', { name: 'More articles' }).click();
+    const list = page.getByRole('dialog', { name: 'Articles' });
+    await expect(list).toBeVisible();
+    const quiet = list.getByRole('link', { name: 'Quiet print' });
+    await expect(quiet).toBeVisible({ timeout: 20_000 });
+    await quiet.click();
+    const reader = page.getByRole('dialog', { name: 'Quiet print' });
+    await expect(reader).toBeVisible();
+    await openMenuDelete(page);
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.getByText('This post was deleted')).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.getByRole('button', { name: 'Back from article' }).click();
+    await expect(page.getByRole('dialog', { name: 'Quiet print' })).toHaveCount(
+      0
+    );
+    await expect(list.getByRole('link', { name: 'Quiet print' })).toHaveCount(
+      0
+    );
+    await expect(list.getByRole('link', { name: 'Night drive' })).toBeVisible();
   });
 
   test('shows the article delete failure alert and keeps the shelf row', async ({
@@ -153,11 +199,14 @@ test.describe('article delete', () => {
     await openMenuDelete(page);
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect(page.locator('.post-card-delete-error')).toHaveText(
-      'Could not delete this article.',
-      { timeout: 15_000 }
-    );
+    const failureAlert = page.locator('p.post-card-delete-error[role="alert"]');
+    await expect(failureAlert).toHaveText('Could not delete this article.', {
+      timeout: 15_000,
+    });
     await still(page, '390-article-delete-failure');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(failureAlert).toBeVisible();
+    await still(page, '1280-article-delete-failure');
     await expect(page.getByRole('button', { name: 'More' })).toHaveAttribute(
       'aria-expanded',
       'false'
@@ -178,10 +227,7 @@ test.describe('article delete', () => {
 
       await gotoApp(page, '/home');
       await dismissNextDevOverlay(page);
-      const globalTab = page.getByRole('tab', { name: 'Global' });
-      if ((await globalTab.count()) > 0) {
-        await globalTab.click();
-      }
+      await page.getByRole('tab', { name: 'Global' }).click();
       const feedCard = page
         .locator('.post-card')
         .filter({ hasText: 'Quiet print' });
@@ -203,7 +249,9 @@ test.describe('article delete', () => {
       await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible({
         timeout: 15_000,
       });
-      await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible();
+      await expect(
+        page.getByRole('menuitem', { name: 'Copy link' })
+      ).toBeVisible();
       await still(page, `${size.tag}-profile-menu-delete`);
       await page.keyboard.press('Escape');
 
@@ -271,10 +319,14 @@ test.describe('article delete', () => {
       await expect(page.locator('.portfolio-writing-chrome-kicker')).toHaveText(
         '1 article'
       );
-      await expect(page.getByRole('link', { name: 'Night drive' })).toBeVisible();
+      await expect(
+        page.getByRole('link', { name: 'Night drive' })
+      ).toBeVisible();
       await still(page, `${size.tag}-shelf-1-article`);
 
-      await expect(page.getByRole('link', { name: 'Night drive' })).toBeVisible();
+      await expect(
+        page.getByRole('link', { name: 'Night drive' })
+      ).toBeVisible();
       await expect(page.getByRole('link', { name: 'Quiet print' })).toHaveCount(
         0
       );

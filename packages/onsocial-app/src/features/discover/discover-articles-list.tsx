@@ -75,11 +75,11 @@ export function DiscoverArticlesList({
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const trimmed = draft.trim();
-  usePersonalPostDeleteEpoch();
-  const visibleRows = useMemo(
-    () => rows.filter((row) => !isPersonalPostDeleted(row)),
-    [rows]
-  );
+  const deletedEpoch = usePersonalPostDeleteEpoch();
+  const visibleRows = useMemo(() => {
+    void deletedEpoch;
+    return rows.filter((row) => !isPersonalPostDeleted(row));
+  }, [rows, deletedEpoch]);
   const authors = usePostAuthorProfiles(rows.map((row) => row.accountId));
   const { covers, posts } = useDiscoverArticleCovers(rows);
   const { engagement } = usePostEngagement(posts);
@@ -255,7 +255,9 @@ export function DiscoverArticlesList({
       contentClassName="os-app-chrome-page discover-articles-list"
     >
       {loading ? <MarketListSkeleton rows={4} /> : null}
-      {!loading && isDiscoverCatalogQuery(trimmed) && visibleRows.length === 0 ? (
+      {!loading &&
+      isDiscoverCatalogQuery(trimmed) &&
+      visibleRows.length === 0 ? (
         <p className="market-section-title">Nothing matches.</p>
       ) : null}
       <div ref={listRef} role="list">
