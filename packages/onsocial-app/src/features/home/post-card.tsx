@@ -606,6 +606,7 @@ function PostCardImpl({
     scarceEmbedStatus: fetchedScarceEmbed?.status,
     scarceTokenId: fetchedScarceEmbed?.tokenId,
     scarceCollectionId: fetchedScarceEmbed?.collectionId,
+    allowArticles: isArticlePost(post),
   });
   const [, setDeleteErrorEpoch] = useState(0);
   const deleteError = peekPersonalPostDeleteFailure(post);
@@ -1622,6 +1623,7 @@ function PostCardImpl({
       cancelScarcePending,
       deleteEligible,
       deletePost: post,
+      allowArticleDelete: isArticlePost(post),
     }),
     [
       shareHref,

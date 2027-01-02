@@ -21,6 +21,8 @@ import {
   postKey,
   postTimestampIso,
 } from '@/lib/post-display';
+import { filterDeletedPersonalPosts } from '@/features/home/personal-post-delete';
+import { usePersonalPostDeleteEpoch } from '@/features/home/use-personal-post-deleted';
 
 /** Same window as the writing shelf. */
 const AUTHOR_ARTICLES_LIMIT = 48;
@@ -49,6 +51,7 @@ export function WritingMoreByAuthor({
    */
   onReturnToShelf?: () => void;
 }) {
+  usePersonalPostDeleteEpoch();
   const [fetched, setFetched] = useState<PostRow[] | null>(null);
   const [fetchedHints, setFetchedHints] = useState<
     Record<string, WritingArticleCoverHint>
@@ -97,8 +100,9 @@ export function WritingMoreByAuthor({
 
   const source = articles !== undefined ? articles : fetched;
   if (source == null) return null;
+  const live = filterDeletedPersonalPosts(source);
   const { items, hasMore } = moreWritingByAuthor(
-    source,
+    live,
     {
       accountId,
       postId,

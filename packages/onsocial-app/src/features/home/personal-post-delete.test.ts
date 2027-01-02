@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { PostRow } from '@onsocial/sdk';
 import {
   clearDeletedPersonalPosts,
+  DELETE_ARTICLE_CONFIRM_BODY,
+  DELETE_ARTICLE_CONFIRM_TITLE,
+  DELETE_ARTICLE_FAILED,
   DELETE_POST_CONFIRM_BODY,
   dispatchPersonalPostDeleted,
   dispatchPersonalPostDeleteFailed,
@@ -163,6 +166,65 @@ describe('personalPostDeleteEligible', () => {
       })
     ).toBe(false);
   });
+
+  it('opts a personal article in only when allowArticles is set', () => {
+    const article = row({
+      postId: 'print',
+      value: JSON.stringify({
+        v: 1,
+        text: 'essay',
+        x: { onsocial: { article: { title: 'Quiet print' } } },
+      }),
+    });
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        post: article,
+        allowArticles: true,
+      })
+    ).toBe(true);
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        post: article,
+      })
+    ).toBe(false);
+  });
+
+  it('blocks collection articles, hold shells, and the default post path stays closed', () => {
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        allowArticles: true,
+        post: row({
+          value: JSON.stringify({
+            v: 1,
+            text: 'essay',
+            x: {
+              onsocial: {
+                article: { title: 'Night drive', collectionId: 'night-essay' },
+              },
+            },
+          }),
+        }),
+      })
+    ).toBe(false);
+    expect(
+      personalPostDeleteEligible({
+        ...base,
+        allowArticles: true,
+        articleDeleteBlocked: true,
+        post: row({
+          value: JSON.stringify({
+            v: 1,
+            text: 'essay',
+            x: { onsocial: { article: { title: 'Quiet print' } } },
+          }),
+        }),
+      })
+    ).toBe(false);
+    expect(personalPostDeleteEligible(base)).toBe(true);
+  });
 });
 
 describe('deleted personal post buffer', () => {
@@ -192,6 +254,11 @@ describe('deleted personal post buffer', () => {
     expect(DELETE_POST_CONFIRM_BODY).toBe(
       'This removes the post from feeds and profiles.'
     );
+    expect(DELETE_ARTICLE_CONFIRM_TITLE).toBe('Delete this article?');
+    expect(DELETE_ARTICLE_CONFIRM_BODY).toBe(
+      'This removes the article from your writing shelf, feeds and profile.'
+    );
+    expect(DELETE_ARTICLE_FAILED).toBe('Could not delete this article.');
     expect(DELETE_POST_CONFIRM_BODY).not.toMatch(
       /storage allowance|NEAR|refund|payout|wallet/i
     );

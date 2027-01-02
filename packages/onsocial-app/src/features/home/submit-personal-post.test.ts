@@ -890,6 +890,48 @@ describe('submitPersonalPostDelete', () => {
     expect(result.confirmed).toBe(true);
   });
 
+  it('refuses a writing article unless allowArticles is set', async () => {
+    const socialSet = vi.fn().mockResolvedValue({ txHash: 'del-tx' });
+    const article: PostRow = {
+      accountId: 'alice.testnet',
+      postId: 'print',
+      value: JSON.stringify({
+        v: 1,
+        text: 'Walking the Tagus.',
+        x: { onsocial: { article: { title: 'Quiet print' } } },
+      }),
+      blockHeight: 1,
+      blockTimestamp: 1,
+    };
+    await expect(
+      submitPersonalPostDelete({
+        client: mockClient({ socialSet }),
+        post: article,
+        viewerAccountId: 'alice.testnet',
+        trackTransaction: vi.fn(),
+      })
+    ).rejects.toThrow(/cannot be deleted/);
+    expect(socialSet).not.toHaveBeenCalled();
+
+    const trackTransaction = vi.fn().mockResolvedValue(true);
+    const result = await submitPersonalPostDelete({
+      client: mockClient({ socialSet }),
+      post: article,
+      viewerAccountId: 'alice.testnet',
+      trackTransaction,
+      allowArticles: true,
+    });
+    expect(socialSet).toHaveBeenCalledWith('post/print', null, { wait: true });
+    expect(result.confirmed).toBe(true);
+    expect(trackTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        submittedMessage: 'Confirming delete…',
+        successMessage: 'Article deleted.',
+        failureMessage: 'Could not delete this article.',
+      })
+    );
+  });
+
   it('refuses a guild post', async () => {
     const socialSet = vi.fn();
     await expect(

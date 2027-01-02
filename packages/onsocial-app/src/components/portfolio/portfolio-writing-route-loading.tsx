@@ -27,6 +27,8 @@ import {
   startWritingShelfWarm,
   subscribeWritingShelfWarm,
 } from '@/lib/writing-shelf-warm';
+import { filterDeletedPersonalPosts } from '@/features/home/personal-post-delete';
+import { usePersonalPostDeleteEpoch } from '@/features/home/use-personal-post-deleted';
 
 function WritingOpeningBody({ accountId }: { accountId: string }) {
   const router = useRouter();
@@ -40,8 +42,11 @@ function WritingOpeningBody({ accountId }: { accountId: string }) {
   );
   const stamp = useAppCacheKeys(publicProfileFaceCache(), accountId);
   const seed = stamp && accountId ? peekPublicProfileFace(accountId) : null;
+  usePersonalPostDeleteEpoch();
   const articles =
-    accountId && warm.accountId === accountId ? warm.articles : null;
+    accountId && warm.accountId === accountId && warm.articles
+      ? filterDeletedPersonalPosts(warm.articles)
+      : null;
   const titleLabel = seed?.displayName?.trim() || displayName(accountId);
 
   if (articles) {
@@ -90,9 +95,10 @@ export function PortfolioWritingColdShell({
   );
   const titleLabel =
     seed?.displayName?.trim() || (accountId ? displayName(accountId) : '');
+  usePersonalPostDeleteEpoch();
   const articleCount =
     accountId && warm.accountId === accountId && warm.articles
-      ? warm.articles.length
+      ? filterDeletedPersonalPosts(warm.articles).length
       : null;
 
   return (
