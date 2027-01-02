@@ -4,7 +4,6 @@ import {
 } from '@/lib/post-content-labels';
 import {
   parsePostText,
-  POST_TEXT_MAX_LENGTH,
   postTextRemaining,
   truncatePostPreview,
 } from '@/lib/post-display';
@@ -14,13 +13,19 @@ import { displayName } from '@/lib/profile-display';
 export const WRITE_DOCK_MEDIA_ACCEPT =
   'image/jpeg,image/png,image/webp,video/mp4,video/webm';
 
+/** DM composers keep this many UTF-16 units. Posts still use the post cap. */
+export const DM_TEXT_MAX_LENGTH = 4000;
+
+export const DM_TEXT_OVER_LIMIT_MESSAGE =
+  'Messages can be at most 4,000 characters.';
+
 /** Direct messages keep the character cap; posts also count stored size. */
 export function writeDockTextRemaining(
   text: string,
   directMessage = false
 ): number {
   return directMessage
-    ? POST_TEXT_MAX_LENGTH - text.length
+    ? DM_TEXT_MAX_LENGTH - text.length
     : postTextRemaining(text);
 }
 

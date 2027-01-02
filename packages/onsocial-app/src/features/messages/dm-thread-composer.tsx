@@ -7,7 +7,7 @@ import {
   dmComposePayloadError,
   dmMediaAccept,
 } from '@/features/messages/dm-plaintext';
-import { writeDockDraftKey } from '@/lib/os-write-dock';
+import { DM_TEXT_MAX_LENGTH, writeDockDraftKey } from '@/lib/os-write-dock';
 
 export type DmComposerReply = {
   messageId: string;
@@ -45,6 +45,7 @@ export function DmThreadComposer({
     async (payload: { text: string; files: File[] }) => {
       setError(null);
       if (disabled || accessPending) return false;
+      if (payload.text.length > DM_TEXT_MAX_LENGTH) return false;
       const problem = dmComposePayloadError(payload.text, payload.files);
       if (problem === '') return false;
       if (problem) {
@@ -106,6 +107,7 @@ export function DmThreadComposer({
     accept: dmMediaAccept(),
     revision: `${replyTo?.messageId ?? ''}:${peerUnavailable ? '1' : '0'}:${accessPending ? '1' : '0'}:${error ?? ''}`,
     draftKey: writeDockDraftKey('dm', peerAccountId),
+    preserveOverLimitDraft: true,
     onClearReply: replyTo && onCancelReply ? onCancelReply : undefined,
     onSubmit: handleSubmit,
   });

@@ -2389,4 +2389,250 @@ test.describe('DM v1 messages and devices', () => {
       )
     ).toBe(false);
   });
+
+  test('thread DM keeps 4,100 characters and blocks send until 4,000', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const alice = generateDmDevice();
+    const bob = generateDmDevice();
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [signedRecord(BOB, bob)],
+    });
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      const hit = (route.request().postData() ?? '').includes(BOB);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: {
+            profileSearch: hit
+              ? [
+                  {
+                    accountId: BOB,
+                    name: 'Ada Lovelace',
+                    avatar: null,
+                    bio: null,
+                  },
+                ]
+              : [],
+            profileKinds: [],
+          },
+        }),
+      });
+    });
+    await stubPeerPageMood(page, BOB, 'journal');
+    let sendPosts = 0;
+    const mailbox: DmMailboxMessage[] = [];
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
+      if (route.request().method() === 'POST') {
+        sendPosts += 1;
+        const body = route.request().postDataJSON() as { id?: string };
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            message: {
+              id: body.id,
+              createdAt: '2026-06-01T12:00:00.000Z',
+              conversationId: dmConversationId(ALICE, BOB),
+            },
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: mailbox, nextCursor: null }),
+      });
+    });
+    await gotoApp(page, `/messages?peer=${encodeURIComponent(BOB)}`);
+    await dismissNextDevOverlay(page);
+    const field = page.getByRole('textbox', { name: 'Message' });
+    await expect(field).toBeEnabled({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const over = `${'a'.repeat(4092)}THREADMK`;
+    expect(over).toHaveLength(4100);
+    await field.click();
+    await page.keyboard.insertText(over);
+    await expect(field).toHaveValue(over);
+    await expect(page.locator('.os-write-dock-char-count')).toHaveText('-100');
+    await expect(
+      page.getByRole('alert').filter({
+        hasText: 'Messages can be at most 4,000 characters.',
+      })
+    ).toBeVisible();
+    const send = page.getByRole('button', { name: 'Send', exact: true });
+    await expect(send).toBeVisible();
+    await expect(send).toBeDisabled();
+    const threadUrl = page.url();
+    await field.press('Enter');
+    await page.locator('form.os-write-dock').evaluate((form) => {
+      (form as HTMLFormElement).requestSubmit();
+    });
+    expect(sendPosts).toBe(0);
+    expect(await readE2eSignerCalls(page)).toEqual([]);
+    await expect(page).toHaveURL(threadUrl);
+    await expect(field).toHaveValue(over);
+    await field.press('Shift+Enter');
+    await expect(field).toHaveValue(`${over}\n`);
+    await page.reload();
+    await dismissNextDevOverlay(page);
+    const restored = page.getByRole('textbox', { name: 'Message' });
+    await expect(restored).toBeEnabled({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(restored).toHaveValue(`${over}\n`);
+    await expect(page.locator('.os-write-dock-char-count')).toHaveText('-101');
+    await expect(
+      page.getByRole('alert').filter({
+        hasText: 'Messages can be at most 4,000 characters.',
+      })
+    ).toBeVisible();
+    const exact = `${'a'.repeat(3991)}EXACT4000`;
+    expect(exact).toHaveLength(4000);
+    await restored.fill(exact);
+    await expect(
+      page.getByText('Messages can be at most 4,000 characters.')
+    ).toHaveCount(0);
+    await expect(page.locator('.os-write-dock-char-count')).toHaveText('0');
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(page.locator('.messages-bubble.is-mine')).toContainText(
+      'EXACT4000',
+      { timeout: 20_000 }
+    );
+    await expect(restored).toHaveValue('');
+    expect(sendPosts).toBe(1);
+  });
+
+  test('profile DM keeps 4,100 characters, blocks send, and Expand keeps the draft', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const alice = generateDmDevice();
+    await seedE2eMockSigner(page, ALICE, { succeed: true });
+    await seedE2eSocialSession(page, ALICE);
+    await seedGatewayJwt(page, ALICE);
+    await seedLocalDevice(page, alice);
+    await page.route('**/api/onapi/graph/query', async (route) => {
+      const raw = route.request().postData() ?? '';
+      if (raw.includes('dataUpdates') && raw.includes('dm_device')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              dataUpdates: [
+                {
+                  path: `${BOB}/dm_device/e2e`,
+                  value: JSON.stringify({ device_id: 'e2e', role: null }),
+                  accountId: BOB,
+                  dataId: 'e2e',
+                  blockHeight: 1,
+                  blockTimestamp: '1',
+                  operation: 'set',
+                },
+              ],
+            },
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { profileSearch: [], profileKinds: [] } }),
+      });
+    });
+    await installRpc(page, {
+      [ALICE]: [signedRecord(ALICE, alice)],
+      [BOB]: [signedRecord(BOB, generateDmDevice())],
+    });
+    let sendPosts = 0;
+    await page.route('**/api/onapi/developer/dm/v1/**', async (route) => {
+      if (route.request().url().includes('/developer/dm/v1/acks')) {
+        await fulfillDmAck(route);
+        return;
+      }
+      if (route.request().method() === 'POST') sendPosts += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ messages: [], nextCursor: null }),
+      });
+    });
+    await gotoApp(page, '/@bob.testnet');
+    await dismissNextDevOverlay(page);
+    const message = page.getByRole('button', { name: /^Message\b/ });
+    await expect(message).toBeVisible({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await message.click();
+    const field = page.getByRole('textbox', { name: 'Message' });
+    await expect(field).toBeEnabled({ timeout: E2E_CHROME_TIMEOUT_MS });
+    const over = `${'b'.repeat(4091)}PROFILEMK`;
+    expect(over).toHaveLength(4100);
+    await field.click();
+    await page.keyboard.insertText(over);
+    await expect(field).toHaveValue(over);
+    await expect(page.locator('.os-write-dock-char-count')).toHaveText('-100');
+    await expect(
+      page.getByRole('alert').filter({
+        hasText: 'Messages can be at most 4,000 characters.',
+      })
+    ).toBeVisible();
+    const send = page.getByRole('button', { name: 'Send', exact: true });
+    await expect(send).toBeVisible();
+    await expect(send).toBeDisabled();
+    await field.press('Enter');
+    expect(sendPosts).toBe(0);
+    await expect(page).toHaveURL(/\/@bob\.testnet/);
+    await expect(field).toHaveValue(over);
+    await page.getByRole('button', { name: 'Open full composer' }).click();
+    await expect(page).toHaveURL(/\/messages\?peer=bob\.testnet/);
+    const thread = page.getByRole('textbox', { name: 'Message' });
+    await expect(thread).toBeEnabled({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await expect(thread).toHaveValue(over);
+    await expect(page.locator('.os-write-dock-char-count')).toHaveText('-100');
+    await expect(
+      page.getByRole('alert').filter({
+        hasText: 'Messages can be at most 4,000 characters.',
+      })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Send', exact: true })
+    ).toBeDisabled();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoApp(page, '/@bob.testnet');
+    await dismissNextDevOverlay(page);
+    await page.getByRole('button', { name: /^Message\b/ }).click();
+    const phone = page.getByRole('textbox', { name: 'Message' });
+    await expect(phone).toBeEnabled({ timeout: E2E_CHROME_TIMEOUT_MS });
+    await phone.click();
+    await phone.fill('');
+    await page.keyboard.insertText(over);
+    await expect(phone).toHaveValue(over);
+    await expect(page.locator('.os-write-dock-reply')).toBeVisible();
+    await expect(
+      page.getByRole('alert').filter({
+        hasText: 'Messages can be at most 4,000 characters.',
+      })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Send', exact: true })
+    ).toBeDisabled();
+    await phone.press('Enter');
+    await expect(phone).toHaveValue(`${over}\n`);
+    await expect(page).toHaveURL(/\/@bob\.testnet/);
+    expect(sendPosts).toBe(0);
+  });
 });
