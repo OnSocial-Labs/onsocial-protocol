@@ -8,13 +8,15 @@ export function ListLoadError({
   retryLabel = 'Try again',
 }: {
   message: string;
-  onRetry: () => void;
+  onRetry?: () => void;
   retryLabel?: string;
 }) {
   return (
     <div className="standing-panel-error-block" role="alert">
       <p className="standing-panel-error">{message}</p>
-      <OsEmptyAction onClick={onRetry}>{retryLabel}</OsEmptyAction>
+      {onRetry ? (
+        <OsEmptyAction onClick={onRetry}>{retryLabel}</OsEmptyAction>
+      ) : null}
     </div>
   );
 }

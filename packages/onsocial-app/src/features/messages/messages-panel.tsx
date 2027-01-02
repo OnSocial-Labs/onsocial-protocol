@@ -1530,6 +1530,7 @@ export function MessagesPanel({
       <DmRestorePanel
         backup={mailboxBackup}
         freshPending={registering}
+        freshError={registerError}
         onStartFresh={() => void register()}
         onRestored={() => void load()}
       />
