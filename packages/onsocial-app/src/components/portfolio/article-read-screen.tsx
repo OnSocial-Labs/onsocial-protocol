@@ -42,6 +42,7 @@ import {
   isPersonalPostDeleted,
   peekPersonalPostDeleteFailure,
   personalPostDeleteEligible,
+  THIS_ARTICLE_WAS_DELETED,
 } from '@/features/home/personal-post-delete';
 import { usePersonalPostDeleteEpoch } from '@/features/home/use-personal-post-deleted';
 import {
@@ -339,7 +340,7 @@ function ArticleReadBody({
           tabIndex={-1}
           className="portfolio-writing portfolio-writing-article article-read-deleted"
         >
-          <DeletedPostPlaceholder />
+          <DeletedPostPlaceholder label={THIS_ARTICLE_WAS_DELETED} />
         </article>
       </div>
     );
@@ -834,7 +835,7 @@ export function ArticleDeletedPage({ accountId }: { accountId: string }) {
           tabIndex={-1}
           className="portfolio-writing portfolio-writing-article article-read-deleted"
         >
-          <DeletedPostPlaceholder />
+          <DeletedPostPlaceholder label={THIS_ARTICLE_WAS_DELETED} />
         </article>
       </div>
     </OsAppScreen>

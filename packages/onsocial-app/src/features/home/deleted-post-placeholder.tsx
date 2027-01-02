@@ -3,6 +3,7 @@ import { THIS_POST_WAS_DELETED } from '@/features/home/personal-post-delete';
 /** Quiet UI-only seat when a thread ancestor or quoted post is gone. */
 export function DeletedPostPlaceholder(props: {
   variant?: 'thread' | 'quote';
+  label?: string;
 }) {
   const variant = props.variant ?? 'thread';
   return (
@@ -13,7 +14,7 @@ export function DeletedPostPlaceholder(props: {
           : 'post-thread-deleted'
       }
     >
-      {THIS_POST_WAS_DELETED}
+      {props.label ?? THIS_POST_WAS_DELETED}
     </p>
   );
 }

@@ -52,7 +52,7 @@ async function expectDeletedPlaceholderClearOfBack(
   page: Page,
   backName: string
 ) {
-  const placeholder = page.getByText('This post was deleted');
+  const placeholder = page.getByText('This article was deleted');
   await expect(placeholder).toBeVisible({ timeout: 20_000 });
   const back = page
     .getByRole('button', { name: backName })
@@ -142,6 +142,10 @@ test.describe('article delete', () => {
     await dismissNextDevOverlay(page);
     await expectDeletedPlaceholderClearOfBack(page, 'Back');
     await expect(page.getByText('Walking the Tagus.')).toHaveCount(0);
+    await still(page, '390-permalink-placeholder');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expectDeletedPlaceholderClearOfBack(page, 'Back');
+    await still(page, '1280-permalink-placeholder');
   });
 
   test('Night drive collection article offers no Delete', async ({ page }) => {

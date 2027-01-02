@@ -11,6 +11,7 @@ import {
   filterDeletedPersonalPosts,
   isPersonalPostDeleted,
   personalPostDeleteEligible,
+  THIS_ARTICLE_WAS_DELETED,
   THIS_POST_WAS_DELETED,
 } from '@/features/home/personal-post-delete';
 import {
@@ -251,6 +252,7 @@ describe('deleted personal post buffer', () => {
 
   it('keeps the quiet deleted copy and a plain confirm body', () => {
     expect(THIS_POST_WAS_DELETED).toBe('This post was deleted');
+    expect(THIS_ARTICLE_WAS_DELETED).toBe('This article was deleted');
     expect(DELETE_POST_CONFIRM_BODY).toBe(
       'This removes the post from feeds and profiles.'
     );

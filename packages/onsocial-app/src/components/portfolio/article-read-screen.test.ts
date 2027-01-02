@@ -125,7 +125,10 @@ describe('article reader core', () => {
     expect(screen).toContain(
       'portfolio-writing portfolio-writing-article article-read-deleted'
     );
-    expect(screen).toContain('<DeletedPostPlaceholder />');
+    expect(screen).toContain(
+      '<DeletedPostPlaceholder label={THIS_ARTICLE_WAS_DELETED} />'
+    );
+    expect(screen).not.toContain('<DeletedPostPlaceholder />');
     expect(screen).toContain('deletedSeatRef.current?.focus()');
   });
 

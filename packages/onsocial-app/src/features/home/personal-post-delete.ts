@@ -10,6 +10,8 @@ import { postValueHasScarceMarker } from '@/features/home/personal-post-delete-v
 
 export const THIS_POST_WAS_DELETED = 'This post was deleted';
 
+export const THIS_ARTICLE_WAS_DELETED = 'This article was deleted';
+
 export const DELETE_POST_CONFIRM_TITLE = 'Delete this post?';
 
 export const DELETE_POST_CONFIRM_BODY =
